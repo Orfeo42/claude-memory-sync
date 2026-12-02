@@ -28,6 +28,10 @@ func ensureCanonicalMirror(ctx context.Context, cfg Config) error {
 		}
 	case err != nil:
 		return domain.Error(err, "stat canonical mirror git dir", slog.String("path", gitDir))
+	default:
+		if setErr := gitutil.Run(ctx, dir, "remote", "set-url", "origin", canonicalRemoteURL(cfg)); setErr != nil {
+			return domain.Error(setErr, "set canonical mirror remote url", slog.String("path", dir))
+		}
 	}
 
 	if err := gitutil.Run(ctx, dir, "config", "http.extraHeader", "Authorization: Bearer "+cfg.Token); err != nil {

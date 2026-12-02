@@ -43,6 +43,23 @@ func TestEnsureCanonicalMirror(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "second", string(content))
 	})
+
+	t.Run("repoints origin to the new server url on an existing mirror", func(t *testing.T) {
+		cfg, oldBase := newTestConfig(t, "host-a", "-home-orfeo42")
+		seedBareFile(t, canonicalBareDir(oldBase), "global/rules/example.md", "old server")
+		require.NoError(t, ensureCanonicalMirror(context.Background(), cfg))
+
+		newCfg, newBase := newTestConfig(t, "host-a", "-home-orfeo42")
+		seedBareFile(t, canonicalBareDir(newBase), "global/rules/example.md", "new server")
+		cfg.ServerURL = newCfg.ServerURL
+		require.NoError(t, ensureCanonicalMirror(context.Background(), cfg))
+
+		remote := runGit(t, mirrorDir(cfg), "remote", "get-url", "origin")
+		assert.Equal(t, canonicalRemoteURL(cfg)+"\n", remote)
+		content, err := os.ReadFile(filepath.Join(mirrorDir(cfg), "global", "rules", "example.md"))
+		require.NoError(t, err)
+		assert.Equal(t, "new server", string(content))
+	})
 }
 
 func TestCanonicalManifest(t *testing.T) {
