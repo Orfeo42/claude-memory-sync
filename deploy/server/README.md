@@ -2,13 +2,15 @@
 
 Set `MEMORY_TOKEN` and start: `docker compose up -d memory-server`.
 
-## Remote deploy (published image)
+## Release and deployment
 
-Images are published to GHCR by the `publish` workflow on push to
-`main`: `ghcr.io/orfeo42/claude-memory-sync-server` and
-`ghcr.io/orfeo42/claude-memory-sync-agent`. On the remote box only
-`deploy/server/compose.yaml` and Docker are needed, no repo checkout
-or build required.
+Releases are cut by publishing a GitHub release `vX.Y.Z`. The `publish` workflow then pushes the four amd64 images `ghcr.io/orfeo42/claude-memory-sync-{server,agent,pipeline,synth}:<version>` (the agent also as `:latest`) and the Helm chart `oci://ghcr.io/orfeo42/charts/claude-memory-sync:<version>`. Nothing is built on push to `main`.
+
+The server side runs on the homelab k3s cluster (Flux) from the chart in `deploy/chart`, with images pinned to the release version. `deploy/server/compose.yaml` is legacy, kept only until the cutover; its image tags must be pinned to a released `<version>` because only the agent image has `:latest`. `deploy/client/compose.yaml` stays the way to run the agent on each machine.
+
+## Remote deploy (legacy compose, published image)
+
+On the remote box only `deploy/server/compose.yaml` and Docker are needed, no repo checkout or build required.
 
 If the package is private, log in first:
 `docker login ghcr.io -u <user>` with a PAT that has `read:packages`.

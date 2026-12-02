@@ -31,6 +31,10 @@ Multi-step effort, not a one-shot build. Status per phase below.
 | 7     | [.docs/07-backup-remote.md](.docs/07-backup-remote.md)                             | Future — context captured, not planned                 |
 | 8     | [.docs/08-git-native-sync.md](.docs/08-git-native-sync.md)                         | In implementation (v2 architecture)                    |
 
+## Release and deployment
+
+Releases are cut by publishing a GitHub release `vX.Y.Z`. This publishes the four amd64 images `ghcr.io/orfeo42/claude-memory-sync-{server,agent,pipeline,synth}:<version>` (the agent also as `:latest`) and the Helm chart `oci://ghcr.io/orfeo42/charts/claude-memory-sync:<version>`. The server side runs on the homelab k3s cluster (Flux); `deploy/server/compose.yaml` is legacy, kept only until the cutover. `deploy/client/compose.yaml` stays the way to run the agent on each machine.
+
 ## Ground rules (apply to every phase)
 
 - Hub-based, containerized: sync goes through the home-box server (git
