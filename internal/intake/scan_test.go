@@ -108,4 +108,59 @@ func TestScan(t *testing.T) {
 		require.Len(t, client.Config, 1)
 		assert.True(t, client.Config[0].Deleted)
 	})
+
+	t.Run("renamed config file yields delete of old path and add of new path", func(t *testing.T) {
+		reposDir := filepath.Join(t.TempDir(), "repos")
+		clientRepo := filepath.Join(reposDir, "clients", "client-e.git")
+		gittest.InitBareRepo(t, clientRepo)
+
+		body := "line one\nline two\nline three\nline four\nline five\nline six\n"
+		firstHead := gittest.CommitFiles(t, clientRepo, map[string]string{
+			"global/rules/x.md": body,
+		}, "seed", time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC))
+		gittest.RunGit(t, "", nil, "-C", clientRepo, "update-ref", "refs/intake/last-processed", firstHead)
+
+		gittest.RemoveFiles(t, clientRepo, []string{"global/rules/x.md"}, "remove", time.Date(2026, 1, 2, 12, 0, 0, 0, time.UTC))
+		gittest.CommitFiles(t, clientRepo, map[string]string{
+			"global/skills/x/SKILL.md": body + "line seven\n",
+		}, "add", time.Date(2026, 1, 3, 12, 0, 0, 0, time.UTC))
+
+		result, err := Scan(context.Background(), reposDir)
+		require.NoError(t, err)
+		require.Len(t, result.Clients, 1)
+
+		deleted := map[string]bool{}
+		for _, candidate := range result.Clients[0].Config {
+			deleted[candidate.Path] = candidate.Deleted
+		}
+		assert.Equal(t, map[string]bool{
+			"global/rules/x.md":        true,
+			"global/skills/x/SKILL.md": false,
+		}, deleted)
+	})
+
+	t.Run("renamed memory file yields only the new path", func(t *testing.T) {
+		reposDir := filepath.Join(t.TempDir(), "repos")
+		clientRepo := filepath.Join(reposDir, "clients", "client-f.git")
+		gittest.InitBareRepo(t, clientRepo)
+
+		body := "line one\nline two\nline three\nline four\nline five\nline six\n"
+		firstHead := gittest.CommitFiles(t, clientRepo, map[string]string{
+			"projects/proj1/memory/a.md": body,
+		}, "seed", time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC))
+		gittest.RunGit(t, "", nil, "-C", clientRepo, "update-ref", "refs/intake/last-processed", firstHead)
+
+		gittest.RemoveFiles(t, clientRepo, []string{"projects/proj1/memory/a.md"}, "remove", time.Date(2026, 1, 2, 12, 0, 0, 0, time.UTC))
+		gittest.CommitFiles(t, clientRepo, map[string]string{
+			"projects/proj1/memory/b.md": body + "line seven\n",
+		}, "add", time.Date(2026, 1, 3, 12, 0, 0, 0, time.UTC))
+
+		result, err := Scan(context.Background(), reposDir)
+		require.NoError(t, err)
+		require.Len(t, result.Clients, 1)
+
+		memory := result.Clients[0].Memory
+		require.Len(t, memory, 1)
+		assert.Equal(t, "projects/proj1/memory/b.md", memory[0].Path)
+	})
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -109,5 +110,42 @@ func TestMergeConfig(t *testing.T) {
 
 		_, statErr := os.Stat(filepath.Join(workDir, "global/rules/secret.md"))
 		assert.True(t, os.IsNotExist(statErr))
+	})
+
+	t.Run("renamed file from scan removes old path and writes new path", func(t *testing.T) {
+		reposDir := filepath.Join(t.TempDir(), "repos")
+		workDir := t.TempDir()
+
+		clientRepo := filepath.Join(reposDir, "clients", "client-a.git")
+		gittest.InitBareRepo(t, clientRepo)
+		body := "line one\nline two\nline three\nline four\nline five\nline six\n"
+		firstHead := gittest.CommitFiles(t, clientRepo, map[string]string{
+			"global/rules/x.md": body,
+		}, "seed", time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC))
+		gittest.RunGit(t, "", nil, "-C", clientRepo, "update-ref", "refs/intake/last-processed", firstHead)
+
+		gittest.RemoveFiles(t, clientRepo, []string{"global/rules/x.md"}, "remove", time.Date(2026, 1, 2, 12, 0, 0, 0, time.UTC))
+		gittest.CommitFiles(t, clientRepo, map[string]string{
+			"global/skills/x/SKILL.md": body + "line seven\n",
+		}, "add", time.Date(2026, 1, 3, 12, 0, 0, 0, time.UTC))
+
+		oldPath := filepath.Join(workDir, "global", "rules", "x.md")
+		require.NoError(t, os.MkdirAll(filepath.Dir(oldPath), 0o750))
+		require.NoError(t, os.WriteFile(oldPath, []byte(body), 0o600))
+
+		scan, err := Scan(context.Background(), reposDir)
+		require.NoError(t, err)
+
+		result, err := MergeConfig(context.Background(), reposDir, workDir, scan)
+		require.NoError(t, err)
+		assert.Empty(t, result.Skipped)
+		assert.ElementsMatch(t, []string{"global/rules/x.md", "global/skills/x/SKILL.md"}, result.Changed)
+
+		_, statErr := os.Stat(oldPath)
+		assert.True(t, os.IsNotExist(statErr))
+
+		content, err := os.ReadFile(filepath.Join(workDir, "global", "skills", "x", "SKILL.md"))
+		require.NoError(t, err)
+		assert.Equal(t, strings.TrimSpace(body+"line seven"), string(content))
 	})
 }

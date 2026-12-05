@@ -148,7 +148,7 @@ func gitRevParse(ctx context.Context, repoDir, ref string) (string, error) {
 }
 
 func computeDiffCandidates(ctx context.Context, repoDir, base, head string) (diffScan, error) {
-	out, err := gitutil.RunOutput(ctx, repoDir, "diff", "--name-status", base, head)
+	out, err := gitutil.RunOutput(ctx, repoDir, "diff", "--name-status", "--no-renames", base, head)
 	if err != nil {
 		return diffScan{}, domain.Error(err, "git diff failed")
 	}
