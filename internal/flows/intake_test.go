@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"claude-memory-sync/internal/archive"
 	"claude-memory-sync/internal/gitutil/gittest"
 	"claude-memory-sync/internal/llm"
 	"claude-memory-sync/internal/runs"
@@ -93,7 +94,7 @@ func TestRunnerIntake(t *testing.T) {
 		assert.Empty(t, f.llm.RunCalls())
 		assert.Equal(t, runs.StatusSucceeded, f.finishStatus())
 		assert.Equal(t, []string{
-			"ensure_work:succeeded", "scan:succeeded", "config_merge:succeeded",
+			"ensure_work:succeeded", "scan:succeeded", "drop_archived:succeeded", "config_merge:succeeded",
 			"project_keys:succeeded", "push:succeeded", "advance_markers:succeeded",
 		}, f.stepNames())
 	})
@@ -124,6 +125,33 @@ func TestRunnerIntake(t *testing.T) {
 		assert.Contains(t, f.stepNames(), "judge:proj1:succeeded")
 	})
 
+	t.Run("archived identical candidate is dropped before the judge", func(t *testing.T) {
+		f := newIntakeFixture(t, "", nil)
+		gittest.CommitFiles(t, f.client, map[string]string{
+			"projects/proj1/memory/foo.md": intakeEntry,
+		}, "client change", time.Now())
+		scratch := t.TempDir()
+		entryDir := filepath.Join(scratch, "projects", "proj1", "memory")
+		require.NoError(t, os.MkdirAll(entryDir, 0o750))
+		require.NoError(t, os.WriteFile(filepath.Join(entryDir, "foo.md"), []byte(intakeEntry), 0o600))
+		require.NoError(t, archive.Move(scratch, archive.Record{
+			Project: "proj1", File: "foo.md", Reason: archive.ReasonExpired, RunID: "r", At: time.Now(),
+		}))
+		archived, err := os.ReadFile(filepath.Join(scratch, filepath.FromSlash(archive.Path("proj1", "foo.md"))))
+		require.NoError(t, err)
+		gittest.CommitFiles(t, f.canon, map[string]string{
+			archive.Path("proj1", "foo.md"): string(archived),
+		}, "archive foo", time.Now())
+
+		_, err = f.runner.Run(ctx, Intake, runs.TriggerManual)
+
+		require.NoError(t, err)
+		assert.Empty(t, f.llm.RunCalls())
+		assert.Equal(t, runs.StatusSucceeded, f.finishStatus())
+		assert.Contains(t, f.stepNames(), "drop_archived:succeeded")
+		assert.NotContains(t, f.stepNames(), "judge:proj1:succeeded")
+	})
+
 	t.Run("llm error aborts before push and marker advance", func(t *testing.T) {
 		f := newIntakeFixture(t, "", assert.AnError)
 		gittest.CommitFiles(t, f.client, map[string]string{
@@ -135,7 +163,7 @@ func TestRunnerIntake(t *testing.T) {
 		require.Error(t, err)
 		assert.Equal(t, runs.StatusFailed, f.finishStatus())
 		assert.Equal(t, []string{
-			"ensure_work:succeeded", "scan:succeeded", "config_merge:succeeded",
+			"ensure_work:succeeded", "scan:succeeded", "drop_archived:succeeded", "config_merge:succeeded",
 			"project_keys:succeeded", "judge:proj1:failed",
 		}, f.stepNames())
 		out := gittest.RunGit(t, f.client, nil, "for-each-ref", "refs/intake")

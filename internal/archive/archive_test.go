@@ -1,0 +1,150 @@
+package archive
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"claude-memory-sync/internal/domain"
+)
+
+var testTime = time.Date(2026, 12, 6, 3, 0, 0, 0, time.UTC)
+
+func seed(t *testing.T, content string) string {
+	t.Helper()
+	workDir := t.TempDir()
+	dir := filepath.Join(workDir, "projects", "p", "memory")
+	require.NoError(t, os.MkdirAll(dir, 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "a.md"), []byte(content), 0o600))
+	return workDir
+}
+
+func record(project, file string) Record {
+	return Record{Project: project, File: file, Reason: ReasonSuperseded, Detail: "by other.md", RunID: "run-1", At: testTime}
+}
+
+func TestPath(t *testing.T) {
+	t.Run("builds archive path", func(t *testing.T) {
+		assert.Equal(t, "archive/projects/p/memory/a.md", Path("p", "a.md"))
+	})
+}
+
+func TestMove(t *testing.T) {
+	t.Run("archives with header and original bytes", func(t *testing.T) {
+		original := "---\nname: a\n---\nbody\n"
+		workDir := seed(t, original)
+
+		require.NoError(t, Move(workDir, record("p", "a.md")))
+
+		_, err := os.Stat(filepath.Join(workDir, "projects", "p", "memory", "a.md"))
+		assert.True(t, os.IsNotExist(err))
+		data, err := os.ReadFile(filepath.Join(workDir, "archive", "projects", "p", "memory", "a.md"))
+		require.NoError(t, err)
+		sum := sha256.Sum256([]byte(original))
+		want := "<!-- archived\nreason: superseded\ndetail: by other.md\nrun: run-1\nat: 2026-12-06T03:00:00Z\nsha256: " +
+			hex.EncodeToString(sum[:]) + "\n-->\n" + original
+		assert.Equal(t, want, string(data))
+	})
+
+	t.Run("missing source is not found", func(t *testing.T) {
+		err := Move(t.TempDir(), record("p", "a.md"))
+		require.ErrorIs(t, err, domain.ErrNotFound)
+	})
+
+	t.Run("directory source is not found", func(t *testing.T) {
+		workDir := t.TempDir()
+		require.NoError(t, os.MkdirAll(filepath.Join(workDir, "projects", "p", "memory", "a.md"), 0o750))
+		err := Move(workDir, record("p", "a.md"))
+		require.ErrorIs(t, err, domain.ErrNotFound)
+	})
+
+	t.Run("invalid project", func(t *testing.T) {
+		workDir := seed(t, "x")
+		require.ErrorIs(t, Move(workDir, record("", "a.md")), domain.ErrValidation)
+		require.ErrorIs(t, Move(workDir, record("..", "a.md")), domain.ErrValidation)
+		require.ErrorIs(t, Move(workDir, record("a/b", "a.md")), domain.ErrValidation)
+	})
+
+	t.Run("invalid file", func(t *testing.T) {
+		workDir := seed(t, "x")
+		require.ErrorIs(t, Move(workDir, record("p", "")), domain.ErrValidation)
+		require.ErrorIs(t, Move(workDir, record("p", "../a.md")), domain.ErrValidation)
+		require.ErrorIs(t, Move(workDir, record("p", "a.txt")), domain.ErrValidation)
+		require.ErrorIs(t, Move(workDir, record("p", "MEMORY.md")), domain.ErrValidation)
+	})
+
+	t.Run("invalid reason", func(t *testing.T) {
+		workDir := seed(t, "x")
+		rec := record("p", "a.md")
+		rec.Reason = "bogus"
+		require.ErrorIs(t, Move(workDir, rec), domain.ErrValidation)
+	})
+
+	t.Run("detail is sanitised to one line without comment end", func(t *testing.T) {
+		workDir := seed(t, "x")
+		rec := record("p", "a.md")
+		rec.Detail = "line one\nline two --> evil"
+
+		require.NoError(t, Move(workDir, rec))
+
+		data, err := os.ReadFile(filepath.Join(workDir, "archive", "projects", "p", "memory", "a.md"))
+		require.NoError(t, err)
+		assert.Contains(t, string(data), "detail: line one line two - > evil\n")
+		assert.Equal(t, 1, strings.Count(string(data), "-->"))
+	})
+
+	t.Run("overwrites existing archive file", func(t *testing.T) {
+		workDir := seed(t, "first")
+		require.NoError(t, Move(workDir, record("p", "a.md")))
+		require.NoError(t, os.WriteFile(filepath.Join(workDir, "projects", "p", "memory", "a.md"), []byte("second"), 0o600))
+
+		require.NoError(t, Move(workDir, record("p", "a.md")))
+
+		known, err := Known(workDir, "p", "a.md", []byte("second"))
+		require.NoError(t, err)
+		assert.True(t, known)
+	})
+}
+
+func TestKnown(t *testing.T) {
+	t.Run("identical bytes are known", func(t *testing.T) {
+		workDir := seed(t, "content")
+		require.NoError(t, Move(workDir, record("p", "a.md")))
+
+		known, err := Known(workDir, "p", "a.md", []byte("content"))
+		require.NoError(t, err)
+		assert.True(t, known)
+	})
+
+	t.Run("changed bytes are not known", func(t *testing.T) {
+		workDir := seed(t, "content")
+		require.NoError(t, Move(workDir, record("p", "a.md")))
+
+		known, err := Known(workDir, "p", "a.md", []byte("content changed"))
+		require.NoError(t, err)
+		assert.False(t, known)
+	})
+
+	t.Run("not archived is not known", func(t *testing.T) {
+		known, err := Known(t.TempDir(), "p", "a.md", []byte("content"))
+		require.NoError(t, err)
+		assert.False(t, known)
+	})
+
+	t.Run("malformed header errors", func(t *testing.T) {
+		workDir := t.TempDir()
+		dir := filepath.Join(workDir, "archive", "projects", "p", "memory")
+		require.NoError(t, os.MkdirAll(dir, 0o750))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "a.md"), []byte("no header"), 0o600))
+
+		_, err := Known(workDir, "p", "a.md", []byte("content"))
+		require.ErrorIs(t, err, ErrMalformedHeader)
+	})
+}

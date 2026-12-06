@@ -75,9 +75,13 @@ func commitWithRetry(ctx context.Context, workDir, message, pathspec string) err
 
 func Push(ctx context.Context, workDir, lock string) error {
 	return gitutil.WithFileLock(lock, func() error {
-		if err := gitutil.Run(ctx, workDir, "push", "origin", "main"); err != nil {
-			return domain.Error(err, "git push failed")
-		}
-		return nil
+		return PushMain(ctx, workDir)
 	})
+}
+
+func PushMain(ctx context.Context, workDir string) error {
+	if err := gitutil.Run(ctx, workDir, "push", "origin", "main"); err != nil {
+		return domain.Error(err, "git push failed")
+	}
+	return nil
 }

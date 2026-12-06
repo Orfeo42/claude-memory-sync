@@ -63,7 +63,7 @@ The server holds only the knowledge files, not the code or the systems they desc
 
 - **Archive, never delete.** A forgotten entry moves to `archive/projects/<key>/memory/<file>.md` in the canonical repo with a header recording the reason, the date and the dream run. The agents map only `global/**` and `projects/**` to local files, so archived entries disappear from every machine and from what Claude loads, and stay in the canonical repo.
 - **Archive list.** The archive is also the list of things not to bring back: intake compares incoming client entries with the archive and treats an archived name with unchanged content as already known, so a machine that has not synced yet cannot resurrect it. Changed content under an archived name is new knowledge and goes through intake as usual.
-- **Undo.** Every dream change is one git commit with a record in pipeline-api. Undo restores the files, removes the archive copy and is itself a commit. Offered per change in the report and in the UI.
+- **Undo.** Every dream change is one git commit with a change record in pipeline-api. Undo is a `git revert` of that commit under the lock (restoring the files and removing the archive copy in one step), pushed, and marked on the record. A revert that conflicts with later edits is refused and reported. Offered per change in the report and in the UI.
 
 ## Usage signal
 
@@ -81,7 +81,7 @@ Everything applies automatically. What replaces approval:
 - a global change is announced on its own line at the top of the report;
 - a run that would archive more than a set share of a project (default 20%, not applied to the first run) stops and reports instead.
 
-The proposal machinery stays as the record: a dream change is a proposal created already approved by `dream`, so the proposals page, the events and the apply path are reused. Proposals gain the ability to delete and move files. Flows that are not the dream (taskmine's `bug`, `code-change`, `one-time-task` proposals) keep human approval.
+The dream commits directly to the work repo under the lock, as daily-synth's condense already does; it does not go through proposals, which are bound to one group and to whitelisted target paths and cannot express a move between projects or into the archive. Each dream change is recorded in its own domain in pipeline-api (`internal/changes`: run, kind `merged|moved|lifted|archived`, reason, summary, paths, commit, undone or not). That record feeds the report and the undo. Proposals are unchanged, and flows that are not the dream (taskmine's `bug`, `code-change`, `one-time-task` proposals) keep human approval.
 
 ## Reporting and notification
 
@@ -96,7 +96,7 @@ The proposal machinery stays as the record: a dream change is a proposal created
 
 ## Phases
 
-- **A — foundations.** Proposals that delete and move; archive and archive list in intake; undo; hook cap and `MEMORY.md` budget; graph index nodes named after their project.
+- **A — foundations.** Change records (`internal/changes`); archive and the archive check in intake; undo; `MEMORY.md` hook cap and hot-cache threshold; graph index nodes named after their project.
 - **B — reporting.** Dream report model, runs page, notification endpoint setting and POST.
 - **C — usage signal.** Agent log scan, upload, server aggregation, graph and report.
 - **D — dream in projects.** The `dream` flow: replay, consolidate, forget, index, report. The first run cleans the existing base.

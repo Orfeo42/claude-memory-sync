@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"claude-memory-sync/internal/changeundo"
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/flows"
 	"claude-memory-sync/internal/footprint"
@@ -66,18 +67,22 @@ func run(ctx context.Context) error {
 		return err
 	}
 
+	undoer := changeundo.Service{Pipeline: pipe, Options: changeundo.Options{WorkDir: cfg.workDir, ReposDir: cfg.reposDir, Lock: cfg.lock}}
+
 	srv := &http.Server{
 		Addr: cfg.addr,
 		Handler: synthapi.New(synthapi.Deps{
-			Pipeline:  pipe,
-			Settings:  settings,
-			Flows:     flowRunner,
-			Scheduler: sched,
-			LLM:       runner,
-			Footprint: footprint.Build,
-			Graph:     knowgraph.NewStore(cfg.workDir, cfg.graphFile),
-			WorkDir:   cfg.workDir,
-			WebDir:    cfg.webDir,
+			Pipeline:   pipe,
+			Settings:   settings,
+			Flows:      flowRunner,
+			Scheduler:  sched,
+			LLM:        runner,
+			Footprint:  footprint.Build,
+			Graph:      knowgraph.NewStore(cfg.workDir, cfg.graphFile),
+			Changes:    pipe,
+			ChangeUndo: undoer,
+			WorkDir:    cfg.workDir,
+			WebDir:     cfg.webDir,
 		}),
 		ReadHeaderTimeout: readHeaderTimeout,
 	}
