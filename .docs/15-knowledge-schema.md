@@ -85,8 +85,8 @@ The dream commits directly to the work repo under the lock, as daily-synth's con
 
 ## Reporting and notification
 
-- **Dream report**: per run, stored with the run in pipeline-api and shown in the runs page: counts, then one line per change (merged, moved, lifted, archived) with the reason and an undo link. Global changes first.
-- **Notification endpoint**: synth does not deliver messages itself; this software only manages memory. When a dream run ends, and immediately when any flow fails, synth sends one HTTP POST with a small JSON body (event, flow, run id, status, counts, link to the report) to a single configurable URL (`notify_url` setting, empty = off). Turning that into Telegram, e-mail or anything else is the job of whatever service listens there. A failed POST is recorded on the run and never fails the flow.
+- **Dream report**: no separate model. A run's report is its summary counts plus the change records with that run id, shown in the run detail page with an undo per change; the changes page lists them across runs. Global changes first.
+- **Notification endpoint**: synth does not deliver messages itself; this software only manages memory. When a dream run ends, and immediately when any flow ends failed or partial, synth sends one HTTP POST with a small JSON body (event, flow, run id, status, counts, link to the report) to a single configurable URL (`notify_url` setting, empty = off). Turning that into Telegram, e-mail or anything else is the job of whatever service listens there. A failed POST is recorded on the run and never fails the flow.
 
 ## Formats
 

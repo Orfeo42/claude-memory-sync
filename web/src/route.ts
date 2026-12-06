@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 export const TABS = [
   "proposals",
   "runs",
+  "changes",
   "prompts",
   "settings",
   "footprint",

@@ -228,6 +228,7 @@ pre code {
 .inline-form input:not([type]),
 input[type="password"],
 input[type="number"],
+input[type="url"],
 select,
 textarea {
   padding: 0.4rem 0.6rem;
@@ -331,6 +332,8 @@ button.danger {
 }
 
 .kind-skill,
+.kind-merged,
+.kind-lifted,
 .status-running {
   border-color: var(--accent);
   color: var(--text-strong);
@@ -349,7 +352,8 @@ button.danger {
 }
 
 .status-partial,
-.status-lossy {
+.status-lossy,
+.kind-archived {
   border-color: var(--warn-border);
   color: var(--warn-border);
 }
@@ -536,4 +540,9 @@ tr.warn .bar-fill {
   text-decoration: underline;
   cursor: pointer;
   text-align: left;
+}
+
+.change-paths {
+  margin: 0.25rem 0;
+  padding-left: 1.25rem;
 }

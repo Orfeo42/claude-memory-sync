@@ -20,6 +20,7 @@ const (
 	KindModel ParamKind = "model"
 	KindBool  ParamKind = "bool"
 	KindInt   ParamKind = "int"
+	KindURL   ParamKind = "url"
 )
 
 type Param struct {

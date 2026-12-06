@@ -60,7 +60,7 @@ func newIntakeFixture(t *testing.T, llmOutput string, llmErr error) *intakeFixtu
 	}
 	settings := &MockSettings{
 		PromptFunc: func(_ context.Context, _ string) (string, error) { return "judge prompt", nil },
-		ParamFunc:  func(_ context.Context, _ string) (string, error) { return "sonnet", nil },
+		ParamFunc:  func(_ context.Context, key string) (string, error) { return paramValue(key), nil },
 	}
 	f.runner = New(
 		Config{ReposDir: f.reposDir, WorkDir: f.workDir, Lock: filepath.Join(base, "state", "canonical.lock")},

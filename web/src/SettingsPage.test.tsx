@@ -32,6 +32,13 @@ describe("SettingsPage", () => {
           value: "4000",
           default: "4000",
         }),
+        makeParam({
+          key: "notify_url",
+          kind: "url",
+          value: "",
+          default: "",
+          overridden: false,
+        }),
       ],
       token: { set: false, updated_at: null },
     });
@@ -73,6 +80,51 @@ describe("SettingsPage", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "hotcache_max_bytes must be at least 1000",
     );
+  });
+
+  it("renders a url param as a url input and saves it", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.saveParam).mockResolvedValue(
+      makeParam({
+        key: "notify_url",
+        kind: "url",
+        value: "https://example.com/hook",
+        default: "",
+        overridden: true,
+      }),
+    );
+    render(<SettingsPage />);
+    const input = await screen.findByLabelText("notify_url");
+    expect(input).toHaveAttribute("type", "url");
+    await user.type(input, "https://example.com/hook");
+    await user.click(screen.getByRole("button", { name: "Save notify_url" }));
+    expect(api.saveParam).toHaveBeenCalledWith(
+      "notify_url",
+      "https://example.com/hook",
+    );
+  });
+
+  it("saves an empty url to turn notifications off", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.getSettings).mockResolvedValue({
+      params: [
+        makeParam({
+          key: "notify_url",
+          kind: "url",
+          value: "https://example.com/hook",
+          default: "",
+          overridden: true,
+        }),
+      ],
+      token: { set: false, updated_at: null },
+    });
+    vi.mocked(api.saveParam).mockResolvedValue(
+      makeParam({ key: "notify_url", kind: "url", value: "", default: "" }),
+    );
+    render(<SettingsPage />);
+    await user.clear(await screen.findByLabelText("notify_url"));
+    await user.click(screen.getByRole("button", { name: "Save notify_url" }));
+    expect(api.saveParam).toHaveBeenCalledWith("notify_url", "");
   });
 
   it("resets an overridden param", async () => {

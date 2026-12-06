@@ -8,15 +8,17 @@ import {
   getGraphReport,
   getRun,
   getSettings,
+  listChanges,
   listFlows,
   listProposals,
   listRuns,
   runFlow,
   saveToken,
   savePrompt,
+  undoChange,
 } from "./api";
 import { makeGraph, makeNodeDetail, makeReport } from "./graphData";
-import { makeFlow, makeProposal, makeRun, makeStep } from "./testData";
+import { makeChange, makeFlow, makeProposal, makeRun, makeStep } from "./testData";
 
 const fetchMock = vi.fn<typeof fetch>();
 
@@ -233,5 +235,65 @@ describe("graph api", () => {
     fetchMock.mockResolvedValue(json(makeReport()));
     await getGraphReport();
     expect(lastCall().url).toBe("/api/graph/report");
+  });
+});
+
+describe("changes api", () => {
+  beforeEach(() => {
+    fetchMock.mockReset();
+    vi.stubGlobal("fetch", fetchMock);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("lists changes without a query", async () => {
+    fetchMock.mockResolvedValue(json({ changes: [makeChange()] }));
+    const changes = await listChanges({});
+    expect(changes).toHaveLength(1);
+    expect(lastCall().url).toBe("/api/changes");
+  });
+
+  it("maps the query to url parameters", async () => {
+    fetchMock.mockResolvedValue(json({ changes: [] }));
+    await listChanges({ runId: "r 1", undone: false, limit: 20 });
+    expect(lastCall().url).toBe("/api/changes?run_id=r+1&undone=false&limit=20");
+  });
+
+  it("accepts a change with undone fields", async () => {
+    fetchMock.mockResolvedValue(
+      json({
+        changes: [makeChange({ undone_at: "2026-11-03T09:00:00Z", undo_sha: "ab" })],
+      }),
+    );
+    const changes = await listChanges({ undone: true });
+    expect(changes[0]?.undo_sha).toBe("ab");
+  });
+
+  it("rejects a change with an unknown kind", async () => {
+    fetchMock.mockResolvedValue(
+      json({ changes: [{ ...makeChange(), kind: "weird" }] }),
+    );
+    await expect(listChanges({})).rejects.toThrow("Malformed changes");
+  });
+
+  it("posts the undo and encodes the id", async () => {
+    fetchMock.mockResolvedValue(json(makeChange({ id: "a b" })));
+    const change = await undoChange("a b");
+    expect(change.id).toBe("a b");
+    const { url, init } = lastCall();
+    expect(url).toBe("/api/changes/a%20b/undo");
+    expect(init.method).toBe("POST");
+  });
+
+  it("surfaces the conflict message", async () => {
+    fetchMock.mockResolvedValue(
+      json({ title: "Conflict", detail: "revert conflicts with later edits" }, 409),
+    );
+    await expect(undoChange("c1")).rejects.toMatchObject({
+      status: 409,
+      message: "revert conflicts with later edits",
+    });
   });
 });

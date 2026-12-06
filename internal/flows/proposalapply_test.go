@@ -46,7 +46,7 @@ func claimQueue(p *MockPipeline, proposals ...pipeline.Proposal) {
 func newApplySettings() *MockSettings {
 	return &MockSettings{
 		PromptFunc: func(context.Context, string) (string, error) { return "CLEANUP PROMPT", nil },
-		ParamFunc:  func(context.Context, string) (string, error) { return "sonnet", nil },
+		ParamFunc:  func(_ context.Context, key string) (string, error) { return paramValue(key), nil },
 	}
 }
 

@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import type { JSX } from "react";
-import { errorMessage, getRun } from "./api";
+import { errorMessage, getRun, listChanges } from "./api";
+import { ChangeRow } from "./ChangeRow";
 import { formatTime } from "./format";
 import { StatusBadge } from "./StatusBadge";
-import type { RunDetail } from "./types";
+import type { Change, RunDetail } from "./types";
 
 type Props = {
   id: string;
@@ -14,13 +15,19 @@ const formatValue = (value: unknown): string =>
 
 export const RunDetailView = ({ id }: Props): JSX.Element => {
   const [detail, setDetail] = useState<RunDetail | null>(null);
+  const [changes, setChanges] = useState<readonly Change[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
     const load = async (): Promise<void> => {
       try {
-        setDetail(await getRun(id, controller.signal));
+        const [loadedDetail, loadedChanges] = await Promise.all([
+          getRun(id, controller.signal),
+          listChanges({ runId: id }, controller.signal),
+        ]);
+        setDetail(loadedDetail);
+        setChanges(loadedChanges);
       } catch (loadError: unknown) {
         if (!controller.signal.aborted) {
           setError(errorMessage(loadError));
@@ -32,6 +39,12 @@ export const RunDetailView = ({ id }: Props): JSX.Element => {
       controller.abort();
     };
   }, [id]);
+
+  const onChanged = (updated: Change): void => {
+    setChanges((current) =>
+      current.map((item) => (item.id === updated.id ? updated : item)),
+    );
+  };
 
   if (error !== null) {
     return (
@@ -107,6 +120,21 @@ export const RunDetailView = ({ id }: Props): JSX.Element => {
             </li>
           ))}
         </ul>
+      )}
+      {changes.length > 0 && (
+        <>
+          <h3>Changes</h3>
+          <ul className="plain-list">
+            {changes.map((change) => (
+              <ChangeRow
+                key={change.id}
+                change={change}
+                showRun={false}
+                onChanged={onChanged}
+              />
+            ))}
+          </ul>
+        </>
       )}
     </div>
   );

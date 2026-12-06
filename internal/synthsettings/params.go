@@ -3,10 +3,12 @@ package synthsettings
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"strconv"
 
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/flows"
+	"claude-memory-sync/internal/notify"
 	"claude-memory-sync/internal/settings"
 )
 
@@ -25,6 +27,7 @@ func paramCatalog() []paramDef {
 		{flows.ParamFidelityModel, "haiku", KindModel, "Model used for cheap fidelity and judgment checks."},
 		{flows.ParamStalenessEnabled, "false", KindBool, "Run the staleness review in the daily synthesis flow."},
 		{flows.ParamHotcacheMaxBytes, "4000", KindInt, "Maximum size in bytes of the generated hot cache."},
+		{flows.ParamNotifyURL, "", KindURL, "URL that receives a JSON POST when a run fails or ends partially. Empty turns notifications off."},
 	}
 }
 
@@ -41,12 +44,14 @@ func (d paramDef) validate(value string) error {
 	valid := false
 	switch d.kind {
 	case KindModel:
-		valid = value == "sonnet" || value == "opus" || value == "haiku"
+		valid = slices.Contains([]string{"sonnet", "opus", "haiku"}, value)
 	case KindBool:
 		valid = value == "true" || value == "false"
 	case KindInt:
 		n, err := strconv.ParseUint(value, 10, 32)
 		valid = err == nil && n > 0 && n <= maxIntParam
+	case KindURL:
+		valid = value == "" || notify.ValidateURL(value) == nil
 	}
 	if !valid {
 		return domain.Error(domain.ErrValidation, "invalid param value", slog.String("key", d.key), slog.String("kind", string(d.kind)))

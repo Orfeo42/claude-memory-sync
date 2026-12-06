@@ -1,4 +1,6 @@
 import {
+  isChange,
+  isChangeList,
   isChatReply,
   isDecideResult,
   isFlow,
@@ -22,6 +24,7 @@ import {
   isTokenStatus,
 } from "./types";
 import type {
+  Change,
   ChatTurn,
   DecideResult,
   Flow,
@@ -421,6 +424,42 @@ export const getGraphNode = async (
   );
   if (!isNodeDetail(data)) {
     throw malformed("graph node");
+  }
+  return data;
+};
+
+export type ChangeQuery = {
+  runId?: string;
+  undone?: boolean;
+  limit?: number;
+};
+
+export const listChanges = async (
+  query: ChangeQuery,
+  signal?: AbortSignal,
+): Promise<Change[]> => {
+  const params = new URLSearchParams();
+  if (query.runId !== undefined) {
+    params.set("run_id", query.runId);
+  }
+  if (query.undone !== undefined) {
+    params.set("undone", String(query.undone));
+  }
+  if (query.limit !== undefined) {
+    params.set("limit", String(query.limit));
+  }
+  const suffix = params.size === 0 ? "" : `?${params.toString()}`;
+  const data = await request("GET", `/changes${suffix}`, undefined, signal);
+  if (!isChangeList(data)) {
+    throw malformed("changes");
+  }
+  return data.changes;
+};
+
+export const undoChange = async (id: string): Promise<Change> => {
+  const data = await request("POST", `/changes/${enc(id)}/undo`);
+  if (!isChange(data)) {
+    throw malformed("undo");
   }
   return data;
 };
