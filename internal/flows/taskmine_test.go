@@ -68,7 +68,7 @@ func newTaskmineFixture(t *testing.T, llmOutput string, llmErr error) taskmineFi
 	}
 	settings := &MockSettings{
 		PromptFunc: func(_ context.Context, _ string) (string, error) { return "PROMPT", nil },
-		ParamFunc:  func(_ context.Context, _ string) (string, error) { return "sonnet", nil },
+		ParamFunc:  func(_ context.Context, key string) (string, error) { return paramValue(key), nil },
 	}
 	f.runner = New(Config{
 		ReposDir: reposDir,

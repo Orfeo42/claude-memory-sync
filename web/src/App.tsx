@@ -1,5 +1,6 @@
 import { lazy, Suspense } from "react";
 import type { JSX } from "react";
+import { ChangesPage } from "./ChangesPage";
 import { FootprintPage } from "./FootprintPage";
 import { PromptsPage } from "./PromptsPage";
 import { ProposalsPage } from "./ProposalsPage";
@@ -16,6 +17,7 @@ const GraphPage = lazy(async () => {
 const LABELS = {
   proposals: "Proposals",
   runs: "Runs",
+  changes: "Changes",
   prompts: "Prompts",
   settings: "Settings",
   footprint: "Footprint",
@@ -32,6 +34,8 @@ const Page = ({ route }: PageProps): JSX.Element => {
       return <ProposalsPage />;
     case "runs":
       return <RunsPage id={route.id} />;
+    case "changes":
+      return <ChangesPage />;
     case "prompts":
       return <PromptsPage name={route.id} />;
     case "settings":

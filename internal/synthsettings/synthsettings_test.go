@@ -301,11 +301,14 @@ func TestServiceParams(t *testing.T) {
 		require.NoError(t, err)
 		assert.Len(t, store.ListSettingsCalls(), 1)
 		assert.Empty(t, store.GetSettingCalls())
-		require.Len(t, got, 4)
+		require.Len(t, got, 5)
 		assert.Equal(t, flows.ParamSynthModel, got[0].Key)
 		assert.Equal(t, flows.ParamFidelityModel, got[1].Key)
 		assert.Equal(t, flows.ParamStalenessEnabled, got[2].Key)
 		assert.Equal(t, flows.ParamHotcacheMaxBytes, got[3].Key)
+		assert.Equal(t, flows.ParamNotifyURL, got[4].Key)
+		assert.Equal(t, KindURL, got[4].Kind)
+		assert.Empty(t, got[4].Default)
 		assert.Equal(t, "opus", got[1].Value)
 		assert.Equal(t, "haiku", got[1].Default)
 		assert.True(t, got[1].Overridden)
@@ -415,6 +418,30 @@ func TestServiceSetParam(t *testing.T) {
 
 	t.Run("int empty rejected", func(t *testing.T) {
 		_, err := New(notFoundStore(), "").SetParam(context.Background(), flows.ParamHotcacheMaxBytes, "")
+		require.ErrorIs(t, err, domain.ErrValidation)
+	})
+
+	t.Run("url https accepted", func(t *testing.T) {
+		got, err := New(notFoundStore(), "").SetParam(context.Background(), flows.ParamNotifyURL, "https://hook.example/x?t=1")
+		require.NoError(t, err)
+		assert.Equal(t, "https://hook.example/x?t=1", got.Value)
+		assert.True(t, got.Overridden)
+	})
+
+	t.Run("url empty accepted", func(t *testing.T) {
+		got, err := New(notFoundStore(), "").SetParam(context.Background(), flows.ParamNotifyURL, "")
+		require.NoError(t, err)
+		assert.Empty(t, got.Value)
+		assert.True(t, got.Overridden)
+	})
+
+	t.Run("url relative rejected", func(t *testing.T) {
+		_, err := New(notFoundStore(), "").SetParam(context.Background(), flows.ParamNotifyURL, "/hook")
+		require.ErrorIs(t, err, domain.ErrValidation)
+	})
+
+	t.Run("url with other scheme rejected", func(t *testing.T) {
+		_, err := New(notFoundStore(), "").SetParam(context.Background(), flows.ParamNotifyURL, "ftp://hook.example/x")
 		require.ErrorIs(t, err, domain.ErrValidation)
 	})
 

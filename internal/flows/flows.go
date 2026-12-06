@@ -10,6 +10,7 @@ import (
 
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/llm"
+	"claude-memory-sync/internal/notify"
 	"claude-memory-sync/internal/pipeline"
 	"claude-memory-sync/internal/pipeline/client"
 	"claude-memory-sync/internal/proposalapply"
@@ -30,6 +31,7 @@ const (
 	ParamStalenessEnabled = "staleness_enabled"
 	ParamHotcacheMaxBytes = "hotcache_max_bytes"
 	ParamFidelityModel    = "fidelity_model"
+	ParamNotifyURL        = "notify_url"
 
 	maxOutputTail = 8000
 )
@@ -47,7 +49,7 @@ func ParseName(raw string) (Name, error) {
 	return "", domain.Error(domain.ErrValidation, "unknown flow", slog.String("flow", raw))
 }
 
-//go:generate go tool moq -out flows_mock.go . LLM:MockLLM Recorder:MockRecorder Settings:MockSettings Pipeline:MockPipeline
+//go:generate go tool moq -out flows_mock.go . LLM:MockLLM Recorder:MockRecorder Settings:MockSettings Pipeline:MockPipeline Notifier:MockNotifier
 
 type LLM interface {
 	Run(ctx context.Context, req llm.Request) (string, error)
@@ -79,6 +81,10 @@ type Pipeline interface {
 	Rejections(ctx context.Context, kind *pipeline.Kind) ([]pipeline.Rejection, error)
 }
 
+type Notifier interface {
+	Send(ctx context.Context, url string, ev notify.Event) error
+}
+
 type Config struct {
 	ReposDir string
 	WorkDir  string
@@ -91,6 +97,7 @@ type Deps struct {
 	Recorder Recorder
 	Settings Settings
 	Pipeline Pipeline
+	Notifier Notifier
 }
 
 type Runner struct {
@@ -125,7 +132,7 @@ func (r *Runner) Run(ctx context.Context, flow Name, trigger runs.Trigger) (stri
 		return "", domain.WrapError(err, slog.String("flow", string(flow)))
 	}
 
-	x := &run{runner: r, id: runID, summary: map[string]int{}}
+	x := &run{runner: r, flow: flow, id: runID, summary: map[string]int{}}
 	flowErr := body(ctx, x)
 	if err := r.finish(ctx, x, flowErr); err != nil {
 		return runID, err
@@ -180,6 +187,10 @@ func (r *Runner) finish(ctx context.Context, x *run, flowErr error) error {
 		status = runs.StatusPartial
 	}
 
+	if status != runs.StatusSucceeded {
+		x.notifyFinished(ctx, status, errText)
+	}
+
 	if err := r.deps.Recorder.Finish(ctx, x.id, status, errText, summary); err != nil {
 		return domain.WrapError(err, slog.String("run_id", x.id))
 	}
@@ -188,6 +199,7 @@ func (r *Runner) finish(ctx context.Context, x *run, flowErr error) error {
 
 type run struct {
 	runner  *Runner
+	flow    Name
 	id      string
 	failed  int
 	summary map[string]int
@@ -220,6 +232,36 @@ func (x *run) mark(ctx context.Context, name string, status runs.StepStatus, rea
 		return domain.WrapError(err, slog.String("step", name))
 	}
 	return nil
+}
+
+func (x *run) notifyFinished(ctx context.Context, status runs.Status, errText *string) {
+	ctx = context.WithoutCancel(ctx)
+	started := time.Now()
+	target, err := x.runner.deps.Settings.Param(ctx, ParamNotifyURL)
+	if err == nil && target == "" {
+		return
+	}
+	if err == nil {
+		err = x.runner.deps.Notifier.Send(ctx, target, notify.Event{
+			Event:      "run_finished",
+			Flow:       string(x.flow),
+			RunID:      x.id,
+			Status:     string(status),
+			Error:      errText,
+			Summary:    x.summary,
+			ReportPath: "#/runs/" + x.id,
+		})
+	}
+
+	result := StepResult{Step: "notify", Status: runs.StepSucceeded, StartedAt: started, FinishedAt: time.Now()}
+	if err != nil {
+		result.Status = runs.StepFailed
+		msg := domain.UserMessage(err)
+		result.Error = &msg
+	}
+	if recErr := x.runner.deps.Recorder.Step(ctx, x.id, result); recErr != nil {
+		domain.LogWarn(ctx, "record notify step failed", domain.WrapError(recErr, slog.String("run_id", x.id)))
+	}
 }
 
 func (x *run) ask(ctx context.Context, promptName, modelParam, input string) (string, error) {

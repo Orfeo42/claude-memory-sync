@@ -32,4 +32,8 @@ describe("parseRoute", () => {
       id: "projects/alpha/a.md",
     });
   });
+
+  it("parses the changes tab", () => {
+    expect(parseRoute("#/changes")).toEqual({ tab: "changes", id: null });
+  });
 });

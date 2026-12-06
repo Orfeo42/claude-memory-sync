@@ -136,7 +136,7 @@ export type PromptVersion = {
   created_by: string;
 };
 
-export type ParamKind = "model" | "bool" | "int";
+export type ParamKind = "model" | "bool" | "int" | "url";
 
 export type Param = {
   key: string;
@@ -155,6 +155,22 @@ export type TokenStatus = {
 export type Settings = {
   params: Param[];
   token: TokenStatus;
+};
+
+export type ChangeKind = "merged" | "moved" | "lifted" | "archived";
+
+export type Change = {
+  id: string;
+  run_id: string;
+  flow: string;
+  kind: ChangeKind;
+  reason: string;
+  summary: string;
+  paths: string[];
+  commit_sha: string;
+  created_at: string;
+  undone_at?: string | null;
+  undo_sha?: string | null;
 };
 
 export type FootprintProject = {
@@ -475,7 +491,10 @@ export const isParam = (value: unknown): value is Param =>
   typeof value.key === "string" &&
   typeof value.value === "string" &&
   typeof value.default === "string" &&
-  (value.kind === "model" || value.kind === "bool" || value.kind === "int") &&
+  (value.kind === "model" ||
+    value.kind === "bool" ||
+    value.kind === "int" ||
+    value.kind === "url") &&
   typeof value.description === "string" &&
   typeof value.overridden === "boolean";
 
@@ -488,6 +507,29 @@ export const isSettings = (value: unknown): value is Settings =>
   isRecord(value) &&
   isArrayOf(value.params, isParam) &&
   isTokenStatus(value.token);
+
+const isChangeKind = (value: unknown): value is ChangeKind =>
+  value === "merged" ||
+  value === "moved" ||
+  value === "lifted" ||
+  value === "archived";
+
+export const isChange = (value: unknown): value is Change =>
+  isRecord(value) &&
+  typeof value.id === "string" &&
+  typeof value.run_id === "string" &&
+  typeof value.flow === "string" &&
+  isChangeKind(value.kind) &&
+  typeof value.reason === "string" &&
+  typeof value.summary === "string" &&
+  isStringArray(value.paths) &&
+  typeof value.commit_sha === "string" &&
+  typeof value.created_at === "string" &&
+  isOptionalString(value.undone_at) &&
+  isOptionalString(value.undo_sha);
+
+export const isChangeList = (value: unknown): value is { changes: Change[] } =>
+  isRecord(value) && isArrayOf(value.changes, isChange);
 
 const isFootprintProject = (value: unknown): value is FootprintProject =>
   isRecord(value) &&

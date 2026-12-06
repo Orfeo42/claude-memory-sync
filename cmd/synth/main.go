@@ -16,6 +16,7 @@ import (
 	"claude-memory-sync/internal/footprint"
 	"claude-memory-sync/internal/knowgraph"
 	"claude-memory-sync/internal/llm"
+	"claude-memory-sync/internal/notify"
 	"claude-memory-sync/internal/pipeline/client"
 	"claude-memory-sync/internal/synthapi"
 	"claude-memory-sync/internal/synthsched"
@@ -56,7 +57,7 @@ func run(ctx context.Context) error {
 	runner := llm.New(settings)
 	flowRunner := flows.New(
 		flows.Config{ReposDir: cfg.reposDir, WorkDir: cfg.workDir, Lock: cfg.lock, Worker: worker},
-		flows.Deps{LLM: runner, Recorder: recorder{store: pipe}, Settings: settings, Pipeline: pipe},
+		flows.Deps{LLM: runner, Recorder: recorder{store: pipe}, Settings: settings, Pipeline: pipe, Notifier: notify.NewSender()},
 	)
 
 	sched, err := synthsched.New(settings, flowRunner, pipe)

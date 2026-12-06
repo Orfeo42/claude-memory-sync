@@ -53,6 +53,19 @@ const Control = ({
       />
     );
   }
+  if (param.kind === "url") {
+    return (
+      <input
+        type="url"
+        aria-label={param.key}
+        value={draft}
+        disabled={disabled}
+        onChange={(event) => {
+          onChange(event.target.value);
+        }}
+      />
+    );
+  }
   return (
     <input
       type="number"

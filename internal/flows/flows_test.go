@@ -15,6 +15,7 @@ import (
 
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/gitutil/gittest"
+	"claude-memory-sync/internal/notify"
 	"claude-memory-sync/internal/pipeline"
 	"claude-memory-sync/internal/runs"
 )
@@ -60,6 +61,50 @@ func newRecorder() (*MockRecorder, *recorded) {
 		},
 	}
 	return mock, rec
+}
+
+func paramValue(key string) string {
+	if key == ParamNotifyURL {
+		return ""
+	}
+	return "sonnet"
+}
+
+func newNotifySettings(url string) *MockSettings {
+	return &MockSettings{
+		ParamFunc: func(_ context.Context, key string) (string, error) {
+			if key == ParamNotifyURL {
+				return url, nil
+			}
+			return paramValue(key), nil
+		},
+	}
+}
+
+func newNotifier() *MockNotifier {
+	return &MockNotifier{SendFunc: func(context.Context, string, notify.Event) error { return nil }}
+}
+
+func newFailingBodyConfig(t *testing.T) Config {
+	t.Helper()
+	return Config{ReposDir: t.TempDir(), WorkDir: filepath.Join(t.TempDir(), "work"), Lock: filepath.Join(t.TempDir(), "lock")}
+}
+
+func newPartialPipeline() *MockPipeline {
+	p := newIdlePipeline()
+	claims := []pipeline.Proposal{secretRuleProposal("bad")}
+	p.ClaimFunc = func(context.Context, string, int) (pipeline.Proposal, error) {
+		if len(claims) == 0 {
+			return pipeline.Proposal{}, pipeline.ErrNothingToClaim
+		}
+		next := claims[0]
+		claims = claims[1:]
+		return next, nil
+	}
+	p.MarkFailedFunc = func(_ context.Context, id, _, _ string) (pipeline.Proposal, error) {
+		return pipeline.Proposal{ID: id}, nil
+	}
+	return p
 }
 
 func newIdlePipeline() *MockPipeline {
@@ -159,8 +204,7 @@ func TestRunnerRun(t *testing.T) {
 
 	t.Run("body error finishes failed with the error text", func(t *testing.T) {
 		recorder, rec := newRecorder()
-		cfg := Config{ReposDir: t.TempDir(), WorkDir: filepath.Join(t.TempDir(), "work"), Lock: filepath.Join(t.TempDir(), "lock")}
-		r := New(cfg, Deps{Recorder: recorder, Pipeline: newIdlePipeline()})
+		r := New(newFailingBodyConfig(t), Deps{Recorder: recorder, Pipeline: newIdlePipeline(), Settings: newNotifySettings("")})
 
 		runID, err := r.Run(t.Context(), ProposalApply, runs.TriggerManual)
 		require.Error(t, err)
@@ -175,20 +219,7 @@ func TestRunnerRun(t *testing.T) {
 	t.Run("failed step with nil body error finishes partial", func(t *testing.T) {
 		recorder, rec := newRecorder()
 		cfg := newTestConfig(t, map[string]string{})
-		p := newIdlePipeline()
-		claims := []pipeline.Proposal{secretRuleProposal("bad")}
-		p.ClaimFunc = func(context.Context, string, int) (pipeline.Proposal, error) {
-			if len(claims) == 0 {
-				return pipeline.Proposal{}, pipeline.ErrNothingToClaim
-			}
-			next := claims[0]
-			claims = claims[1:]
-			return next, nil
-		}
-		p.MarkFailedFunc = func(_ context.Context, id, _, _ string) (pipeline.Proposal, error) {
-			return pipeline.Proposal{ID: id}, nil
-		}
-		r := New(cfg, Deps{Recorder: recorder, Pipeline: p})
+		r := New(cfg, Deps{Recorder: recorder, Pipeline: newPartialPipeline(), Settings: newNotifySettings("")})
 
 		_, err := r.Run(t.Context(), ProposalApply, runs.TriggerManual)
 		require.NoError(t, err)
@@ -216,6 +247,145 @@ func TestRunnerRun(t *testing.T) {
 
 		_, err := r.Run(t.Context(), ProposalApply, runs.TriggerManual)
 		require.ErrorIs(t, err, domain.ErrUpstream)
+	})
+}
+
+func TestRunnerRunNotify(t *testing.T) {
+	t.Run("failed run sends the event and records a succeeded notify step", func(t *testing.T) {
+		recorder, rec := newRecorder()
+		notifier := newNotifier()
+		r := New(newFailingBodyConfig(t), Deps{Recorder: recorder, Pipeline: newIdlePipeline(), Settings: newNotifySettings("https://hook.example/x"), Notifier: notifier})
+
+		_, err := r.Run(t.Context(), ProposalApply, runs.TriggerManual)
+		require.Error(t, err)
+		calls := notifier.SendCalls()
+		require.Len(t, calls, 1)
+		assert.Equal(t, "https://hook.example/x", calls[0].URL)
+		assert.Equal(t, "run_finished", calls[0].Ev.Event)
+		assert.Equal(t, "proposal-apply", calls[0].Ev.Flow)
+		assert.Equal(t, "run-1", calls[0].Ev.RunID)
+		assert.Equal(t, "failed", calls[0].Ev.Status)
+		require.NotNil(t, calls[0].Ev.Error)
+		assert.Equal(t, *rec.errText, *calls[0].Ev.Error)
+		assert.NotNil(t, calls[0].Ev.Summary)
+		assert.Equal(t, "#/runs/run-1", calls[0].Ev.ReportPath)
+		assert.Equal(t, runs.StepSucceeded, rec.stepNamed("notify").Status)
+		assert.Equal(t, runs.StatusFailed, rec.status)
+	})
+
+	t.Run("partial run sends the event without an error text", func(t *testing.T) {
+		recorder, rec := newRecorder()
+		notifier := newNotifier()
+		r := New(newTestConfig(t, map[string]string{}), Deps{Recorder: recorder, Pipeline: newPartialPipeline(), Settings: newNotifySettings("https://hook.example/x"), Notifier: notifier})
+
+		_, err := r.Run(t.Context(), ProposalApply, runs.TriggerManual)
+		require.NoError(t, err)
+		calls := notifier.SendCalls()
+		require.Len(t, calls, 1)
+		assert.Equal(t, "partial", calls[0].Ev.Status)
+		assert.Nil(t, calls[0].Ev.Error)
+		assert.Equal(t, runs.StepSucceeded, rec.stepNamed("notify").Status)
+		assert.Equal(t, runs.StatusPartial, rec.status)
+	})
+
+	t.Run("succeeded run sends nothing", func(t *testing.T) {
+		recorder, rec := newRecorder()
+		notifier := newNotifier()
+		settings := newNotifySettings("https://hook.example/x")
+		r := New(newTestConfig(t, map[string]string{}), Deps{Recorder: recorder, Pipeline: newIdlePipeline(), Settings: settings, Notifier: notifier})
+
+		_, err := r.Run(t.Context(), ProposalApply, runs.TriggerManual)
+		require.NoError(t, err)
+		assert.Empty(t, notifier.SendCalls())
+		assert.Empty(t, rec.stepNamed("notify").Step)
+	})
+
+	t.Run("empty url sends nothing and records no step", func(t *testing.T) {
+		recorder, rec := newRecorder()
+		notifier := newNotifier()
+		r := New(newFailingBodyConfig(t), Deps{Recorder: recorder, Pipeline: newIdlePipeline(), Settings: newNotifySettings(""), Notifier: notifier})
+
+		_, err := r.Run(t.Context(), ProposalApply, runs.TriggerManual)
+		require.Error(t, err)
+		assert.Empty(t, notifier.SendCalls())
+		assert.Empty(t, rec.stepNamed("notify").Step)
+	})
+
+	t.Run("send error fails the notify step and leaves the run untouched", func(t *testing.T) {
+		recorder, rec := newRecorder()
+		notifier := &MockNotifier{SendFunc: func(context.Context, string, notify.Event) error {
+			return domain.Error(domain.ErrUpstream, "endpoint down")
+		}}
+		r := New(newTestConfig(t, map[string]string{}), Deps{Recorder: recorder, Pipeline: newPartialPipeline(), Settings: newNotifySettings("https://hook.example/x"), Notifier: notifier})
+
+		_, err := r.Run(t.Context(), ProposalApply, runs.TriggerManual)
+		require.NoError(t, err)
+		assert.Equal(t, runs.StatusPartial, rec.status)
+		assert.Equal(t, 1, rec.finished)
+		step := rec.stepNamed("notify")
+		assert.Equal(t, runs.StepFailed, step.Status)
+		require.NotNil(t, step.Error)
+		assert.Equal(t, "endpoint down", *step.Error)
+	})
+
+	t.Run("send error on a failed run returns only the flow error", func(t *testing.T) {
+		recorder, rec := newRecorder()
+		notifier := &MockNotifier{SendFunc: func(context.Context, string, notify.Event) error {
+			return domain.Error(domain.ErrUpstream, "endpoint down")
+		}}
+		r := New(newFailingBodyConfig(t), Deps{Recorder: recorder, Pipeline: newIdlePipeline(), Settings: newNotifySettings("https://hook.example/x"), Notifier: notifier})
+
+		_, err := r.Run(t.Context(), ProposalApply, runs.TriggerManual)
+		require.Error(t, err)
+		assert.NotContains(t, err.Error(), "endpoint down")
+		assert.Equal(t, runs.StatusFailed, rec.status)
+	})
+
+	t.Run("param read error fails the notify step", func(t *testing.T) {
+		recorder, rec := newRecorder()
+		notifier := newNotifier()
+		settings := &MockSettings{ParamFunc: func(context.Context, string) (string, error) {
+			return "", domain.Error(domain.ErrUpstream, "settings down")
+		}}
+		r := New(newFailingBodyConfig(t), Deps{Recorder: recorder, Pipeline: newIdlePipeline(), Settings: settings, Notifier: notifier})
+
+		_, err := r.Run(t.Context(), ProposalApply, runs.TriggerManual)
+		require.Error(t, err)
+		assert.Empty(t, notifier.SendCalls())
+		assert.Equal(t, runs.StepFailed, rec.stepNamed("notify").Status)
+		assert.Equal(t, runs.StatusFailed, rec.status)
+	})
+
+	t.Run("step record error does not change the run", func(t *testing.T) {
+		recorder, rec := newRecorder()
+		base := recorder.StepFunc
+		recorder.StepFunc = func(ctx context.Context, id string, step StepResult) error {
+			if step.Step == "notify" {
+				return domain.Error(domain.ErrUpstream, "record failed")
+			}
+			return base(ctx, id, step)
+		}
+		r := New(newTestConfig(t, map[string]string{}), Deps{Recorder: recorder, Pipeline: newPartialPipeline(), Settings: newNotifySettings("https://hook.example/x"), Notifier: newNotifier()})
+
+		_, err := r.Run(t.Context(), ProposalApply, runs.TriggerManual)
+		require.NoError(t, err)
+		assert.Equal(t, runs.StatusPartial, rec.status)
+		assert.Equal(t, 1, rec.finished)
+	})
+
+	t.Run("cancelled run context still delivers", func(t *testing.T) {
+		recorder, _ := newRecorder()
+		notifier := &MockNotifier{SendFunc: func(ctx context.Context, _ string, _ notify.Event) error { return ctx.Err() }}
+		r := New(newFailingBodyConfig(t), Deps{Recorder: recorder, Pipeline: newIdlePipeline(), Settings: newNotifySettings("https://hook.example/x"), Notifier: notifier})
+		ctx, cancel := context.WithCancel(t.Context())
+		recorder.StartFunc = func(context.Context, Name, runs.Trigger) (string, error) {
+			cancel()
+			return "run-1", nil
+		}
+
+		_, err := r.Run(ctx, ProposalApply, runs.TriggerManual)
+		require.Error(t, err)
+		require.Len(t, notifier.SendCalls(), 1)
 	})
 }
 

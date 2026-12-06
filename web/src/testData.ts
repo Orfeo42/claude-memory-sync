@@ -1,4 +1,5 @@
 import type {
+  Change,
   Flow,
   Param,
   Prompt,
@@ -93,5 +94,20 @@ export const makeParam = (overrides: Partial<Param> = {}): Param => ({
   kind: "model",
   description: "Model for synthesis",
   overridden: false,
+  ...overrides,
+});
+
+export const makeChange = (overrides: Partial<Change> = {}): Change => ({
+  id: "c1",
+  run_id: "run-1",
+  flow: "daily-synth",
+  kind: "merged",
+  reason: "near-duplicate entries",
+  summary: "Merged two deploy notes",
+  paths: ["projects/alpha/memory/deploy.md"],
+  commit_sha: "0123456789abcdef0123456789abcdef01234567",
+  created_at: "2026-11-02T09:00:00Z",
+  undone_at: null,
+  undo_sha: null,
   ...overrides,
 });
