@@ -33,6 +33,23 @@ func RunOutput(ctx context.Context, dir string, args ...string) (string, error) 
 	return strings.TrimRight(stdout.String(), "\n"), nil
 }
 
+func RunInput(ctx context.Context, dir string, stdin []byte, args ...string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdin = bytes.NewReader(stdin)
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+
+	if err := cmd.Run(); err != nil {
+		return nil, domain.Error(err, "git command failed",
+			slog.String("args", strings.Join(args, " ")),
+			slog.String("stderr", stderr.String()),
+		)
+	}
+
+	return stdout.Bytes(), nil
+}
+
 func HasStagedChanges(ctx context.Context, dir string) (bool, error) {
 	cmd := exec.CommandContext(ctx, "git", "-C", dir, "diff", "--cached", "--quiet")
 	err := cmd.Run()

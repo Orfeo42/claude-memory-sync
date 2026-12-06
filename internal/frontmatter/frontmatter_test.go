@@ -1,0 +1,83 @@
+package frontmatter
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestParse(t *testing.T) {
+	t.Run("full memory file with metadata type", func(t *testing.T) {
+		doc, err := Parse([]byte("---\nname: Foo\ndescription: A foo\nmetadata:\n  type: feedback\n---\n# Body\n"))
+		require.NoError(t, err)
+		assert.True(t, doc.Present)
+		assert.Equal(t, "Foo", doc.Name)
+		assert.Equal(t, "A foo", doc.Description)
+		assert.Equal(t, "feedback", doc.Type)
+		assert.Nil(t, doc.Paths)
+		assert.Equal(t, "# Body\n", doc.Body)
+	})
+
+	t.Run("top-level type", func(t *testing.T) {
+		doc, err := Parse([]byte("---\nname: Foo\ntype: project\n---\nbody"))
+		require.NoError(t, err)
+		assert.Equal(t, "project", doc.Type)
+	})
+
+	t.Run("metadata type wins over top-level type", func(t *testing.T) {
+		doc, err := Parse([]byte("---\ntype: project\nmetadata:\n  type: user\n---\nbody"))
+		require.NoError(t, err)
+		assert.Equal(t, "user", doc.Type)
+	})
+
+	t.Run("paths as list", func(t *testing.T) {
+		doc, err := Parse([]byte("---\npaths:\n  - \"**/*.go\"\n  - \"**/go.mod\"\n---\nbody"))
+		require.NoError(t, err)
+		assert.Equal(t, []string{"**/*.go", "**/go.mod"}, doc.Paths)
+	})
+
+	t.Run("paths as string", func(t *testing.T) {
+		doc, err := Parse([]byte("---\npaths: \"**/*.go\"\n---\nbody"))
+		require.NoError(t, err)
+		assert.Equal(t, []string{"**/*.go"}, doc.Paths)
+	})
+
+	t.Run("no frontmatter", func(t *testing.T) {
+		doc, err := Parse([]byte("# Title\n---\ntext\n"))
+		require.NoError(t, err)
+		assert.False(t, doc.Present)
+		assert.Equal(t, "# Title\n---\ntext\n", doc.Body)
+	})
+
+	t.Run("opening without closing delimiter", func(t *testing.T) {
+		content := "---\nname: Foo\nbody without close\n"
+		doc, err := Parse([]byte(content))
+		require.NoError(t, err)
+		assert.False(t, doc.Present)
+		assert.Equal(t, content, doc.Body)
+	})
+
+	t.Run("CRLF delimiters", func(t *testing.T) {
+		doc, err := Parse([]byte("---\r\nname: Foo\r\ntype: user\r\n---\r\nbody\r\n"))
+		require.NoError(t, err)
+		assert.True(t, doc.Present)
+		assert.Equal(t, "Foo", doc.Name)
+		assert.Equal(t, "user", doc.Type)
+		assert.Equal(t, "body\r\n", doc.Body)
+	})
+
+	t.Run("malformed yaml", func(t *testing.T) {
+		doc, err := Parse([]byte("---\nname: [unclosed\n---\nbody\n"))
+		require.ErrorIs(t, err, ErrMalformed)
+		assert.True(t, doc.Present)
+		assert.Equal(t, "body\n", doc.Body)
+	})
+
+	t.Run("body preserved exactly", func(t *testing.T) {
+		body := "\n\n  indented\n\n---\nsecond rule\n\n\n"
+		doc, err := Parse([]byte("---\nname: Foo\n---\n" + body))
+		require.NoError(t, err)
+		assert.Equal(t, body, doc.Body)
+	})
+}

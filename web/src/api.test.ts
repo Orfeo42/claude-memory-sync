@@ -3,6 +3,9 @@ import {
   ApiError,
   decideProposal,
   getFootprint,
+  getGraph,
+  getGraphNode,
+  getGraphReport,
   getRun,
   getSettings,
   listFlows,
@@ -12,6 +15,7 @@ import {
   saveToken,
   savePrompt,
 } from "./api";
+import { makeGraph, makeNodeDetail, makeReport } from "./graphData";
 import { makeFlow, makeProposal, makeRun, makeStep } from "./testData";
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -187,5 +191,47 @@ describe("api", () => {
       await runFlow("a b");
       expect(lastCall().url).toBe("/api/flows/a%20b/run");
     });
+  });
+});
+
+describe("graph api", () => {
+  beforeEach(() => {
+    fetchMock.mockReset();
+    vi.stubGlobal("fetch", fetchMock);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const empty = { project: "", kind: "", type: "", orphans: false, broken: false } as const;
+
+  it("omits empty filters", async () => {
+    fetchMock.mockResolvedValue(json(makeGraph()));
+    await getGraph(empty);
+    expect(lastCall().url).toBe("/api/graph");
+  });
+
+  it("sends only the set filters", async () => {
+    fetchMock.mockResolvedValue(json(makeGraph()));
+    await getGraph({ project: "alpha", kind: "rule", type: "", orphans: true, broken: false });
+    expect(lastCall().url).toBe("/api/graph?project=alpha&kind=rule&orphans=true");
+  });
+
+  it("rejects a malformed graph", async () => {
+    fetchMock.mockResolvedValue(json({ nodes: 1 }));
+    await expect(getGraph(empty)).rejects.toThrow("Malformed graph");
+  });
+
+  it("encodes the node id", async () => {
+    fetchMock.mockResolvedValue(json(makeNodeDetail()));
+    await getGraphNode("projects/a b/x.md");
+    expect(lastCall().url).toBe("/api/graph/node?id=projects%2Fa%20b%2Fx.md");
+  });
+
+  it("fetches the report", async () => {
+    fetchMock.mockResolvedValue(json(makeReport()));
+    await getGraphReport();
+    expect(lastCall().url).toBe("/api/graph/report");
   });
 });

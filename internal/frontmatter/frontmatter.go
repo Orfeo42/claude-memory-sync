@@ -1,0 +1,83 @@
+package frontmatter
+
+import (
+	"bytes"
+	"log/slog"
+	"slices"
+
+	"go.yaml.in/yaml/v4"
+
+	"claude-memory-sync/internal/domain"
+)
+
+type frontmatterError string
+
+func (e frontmatterError) Error() string {
+	return string(e)
+}
+
+const ErrMalformed frontmatterError = "malformed frontmatter"
+
+type Document struct {
+	Present     bool
+	Name        string
+	Description string
+	Type        string
+	Paths       []string
+	Body        string
+}
+
+type rawDocument struct {
+	Name        string `yaml:"name"`
+	Description string `yaml:"description"`
+	Type        string `yaml:"type"`
+	Metadata    struct {
+		Type string `yaml:"type"`
+	} `yaml:"metadata"`
+	Paths yaml.Node `yaml:"paths"`
+}
+
+func Parse(content []byte) (Document, error) {
+	lines := bytes.SplitAfter(content, []byte("\n"))
+	if !isDelimiter(lines[0]) {
+		return Document{Body: string(content)}, nil
+	}
+
+	offset := slices.IndexFunc(lines[1:], isDelimiter)
+	if offset < 0 {
+		return Document{Body: string(content)}, nil
+	}
+	closing := offset + 1
+
+	block := bytes.Join(lines[1:closing], nil)
+	doc := Document{Present: true, Body: string(bytes.Join(lines[closing+1:], nil))}
+
+	var raw rawDocument
+	if err := yaml.Unmarshal(block, &raw); err != nil {
+		return doc, domain.Error(ErrMalformed, "parse frontmatter failed", slog.String("cause", err.Error()))
+	}
+
+	doc.Name = raw.Name
+	doc.Description = raw.Description
+	doc.Type = raw.Metadata.Type
+	if doc.Type == "" {
+		doc.Type = raw.Type
+	}
+
+	if raw.Paths.Kind == yaml.ScalarNode {
+		doc.Paths = []string{raw.Paths.Value}
+		return doc, nil
+	}
+	if raw.Paths.Kind != yaml.SequenceNode {
+		return doc, nil
+	}
+	if err := raw.Paths.Decode(&doc.Paths); err != nil {
+		return doc, domain.Error(ErrMalformed, "parse frontmatter paths failed", slog.String("cause", err.Error()))
+	}
+
+	return doc, nil
+}
+
+func isDelimiter(line []byte) bool {
+	return string(bytes.TrimRight(line, "\r\n")) == "---"
+}

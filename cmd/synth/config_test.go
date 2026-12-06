@@ -18,13 +18,14 @@ func TestLoadConfig(t *testing.T) {
 
 		require.NoError(t, err)
 		assert.Equal(t, config{
-			addr:     ":8082",
-			webDir:   "/srv/web",
-			pipeline: "http://pipeline-api:8090",
-			token:    "admin",
-			reposDir: "/data/repos",
-			workDir:  "/data/work/canonical",
-			lock:     "/data/state/canonical.lock",
+			addr:      ":8082",
+			webDir:    "/srv/web",
+			pipeline:  "http://pipeline-api:8090",
+			token:     "admin",
+			reposDir:  "/data/repos",
+			workDir:   "/data/work/canonical",
+			lock:      "/data/state/canonical.lock",
+			graphFile: "/data/state/graph.json",
 		}, cfg)
 	})
 
@@ -37,11 +38,12 @@ func TestLoadConfig(t *testing.T) {
 		t.Setenv("MEMORY_WORK_DIR", "/w")
 		t.Setenv("MEMORY_LOCK", "/l")
 		t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "bootstrap")
+		t.Setenv("SYNTH_GRAPH_FILE", "/g.json")
 
 		cfg, err := loadConfig()
 
 		require.NoError(t, err)
-		assert.Equal(t, config{addr: ":9000", webDir: "/web", pipeline: "http://p", token: "admin", reposDir: "/r", workDir: "/w", lock: "/l", oauthToken: "bootstrap"}, cfg)
+		assert.Equal(t, config{addr: ":9000", webDir: "/web", pipeline: "http://p", token: "admin", reposDir: "/r", workDir: "/w", lock: "/l", oauthToken: "bootstrap", graphFile: "/g.json"}, cfg)
 	})
 
 	t.Run("missing pipeline url is a validation error", func(t *testing.T) {

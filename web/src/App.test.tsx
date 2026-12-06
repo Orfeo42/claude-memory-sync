@@ -2,12 +2,19 @@ import { act, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "./api";
 import { App } from "./App";
+import { makeGraph, makeReport } from "./graphData";
 
 vi.mock("./api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./api")>()),
   listProposals: vi.fn(),
   getFootprint: vi.fn(),
   getSettings: vi.fn(),
+  getGraph: vi.fn(),
+  getGraphReport: vi.fn(),
+}));
+
+vi.mock("./GraphCanvas", () => ({
+  GraphCanvas: () => null,
 }));
 
 describe("App", () => {
@@ -42,5 +49,18 @@ describe("App", () => {
       "aria-current",
       "page",
     );
+  });
+
+  it("lazy-loads the graph tab", async () => {
+    vi.mocked(api.getGraph).mockResolvedValue(makeGraph());
+    vi.mocked(api.getGraphReport).mockResolvedValue(makeReport());
+    render(<App />);
+    await screen.findByText("No proposals waiting.");
+    act(() => {
+      window.location.hash = "#/graph";
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    });
+    expect(await screen.findByRole("button", { name: "Report" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Graph" })).toHaveAttribute("aria-current", "page");
   });
 });

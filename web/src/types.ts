@@ -187,6 +187,115 @@ export type Footprint = {
   global: FootprintGlobal;
 };
 
+export const NODE_KINDS = [
+  "memory",
+  "index",
+  "rule",
+  "skill",
+  "agent",
+  "claude-md",
+] as const;
+export type NodeKind = (typeof NODE_KINDS)[number];
+
+export type GraphNode = {
+  id: string;
+  kind: NodeKind;
+  project: string;
+  name: string;
+  type: string;
+  description: string;
+  bytes: number;
+  lines: number;
+  last_commit: number;
+  indexed: boolean;
+  scoped: boolean;
+  in_degree: number;
+  out_degree: number;
+  broken_links: number;
+  orphan: boolean;
+  promotion_candidate: boolean;
+};
+
+export type EdgeKind = "link" | "index";
+export type Provenance = "extracted" | "inferred";
+
+export type GraphEdge = {
+  source: string;
+  target: string;
+  kind: EdgeKind;
+  provenance: Provenance;
+  cross_project: boolean;
+  ambiguous: boolean;
+};
+
+export type BrokenLink = {
+  source: string;
+  target: string;
+};
+
+export type IndexGapKind = "unindexed" | "dangling";
+
+export type IndexGap = {
+  project: string;
+  kind: IndexGapKind;
+  path: string;
+};
+
+export type Graph = {
+  built_from: string;
+  generated_at: string;
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+  broken_links: BrokenLink[];
+  index_gaps: IndexGap[];
+};
+
+export type NodeRef = {
+  id: string;
+  name: string;
+  project: string;
+  kind: NodeKind;
+};
+
+export type Hub = NodeRef & {
+  in_degree: number;
+  linking_projects: number;
+  promotion_candidate: boolean;
+};
+
+export type GraphCounts = {
+  nodes: number;
+  edges: number;
+  broken_links: number;
+  orphans: number;
+  unindexed: number;
+  dangling: number;
+  promotion: number;
+};
+
+export type GraphReport = {
+  built_from: string;
+  generated_at: string;
+  counts: GraphCounts;
+  hubs: Hub[];
+  orphans: NodeRef[];
+  broken_links: BrokenLink[];
+  index_gaps: IndexGap[];
+};
+
+export type Neighbour = NodeRef & {
+  edge_kind: EdgeKind;
+  provenance: Provenance;
+};
+
+export type NodeDetail = {
+  node: GraphNode;
+  content: string;
+  links_out: Neighbour[];
+  links_in: Neighbour[];
+  broken: string[];
+};
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
@@ -409,6 +518,111 @@ export const isFootprint = (value: unknown): value is Footprint =>
   isFootprintLimits(value.limits) &&
   isArrayOf(value.projects, isFootprintProject) &&
   isFootprintGlobal(value.global);
+
+export const isNodeKind = (value: unknown): value is NodeKind =>
+  NODE_KINDS.some((kind) => kind === value);
+
+const isEdgeKind = (value: unknown): value is EdgeKind =>
+  value === "link" || value === "index";
+
+const isProvenance = (value: unknown): value is Provenance =>
+  value === "extracted" || value === "inferred";
+
+export const isGraphNode = (value: unknown): value is GraphNode =>
+  isRecord(value) &&
+  typeof value.id === "string" &&
+  isNodeKind(value.kind) &&
+  typeof value.project === "string" &&
+  typeof value.name === "string" &&
+  typeof value.type === "string" &&
+  typeof value.description === "string" &&
+  typeof value.bytes === "number" &&
+  typeof value.lines === "number" &&
+  typeof value.last_commit === "number" &&
+  typeof value.indexed === "boolean" &&
+  typeof value.scoped === "boolean" &&
+  typeof value.in_degree === "number" &&
+  typeof value.out_degree === "number" &&
+  typeof value.broken_links === "number" &&
+  typeof value.orphan === "boolean" &&
+  typeof value.promotion_candidate === "boolean";
+
+const isGraphEdge = (value: unknown): value is GraphEdge =>
+  isRecord(value) &&
+  typeof value.source === "string" &&
+  typeof value.target === "string" &&
+  isEdgeKind(value.kind) &&
+  isProvenance(value.provenance) &&
+  typeof value.cross_project === "boolean" &&
+  typeof value.ambiguous === "boolean";
+
+const isBrokenLink = (value: unknown): value is BrokenLink =>
+  isRecord(value) &&
+  typeof value.source === "string" &&
+  typeof value.target === "string";
+
+const isIndexGap = (value: unknown): value is IndexGap =>
+  isRecord(value) &&
+  typeof value.project === "string" &&
+  (value.kind === "unindexed" || value.kind === "dangling") &&
+  typeof value.path === "string";
+
+export const isGraph = (value: unknown): value is Graph =>
+  isRecord(value) &&
+  typeof value.built_from === "string" &&
+  typeof value.generated_at === "string" &&
+  isArrayOf(value.nodes, isGraphNode) &&
+  isArrayOf(value.edges, isGraphEdge) &&
+  isArrayOf(value.broken_links, isBrokenLink) &&
+  isArrayOf(value.index_gaps, isIndexGap);
+
+const isNodeRef = (value: unknown): value is NodeRef =>
+  isRecord(value) &&
+  typeof value.id === "string" &&
+  typeof value.name === "string" &&
+  typeof value.project === "string" &&
+  isNodeKind(value.kind);
+
+const isHub = (value: unknown): value is Hub =>
+  isRecord(value) &&
+  typeof value.in_degree === "number" &&
+  typeof value.linking_projects === "number" &&
+  typeof value.promotion_candidate === "boolean" &&
+  isNodeRef(value);
+
+const isNeighbour = (value: unknown): value is Neighbour =>
+  isRecord(value) &&
+  isEdgeKind(value.edge_kind) &&
+  isProvenance(value.provenance) &&
+  isNodeRef(value);
+
+const isGraphCounts = (value: unknown): value is GraphCounts =>
+  isRecord(value) &&
+  typeof value.nodes === "number" &&
+  typeof value.edges === "number" &&
+  typeof value.broken_links === "number" &&
+  typeof value.orphans === "number" &&
+  typeof value.unindexed === "number" &&
+  typeof value.dangling === "number" &&
+  typeof value.promotion === "number";
+
+export const isGraphReport = (value: unknown): value is GraphReport =>
+  isRecord(value) &&
+  typeof value.built_from === "string" &&
+  typeof value.generated_at === "string" &&
+  isGraphCounts(value.counts) &&
+  isArrayOf(value.hubs, isHub) &&
+  isArrayOf(value.orphans, isNodeRef) &&
+  isArrayOf(value.broken_links, isBrokenLink) &&
+  isArrayOf(value.index_gaps, isIndexGap);
+
+export const isNodeDetail = (value: unknown): value is NodeDetail =>
+  isRecord(value) &&
+  isGraphNode(value.node) &&
+  typeof value.content === "string" &&
+  isArrayOf(value.links_out, isNeighbour) &&
+  isArrayOf(value.links_in, isNeighbour) &&
+  isStringArray(value.broken);
 
 export const isProblem = (
   value: unknown,

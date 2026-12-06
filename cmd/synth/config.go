@@ -16,6 +16,7 @@ type config struct {
 	workDir    string
 	lock       string
 	oauthToken string
+	graphFile  string
 }
 
 func loadConfig() (config, error) {
@@ -28,6 +29,7 @@ func loadConfig() (config, error) {
 		workDir:    envOr("MEMORY_WORK_DIR", "/data/work/canonical"),
 		lock:       envOr("MEMORY_LOCK", "/data/state/canonical.lock"),
 		oauthToken: os.Getenv("CLAUDE_CODE_OAUTH_TOKEN"),
+		graphFile:  envOr("SYNTH_GRAPH_FILE", "/data/state/graph.json"),
 	}
 	if cfg.pipeline == "" {
 		return config{}, domain.Error(domain.ErrValidation, "missing required env var", slog.String("var", "PIPELINE_URL"))

@@ -25,4 +25,11 @@ describe("parseRoute", () => {
   it("ignores an undecodable id", () => {
     expect(parseRoute("#/prompts/%E0%A4%A")).toEqual({ tab: "prompts", id: null });
   });
+
+  it("parses a graph node id", () => {
+    expect(parseRoute("#/graph/projects%2Falpha%2Fa.md")).toEqual({
+      tab: "graph",
+      id: "projects/alpha/a.md",
+    });
+  });
 });
