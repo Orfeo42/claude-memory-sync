@@ -9,6 +9,7 @@ import (
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/flows"
 	"claude-memory-sync/internal/footprint"
+	"claude-memory-sync/internal/knowgraph"
 	"claude-memory-sync/internal/llm"
 	"claude-memory-sync/internal/pipeline"
 	"claude-memory-sync/internal/pipeline/client"
@@ -25,7 +26,7 @@ const (
 	apiPrefix  = "/api/"
 )
 
-//go:generate go tool moq -out synthapi_mock.go . Pipeline:MockPipeline Settings:MockSettings Flows:MockFlows Scheduler:MockScheduler LLM:MockLLM
+//go:generate go tool moq -out synthapi_mock.go . Pipeline:MockPipeline Settings:MockSettings Flows:MockFlows Scheduler:MockScheduler LLM:MockLLM Graph:MockGraph
 
 type Pipeline interface {
 	List(ctx context.Context, params client.ListParams) ([]pipeline.Proposal, error)
@@ -84,6 +85,12 @@ type LLM interface {
 	Run(ctx context.Context, req llm.Request) (string, error)
 }
 
+type Graph interface {
+	View(ctx context.Context, filter knowgraph.Filter) (knowgraph.Graph, error)
+	Report(ctx context.Context) (knowgraph.Overview, error)
+	Node(ctx context.Context, id string) (knowgraph.NodeDetail, error)
+}
+
 type FootprintFunc func(workDir string, now time.Time) (footprint.Report, error)
 
 type Deps struct {
@@ -93,6 +100,7 @@ type Deps struct {
 	Scheduler Scheduler
 	LLM       LLM
 	Footprint FootprintFunc
+	Graph     Graph
 	WorkDir   string
 	WebDir    string
 }
@@ -120,6 +128,7 @@ func New(deps Deps) http.Handler {
 	s.registerPrompts(humaAPI)
 	s.registerSettings(humaAPI)
 	s.registerReport(humaAPI)
+	s.registerGraph(humaAPI)
 
 	mux.Handle(apiPrefix, http.NotFoundHandler())
 	mux.Handle("/", spaHandler(deps.WebDir))

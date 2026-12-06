@@ -6,6 +6,7 @@ export const TABS = [
   "prompts",
   "settings",
   "footprint",
+  "graph",
 ] as const;
 
 export type Tab = (typeof TABS)[number];

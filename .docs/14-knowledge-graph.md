@@ -25,7 +25,7 @@ The ideas come from Graphify-Labs/graphify (frontmatter and wikilink extraction,
 
 ## Graph model
 
-Package `internal/knowgraph`, owning the model, the builder and the analyses. It reads the synth work tree (`WorkDir`), the same input `internal/footprint` and `internal/corpus` use.
+Package `internal/knowgraph`, owning the model, the builder and the analyses. It reads the synth work repo (`WorkDir`), the same input `internal/footprint` and `internal/corpus` use, but at its git `HEAD` (`git ls-tree` + `git cat-file --batch`) rather than from the files on disk: daily-synth edits files before committing them, so the files on disk can be mid-change, while `HEAD` is always a consistent snapshot. Frontmatter is parsed by a shared `internal/frontmatter` package.
 
 ### Nodes
 
@@ -55,7 +55,7 @@ Link resolution order for `[[slug]]` in a file of project P: `name:` in P, file 
 
 ### Storage and incremental rebuild
 
-The graph is saved as `graph.json` under the synth state dir (not in `canonical.git`), with a format version and the work-tree commit it was built from. A rebuild reads `git diff --name-status --no-renames <built-from> HEAD` and re-extracts only the changed files, then recomputes the analyses. A missing file, a format version mismatch or an unknown commit triggers a full rebuild.
+The graph is saved as `graph.json` under the synth state dir (`SYNTH_GRAPH_FILE`, default `/data/state/graph.json`, not in `canonical.git`), with a format version and the work-tree commit it was built from. A rebuild reads `git diff --name-status --no-renames <built-from> HEAD` and re-extracts only the changed files, then recomputes the analyses. A missing file, a format version mismatch or an unknown commit triggers a full rebuild.
 
 ### Analyses (all server-side)
 
@@ -73,9 +73,9 @@ Under the existing synth huma API, read-only:
 
 - `GET /api/graph` — nodes and edges with per-node metrics and community id. Filters in the query (project, kind, type, community, orphans, broken links) are applied server-side; the response is what the page draws.
 - `GET /api/graph/report` — counts, hubs, communities with members, orphans, broken links, index gaps.
-- `GET /api/graph/node/{id}` — one node with content, frontmatter and neighbours by edge kind and provenance.
+- `GET /api/graph/node?id=<path>` — one node with content, frontmatter and neighbours by edge kind and provenance.
 
-Node ids are canonical paths, URL-encoded in the route; never names or e-mails.
+Node ids are canonical paths (they contain slashes, so they travel in the query, not the route path); never names or e-mails.
 
 ## Graph page (SPA)
 

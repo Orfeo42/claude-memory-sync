@@ -1,0 +1,213 @@
+package knowgraph
+
+import (
+	"cmp"
+	"maps"
+	"slices"
+	"strings"
+)
+
+type built struct {
+	nodes   []Node
+	edges   []Edge
+	broken  []BrokenLink
+	gaps    []IndexGap
+	linking map[string]int
+}
+
+type lookup struct {
+	byName   map[string]map[string][]string
+	byStem   map[string]map[string][]string
+	projects []string
+}
+
+func newLookup(files map[string]fileFacts, ids []string) lookup {
+	l := lookup{byName: map[string]map[string][]string{}, byStem: map[string]map[string][]string{}}
+	projects := map[string]bool{}
+	for _, id := range ids {
+		facts := files[id]
+		if facts.Kind == KindIndex {
+			continue
+		}
+		add(l.byName, facts.Project, facts.Name, id)
+		add(l.byStem, facts.Project, stem(id, facts.Kind), id)
+		if facts.Project != "" {
+			projects[facts.Project] = true
+		}
+	}
+	l.projects = slices.Sorted(maps.Keys(projects))
+	return l
+}
+
+func add(index map[string]map[string][]string, project, key, id string) {
+	if index[project] == nil {
+		index[project] = map[string][]string{}
+	}
+	index[project][key] = append(index[project][key], id)
+}
+
+func (l lookup) exact(project, slug string) []string {
+	if ids := l.byName[project][slug]; len(ids) > 0 {
+		return ids
+	}
+	return l.byStem[project][slug]
+}
+
+func (l lookup) others(project, slug string) []string {
+	var ids []string
+	for _, other := range l.projects {
+		if other == project {
+			continue
+		}
+		ids = append(ids, l.byName[other][slug]...)
+		for _, id := range l.byStem[other][slug] {
+			if !slices.Contains(ids, id) {
+				ids = append(ids, id)
+			}
+		}
+	}
+	return ids
+}
+
+func (l lookup) resolve(project, slug string) ([]string, bool) {
+	if project != "" {
+		if ids := l.exact(project, slug); len(ids) > 0 {
+			return ids, false
+		}
+	}
+	if ids := l.exact("", slug); len(ids) > 0 {
+		return ids, false
+	}
+	return l.others(project, slug), true
+}
+
+type builder struct {
+	files    map[string]fileFacts
+	lookup   lookup
+	result   built
+	edgeSeen map[Edge]bool
+	indexed  map[string]map[string]bool
+}
+
+func (b *builder) addEdge(edge Edge) {
+	key := edge
+	key.CrossProject, key.Ambiguous = false, false
+	if b.edgeSeen[key] {
+		return
+	}
+	b.edgeSeen[key] = true
+	b.result.edges = append(b.result.edges, edge)
+}
+
+func (b *builder) addLinks(id string, facts fileFacts) {
+	for _, slug := range facts.Links {
+		targets, cross := b.lookup.resolve(facts.Project, slug)
+		if len(targets) == 0 {
+			b.result.broken = append(b.result.broken, BrokenLink{Source: id, Target: slug})
+			continue
+		}
+		targets = slices.DeleteFunc(slices.Clone(targets), func(target string) bool { return target == id })
+		for _, target := range targets {
+			b.addEdge(Edge{Source: id, Target: target, Kind: EdgeLink, Provenance: ProvenanceExtracted, CrossProject: cross, Ambiguous: len(targets) > 1})
+		}
+	}
+}
+
+func (b *builder) addIndex(id string, facts fileFacts) {
+	b.indexed[facts.Project] = map[string]bool{}
+	for _, target := range facts.IndexTargets {
+		if targetFacts, ok := b.files[target]; !ok || targetFacts.Kind != KindMemory {
+			b.result.gaps = append(b.result.gaps, IndexGap{Project: facts.Project, Kind: GapDangling, Path: target})
+			continue
+		}
+		b.indexed[facts.Project][target] = true
+		b.addEdge(Edge{Source: id, Target: target, Kind: EdgeIndex, Provenance: ProvenanceExtracted})
+	}
+}
+
+func (b *builder) linkProjects() map[string]map[string]bool {
+	projects := map[string]map[string]bool{}
+	for _, edge := range b.result.edges {
+		if edge.Kind != EdgeLink {
+			continue
+		}
+		source, target := b.files[edge.Source], b.files[edge.Target]
+		if source.Project == "" || source.Project == target.Project {
+			continue
+		}
+		if projects[edge.Target] == nil {
+			projects[edge.Target] = map[string]bool{}
+		}
+		projects[edge.Target][source.Project] = true
+	}
+	return projects
+}
+
+func (b *builder) addNodes(ids []string) {
+	in, out, brokenCount := map[string]int{}, map[string]int{}, map[string]int{}
+	for _, edge := range b.result.edges {
+		if edge.Kind == EdgeLink {
+			out[edge.Source]++
+			in[edge.Target]++
+		}
+	}
+	for _, link := range b.result.broken {
+		brokenCount[link.Source]++
+	}
+	linkProjects := b.linkProjects()
+
+	for _, id := range ids {
+		facts := b.files[id]
+		node := Node{
+			ID: id, Kind: facts.Kind, Project: facts.Project, Name: facts.Name, Type: facts.Type,
+			Description: facts.Description, Bytes: facts.Bytes, Lines: facts.Lines, LastCommit: facts.LastCommit,
+			Scoped: facts.Scoped, InDegree: in[id], OutDegree: out[id], BrokenLinks: brokenCount[id],
+		}
+		b.result.linking[id] = len(linkProjects[id])
+		if facts.Kind == KindMemory {
+			node.Orphan = in[id] == 0 && out[id] == 0
+			node.PromotionCandidate = b.result.linking[id] >= 2
+			node.Indexed = b.indexed[facts.Project][id]
+			if !node.Indexed {
+				b.result.gaps = append(b.result.gaps, IndexGap{Project: facts.Project, Kind: GapUnindexed, Path: id})
+			}
+		}
+		b.result.nodes = append(b.result.nodes, node)
+	}
+}
+
+func buildGraph(files map[string]fileFacts) built {
+	ids := slices.Sorted(maps.Keys(files))
+	b := builder{
+		files:  files,
+		lookup: newLookup(files, ids),
+		result: built{
+			nodes:   []Node{},
+			edges:   []Edge{},
+			broken:  []BrokenLink{},
+			gaps:    []IndexGap{},
+			linking: map[string]int{},
+		},
+		edgeSeen: map[Edge]bool{},
+		indexed:  map[string]map[string]bool{},
+	}
+
+	for _, id := range ids {
+		b.addLinks(id, files[id])
+		if files[id].Kind == KindIndex {
+			b.addIndex(id, files[id])
+		}
+	}
+	b.addNodes(ids)
+
+	slices.SortFunc(b.result.edges, func(x, y Edge) int {
+		return cmp.Or(strings.Compare(x.Source, y.Source), strings.Compare(x.Target, y.Target), strings.Compare(string(x.Kind), string(y.Kind)))
+	})
+	slices.SortFunc(b.result.broken, func(x, y BrokenLink) int {
+		return cmp.Or(strings.Compare(x.Source, y.Source), strings.Compare(x.Target, y.Target))
+	})
+	slices.SortFunc(b.result.gaps, func(x, y IndexGap) int {
+		return cmp.Or(strings.Compare(x.Project, y.Project), strings.Compare(string(x.Kind), string(y.Kind)), strings.Compare(x.Path, y.Path))
+	})
+	return b.result
+}

@@ -13,6 +13,7 @@ import (
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/flows"
 	"claude-memory-sync/internal/footprint"
+	"claude-memory-sync/internal/knowgraph"
 	"claude-memory-sync/internal/llm"
 	"claude-memory-sync/internal/pipeline/client"
 	"claude-memory-sync/internal/synthapi"
@@ -74,6 +75,7 @@ func run(ctx context.Context) error {
 			Scheduler: sched,
 			LLM:       runner,
 			Footprint: footprint.Build,
+			Graph:     knowgraph.NewStore(cfg.workDir, cfg.graphFile),
 			WorkDir:   cfg.workDir,
 			WebDir:    cfg.webDir,
 		}),

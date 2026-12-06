@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "react";
 import type { JSX } from "react";
 import { FootprintPage } from "./FootprintPage";
 import { PromptsPage } from "./PromptsPage";
@@ -7,12 +8,18 @@ import { SettingsPage } from "./SettingsPage";
 import { TABS, useRoute } from "./route";
 import type { Route } from "./route";
 
+const GraphPage = lazy(async () => {
+  const module = await import("./GraphPage");
+  return { default: module.GraphPage };
+});
+
 const LABELS = {
   proposals: "Proposals",
   runs: "Runs",
   prompts: "Prompts",
   settings: "Settings",
   footprint: "Footprint",
+  graph: "Graph",
 } as const;
 
 type PageProps = {
@@ -31,6 +38,12 @@ const Page = ({ route }: PageProps): JSX.Element => {
       return <SettingsPage />;
     case "footprint":
       return <FootprintPage />;
+    case "graph":
+      return (
+        <Suspense fallback={<p className="hint">Loading…</p>}>
+          <GraphPage selectedId={route.id} />
+        </Suspense>
+      );
   }
 };
 

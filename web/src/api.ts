@@ -5,6 +5,9 @@ import {
   isFlowList,
   isFlowRunStarted,
   isFootprint,
+  isGraph,
+  isGraphReport,
+  isNodeDetail,
   isParam,
   isProblem,
   isPrompt,
@@ -23,7 +26,11 @@ import type {
   DecideResult,
   Flow,
   Footprint,
+  Graph,
+  GraphReport,
   Model,
+  NodeDetail,
+  NodeKind,
   Param,
   Prompt,
   PromptSummary,
@@ -352,6 +359,68 @@ export const getFootprint = async (signal?: AbortSignal): Promise<Footprint> => 
   const data = await request("GET", "/report/footprint", undefined, signal);
   if (!isFootprint(data)) {
     throw malformed("footprint");
+  }
+  return data;
+};
+
+export type GraphFilter = {
+  project: string;
+  kind: NodeKind | "";
+  type: string;
+  orphans: boolean;
+  broken: boolean;
+};
+
+export const getGraph = async (
+  filter: GraphFilter,
+  signal?: AbortSignal,
+): Promise<Graph> => {
+  const params = new URLSearchParams();
+  if (filter.project !== "") {
+    params.set("project", filter.project);
+  }
+  if (filter.kind !== "") {
+    params.set("kind", filter.kind);
+  }
+  if (filter.type !== "") {
+    params.set("type", filter.type);
+  }
+  if (filter.orphans) {
+    params.set("orphans", "true");
+  }
+  if (filter.broken) {
+    params.set("broken", "true");
+  }
+  const suffix = params.size === 0 ? "" : `?${params.toString()}`;
+  const data = await request("GET", `/graph${suffix}`, undefined, signal);
+  if (!isGraph(data)) {
+    throw malformed("graph");
+  }
+  return data;
+};
+
+export const getGraphReport = async (
+  signal?: AbortSignal,
+): Promise<GraphReport> => {
+  const data = await request("GET", "/graph/report", undefined, signal);
+  if (!isGraphReport(data)) {
+    throw malformed("graph report");
+  }
+  return data;
+};
+
+export const getGraphNode = async (
+  id: string,
+  signal?: AbortSignal,
+): Promise<NodeDetail> => {
+  const data = await request(
+    "GET",
+    `/graph/node?id=${enc(id)}`,
+    undefined,
+    signal,
+  );
+  if (!isNodeDetail(data)) {
+    throw malformed("graph node");
   }
   return data;
 };

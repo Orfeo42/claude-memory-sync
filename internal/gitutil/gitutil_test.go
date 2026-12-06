@@ -1,8 +1,10 @@
 package gitutil
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"sync"
@@ -99,6 +101,33 @@ func TestIsAncestor(t *testing.T) {
 
 	t.Run("bad ref returns error", func(t *testing.T) {
 		_, err := IsAncestor(ctx, repo, "nope", "HEAD")
+		require.Error(t, err)
+	})
+}
+
+func TestRunInput(t *testing.T) {
+	t.Run("cat-file batch returns exact content", func(t *testing.T) {
+		ctx := context.Background()
+		dir := t.TempDir()
+		require.NoError(t, Run(ctx, dir, "init", "-q"))
+		require.NoError(t, Run(ctx, dir, "config", "user.name", "test"))
+		require.NoError(t, Run(ctx, dir, "config", "user.email", "test@example.com"))
+		content := "line one\n\n\n"
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "a.md"), []byte(content), 0o600))
+		require.NoError(t, Run(ctx, dir, "add", "a.md"))
+		require.NoError(t, Run(ctx, dir, "commit", "-q", "-m", "init"))
+
+		out, err := RunInput(ctx, dir, []byte("HEAD:a.md\n"), "cat-file", "--batch")
+		require.NoError(t, err)
+
+		header, rest, found := bytes.Cut(out, []byte("\n"))
+		require.True(t, found)
+		assert.Contains(t, string(header), " blob 11")
+		assert.Equal(t, content+"\n", string(rest))
+	})
+
+	t.Run("invalid args return error", func(t *testing.T) {
+		_, err := RunInput(context.Background(), t.TempDir(), nil, "no-such-subcommand")
 		require.Error(t, err)
 	})
 }

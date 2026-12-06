@@ -1,0 +1,177 @@
+package knowgraph
+
+import (
+	"cmp"
+	"context"
+	"log/slog"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"claude-memory-sync/internal/domain"
+)
+
+const hubLimit = 20
+
+type Store struct {
+	workDir string
+	file    string
+	mu      sync.Mutex
+	now     func() time.Time
+}
+
+func NewStore(workDir, file string) *Store {
+	return &Store{workDir: workDir, file: file, now: time.Now}
+}
+
+func nodeRef(node Node) NodeRef {
+	return NodeRef{ID: node.ID, Name: node.Name, Project: node.Project, Kind: node.Kind}
+}
+
+func matches(filter Filter, node Node) bool {
+	return (filter.Project == "" || node.Project == filter.Project) &&
+		(filter.Kind == "" || node.Kind == filter.Kind) &&
+		(filter.Type == "" || node.Type == filter.Type) &&
+		(!filter.Orphans || node.Orphan) &&
+		(!filter.Broken || node.BrokenLinks > 0)
+}
+
+func showsGaps(filter Filter) bool {
+	return filter.Type == "" && !filter.Orphans && !filter.Broken &&
+		(filter.Kind == "" || filter.Kind == KindMemory || filter.Kind == KindIndex)
+}
+
+func filterBuilt(b built, filter Filter) Graph {
+	graph := Graph{
+		Nodes:       []Node{},
+		Edges:       []Edge{},
+		BrokenLinks: []BrokenLink{},
+		IndexGaps:   []IndexGap{},
+	}
+	kept := map[string]bool{}
+	for _, node := range b.nodes {
+		if matches(filter, node) {
+			kept[node.ID] = true
+			graph.Nodes = append(graph.Nodes, node)
+		}
+	}
+	for _, edge := range b.edges {
+		if kept[edge.Source] && kept[edge.Target] {
+			graph.Edges = append(graph.Edges, edge)
+		}
+	}
+	for _, link := range b.broken {
+		if kept[link.Source] {
+			graph.BrokenLinks = append(graph.BrokenLinks, link)
+		}
+	}
+	if showsGaps(filter) {
+		graph.IndexGaps = slices.DeleteFunc(slices.Clone(b.gaps), func(gap IndexGap) bool {
+			return filter.Project != "" && gap.Project != filter.Project
+		})
+	}
+	return graph
+}
+
+func (s *Store) View(ctx context.Context, filter Filter) (Graph, error) {
+	snap, err := s.current(ctx)
+	if err != nil {
+		return Graph{}, err
+	}
+
+	graph := filterBuilt(buildGraph(snap.Files), filter)
+	graph.BuiltFrom = snap.BuiltFrom
+	graph.GeneratedAt = s.now()
+	return graph, nil
+}
+
+func (s *Store) Report(ctx context.Context) (Overview, error) {
+	snap, err := s.current(ctx)
+	if err != nil {
+		return Overview{}, err
+	}
+	b := buildGraph(snap.Files)
+
+	report := Overview{
+		BuiltFrom:   snap.BuiltFrom,
+		GeneratedAt: s.now(),
+		Counts:      Counts{Nodes: len(b.nodes), Edges: len(b.edges), BrokenLinks: len(b.broken)},
+		Hubs:        []Hub{},
+		Orphans:     []NodeRef{},
+		BrokenLinks: b.broken,
+		IndexGaps:   b.gaps,
+	}
+	for _, node := range b.nodes {
+		if node.Orphan {
+			report.Orphans = append(report.Orphans, nodeRef(node))
+		}
+		if node.PromotionCandidate {
+			report.Counts.Promotion++
+		}
+		if node.InDegree > 0 {
+			report.Hubs = append(report.Hubs, Hub{NodeRef: nodeRef(node), InDegree: node.InDegree, LinkingProjects: b.linking[node.ID], PromotionCandidate: node.PromotionCandidate})
+		}
+	}
+	report.Counts.Orphans = len(report.Orphans)
+	for _, gap := range b.gaps {
+		if gap.Kind == GapUnindexed {
+			report.Counts.Unindexed++
+		}
+		if gap.Kind == GapDangling {
+			report.Counts.Dangling++
+		}
+	}
+
+	slices.SortStableFunc(report.Hubs, func(x, y Hub) int {
+		return cmp.Or(cmp.Compare(y.InDegree, x.InDegree), strings.Compare(x.ID, y.ID))
+	})
+	if len(report.Hubs) > hubLimit {
+		report.Hubs = report.Hubs[:hubLimit]
+	}
+	return report, nil
+}
+
+func (s *Store) Node(ctx context.Context, id string) (NodeDetail, error) {
+	snap, err := s.current(ctx)
+	if err != nil {
+		return NodeDetail{}, err
+	}
+	b := buildGraph(snap.Files)
+
+	index := slices.IndexFunc(b.nodes, func(node Node) bool { return node.ID == id })
+	if index < 0 {
+		return NodeDetail{}, domain.Error(domain.ErrNotFound, "graph node not found", slog.String("node_id", id))
+	}
+	byID := map[string]Node{}
+	for _, node := range b.nodes {
+		byID[node.ID] = node
+	}
+
+	blobs, err := readBlobs(ctx, s.workDir, []string{snap.BuiltFrom + ":" + id})
+	if err != nil {
+		return NodeDetail{}, domain.WrapError(err, slog.String("node_id", id))
+	}
+
+	detail := NodeDetail{
+		Node:     b.nodes[index],
+		Content:  string(blobs[0]),
+		LinksOut: []Neighbour{},
+		LinksIn:  []Neighbour{},
+		Broken:   []string{},
+	}
+	for _, edge := range b.edges {
+		if edge.Source == id {
+			detail.LinksOut = append(detail.LinksOut, Neighbour{NodeRef: nodeRef(byID[edge.Target]), EdgeKind: edge.Kind, Provenance: edge.Provenance})
+		}
+		if edge.Target == id {
+			detail.LinksIn = append(detail.LinksIn, Neighbour{NodeRef: nodeRef(byID[edge.Source]), EdgeKind: edge.Kind, Provenance: edge.Provenance})
+		}
+	}
+	for _, link := range b.broken {
+		if link.Source == id {
+			detail.Broken = append(detail.Broken, link.Target)
+		}
+	}
+	return detail, nil
+}
