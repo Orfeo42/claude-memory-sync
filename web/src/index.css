@@ -496,7 +496,7 @@ tr.warn .bar-fill {
   border-color: var(--accent);
 }
 
-.graph-canvas {
+.react-sigma.graph-canvas {
   height: 65vh;
   min-height: 320px;
   border: 1px solid var(--border);

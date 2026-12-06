@@ -2,6 +2,8 @@ import { SigmaContainer, useRegisterEvents, useSigma } from "@react-sigma/core";
 import "@react-sigma/core/lib/style.css";
 import Graphology from "graphology";
 import forceAtlas2 from "graphology-layout-forceatlas2";
+import { DEFAULT_STYLES } from "sigma";
+import type { SigmaOptions } from "sigma/types";
 import { useEffect, useMemo } from "react";
 import type { JSX } from "react";
 import {
@@ -81,11 +83,9 @@ const Interaction = ({ selectedId, onSelect }: InteractionProps): JSX.Element | 
   }, [registerEvents, onSelect]);
 
   useEffect(() => {
-    const graph = sigma.getGraph();
-    graph.forEachNode((id) => {
-      graph.setNodeAttribute(id, "highlighted", id === selectedId);
+    sigma.getGraph().forEachNode((id) => {
+      sigma.setNodeState(id, { isHighlighted: id === selectedId });
     });
-    sigma.refresh();
   }, [sigma, selectedId]);
 
   return null;
@@ -97,11 +97,31 @@ type GraphCanvasProps = {
   onSelect: (id: string) => void;
 };
 
+const themeColor = (name: string): string =>
+  getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+const sigmaOptions = (): Partial<SigmaOptions> => ({
+  styles: {
+    nodes: {
+      ...DEFAULT_STYLES.nodes,
+      labelColor: themeColor("--text"),
+      backdropColor: themeColor("--surface"),
+      labelVisibility: {
+        whenState: ["isHighlighted", "isHovered"],
+        then: "visible",
+        else: "auto",
+      },
+    },
+    edges: DEFAULT_STYLES.edges,
+  },
+});
+
 export const GraphCanvas = ({ data, selectedId, onSelect }: GraphCanvasProps): JSX.Element => {
   const graph = useMemo(() => buildGraph(data), [data]);
+  const options = useMemo(() => sigmaOptions(), []);
 
   return (
-    <SigmaContainer className="graph-canvas" graph={graph}>
+    <SigmaContainer className="graph-canvas" graph={graph} options={options}>
       <Interaction selectedId={selectedId} onSelect={onSelect} />
     </SigmaContainer>
   );
