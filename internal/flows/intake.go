@@ -46,6 +46,13 @@ func (r *Runner) intake(ctx context.Context, x *run) error {
 		return err
 	}
 
+	err = x.step(ctx, "drop_archived", func(ctx context.Context) (string, error) {
+		return r.intakeDropArchived(ctx, &scan)
+	})
+	if err != nil {
+		return err
+	}
+
 	err = x.step(ctx, "config_merge", func(ctx context.Context) (string, error) {
 		return r.intakeConfigMerge(ctx, scan)
 	})
@@ -65,11 +72,15 @@ func (r *Runner) intake(ctx context.Context, x *run) error {
 		return err
 	}
 
+	return r.intakeFinish(ctx, x, keys, scan)
+}
+
+func (r *Runner) intakeFinish(ctx context.Context, x *run, keys []string, scan intake.ScanResult) error {
 	if err := r.intakeJudgeAll(ctx, x, keys, scan); err != nil {
 		return err
 	}
 
-	err = x.step(ctx, "push", func(ctx context.Context) (string, error) {
+	err := x.step(ctx, "push", func(ctx context.Context) (string, error) {
 		return "", workrepo.Push(ctx, r.cfg.WorkDir, r.cfg.Lock)
 	})
 	if err != nil {
@@ -102,6 +113,20 @@ func (r *Runner) intakeJudgeAll(ctx context.Context, x *run, keys []string, scan
 		}
 	}
 	return nil
+}
+
+func (r *Runner) intakeDropArchived(ctx context.Context, scan *intake.ScanResult) (string, error) {
+	before := scan.MemoryCount()
+	filtered, err := intake.DropArchived(ctx, r.cfg.ReposDir, r.cfg.WorkDir, *scan)
+	if err != nil {
+		return "", err
+	}
+	*scan = filtered
+	out, err := json.Marshal(before - scan.MemoryCount())
+	if err != nil {
+		return "", domain.Error(err, "encode step result failed")
+	}
+	return string(out), nil
 }
 
 func (r *Runner) intakeConfigMerge(ctx context.Context, scan intake.ScanResult) (string, error) {

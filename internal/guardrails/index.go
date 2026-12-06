@@ -12,6 +12,8 @@ const (
 	memoryIndexFilename = "MEMORY.md"
 	defaultIndexHeader  = "# Memory index\n\n"
 	indexBulletPrefix   = "- ["
+	indexHookMaxRunes   = 120
+	indexHookEllipsis   = "…"
 )
 
 func RebuildIndex(memoryDir string) error {
@@ -108,7 +110,21 @@ func buildIndexLine(memoryDir, name string) (string, error) {
 	fmName := extractFrontmatterField(content, "name")
 	fmDescription := extractFrontmatterField(content, "description")
 
-	return fmt.Sprintf("- [%s](%s) — %s\n", fmName, name, stripQuotes(fmDescription)), nil
+	return fmt.Sprintf("- [%s](%s) — %s\n", fmName, name, truncateHook(stripQuotes(fmDescription))), nil
+}
+
+func truncateHook(hook string) string {
+	runes := []rune(hook)
+	if len(runes) <= indexHookMaxRunes {
+		return hook
+	}
+
+	cut := string(runes[:indexHookMaxRunes-1])
+	if idx := strings.LastIndex(cut, " "); idx > 0 {
+		cut = cut[:idx]
+	}
+
+	return cut + indexHookEllipsis
 }
 
 func extractFrontmatterField(content []byte, field string) string {

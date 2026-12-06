@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"claude-memory-sync/internal/domain"
-	"claude-memory-sync/internal/gitutil"
 	"claude-memory-sync/internal/intake"
 )
 
@@ -98,16 +97,14 @@ func filterMemoryCandidates(candidates []intake.MemoryCandidate, project string)
 }
 
 func writeCandidateBlocks(ctx context.Context, out io.Writer, reposDir string, client intake.ClientScan, candidates []intake.MemoryCandidate) error {
-	repoDir := filepath.Join(reposDir, "clients", client.ID+".git")
-
 	for _, cand := range candidates {
-		content, err := gitutil.RunOutput(ctx, repoDir, "show", client.Head+":"+cand.Path)
+		content, err := intake.ReadCandidate(ctx, reposDir, client, cand)
 		if err != nil {
-			return domain.Error(err, "git show memory candidate failed")
+			return err
 		}
 
 		basename := filepath.Base(cand.Path)
-		if err := writeContextBlock(out, basename, []byte(content)); err != nil {
+		if err := writeContextBlock(out, basename, content); err != nil {
 			return err
 		}
 	}

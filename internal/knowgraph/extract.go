@@ -125,6 +125,7 @@ func extract(loc location, content []byte, skillBytes int) fileFacts {
 		facts.Bytes = skillBytes
 	}
 	if loc.kind == KindIndex {
+		facts.Name = loc.project
 		facts.IndexTargets = indexTargets(string(content), path.Dir(loc.id))
 	}
 	return facts

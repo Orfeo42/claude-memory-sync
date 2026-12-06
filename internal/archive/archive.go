@@ -1,0 +1,161 @@
+package archive
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"log/slog"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"claude-memory-sync/internal/domain"
+)
+
+type archiveError string
+
+func (e archiveError) Error() string { return string(e) }
+
+const ErrMalformedHeader archiveError = "malformed archive header"
+
+type Reason string
+
+const (
+	ReasonSuperseded Reason = "superseded"
+	ReasonExpired    Reason = "expired"
+	ReasonLifted     Reason = "lifted"
+	ReasonUnused     Reason = "unused"
+	ReasonDuplicate  Reason = "duplicate"
+)
+
+type Record struct {
+	Project string
+	File    string
+	Reason  Reason
+	Detail  string
+	RunID   string
+	At      time.Time
+}
+
+const (
+	headerStart  = "<!-- archived\n"
+	headerEnd    = "-->\n"
+	shaPrefix    = "sha256: "
+	memoryIndex  = "MEMORY.md"
+	archiveRoot  = "archive"
+	projectsRoot = "projects"
+	memoryDir    = "memory"
+)
+
+func Path(project, file string) string {
+	return strings.Join([]string{archiveRoot, projectsRoot, project, memoryDir, file}, "/")
+}
+
+func Move(workDir string, rec Record) error {
+	if err := validate(rec); err != nil {
+		return err
+	}
+
+	source := filepath.Join(workDir, projectsRoot, rec.Project, memoryDir, rec.File)
+	info, err := os.Lstat(source)
+	if os.IsNotExist(err) {
+		return domain.Error(domain.ErrNotFound, "memory entry to archive missing", slog.String("path", source))
+	}
+	if err != nil {
+		return domain.Error(err, "stat memory entry failed")
+	}
+	if !info.Mode().IsRegular() {
+		return domain.Error(domain.ErrNotFound, "memory entry to archive is not a regular file", slog.String("path", source))
+	}
+
+	content, err := os.ReadFile(source)
+	if err != nil {
+		return domain.Error(err, "read memory entry failed")
+	}
+
+	sum := sha256.Sum256(content)
+	header := headerStart +
+		"reason: " + string(rec.Reason) + "\n" +
+		"detail: " + oneLine(rec.Detail) + "\n" +
+		"run: " + oneLine(rec.RunID) + "\n" +
+		"at: " + rec.At.UTC().Format(time.RFC3339) + "\n" +
+		shaPrefix + hex.EncodeToString(sum[:]) + "\n" +
+		headerEnd
+
+	root, err := os.OpenRoot(workDir)
+	if err != nil {
+		return domain.Error(err, "open work tree failed")
+	}
+	defer root.Close()
+
+	target := Path(rec.Project, rec.File)
+	if err := root.MkdirAll(path.Dir(target), 0o750); err != nil {
+		return domain.Error(err, "create archive directory failed")
+	}
+	if err := root.WriteFile(target, append([]byte(header), content...), 0o600); err != nil {
+		return domain.Error(err, "write archive entry failed")
+	}
+	if err := os.Remove(source); err != nil {
+		return domain.Error(err, "remove archived source failed")
+	}
+	return nil
+}
+
+func Known(workDir, project, file string, content []byte) (bool, error) {
+	data, err := os.ReadFile(filepath.Join(workDir, filepath.FromSlash(Path(project, file))))
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, domain.Error(err, "read archive entry failed")
+	}
+
+	archived, err := headerSHA(string(data))
+	if err != nil {
+		return false, domain.WrapError(err, slog.String("project", project), slog.String("file", file))
+	}
+
+	sum := sha256.Sum256(content)
+	return archived == hex.EncodeToString(sum[:]), nil
+}
+
+func headerSHA(data string) (string, error) {
+	rest, ok := strings.CutPrefix(data, headerStart)
+	if !ok {
+		return "", ErrMalformedHeader
+	}
+	block, _, ok := strings.Cut(rest, headerEnd)
+	if !ok {
+		return "", ErrMalformedHeader
+	}
+	for _, line := range strings.Split(block, "\n") {
+		if value, found := strings.CutPrefix(line, shaPrefix); found && value != "" {
+			return value, nil
+		}
+	}
+	return "", ErrMalformedHeader
+}
+
+func validate(rec Record) error {
+	if !singleSegment(rec.Project) {
+		return domain.Error(domain.ErrValidation, "invalid archive project", slog.String("project", rec.Project))
+	}
+	if !singleSegment(rec.File) || !strings.HasSuffix(rec.File, ".md") || rec.File == memoryIndex {
+		return domain.Error(domain.ErrValidation, "invalid archive file", slog.String("file", rec.File))
+	}
+	switch rec.Reason {
+	case ReasonSuperseded, ReasonExpired, ReasonLifted, ReasonUnused, ReasonDuplicate:
+		return nil
+	}
+	return domain.Error(domain.ErrValidation, "invalid archive reason", slog.String("reason", string(rec.Reason)))
+}
+
+func singleSegment(s string) bool {
+	return s != "" && s != "." && s != ".." && !strings.ContainsAny(s, "/\\\x00")
+}
+
+func oneLine(s string) string {
+	s = strings.Join(strings.Fields(s), " ")
+	return strings.ReplaceAll(s, "-->", "- >")
+}

@@ -7,6 +7,9 @@ import (
 	"os"
 	"time"
 
+	"claude-memory-sync/internal/changes"
+	changeshttpapi "claude-memory-sync/internal/changes/httpapi"
+	changespostgres "claude-memory-sync/internal/changes/postgres"
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/pipeline"
 	"claude-memory-sync/internal/pipeline/httpapi"
@@ -52,17 +55,22 @@ func run(ctx context.Context) error {
 	if err := runspostgres.Migrate(ctx, db); err != nil {
 		return domain.Error(err, "migrate runs tables failed")
 	}
+	if err := changespostgres.Migrate(ctx, db); err != nil {
+		return domain.Error(err, "migrate changes tables failed")
+	}
 	slog.InfoContext(ctx, "pipeline database migrated")
 
 	svc := pipeline.NewService(postgres.New(db))
 	settingsSvc := settings.NewService(settingspostgres.New(db))
 	runsSvc := runs.NewService(runspostgres.New(db))
+	changesSvc := changes.NewService(changespostgres.New(db))
 	addr := ":" + cfg.port
 	srv := &http.Server{
 		Addr: addr,
 		Handler: httpapi.New(ctx, svc, cfg.token, cfg.adminToken,
 			settingshttpapi.Register(settingsSvc),
 			runshttpapi.Register(runsSvc),
+			changeshttpapi.Register(changesSvc),
 		),
 		ReadHeaderTimeout: readHeaderTimeout,
 	}
