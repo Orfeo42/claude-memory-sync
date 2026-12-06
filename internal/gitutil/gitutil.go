@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"syscall"
 
@@ -99,4 +100,25 @@ func WithFileLock(path string, fn func() error) error {
 	}
 
 	return fn()
+}
+
+func ClientRepoDirs(reposDir string) ([]string, error) {
+	entries, err := os.ReadDir(filepath.Join(reposDir, "clients"))
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, domain.Error(err, "read clients directory failed")
+	}
+
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if !entry.IsDir() || !strings.HasSuffix(entry.Name(), ".git") {
+			continue
+		}
+		names = append(names, entry.Name())
+	}
+
+	sort.Strings(names)
+	return names, nil
 }

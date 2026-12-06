@@ -37,6 +37,26 @@ describe("graph guards", () => {
     expect(isGraphReport(bad)).toBe(false);
   });
 
+  it("rejects a node without uses", () => {
+    expect(isGraph({ ...makeGraph(), nodes: [{ ...makeGraphNode(), uses: undefined }] })).toBe(false);
+  });
+
+  it("rejects a node with a non-string last_used", () => {
+    expect(isGraph({ ...makeGraph(), nodes: [{ ...makeGraphNode(), last_used: 3 }] })).toBe(false);
+    expect(isGraph({ ...makeGraph(), nodes: [makeGraphNode({ last_used: "2026-11-02" })] })).toBe(true);
+  });
+
+  it("rejects a report without forget candidates or their count", () => {
+    expect(isGraphReport({ ...makeReport(), forget_candidates: undefined })).toBe(false);
+    const report = makeReport();
+    expect(isGraphReport({ ...report, counts: { ...report.counts, forget_candidates: undefined } })).toBe(false);
+  });
+
+  it("accepts a report without usage_since and rejects a non-string one", () => {
+    expect(isGraphReport({ ...makeReport(), usage_since: undefined })).toBe(true);
+    expect(isGraphReport({ ...makeReport(), usage_since: 5 })).toBe(false);
+  });
+
   it("rejects node detail with non-string broken entries", () => {
     expect(isNodeDetail({ ...makeNodeDetail(), broken: [1] })).toBe(false);
     expect(isNodeDetail(null)).toBe(false);

@@ -19,10 +19,11 @@ type Store struct {
 	file    string
 	mu      sync.Mutex
 	now     func() time.Time
+	usage   UsageSource
 }
 
-func NewStore(workDir, file string) *Store {
-	return &Store{workDir: workDir, file: file, now: time.Now}
+func NewStore(workDir, file string, usageSource UsageSource) *Store {
+	return &Store{workDir: workDir, file: file, now: time.Now, usage: usageSource}
 }
 
 func nodeRef(node Node) NodeRef {
@@ -80,9 +81,13 @@ func (s *Store) View(ctx context.Context, filter Filter) (Graph, error) {
 		return Graph{}, err
 	}
 
-	graph := filterBuilt(buildGraph(snap.Files), filter)
+	now := s.now()
+	b := buildGraph(snap.Files)
+	s.overlayUsage(ctx, &b, now)
+
+	graph := filterBuilt(b, filter)
 	graph.BuiltFrom = snap.BuiltFrom
-	graph.GeneratedAt = s.now()
+	graph.GeneratedAt = now
 	return graph, nil
 }
 
@@ -91,17 +96,23 @@ func (s *Store) Report(ctx context.Context) (Overview, error) {
 	if err != nil {
 		return Overview{}, err
 	}
+	now := s.now()
 	b := buildGraph(snap.Files)
+	totals := s.overlayUsage(ctx, &b, now)
 
 	report := Overview{
 		BuiltFrom:   snap.BuiltFrom,
-		GeneratedAt: s.now(),
+		GeneratedAt: now,
 		Counts:      Counts{Nodes: len(b.nodes), Edges: len(b.edges), BrokenLinks: len(b.broken)},
 		Hubs:        []Hub{},
 		Orphans:     []NodeRef{},
 		BrokenLinks: b.broken,
 		IndexGaps:   b.gaps,
+
+		UsageSince:       totals.Since,
+		ForgetCandidates: []NodeRef{},
 	}
+	report.addForget(forgetCandidates(b.nodes, totals, now))
 	for _, node := range b.nodes {
 		if node.Orphan {
 			report.Orphans = append(report.Orphans, nodeRef(node))
@@ -138,6 +149,7 @@ func (s *Store) Node(ctx context.Context, id string) (NodeDetail, error) {
 		return NodeDetail{}, err
 	}
 	b := buildGraph(snap.Files)
+	s.overlayUsage(ctx, &b, s.now())
 
 	index := slices.IndexFunc(b.nodes, func(node Node) bool { return node.ID == id })
 	if index < 0 {

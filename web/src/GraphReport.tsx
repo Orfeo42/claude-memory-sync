@@ -95,6 +95,10 @@ export const GraphReport = ({ onSelect }: GraphReportProps): JSX.Element => {
           <dt>Promotion candidates</dt>
           <dd>{counts.promotion}</dd>
         </div>
+        <div className="fact">
+          <dt>Forget candidates</dt>
+          <dd>{counts.forget_candidates}</dd>
+        </div>
       </dl>
 
       <h3>Hubs</h3>
@@ -150,6 +154,39 @@ export const GraphReport = ({ onSelect }: GraphReportProps): JSX.Element => {
                   </td>
                   <td>{projectLabel(orphan.project)}</td>
                   <td>{orphan.kind}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      <h3>Forget candidates</h3>
+      <p className="hint">
+        {report.usage_since === undefined
+          ? "No usage data yet"
+          : `Usage data since ${report.usage_since}`}
+      </p>
+      {report.forget_candidates.length === 0 ? (
+        <p className="hint">No forget candidates.</p>
+      ) : (
+        <div className="table-scroll">
+          <table aria-label="Forget candidates">
+            <thead>
+              <tr>
+                <th scope="col">Node</th>
+                <th scope="col">Project</th>
+                <th scope="col">Kind</th>
+              </tr>
+            </thead>
+            <tbody>
+              {report.forget_candidates.map((candidate) => (
+                <tr key={candidate.id}>
+                  <td>
+                    <SelectButton id={candidate.id} label={candidate.name} onSelect={onSelect} />
+                  </td>
+                  <td>{projectLabel(candidate.project)}</td>
+                  <td>{candidate.kind}</td>
                 </tr>
               ))}
             </tbody>

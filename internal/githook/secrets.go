@@ -10,6 +10,7 @@ import (
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/gitutil"
 	"claude-memory-sync/internal/hiddentext"
+	"claude-memory-sync/internal/usage"
 )
 
 const maxScannedFileSize = 1 << 20
@@ -42,6 +43,10 @@ func scanBlob(ctx context.Context, gitDir, newSHA, path string) error {
 	}
 
 	if size > maxScannedFileSize {
+		if path == usage.FileName {
+			return domain.Error(errUsageInvalid, fmt.Sprintf("path %q exceeds %d bytes", path, maxScannedFileSize), slog.String("path", path))
+		}
+
 		return nil
 	}
 
@@ -57,6 +62,14 @@ func scanBlob(ctx context.Context, gitDir, newSHA, path string) error {
 	if finding, found := hiddentext.Find([]byte(content)); found {
 		return domain.Error(errHiddenCharacter, fmt.Sprintf("path %q contains hidden character %s at byte %d", path, finding.CodePoint(), finding.Offset),
 			slog.String("path", path), slog.Int("offset", finding.Offset), slog.String("code_point", finding.CodePoint()))
+	}
+
+	if path != usage.FileName {
+		return nil
+	}
+
+	if _, err := usage.Parse([]byte(content)); err != nil {
+		return domain.Error(errUsageInvalid, fmt.Sprintf("path %q is not a valid usage file: %s", path, err.Error()), slog.String("path", path))
 	}
 
 	return nil

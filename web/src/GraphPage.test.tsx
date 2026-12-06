@@ -14,8 +14,10 @@ vi.mock("./api", async (importOriginal) => ({
 }));
 
 vi.mock("./GraphCanvas", () => ({
-  GraphCanvas: ({ data }: { data: { nodes: unknown[] } }) => (
-    <div data-testid="canvas">{data.nodes.length} drawn</div>
+  GraphCanvas: ({ data, sizeBy }: { data: { nodes: unknown[] }; sizeBy: string }) => (
+    <div data-testid="canvas">
+      {data.nodes.length} drawn by {sizeBy}
+    </div>
   ),
 }));
 
@@ -31,7 +33,7 @@ describe("GraphPage", () => {
   it("loads the graph unfiltered and refetches with the filter", async () => {
     const user = userEvent.setup();
     render(<GraphPage selectedId={null} />);
-    expect(await screen.findByTestId("canvas")).toHaveTextContent("2 drawn");
+    expect(await screen.findByTestId("canvas")).toHaveTextContent("2 drawn by links");
     expect(api.getGraph).toHaveBeenLastCalledWith(
       { project: "", kind: "", type: "", orphans: false, broken: false },
       expect.anything(),
@@ -44,6 +46,15 @@ describe("GraphPage", () => {
         expect.anything(),
       );
     });
+  });
+
+  it("passes the chosen size-by option to the canvas", async () => {
+    const user = userEvent.setup();
+    render(<GraphPage selectedId={null} />);
+    expect(await screen.findByTestId("canvas")).toHaveTextContent("by links");
+    await user.selectOptions(screen.getByLabelText("Size by"), "uses");
+    expect(screen.getByTestId("canvas")).toHaveTextContent("by uses");
+    expect(api.getGraph).toHaveBeenCalledTimes(1);
   });
 
   it("offers the projects of the first load in the datalist", async () => {
@@ -66,6 +77,9 @@ describe("GraphPage", () => {
     expect(await screen.findByRole("table", { name: "Hubs" })).toBeInTheDocument();
     expect(screen.getAllByText("promote")).toHaveLength(1);
     expect(screen.getByText("o.md")).toBeInTheDocument();
+    expect(screen.getByRole("table", { name: "Forget candidates" })).toBeInTheDocument();
+    expect(screen.getByText("Usage data since 2026-09-07")).toBeInTheDocument();
+    expect(screen.getByText("Forget candidates", { selector: "dt" }).nextElementSibling).toHaveTextContent("1");
     expect(screen.getByText("missing.md")).toBeInTheDocument();
     expect(screen.getByText("projects/alpha/memory/gone.md")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "projects/alpha/memory/u.md" })).toBeInTheDocument();
@@ -73,6 +87,58 @@ describe("GraphPage", () => {
     await user.click(screen.getByRole("button", { name: "o.md" }));
     expect(window.location.hash).toBe("#/graph/projects%2Fbeta%2Fmemory%2Fo.md");
     expect(await screen.findByTestId("canvas")).toBeInTheDocument();
+  });
+
+  it("selects a node from the forget candidates list", async () => {
+    const user = userEvent.setup();
+    render(<GraphPage selectedId={null} />);
+    await screen.findByTestId("canvas");
+    await user.click(screen.getByRole("button", { name: "Report" }));
+    await user.click(await screen.findByRole("button", { name: "f.md" }));
+    expect(window.location.hash).toBe("#/graph/projects%2Fbeta%2Fmemory%2Ff.md");
+  });
+
+  it("shows the no-usage hint and empty candidates state", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.getGraphReport).mockResolvedValue({
+      ...makeReport(),
+      usage_since: undefined,
+      forget_candidates: [],
+    });
+    render(<GraphPage selectedId={null} />);
+    await screen.findByTestId("canvas");
+    await user.click(screen.getByRole("button", { name: "Report" }));
+    expect(await screen.findByText("No usage data yet")).toBeInTheDocument();
+    expect(screen.getByText("No forget candidates.")).toBeInTheDocument();
+  });
+
+  it("shows the empty candidates state when usage data exists", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.getGraphReport).mockResolvedValue({ ...makeReport(), forget_candidates: [] });
+    render(<GraphPage selectedId={null} />);
+    await screen.findByTestId("canvas");
+    await user.click(screen.getByRole("button", { name: "Report" }));
+    expect(await screen.findByText("Usage data since 2026-09-07")).toBeInTheDocument();
+    expect(screen.getByText("No forget candidates.")).toBeInTheDocument();
+  });
+
+  it("shows uses and never for an unused node", async () => {
+    render(<GraphPage selectedId="projects/alpha/memory/a.md" />);
+    await screen.findByRole("heading", { name: "a.md" });
+    expect(screen.getByText("Uses (90 days)").nextElementSibling).toHaveTextContent("0");
+    expect(screen.getByText("Last used").nextElementSibling).toHaveTextContent("never");
+  });
+
+  it("shows uses and the last used day", async () => {
+    const detail = makeNodeDetail();
+    vi.mocked(api.getGraphNode).mockResolvedValue({
+      ...detail,
+      node: { ...detail.node, uses: 7, last_used: "2026-11-30" },
+    });
+    render(<GraphPage selectedId="projects/alpha/memory/a.md" />);
+    await screen.findByRole("heading", { name: "a.md" });
+    expect(screen.getByText("Uses (90 days)").nextElementSibling).toHaveTextContent("7");
+    expect(screen.getByText("Last used").nextElementSibling).toHaveTextContent("2026-11-30");
   });
 
   it("renders the node panel with links", async () => {

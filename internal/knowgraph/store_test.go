@@ -274,6 +274,7 @@ func TestStoreViewEmptyRepo(t *testing.T) {
 		assert.NotNil(t, report.Orphans)
 		assert.NotNil(t, report.BrokenLinks)
 		assert.NotNil(t, report.IndexGaps)
+		assert.NotNil(t, report.ForgetCandidates)
 		assert.Equal(t, Counts{}, report.Counts)
 	})
 }
@@ -282,7 +283,7 @@ func TestStoreMissingRepo(t *testing.T) {
 	ctx := t.Context()
 
 	t.Run("missing work dir is not found", func(t *testing.T) {
-		store := NewStore(filepath.Join(t.TempDir(), "missing"), filepath.Join(t.TempDir(), "g.json"))
+		store := NewStore(filepath.Join(t.TempDir(), "missing"), filepath.Join(t.TempDir(), "g.json"), noUsage())
 		_, err := store.View(ctx, Filter{})
 		require.Error(t, err)
 		assert.ErrorIs(t, err, domain.ErrNotFound)

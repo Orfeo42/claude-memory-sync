@@ -78,6 +78,22 @@ func TestGetGraphReport(t *testing.T) {
 		assert.Contains(t, rec.Body.String(), `"counts":{"nodes":3`)
 	})
 
+	t.Run("serialises usage fields", func(t *testing.T) {
+		g := &MockGraph{ReportFunc: func(_ context.Context) (knowgraph.Overview, error) {
+			return knowgraph.Overview{
+				UsageSince:       "2026-01-01",
+				Counts:           knowgraph.Counts{ForgetCandidates: 1},
+				ForgetCandidates: []knowgraph.NodeRef{{ID: "projects/a/memory/x.md", Name: "x", Project: "a", Kind: knowgraph.KindMemory}},
+			}, nil
+		}}
+		rec := do(t, New(Deps{Graph: g}), http.MethodGet, "/api/graph/report", "")
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Contains(t, rec.Body.String(), `"usage_since":"2026-01-01"`)
+		assert.Contains(t, rec.Body.String(), `"forget_candidates":[{"id":"projects/a/memory/x.md"`)
+		assert.Contains(t, rec.Body.String(), `"forget_candidates":1`)
+	})
+
 	t.Run("upstream error is 502", func(t *testing.T) {
 		g := &MockGraph{ReportFunc: func(_ context.Context) (knowgraph.Overview, error) {
 			return knowgraph.Overview{}, domain.Error(domain.ErrUpstream, "down")

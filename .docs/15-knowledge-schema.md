@@ -71,6 +71,8 @@ The agent scans the local Claude Code session logs (`~/.claude/projects/<slug>/*
 
 Rules load automatically and leave no read trace, so rules are never forgotten for disuse.
 
+Limits of the signal: only `Read` tool calls on a memory entry and `Skill` invocations are counted, so an entry read through a shell command leaves no trace. Claude Code keeps session logs for about 30 days by default, so a machine's first upload covers at most that; each file carries `since`, the earliest day its logs cover, and the "unused" rule applies only once every reporting machine covers the full 90 days. A machine whose agent does not report yet contributes nothing and does not hold the rule back.
+
 ## Autonomy and safeguards
 
 Everything applies automatically. What replaces approval:

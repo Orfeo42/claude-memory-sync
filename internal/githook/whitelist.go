@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"claude-memory-sync/internal/domain"
+	"claude-memory-sync/internal/usage"
 )
 
 var whitelistPattern = regexp.MustCompile(strings.Join([]string{
@@ -15,6 +16,7 @@ var whitelistPattern = regexp.MustCompile(strings.Join([]string{
 	`^global/skills/.+$`,
 	`^global/agents/.+$`,
 	`^projects/[^/]+/memory/.+$`,
+	`^` + regexp.QuoteMeta(usage.FileName) + `$`,
 }, "|"))
 
 func checkWhitelist(path string) error {

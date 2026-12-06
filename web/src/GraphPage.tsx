@@ -6,7 +6,8 @@ import { GraphCanvas } from "./GraphCanvas";
 import { GraphLegend } from "./GraphLegend";
 import { GraphNodePanel } from "./GraphNodePanel";
 import { GraphReport } from "./GraphReport";
-import { nodeHref } from "./graphStyle";
+import { SIZE_BY, isSizeBy, nodeHref } from "./graphStyle";
+import type { SizeBy } from "./graphStyle";
 import { NODE_KINDS, isNodeKind } from "./types";
 import type { Graph } from "./types";
 
@@ -29,6 +30,7 @@ type GraphPageProps = {
 export const GraphPage = ({ selectedId }: GraphPageProps): JSX.Element => {
   const [filter, setFilter] = useState<GraphFilter>(EMPTY_FILTER);
   const [view, setView] = useState<View>("graph");
+  const [sizeBy, setSizeBy] = useState<SizeBy>("links");
   const [graph, setGraph] = useState<Graph | null>(null);
   const [projects, setProjects] = useState<string[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -136,6 +138,22 @@ export const GraphPage = ({ selectedId }: GraphPageProps): JSX.Element => {
           />
           broken links only
         </label>
+        <label>
+          Size by
+          <select
+            value={sizeBy}
+            onChange={(event) => {
+              const next = event.target.value;
+              setSizeBy(isSizeBy(next) ? next : "links");
+            }}
+          >
+            {SIZE_BY.map((option) => (
+              <option key={option} value={option}>
+                {option}
+              </option>
+            ))}
+          </select>
+        </label>
         <div className="view-toggle" role="group" aria-label="View">
           <button
             type="button"
@@ -173,7 +191,7 @@ export const GraphPage = ({ selectedId }: GraphPageProps): JSX.Element => {
               <small>
                 {graph.nodes.length} nodes, {graph.edges.length} edges
               </small>
-              <GraphCanvas data={graph} selectedId={selectedId} onSelect={select} />
+              <GraphCanvas data={graph} sizeBy={sizeBy} selectedId={selectedId} onSelect={select} />
               <GraphLegend />
             </>
           )}

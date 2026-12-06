@@ -221,4 +221,69 @@ func TestValidate(t *testing.T) {
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "refs/heads/other")
 	})
+
+	t.Run("accepts valid usage file at root", func(t *testing.T) {
+		bareDir := newBareRepo(t)
+		workDir := newWorkTree(t)
+		execGit(t, workDir, "remote", "add", "origin", bareDir)
+		commitFile(t, workDir, "usage.json", `{"version":1,"since":"2026-01-01","counts":{"global/skills/foo/SKILL.md":{"2026-02-01":3}}}`)
+
+		oldSHA, newSHA := pushCommit(t, workDir, bareDir)
+
+		err := githook.Validate(t.Context(), bareDir, strings.NewReader(updateLine(oldSHA, newSHA, "refs/heads/main")))
+		require.NoError(t, err)
+	})
+
+	t.Run("rejects usage file with invalid json", func(t *testing.T) {
+		bareDir := newBareRepo(t)
+		workDir := newWorkTree(t)
+		execGit(t, workDir, "remote", "add", "origin", bareDir)
+		commitFile(t, workDir, "usage.json", "not json")
+
+		oldSHA, newSHA := pushCommit(t, workDir, bareDir)
+
+		err := githook.Validate(t.Context(), bareDir, strings.NewReader(updateLine(oldSHA, newSHA, "refs/heads/main")))
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "usage.json")
+	})
+
+	t.Run("rejects usage file with disallowed path inside", func(t *testing.T) {
+		bareDir := newBareRepo(t)
+		workDir := newWorkTree(t)
+		execGit(t, workDir, "remote", "add", "origin", bareDir)
+		commitFile(t, workDir, "usage.json", `{"version":1,"since":"2026-01-01","counts":{"global/CLAUDE.md":{"2026-02-01":3}}}`)
+
+		oldSHA, newSHA := pushCommit(t, workDir, bareDir)
+
+		err := githook.Validate(t.Context(), bareDir, strings.NewReader(updateLine(oldSHA, newSHA, "refs/heads/main")))
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "usage.json")
+	})
+
+	t.Run("rejects oversize usage file", func(t *testing.T) {
+		bareDir := newBareRepo(t)
+		workDir := newWorkTree(t)
+		execGit(t, workDir, "remote", "add", "origin", bareDir)
+		padding := strings.Repeat(" ", 1<<20)
+		commitFile(t, workDir, "usage.json", `{"version":1,"since":"2026-01-01","counts":{}}`+padding)
+
+		oldSHA, newSHA := pushCommit(t, workDir, bareDir)
+
+		err := githook.Validate(t.Context(), bareDir, strings.NewReader(updateLine(oldSHA, newSHA, "refs/heads/main")))
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "exceeds")
+	})
+
+	t.Run("rejects usage file in subdirectory", func(t *testing.T) {
+		bareDir := newBareRepo(t)
+		workDir := newWorkTree(t)
+		execGit(t, workDir, "remote", "add", "origin", bareDir)
+		commitFile(t, workDir, "sub/usage.json", `{"version":1,"since":"2026-01-01","counts":{}}`)
+
+		oldSHA, newSHA := pushCommit(t, workDir, bareDir)
+
+		err := githook.Validate(t.Context(), bareDir, strings.NewReader(updateLine(oldSHA, newSHA, "refs/heads/main")))
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "sub/usage.json")
+	})
 }

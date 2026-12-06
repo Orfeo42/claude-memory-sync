@@ -6,10 +6,16 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
+	"time"
 
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/manifest"
+	"claude-memory-sync/internal/usage"
+	"claude-memory-sync/internal/usagescan"
 )
+
+const usageStateFile = "usage-scan.json"
 
 type Agent struct {
 	cfg Config
@@ -25,7 +31,9 @@ func (a *Agent) RunCycle(ctx context.Context) error {
 		return domain.Error(err, "scan local")
 	}
 
-	if err := a.upSync(ctx, local, localPaths); err != nil {
+	usageContent, usageErr := a.scanUsage()
+
+	if err := a.upSync(ctx, local, localPaths, usageContent); err != nil {
 		return domain.Error(err, "up-sync")
 	}
 
@@ -33,19 +41,71 @@ func (a *Agent) RunCycle(ctx context.Context) error {
 		return domain.Error(err, "down-sync")
 	}
 
-	return nil
+	return usageErr
+}
+
+func (a *Agent) scanUsage() ([]byte, error) {
+	path := filepath.Join(a.cfg.StateDir, usageStateFile)
+	state, err := usagescan.LoadState(path)
+	if err != nil {
+		return nil, domain.Error(err, "load usage state")
+	}
+
+	state, scanErr := usagescan.Scan(a.cfg.ClaudeDir, state, time.Now())
+	if err := usagescan.SaveState(path, state); err != nil {
+		return nil, domain.Error(err, "save usage state")
+	}
+	if scanErr != nil {
+		return nil, domain.Error(scanErr, "scan usage logs")
+	}
+
+	return a.usageFile(state).Marshal()
+}
+
+func (a *Agent) usageFile(state usagescan.State) usage.File {
+	counts := make(map[string]map[string]int, len(state.Counts))
+	for path, days := range state.Counts {
+		canonical, ok := a.canonicalUsagePath(path)
+		if ok {
+			counts[canonical] = days
+		}
+	}
+	return usage.File{Version: usage.FormatVersion, Since: state.Since, Counts: counts}
+}
+
+func (a *Agent) canonicalUsagePath(path string) (string, bool) {
+	rest, isProject := strings.CutPrefix(path, "projects/")
+	if !isProject {
+		return path, usage.ValidPath(path)
+	}
+	slug, tail, found := strings.Cut(rest, "/")
+	if !found {
+		return "", false
+	}
+	key, ok := canonicalKey(slug, a.cfg.SlugPrefix)
+	if !ok {
+		return "", false
+	}
+	canonical := "projects/" + key + "/" + tail
+	return canonical, usage.ValidPath(canonical)
 }
 
 func (a *Agent) canonicalBasePath() string {
 	return filepath.Join(a.cfg.StateDir, canonicalBaseFile)
 }
 
-func (a *Agent) upSync(ctx context.Context, local manifest.Manifest, localPaths map[string]string) error {
+func (a *Agent) upSync(ctx context.Context, local manifest.Manifest, localPaths map[string]string, usageContent []byte) error {
 	if err := ensureStagingRepo(ctx, a.cfg); err != nil {
 		return err
 	}
 	if err := syncWorktree(stagingDir(a.cfg), local, localPaths); err != nil {
 		return err
+	}
+	if usageContent != nil {
+		usagePath := filepath.Join(stagingDir(a.cfg), usage.FileName)
+		if err := os.WriteFile(usagePath, usageContent, 0o600); err != nil {
+			return domain.Error(err, "write staging usage file", slog.String("path", usagePath))
+		}
 	}
 	return commitAndPush(ctx, stagingDir(a.cfg))
 }

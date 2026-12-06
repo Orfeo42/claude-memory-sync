@@ -230,6 +230,8 @@ export type GraphNode = {
   broken_links: number;
   orphan: boolean;
   promotion_candidate: boolean;
+  uses: number;
+  last_used?: string;
 };
 
 export type EdgeKind = "link" | "index";
@@ -287,6 +289,7 @@ export type GraphCounts = {
   unindexed: number;
   dangling: number;
   promotion: number;
+  forget_candidates: number;
 };
 
 export type GraphReport = {
@@ -295,6 +298,8 @@ export type GraphReport = {
   counts: GraphCounts;
   hubs: Hub[];
   orphans: NodeRef[];
+  forget_candidates: NodeRef[];
+  usage_since?: string;
   broken_links: BrokenLink[];
   index_gaps: IndexGap[];
 };
@@ -587,7 +592,9 @@ export const isGraphNode = (value: unknown): value is GraphNode =>
   typeof value.out_degree === "number" &&
   typeof value.broken_links === "number" &&
   typeof value.orphan === "boolean" &&
-  typeof value.promotion_candidate === "boolean";
+  typeof value.promotion_candidate === "boolean" &&
+  typeof value.uses === "number" &&
+  (value.last_used === undefined || typeof value.last_used === "string");
 
 const isGraphEdge = (value: unknown): value is GraphEdge =>
   isRecord(value) &&
@@ -646,7 +653,8 @@ const isGraphCounts = (value: unknown): value is GraphCounts =>
   typeof value.orphans === "number" &&
   typeof value.unindexed === "number" &&
   typeof value.dangling === "number" &&
-  typeof value.promotion === "number";
+  typeof value.promotion === "number" &&
+  typeof value.forget_candidates === "number";
 
 export const isGraphReport = (value: unknown): value is GraphReport =>
   isRecord(value) &&
@@ -655,6 +663,8 @@ export const isGraphReport = (value: unknown): value is GraphReport =>
   isGraphCounts(value.counts) &&
   isArrayOf(value.hubs, isHub) &&
   isArrayOf(value.orphans, isNodeRef) &&
+  isArrayOf(value.forget_candidates, isNodeRef) &&
+  (value.usage_since === undefined || typeof value.usage_since === "string") &&
   isArrayOf(value.broken_links, isBrokenLink) &&
   isArrayOf(value.index_gaps, isIndexGap);
 

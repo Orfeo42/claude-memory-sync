@@ -131,3 +131,23 @@ func TestRunInput(t *testing.T) {
 		require.Error(t, err)
 	})
 }
+
+func TestClientRepoDirs(t *testing.T) {
+	t.Run("missing clients directory yields nothing", func(t *testing.T) {
+		names, err := ClientRepoDirs(t.TempDir())
+		require.NoError(t, err)
+		assert.Empty(t, names)
+	})
+
+	t.Run("lists sorted git directories only", func(t *testing.T) {
+		reposDir := t.TempDir()
+		require.NoError(t, os.MkdirAll(filepath.Join(reposDir, "clients", "b.git"), 0o750))
+		require.NoError(t, os.MkdirAll(filepath.Join(reposDir, "clients", "a.git"), 0o750))
+		require.NoError(t, os.MkdirAll(filepath.Join(reposDir, "clients", "other"), 0o750))
+		require.NoError(t, os.WriteFile(filepath.Join(reposDir, "clients", "c.git"), nil, 0o600))
+
+		names, err := ClientRepoDirs(reposDir)
+		require.NoError(t, err)
+		assert.Equal(t, []string{"a.git", "b.git"}, names)
+	})
+}

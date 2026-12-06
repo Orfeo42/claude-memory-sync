@@ -12,6 +12,7 @@ import (
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/gitutil"
 	"claude-memory-sync/internal/manifest"
+	"claude-memory-sync/internal/usage"
 )
 
 func stagingDir(cfg Config) string {
@@ -82,9 +83,6 @@ func removeStaleStagingFiles(dir string, local manifest.Manifest) error {
 		if err != nil {
 			return err
 		}
-		if relPath == "." {
-			return nil
-		}
 		if d.IsDir() && d.Name() == ".git" && filepath.Dir(relPath) == "." {
 			return fs.SkipDir
 		}
@@ -92,7 +90,7 @@ func removeStaleStagingFiles(dir string, local manifest.Manifest) error {
 			return nil
 		}
 
-		if _, ok := localMap[relPath]; ok {
+		if _, ok := localMap[relPath]; ok || relPath == usage.FileName {
 			return nil
 		}
 		return root.Remove(filepath.FromSlash(relPath))

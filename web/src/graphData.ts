@@ -17,6 +17,7 @@ export const makeGraphNode = (overrides: Partial<GraphNode> = {}): GraphNode => 
   broken_links: 0,
   orphan: false,
   promotion_candidate: false,
+  uses: 0,
   ...overrides,
 });
 
@@ -53,12 +54,15 @@ export const makeReport = (): GraphReport => ({
     unindexed: 1,
     dangling: 1,
     promotion: 3,
+    forget_candidates: 1,
   },
   hubs: [
     { id: "global/rules/go.md", name: "go.md", project: "", kind: "rule", in_degree: 5, linking_projects: 3, promotion_candidate: true },
     { id: "global/rules/py.md", name: "py.md", project: "", kind: "rule", in_degree: 4, linking_projects: 1, promotion_candidate: false },
   ],
   orphans: [{ id: "projects/beta/memory/o.md", name: "o.md", project: "beta", kind: "memory" }],
+  forget_candidates: [{ id: "projects/beta/memory/f.md", name: "f.md", project: "beta", kind: "memory" }],
+  usage_since: "2026-09-07",
   broken_links: [{ source: "projects/alpha/memory/a.md", target: "missing.md" }],
   index_gaps: [
     { project: "alpha", kind: "unindexed", path: "projects/alpha/memory/u.md" },

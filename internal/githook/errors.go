@@ -14,4 +14,5 @@ const (
 	errDisallowedMode  sentinelError = "disallowed file mode"
 	errSecretDetected  sentinelError = "secret pattern detected in file content"
 	errHiddenCharacter sentinelError = "hidden character detected in file content"
+	errUsageInvalid    sentinelError = "usage file is invalid"
 )

@@ -53,6 +53,8 @@ type Node struct {
 	BrokenLinks        int      `json:"broken_links"`
 	Orphan             bool     `json:"orphan"`
 	PromotionCandidate bool     `json:"promotion_candidate"`
+	Uses               int      `json:"uses"`
+	LastUsed           string   `json:"last_used,omitempty"`
 }
 
 type Edge struct {
@@ -114,6 +116,8 @@ type Counts struct {
 	Unindexed   int `json:"unindexed"`
 	Dangling    int `json:"dangling"`
 	Promotion   int `json:"promotion"`
+
+	ForgetCandidates int `json:"forget_candidates"`
 }
 
 type Overview struct {
@@ -124,6 +128,9 @@ type Overview struct {
 	Orphans     []NodeRef    `json:"orphans"`
 	BrokenLinks []BrokenLink `json:"broken_links"`
 	IndexGaps   []IndexGap   `json:"index_gaps"`
+
+	UsageSince       string    `json:"usage_since,omitempty"`
+	ForgetCandidates []NodeRef `json:"forget_candidates"`
 }
 
 type Neighbour struct {

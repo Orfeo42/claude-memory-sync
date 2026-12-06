@@ -1,4 +1,4 @@
-import type { EdgeKind, NodeKind } from "./types";
+import type { EdgeKind, GraphNode, NodeKind } from "./types";
 
 export const KIND_COLORS: Record<NodeKind, string> = {
   memory: "#4f6cf2",
@@ -19,6 +19,16 @@ export const EDGE_COLORS: Record<EdgeKind, string> = {
 };
 
 export const INFERRED_EDGE_COLOR = "#f472b6";
+
+export type SizeBy = "links" | "uses";
+
+export const SIZE_BY: readonly SizeBy[] = ["links", "uses"];
+
+export const isSizeBy = (value: unknown): value is SizeBy =>
+  SIZE_BY.some((option) => option === value);
+
+export const nodeSize = (node: GraphNode, sizeBy: SizeBy): number =>
+  4 + 2 * Math.sqrt(sizeBy === "uses" ? node.uses : node.in_degree);
 
 export const nodeHref = (id: string): string =>
   `#/graph/${encodeURIComponent(id)}`;

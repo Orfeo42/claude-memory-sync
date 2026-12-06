@@ -21,6 +21,7 @@ import (
 	"claude-memory-sync/internal/synthapi"
 	"claude-memory-sync/internal/synthsched"
 	"claude-memory-sync/internal/synthsettings"
+	"claude-memory-sync/internal/usage"
 )
 
 const (
@@ -79,7 +80,7 @@ func run(ctx context.Context) error {
 			Scheduler:  sched,
 			LLM:        runner,
 			Footprint:  footprint.Build,
-			Graph:      knowgraph.NewStore(cfg.workDir, cfg.graphFile),
+			Graph:      knowgraph.NewStore(cfg.workDir, cfg.graphFile, usage.Source{ReposDir: cfg.reposDir}),
 			Changes:    pipe,
 			ChangeUndo: undoer,
 			WorkDir:    cfg.workDir,

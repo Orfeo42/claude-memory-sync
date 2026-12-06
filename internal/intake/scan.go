@@ -3,9 +3,7 @@ package intake
 import (
 	"context"
 	"errors"
-	"os"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -64,7 +62,7 @@ type diffScan struct {
 }
 
 func Scan(ctx context.Context, reposDir string) (ScanResult, error) {
-	dirs, err := clientRepoDirs(reposDir)
+	dirs, err := gitutil.ClientRepoDirs(reposDir)
 	if err != nil {
 		return ScanResult{}, err
 	}
@@ -82,27 +80,6 @@ func Scan(ctx context.Context, reposDir string) (ScanResult, error) {
 	}
 
 	return ScanResult{Clients: clients}, nil
-}
-
-func clientRepoDirs(reposDir string) ([]string, error) {
-	entries, err := os.ReadDir(filepath.Join(reposDir, "clients"))
-	if os.IsNotExist(err) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, domain.Error(err, "read clients directory failed")
-	}
-
-	names := make([]string, 0, len(entries))
-	for _, entry := range entries {
-		if !entry.IsDir() || !strings.HasSuffix(entry.Name(), ".git") {
-			continue
-		}
-		names = append(names, entry.Name())
-	}
-
-	sort.Strings(names)
-	return names, nil
 }
 
 func scanClientRepo(ctx context.Context, reposDir, dirName string) (*ClientScan, error) {

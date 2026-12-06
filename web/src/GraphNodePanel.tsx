@@ -122,6 +122,14 @@ export const GraphNodePanel = ({ id }: GraphNodePanelProps): JSX.Element => {
           </dd>
         </div>
         <div className="fact">
+          <dt>Uses (90 days)</dt>
+          <dd>{node.uses}</dd>
+        </div>
+        <div className="fact">
+          <dt>Last used</dt>
+          <dd>{node.last_used ?? "never"}</dd>
+        </div>
+        <div className="fact">
           <dt>Indexed</dt>
           <dd>{node.indexed ? "yes" : "no"}</dd>
         </div>

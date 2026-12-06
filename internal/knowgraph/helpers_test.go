@@ -5,10 +5,12 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
 	"claude-memory-sync/internal/gitutil"
+	"claude-memory-sync/internal/usage"
 )
 
 func newRepo(ctx context.Context, t *testing.T) string {
@@ -38,9 +40,15 @@ func commit(ctx context.Context, t *testing.T, dir string, files map[string]stri
 	return head
 }
 
+func noUsage() *MockUsageSource {
+	return &MockUsageSource{LoadFunc: func(context.Context, time.Time, int) (usage.Totals, error) {
+		return usage.Totals{}, nil
+	}}
+}
+
 func newStoreFor(t *testing.T, dir string) *Store {
 	t.Helper()
-	return NewStore(dir, filepath.Join(t.TempDir(), "nested", "state", "graph.json"))
+	return NewStore(dir, filepath.Join(t.TempDir(), "nested", "state", "graph.json"), noUsage())
 }
 
 const (
