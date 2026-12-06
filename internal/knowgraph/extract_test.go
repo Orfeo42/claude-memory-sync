@@ -148,6 +148,18 @@ func TestExtract(t *testing.T) {
 		assert.Equal(t, []string{"x"}, facts.Links)
 	})
 
+	t.Run("index node is named after its project", func(t *testing.T) {
+		loc := location{id: "projects/HOME-foo/memory/MEMORY.md", kind: KindIndex, project: "HOME-foo"}
+		facts := extract(loc, []byte("# Memory index\n"), 0)
+		assert.Equal(t, "HOME-foo", facts.Name)
+	})
+
+	t.Run("index frontmatter name does not override the project", func(t *testing.T) {
+		loc := location{id: "projects/HOME-foo/memory/MEMORY.md", kind: KindIndex, project: "HOME-foo"}
+		facts := extract(loc, []byte("---\nname: other\n---\n"), 0)
+		assert.Equal(t, "HOME-foo", facts.Name)
+	})
+
 	t.Run("skill uses directory name and given bytes", func(t *testing.T) {
 		loc := location{id: "global/skills/deploy/SKILL.md", kind: KindSkill}
 		facts := extract(loc, []byte("body\n"), 99)

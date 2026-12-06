@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	"claude-memory-sync/internal/changes"
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/flows"
 	"claude-memory-sync/internal/footprint"
@@ -26,7 +27,7 @@ const (
 	apiPrefix  = "/api/"
 )
 
-//go:generate go tool moq -out synthapi_mock.go . Pipeline:MockPipeline Settings:MockSettings Flows:MockFlows Scheduler:MockScheduler LLM:MockLLM Graph:MockGraph
+//go:generate go tool moq -out synthapi_mock.go . Pipeline:MockPipeline Settings:MockSettings Flows:MockFlows Scheduler:MockScheduler LLM:MockLLM Graph:MockGraph Changes:MockChanges ChangeUndo:MockChangeUndo
 
 type Pipeline interface {
 	List(ctx context.Context, params client.ListParams) ([]pipeline.Proposal, error)
@@ -91,18 +92,29 @@ type Graph interface {
 	Node(ctx context.Context, id string) (knowgraph.NodeDetail, error)
 }
 
+type Changes interface {
+	ListChanges(ctx context.Context, params client.ListChangesParams) ([]changes.Change, error)
+	GetChange(ctx context.Context, id string) (changes.Change, error)
+}
+
+type ChangeUndo interface {
+	Undo(ctx context.Context, id string) (changes.Change, error)
+}
+
 type FootprintFunc func(workDir string, now time.Time) (footprint.Report, error)
 
 type Deps struct {
-	Pipeline  Pipeline
-	Settings  Settings
-	Flows     Flows
-	Scheduler Scheduler
-	LLM       LLM
-	Footprint FootprintFunc
-	Graph     Graph
-	WorkDir   string
-	WebDir    string
+	Pipeline   Pipeline
+	Settings   Settings
+	Flows      Flows
+	Scheduler  Scheduler
+	LLM        LLM
+	Footprint  FootprintFunc
+	Graph      Graph
+	Changes    Changes
+	ChangeUndo ChangeUndo
+	WorkDir    string
+	WebDir     string
 }
 
 type server struct {
@@ -129,6 +141,7 @@ func New(deps Deps) http.Handler {
 	s.registerSettings(humaAPI)
 	s.registerReport(humaAPI)
 	s.registerGraph(humaAPI)
+	s.registerChanges(humaAPI)
 
 	mux.Handle(apiPrefix, http.NotFoundHandler())
 	mux.Handle("/", spaHandler(deps.WebDir))
