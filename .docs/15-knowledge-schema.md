@@ -1,0 +1,107 @@
+# Phase 15 — dream: automatic knowledge consolidation
+
+Status: draft (2026-12-06).
+
+## Goal
+
+A nightly process that puts the knowledge base in order by itself, the way sleep consolidates memory: merge what is repeated, lift what is general out of the single project, and forget what is outdated, superseded or never used. It runs unattended; the user's control is a morning report with an undo for every change, not an approval queue.
+
+## Decisions (user, 2026-12-06)
+
+1. The per-machine agent may count how often each memory file and skill is used in local session logs and upload the counts only.
+2. Merging, moving and archiving project entries applies automatically.
+3. Changes to global rules and skills also apply automatically, with a report and a notification. synth only posts the event to a configurable endpoint; delivery (e-mail, Telegram) is out of scope for this software.
+4. `feedback` entries (how the user wants work done) are never forgotten automatically.
+
+## Problem (canonical snapshot, 2026-12-06)
+
+- **Placement follows the session's starting folder, not the topic.** The development project of this repo holds entries about unrelated work backends. The home-folder project (`HOME`, 62 entries) mixes 3D printing, desktop shell, invoicing evaluations, laptops, home network and work infrastructure. One topic (3D printing) is spread over four projects.
+- **Duplicates.** 16 entries were promoted into global rules (the rules' "Evidence" sections list them) and still exist as entries. 7 file names exist in two projects at once.
+- **Nothing is ever forgotten.** daily-synth condenses, but its fidelity gate blocks any loss of facts, so outdated material stays.
+- **No usage signal.** Nothing records which entries Claude actually reads.
+- **`MEMORY.md` is close to its load limit.** The largest index is 24,090 bytes against the 25 KB limit: about 230 bytes per line for 92 entries.
+
+## How Claude Code loads knowledge
+
+From the official documentation (code.claude.com/docs/en/memory, /skills); the skill limits come from a summarised read and must be rechecked before they are relied on.
+
+| Layer | Loaded |
+| --- | --- |
+| Global `CLAUDE.md`, global rules without `paths:` | every session, at start |
+| Global rule with `paths:` | when Claude reads, writes or edits a matching file |
+| Skill | name and description at start, body when invoked |
+| Project `MEMORY.md` | at start, first 200 lines or 25 KB; the rest is silently dropped |
+| Project memory entry | on demand, found through its `MEMORY.md` line |
+
+The project of a session is its git repository root, or the working directory outside git. Claude Code writes new memory into that project's folder: a rule can shape how an entry is written, not where. Placement is therefore fixed on the server, by the dream, never on the writer side.
+
+## The dream cycle
+
+One flow, `dream`, nightly after intake, one run at a time, under the shared `canonical.lock`. It works on the phase 14 graph: the entries changed since the last dream plus their graph neighbourhood, so a night's work is proportional to what changed. The first run has no previous marker and covers the whole base; that run is the migration of today's mess.
+
+1. **Replay.** Collect changed entries and their neighbours (links, same-name entries in other projects, entries cited as rule evidence).
+2. **Consolidate.** Inside one project, merge duplicates and near-duplicates into one entry. Move an entry filed under the wrong repository to the right one.
+3. **Abstract.** When the same lesson appears in two or more projects, lift it: a preference becomes a global rule, topic knowledge becomes or extends a topic skill. The source entries are archived in the same change and links to them are rewritten.
+4. **Forget.** Archive an entry when one of these holds:
+   - it is superseded or contradicted by a newer entry (the newer one wins and says so);
+   - it is a dated status note whose date has passed;
+   - it was already lifted into a rule or skill;
+   - it has no recorded use in the last 90 days, no inbound links, and is older than 90 days.
+   `feedback` entries are exempt from the last rule and from any forgetting that is not "lifted into a rule".
+5. **Index.** Rebuild each `MEMORY.md` within budget.
+6. **Report.** Write the dream report and send the notification.
+
+### Fidelity rule for dreaming
+
+The existing gate (a judge lists facts lost; any loss blocks the change) stays for consolidation. For forgetting and abstraction the judge gets the list of dropped facts with the recorded reason for each (`superseded-by <entry>`, `expired`, `lifted-to <rule|skill>`, `unused`), and blocks the change when a dropped fact has no reason or the reason does not hold.
+
+### What the server cannot judge
+
+The server holds only the knowledge files, not the code or the systems they describe. It can detect contradictions between entries, expired notes and disuse; it cannot check a fact against reality. Verifying facts against a repository or a running system is client-side work and belongs to the ai-orchestrator.
+
+## Archive and undo
+
+- **Archive, never delete.** A forgotten entry moves to `archive/projects/<key>/memory/<file>.md` in the canonical repo with a header recording the reason, the date and the dream run. The agents map only `global/**` and `projects/**` to local files, so archived entries disappear from every machine and from what Claude loads, and stay in the canonical repo.
+- **Archive list.** The archive is also the list of things not to bring back: intake compares incoming client entries with the archive and treats an archived name with unchanged content as already known, so a machine that has not synced yet cannot resurrect it. Changed content under an archived name is new knowledge and goes through intake as usual.
+- **Undo.** Every dream change is one git commit with a record in pipeline-api. Undo restores the files, removes the archive copy and is itself a commit. Offered per change in the report and in the UI.
+
+## Usage signal
+
+The agent scans the local Claude Code session logs (`~/.claude/projects/<slug>/*.jsonl`) for reads of memory files and for skill invocations, and uploads counts only: canonical path, day, count. No transcript content leaves the machine. Counts travel in the client repo as one file, so the pre-receive whitelist and the sync ground rules gain exactly that file. The server aggregates counts across machines per entry; they feed the "unused" rule, the graph (node size or colour) and the report.
+
+Rules load automatically and leave no read trace, so rules are never forgotten for disuse.
+
+## Autonomy and safeguards
+
+Everything applies automatically. What replaces approval:
+
+- every change is reversible (archive + undo);
+- the guardrails already in place still apply to every write (secret patterns, hidden characters, frontmatter validation, path whitelist);
+- a cap on global changes per night (default 3) and a byte budget for rules that load in every session, because a bad global rule changes Claude's behaviour on every machine until someone notices; changes over the cap wait for the next night;
+- a global change is announced on its own line at the top of the report;
+- a run that would archive more than a set share of a project (default 20%, not applied to the first run) stops and reports instead.
+
+The proposal machinery stays as the record: a dream change is a proposal created already approved by `dream`, so the proposals page, the events and the apply path are reused. Proposals gain the ability to delete and move files. Flows that are not the dream (taskmine's `bug`, `code-change`, `one-time-task` proposals) keep human approval.
+
+## Reporting and notification
+
+- **Dream report**: per run, stored with the run in pipeline-api and shown in the runs page: counts, then one line per change (merged, moved, lifted, archived) with the reason and an undo link. Global changes first.
+- **Notification endpoint**: synth does not deliver messages itself; this software only manages memory. When a dream run ends, and immediately when any flow fails, synth sends one HTTP POST with a small JSON body (event, flow, run id, status, counts, link to the report) to a single configurable URL (`notify_url` setting, empty = off). Turning that into Telegram, e-mail or anything else is the job of whatever service listens there. A failed POST is recorded on the run and never fails the flow.
+
+## Formats
+
+- **Entries**: unchanged (`name`, `description`, `metadata.type`). No new classification field for now.
+- **Rules**: the current Kind / Projects / Evidence format stays; the dream writes rules in it and uses `Projects:` and `Evidence` as it does today.
+- **`MEMORY.md`**: index lines `- [Title](file.md) — hook` with the hook cut to 120 characters; whole file at most 150 lines and 18 KB; hot cache only for projects with at least 10 entries and at most a third of the budget.
+
+## Phases
+
+- **A — foundations.** Proposals that delete and move; archive and archive list in intake; undo; hook cap and `MEMORY.md` budget; graph index nodes named after their project.
+- **B — reporting.** Dream report model, runs page, notification endpoint setting and POST.
+- **C — usage signal.** Agent log scan, upload, server aggregation, graph and report.
+- **D — dream in projects.** The `dream` flow: replay, consolidate, forget, index, report. The first run cleans the existing base.
+- **E — dream in global.** Abstraction into rules and skills with the caps.
+
+## Open decisions
+
+1. Where the dream moves `HOME` material: topic skills, or the repository it is about when there is one.
