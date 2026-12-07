@@ -3,11 +3,8 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 RUN_ID="$$"
-NET="cms-e2e-net-${RUN_ID}"
 SERVER_NAME="cms-e2e-server-${RUN_ID}"
 SERVER_DATA_VOL="cms-e2e-server-data-${RUN_ID}"
-STATE_VOL_A="cms-e2e-state-a-${RUN_ID}"
-STATE_VOL_B="cms-e2e-state-b-${RUN_ID}"
 WORKDIR="$(mktemp -d)"
 TOKEN="e2e-token"
 
@@ -26,10 +23,7 @@ ENTRY_B="Entry B content from machine-b."
 
 cleanup() {
   docker rm -f "${SERVER_NAME}" >/dev/null 2>&1 || true
-  docker network rm "${NET}" >/dev/null 2>&1 || true
   docker volume rm "${SERVER_DATA_VOL}" >/dev/null 2>&1 || true
-  docker volume rm "${STATE_VOL_A}" >/dev/null 2>&1 || true
-  docker volume rm "${STATE_VOL_B}" >/dev/null 2>&1 || true
   rm -rf "${WORKDIR}"
 }
 trap cleanup EXIT
@@ -67,7 +61,7 @@ assert_false() {
 
 assert_eq() {
   local desc="$1" expected="$2" actual="$3"
-  if [[ "${expected}" = "${actual}" ]]; then
+  if [[ "${expected}" == "${actual}" ]]; then
     record 0 "${desc}"
   else
     echo "  expected: [${expected}]"
@@ -78,7 +72,7 @@ assert_eq() {
 
 assert_contains() {
   local desc="$1" needle="$2" haystack="$3"
-  if printf '%s' "${haystack}" | grep -qF "${needle}"; then
+  if grep -qF "${needle}" <<<"${haystack}"; then
     record 0 "${desc}"
   else
     echo "  needle:   [${needle}]"
@@ -87,19 +81,18 @@ assert_contains() {
   fi
 }
 
-build_images() {
+build_server_image() {
   docker build -f "${ROOT}/build/server.Dockerfile" -t memory-server:e2e "${ROOT}"
-  docker build -f "${ROOT}/build/agent.Dockerfile" -t memory-agent:e2e "${ROOT}"
 }
 
-build_memoryctl() {
+build_binaries() {
   CGO_ENABLED=0 go build -o "${WORKDIR}/memoryctl" "${ROOT}/cmd/memoryctl"
+  CGO_ENABLED=0 go build -o "${WORKDIR}/agent" "${ROOT}/cmd/agent"
 }
 
 start_server() {
   docker volume create "${SERVER_DATA_VOL}" >/dev/null
-  docker network create "${NET}" >/dev/null
-  docker run -d --name "${SERVER_NAME}" --network "${NET}" \
+  docker run -d --name "${SERVER_NAME}" \
     -p 127.0.0.1:0:8080 \
     -e MEMORY_TOKEN="${TOKEN}" \
     -v "${SERVER_DATA_VOL}:/data" \
@@ -145,7 +138,6 @@ make_fixture_a() {
   printf -- '---\nname: demo\ndescription: demo skill\n---\n%s\n' "${SKILL_A}" > "${FIXTURE_A}/skills/demo/SKILL.md"
   printf -- '---\nname: entry-a\ndescription: entry from machine-a\n---\n%s\n' "${ENTRY_A}" > "${FIXTURE_A}/projects/${SLUG_A}/memory/entry-a.md"
   printf '# Memory index\n\n- [entry-a](entry-a.md) — entry from machine-a\n' > "${FIXTURE_A}/projects/${SLUG_A}/memory/MEMORY.md"
-  chmod -R 777 "${FIXTURE_A}"
 }
 
 make_fixture_b() {
@@ -153,7 +145,6 @@ make_fixture_b() {
   printf '%s\n' "${CLAUDE_B}" > "${FIXTURE_B}/CLAUDE.md"
   printf -- '---\nname: entry-b\ndescription: entry from machine-b\n---\n%s\n' "${ENTRY_B}" > "${FIXTURE_B}/projects/${SLUG_B}/memory/entry-b.md"
   printf '# Memory index\n\n- [entry-b](entry-b.md) — entry from machine-b\n' > "${FIXTURE_B}/projects/${SLUG_B}/memory/MEMORY.md"
-  chmod -R 777 "${FIXTURE_B}"
 }
 
 make_stub_ops() {
@@ -171,16 +162,15 @@ EOF
 }
 
 run_agent() {
-  local client_id="$1" fixture="$2" slug_prefix="$3" state_vol="$4"
-  docker run --rm --network "${NET}" \
-    -e MEMORY_SERVER_URL="http://${SERVER_NAME}:8080" \
-    -e MEMORY_TOKEN="${TOKEN}" \
-    -e MEMORY_CLIENT_ID="${client_id}" \
-    -e MEMORY_SLUG_PREFIX="${slug_prefix}" \
-    -e MEMORY_RUN_ONCE=true \
-    -v "${fixture}:/claude" \
-    -v "${state_vol}:/state" \
-    memory-agent:e2e
+  local client_id="$1" fixture="$2" slug_prefix="$3" state_dir="$4"
+  MEMORY_SERVER_URL="$(server_host_url)" \
+    MEMORY_TOKEN="${TOKEN}" \
+    MEMORY_CLIENT_ID="${client_id}" \
+    MEMORY_SLUG_PREFIX="${slug_prefix}" \
+    MEMORY_RUN_ONCE=true \
+    MEMORY_CLAUDE_DIR="${fixture}" \
+    MEMORY_STATE_DIR="${state_dir}" \
+    "${WORKDIR}/agent"
 }
 
 run_canonical_update() {
@@ -245,6 +235,7 @@ assertions_after_agent_a() {
   assert_contains "3: machine-a repo commit contains projects/HOME/memory/entry-a.md" "projects/HOME/memory/entry-a.md" "${tree}"
   assert_contains "3: machine-a repo commit contains global/rules/test-rule.md" "global/rules/test-rule.md" "${tree}"
   assert_contains "3: machine-a repo commit contains global/skills/demo/SKILL.md" "global/skills/demo/SKILL.md" "${tree}"
+  assert_contains "3: machine-a repo commit contains usage.json" "usage.json" "${tree}"
 }
 
 assertions_after_agent_b() {
@@ -293,10 +284,12 @@ assertions_after_downsync_a() {
 
 FIXTURE_A="${WORKDIR}/fixture-a"
 FIXTURE_B="${WORKDIR}/fixture-b"
+STATE_A="${WORKDIR}/state-a"
+STATE_B="${WORKDIR}/state-b"
 
-echo "== 1: build images =="
-build_images
-build_memoryctl
+echo "== 1: build server image and binaries =="
+build_server_image
+build_binaries
 
 echo "== 2: start server =="
 start_server
@@ -304,12 +297,12 @@ wait_for_server
 
 echo "== 3: agent A first run =="
 make_fixture_a
-run_agent machine-a "${FIXTURE_A}" "${SLUG_A}" "${STATE_VOL_A}"
+run_agent machine-a "${FIXTURE_A}" "${SLUG_A}" "${STATE_A}"
 assertions_after_agent_a
 
 echo "== 4: agent B first run (same canonical project key) =="
 make_fixture_b
-run_agent machine-b "${FIXTURE_B}" "${SLUG_B}" "${STATE_VOL_B}"
+run_agent machine-b "${FIXTURE_B}" "${SLUG_B}" "${STATE_B}"
 assertions_after_agent_b
 
 echo "== 5: whitelist rejection on client push =="
@@ -324,7 +317,7 @@ run_canonical_update "${WORKDIR}/canonical-update.log"
 assertions_after_canonical_update
 
 echo "== 8: agent A down-sync picks up pipeline output =="
-run_agent machine-a "${FIXTURE_A}" "${SLUG_A}" "${STATE_VOL_A}"
+run_agent machine-a "${FIXTURE_A}" "${SLUG_A}" "${STATE_A}"
 assertions_after_downsync_a
 
 echo "----"

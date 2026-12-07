@@ -4,7 +4,7 @@ Centralize Claude Code memory (`CLAUDE.md`, `rules/`, per-project
 `memory/`) across an open-ended number of personal machines. Hub model:
 a Go server container on an always-on home box is the single sync
 point, hosting bare git repos served over smart-HTTP; each machine runs
-a Docker agent container (only per-machine dependency: Docker) that
+a native agent (an Arch package, run by systemd) that
 commits its whitelisted `~/.claude` state to a local staging repo and
 pushes the difference. An async intake pass (the `synth` service) decides what enters the
 shared knowledge base (`canonical`); agents poll it back down.
@@ -33,13 +33,13 @@ Multi-step effort, not a one-shot build. Status per phase below.
 
 ## Release and deployment
 
-Releases are cut by publishing a GitHub release `vX.Y.Z`. This publishes the four amd64 images `ghcr.io/orfeo42/claude-memory-sync-{server,agent,pipeline,synth}:<version>` (the agent also as `:latest`) and the Helm chart `oci://ghcr.io/orfeo42/charts/claude-memory-sync:<version>`. The server side runs on the homelab k3s cluster (Flux); `deploy/server/compose.yaml` is legacy, kept only until the cutover. `deploy/client/compose.yaml` stays the way to run the agent on each machine.
+Releases are cut by publishing a GitHub release `vX.Y.Z`. This publishes the three amd64 images `ghcr.io/orfeo42/claude-memory-sync-{server,pipeline,synth}:<version>` and the Helm chart `oci://ghcr.io/orfeo42/charts/claude-memory-sync:<version>`. The server side runs on the homelab k3s cluster (Flux); `deploy/server/compose.yaml` is legacy, kept only until the cutover. The per-machine agent is not an image: it is built from source as the Arch package in `packaging/arch/` (see its README for install, systemd setup and release steps).
 
 ## Ground rules (apply to every phase)
 
-- Hub-based, containerized: sync goes through the home-box server (git
-  smart-HTTP since v2, see .docs/08); the only per-machine dependency
-  is Docker. GitHub is never the sync path — backup pushes happen
+- Hub-based: sync goes through the home-box server (git
+  smart-HTTP since v2, see .docs/08); the per-machine dependencies
+  are the agent package and git. GitHub is never the sync path — backup pushes happen
   server-side only. (Replaced the original "local-first P2P" rule,
   2026-07-19 — see .docs/01.)
 - Whitelist, not blacklist: only explicitly-listed paths ever leave

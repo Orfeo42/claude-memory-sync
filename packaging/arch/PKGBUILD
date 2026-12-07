@@ -1,0 +1,53 @@
+# Maintainer: Orfeo42 <Orfeo42@users.noreply.github.com>
+pkgname=claude-memory-agent
+pkgver=1.3.0
+pkgrel=1
+pkgdesc='Per-machine agent that syncs Claude Code memory files with a claude-memory-sync hub server'
+arch=('x86_64' 'aarch64')
+url='https://github.com/Orfeo42/claude-memory-sync'
+license=('MIT')
+depends=('git')
+makedepends=('go')
+install="$pkgname.install"
+source=("$pkgname-$pkgver.tar.gz::https://github.com/Orfeo42/claude-memory-sync/archive/refs/tags/v$pkgver.tar.gz"
+        'claude-memory-agent@.service'
+        'claude-memory-agent.hook'
+        'example.env')
+sha256sums=('TO_BE_SET_AFTER_RELEASE'
+            'cabcd13b0f9710ae5d92966f7953a3d99910fe26ccf64952c4042cb96e3700ac'
+            '50bdc7aa949ecd602dac62d99eaddcd7021a3e597cb0044964ba9cd813df91c7'
+            'f88a94c08ce84b7821547ff8e894a1649e61da3b699cf10730aef7529122003e')
+
+prepare() {
+  cd "claude-memory-sync-$pkgver"
+  export GOPATH="$srcdir"
+  go mod download -modcacherw
+}
+
+build() {
+  cd "claude-memory-sync-$pkgver"
+  export CGO_CPPFLAGS="${CPPFLAGS}"
+  export CGO_CFLAGS="${CFLAGS}"
+  export CGO_CXXFLAGS="${CXXFLAGS}"
+  export CGO_LDFLAGS="${LDFLAGS}"
+  export GOPATH="$srcdir"
+  export GOFLAGS="-buildmode=pie -trimpath -mod=readonly -modcacherw"
+  go build -o build/claude-memory-agent \
+    -ldflags "-linkmode=external -X main.version=$pkgver" \
+    ./cmd/agent
+}
+
+check() {
+  cd "claude-memory-sync-$pkgver"
+  export GOPATH="$srcdir"
+  go test -short ./cmd/agent/... ./internal/syncer/...
+}
+
+package() {
+  install -Dm755 "claude-memory-sync-$pkgver/build/claude-memory-agent" "$pkgdir/usr/bin/claude-memory-agent"
+  install -Dm644 claude-memory-agent@.service "$pkgdir/usr/lib/systemd/system/claude-memory-agent@.service"
+  install -Dm644 claude-memory-agent.hook "$pkgdir/usr/share/libalpm/hooks/claude-memory-agent.hook"
+  install -Dm644 example.env "$pkgdir/usr/share/doc/$pkgname/example.env"
+  install -Dm644 "claude-memory-sync-$pkgver/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 "claude-memory-sync-$pkgver/packaging/arch/README.md" "$pkgdir/usr/share/doc/$pkgname/README.md"
+}

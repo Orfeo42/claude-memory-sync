@@ -126,6 +126,10 @@ sync does not need to be immediate.
 9. Run each agent once manually (`MEMORY_RUN_ONCE=true`) to verify
    push/fetch before re-enabling tickers.
 
+## Client install
+
+The per-machine agent is no longer a Docker container: install it as the Arch package described in [packaging/arch/README.md](../packaging/arch/README.md). The runbook and text above are kept as written.
+
 ## Supersedes
 
 - docs/01 REST API + single working repo + dual-write (kept as history).

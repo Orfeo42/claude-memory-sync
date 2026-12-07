@@ -1,0 +1,8 @@
+post_install() {
+  cat <<'MSG'
+==> claude-memory-agent setup, per login user <user>:
+  1. Create /etc/claude-memory-agent/<user>.env with mode 600 from /usr/share/doc/claude-memory-agent/example.env
+  2. systemctl enable --now claude-memory-agent@<user>.service
+  3. Read logs with: journalctl -u claude-memory-agent@<user>.service
+MSG
+}

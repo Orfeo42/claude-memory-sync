@@ -1,0 +1,9 @@
+[Trigger]
+Operation = Upgrade
+Type = Package
+Target = claude-memory-agent
+
+[Action]
+Description = Restarting running claude-memory-agent instances
+When = PostTransaction
+Exec = /usr/bin/systemctl try-restart 'claude-memory-agent@*.service'

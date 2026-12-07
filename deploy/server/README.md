@@ -4,9 +4,9 @@ Set `MEMORY_TOKEN` and start: `docker compose up -d memory-server`.
 
 ## Release and deployment
 
-Releases are cut by publishing a GitHub release `vX.Y.Z`. The `publish` workflow then pushes the four amd64 images `ghcr.io/orfeo42/claude-memory-sync-{server,agent,pipeline,synth}:<version>` (the agent also as `:latest`) and the Helm chart `oci://ghcr.io/orfeo42/charts/claude-memory-sync:<version>`. Nothing is built on push to `main`.
+Releases are cut by publishing a GitHub release `vX.Y.Z`. The `publish` workflow then pushes the three amd64 images `ghcr.io/orfeo42/claude-memory-sync-{server,pipeline,synth}:<version>` and the Helm chart `oci://ghcr.io/orfeo42/charts/claude-memory-sync:<version>`. Nothing is built on push to `main`.
 
-The server side runs on the homelab k3s cluster (Flux) from the chart in `deploy/chart`, with images pinned to the release version. `deploy/server/compose.yaml` is legacy, kept only until the cutover; its image tags must be pinned to a released `<version>` because only the agent image has `:latest`. `deploy/client/compose.yaml` stays the way to run the agent on each machine.
+The server side runs on the homelab k3s cluster (Flux) from the chart in `deploy/chart`, with images pinned to the release version. `deploy/server/compose.yaml` is legacy, kept only until the cutover; its image tags must be pinned to a released `<version>` because no image has `:latest` any more. The per-machine agent is the Arch package in `packaging/arch/`.
 
 ## Remote deploy (legacy compose, published image)
 

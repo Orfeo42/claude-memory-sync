@@ -2,18 +2,46 @@ package main
 
 import (
 	"context"
+	"flag"
+	"fmt"
 	"log/slog"
 	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"claude-memory-sync/internal/syncer"
 )
 
 const (
-	defaultClaudeDir = "/claude"
-	defaultStateDir  = "/state"
-	defaultInterval  = 15 * time.Minute
+	stateDirName    = "claude-memory-agent"
+	defaultInterval = 15 * time.Minute
 )
+
+var version = "dev"
+
+func defaultClaudeDir() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".claude"), nil
+}
+
+func defaultStateDir() (string, error) {
+	if v := os.Getenv("STATE_DIRECTORY"); v != "" {
+		first, _, _ := strings.Cut(v, ":")
+		return first, nil
+	}
+	if v := os.Getenv("XDG_STATE_HOME"); v != "" {
+		return filepath.Join(v, stateDirName), nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".local", "state", stateDirName), nil
+}
 
 func requireEnv(name string) string {
 	value := os.Getenv(name)
@@ -30,16 +58,30 @@ func loadConfig() syncer.Config {
 		Token:      requireEnv("MEMORY_TOKEN"),
 		ClientID:   requireEnv("MEMORY_CLIENT_ID"),
 		SlugPrefix: requireEnv("MEMORY_SLUG_PREFIX"),
-		ClaudeDir:  defaultClaudeDir,
-		StateDir:   defaultStateDir,
+		ClaudeDir:  os.Getenv("MEMORY_CLAUDE_DIR"),
+		StateDir:   os.Getenv("MEMORY_STATE_DIR"),
 		Interval:   defaultInterval,
 	}
 
-	if v := os.Getenv("MEMORY_CLAUDE_DIR"); v != "" {
-		cfg.ClaudeDir = v
+	if cfg.ClaudeDir == "" {
+		dir, err := defaultClaudeDir()
+		if err != nil {
+			slog.Error("cannot resolve claude dir", slog.String("error", err.Error()))
+			os.Exit(1)
+		}
+		cfg.ClaudeDir = dir
 	}
-	if v := os.Getenv("MEMORY_STATE_DIR"); v != "" {
-		cfg.StateDir = v
+	if cfg.StateDir == "" {
+		dir, err := defaultStateDir()
+		if err != nil {
+			slog.Error("cannot resolve state dir", slog.String("error", err.Error()))
+			os.Exit(1)
+		}
+		cfg.StateDir = dir
+	}
+	if err := os.MkdirAll(cfg.StateDir, 0o700); err != nil {
+		slog.Error("cannot create state dir", slog.String("dir", cfg.StateDir), slog.String("error", err.Error()))
+		os.Exit(1)
 	}
 	if v := os.Getenv("MEMORY_INTERVAL"); v != "" {
 		interval, err := time.ParseDuration(v)
@@ -67,6 +109,13 @@ func runOnceEnabled() bool {
 }
 
 func main() {
+	showVersion := flag.Bool("version", false, "print version and exit")
+	flag.Parse()
+	if *showVersion {
+		fmt.Println(version)
+		return
+	}
+
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	slog.SetDefault(logger)
 
@@ -75,6 +124,7 @@ func main() {
 	agent := syncer.New(cfg)
 
 	slog.Info("starting memory-agent",
+		slog.String("version", version),
 		slog.String("server_url", cfg.ServerURL),
 		slog.String("client_id", cfg.ClientID),
 		slog.String("slug_prefix", cfg.SlugPrefix),

@@ -1,0 +1,25 @@
+[Unit]
+Description=Claude memory sync agent for %i
+Documentation=https://github.com/Orfeo42/claude-memory-sync
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=%i
+EnvironmentFile=/etc/claude-memory-agent/%i.env
+StateDirectory=claude-memory-agent/%i
+StateDirectoryMode=0700
+ExecStart=/usr/bin/claude-memory-agent
+Restart=on-failure
+RestartSec=30
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target

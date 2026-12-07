@@ -1,1 +1,7 @@
 enable=all
+
+# SC2310/SC2311: functions are deliberately invoked in `if` conditions and command substitutions, where the failure is handled by the caller or asserted by the test.
+disable=SC2310,SC2311
+
+# SC2312: substitutions are already guarded with `|| true` or their failure is the condition under test.
+disable=SC2312

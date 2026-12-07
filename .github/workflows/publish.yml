@@ -31,7 +31,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        component: [server, agent, pipeline, synth]
+        component: [server, pipeline, synth]
     steps:
       - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v4
@@ -46,7 +46,6 @@ jobs:
           images: ghcr.io/orfeo42/claude-memory-sync-${{ matrix.component }}
           tags: |
             type=raw,value=${{ needs.version.outputs.version }}
-            type=raw,value=latest,enable=${{ matrix.component == 'agent' }}
       - uses: docker/build-push-action@v7
         with:
           context: .
