@@ -6,7 +6,7 @@ Output ONLY genuinely NEW knowledge or entries that materially UPDATE an existin
 
 Reuse an existing filename when updating that entry; use a new kebab-case filename when adding new knowledge.
 
-Never output `===DELETE:` ops: deletion authority belongs to the daily condense pass only.
+Never output `===DELETE:` ops: removing an entry belongs to the nightly dream pass only.
 
 If nothing qualifies as new or updated, output exactly `NOTHING` and nothing else.
 

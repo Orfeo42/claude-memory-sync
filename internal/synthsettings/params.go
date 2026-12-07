@@ -25,7 +25,6 @@ func paramCatalog() []paramDef {
 	return []paramDef{
 		{flows.ParamSynthModel, "sonnet", KindModel, "Model used for synthesis and drafting steps."},
 		{flows.ParamFidelityModel, "haiku", KindModel, "Model used for cheap fidelity and judgment checks."},
-		{flows.ParamStalenessEnabled, "false", KindBool, "Run the staleness review in the daily synthesis flow."},
 		{flows.ParamHotcacheMaxBytes, "4000", KindInt, "Maximum size in bytes of the generated hot cache."},
 		{flows.ParamDreamArchiveMaxPercent, "20", KindInt, "Largest share of a project's entries, in percent, that one dream run may archive. A project over it is skipped and reported."},
 		{flows.ParamNotifyURL, "", KindURL, "URL that receives a JSON POST when a run fails or ends partially, and after every dream run. Empty turns notifications off."},

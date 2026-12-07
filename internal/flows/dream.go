@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"maps"
 	"math"
+	"os"
 	"path"
 	"path/filepath"
 	"slices"
@@ -33,7 +34,11 @@ const (
 	dreamPlanPrompt     = "dream-plan"
 	dreamFidelityPrompt = "dream-fidelity"
 	dreamDateLayout     = "2006-01-02"
+	dreamFenceOpen      = "```json"
+	dreamFenceClose     = "```"
 )
+
+const errDreamJudgeFormat = flowError("dream judge answer is not the expected JSON object")
 
 type dreamScope struct {
 	first   bool
@@ -318,7 +323,7 @@ func (r *Runner) dreamJudge(ctx context.Context, x *run, key string, valid []dre
 	if err != nil {
 		return dreamJudged{}, err
 	}
-	before, err := synthReadEntries(filepath.Join(r.cfg.WorkDir, "projects", key, "memory"))
+	before, err := dreamReadEntries(filepath.Join(r.cfg.WorkDir, "projects", key, "memory"))
 	if err != nil {
 		return dreamJudged{}, err
 	}
@@ -328,12 +333,12 @@ func (r *Runner) dreamJudge(ctx context.Context, x *run, key string, valid []dre
 	if err != nil {
 		return dreamJudged{}, err
 	}
-	verdict, err := synthDecodeVerdict[dreamVerdict](answer)
+	verdict, err := dreamDecodeVerdict[dreamVerdict](answer)
 	if err != nil {
 		return dreamJudged{}, domain.WrapError(err, slog.String("project", key))
 	}
 	if verdict.Blocked == nil {
-		return dreamJudged{}, domain.Error(errSynthJudgeFormat, "dream verdict has no blocked list", slog.String("project", key))
+		return dreamJudged{}, domain.Error(errDreamJudgeFormat, "dream verdict has no blocked list", slog.String("project", key))
 	}
 
 	blockedFiles := map[string]bool{}
@@ -463,4 +468,45 @@ func (r *Runner) dreamIndexCheck(ctx context.Context, x *run) error {
 		}
 	}
 	return nil
+}
+
+func dreamReadEntries(memoryDir string) (string, error) {
+	entries, err := os.ReadDir(memoryDir)
+	if os.IsNotExist(err) {
+		return "", nil
+	}
+	if err != nil {
+		return "", domain.Error(err, "read memory directory failed", slog.String("memory_dir", memoryDir))
+	}
+
+	var out strings.Builder
+	for _, entry := range entries {
+		if entry.IsDir() || entry.Name() == synthIndexFile || !strings.HasSuffix(entry.Name(), ".md") {
+			continue
+		}
+		content, err := os.ReadFile(filepath.Join(memoryDir, entry.Name()))
+		if err != nil {
+			return "", domain.Error(err, "read memory entry failed", slog.String("file", entry.Name()))
+		}
+		out.WriteString("--- " + entry.Name() + " ---\n" + strings.TrimRight(string(content), "\n") + "\n")
+	}
+	return out.String(), nil
+}
+
+func dreamDecodeVerdict[T any](answer string) (T, error) {
+	var verdict T
+	body := strings.TrimSpace(answer)
+	if strings.HasPrefix(body, dreamFenceOpen) && strings.HasSuffix(body, dreamFenceClose) {
+		body = strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(body, dreamFenceOpen), dreamFenceClose))
+	}
+
+	dec := json.NewDecoder(strings.NewReader(body))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&verdict); err != nil {
+		return verdict, domain.Error(errDreamJudgeFormat, "parse judge verdict failed", slog.String("cause", err.Error()))
+	}
+	if dec.More() {
+		return verdict, domain.Error(errDreamJudgeFormat, "judge verdict has trailing data")
+	}
+	return verdict, nil
 }

@@ -154,3 +154,45 @@ func TestApply(t *testing.T) {
 		require.ErrorIs(t, err, domain.ErrValidation)
 	})
 }
+
+func TestApplyRewrite(t *testing.T) {
+	const memory = "projects/HOME-dev-app/memory/"
+
+	t.Run("content replaced and index rebuilt", func(t *testing.T) {
+		workDir := t.TempDir()
+		writeFile(t, workDir, memory+"a.md", entryContent("a", "project", "old"))
+		writeFile(t, workDir, memory+"b.md", entryContent("b", "project", "see [[a]]"))
+		content := entryContent("a", "project", "new")
+
+		applied, err := Apply(opts(workDir), Change{Kind: KindRewrite, File: "a.md", Content: []byte(content)})
+
+		require.NoError(t, err)
+		assert.Equal(t, changes.KindRewritten, applied.Kind)
+		assert.Equal(t, "unclear", applied.Reason)
+		assert.Equal(t, "rewrote a.md in HOME-dev-app", applied.Summary)
+		assert.Equal(t, []string{memory + "MEMORY.md", memory + "a.md"}, applied.Paths)
+		assert.Equal(t, content, readFile(t, workDir, memory+"a.md"))
+		assert.Contains(t, readFile(t, workDir, memory+"MEMORY.md"), "(a.md)")
+		assert.Equal(t, entryContent("b", "project", "see [[a]]"), readFile(t, workDir, memory+"b.md"))
+	})
+
+	t.Run("links follow a renamed entry", func(t *testing.T) {
+		workDir := t.TempDir()
+		writeFile(t, workDir, memory+"a.md", entryContent("old-name", "project", "old"))
+		writeFile(t, workDir, memory+"b.md", entryContent("b", "project", "see [[old-name]] and [[a]]"))
+		writeFile(t, workDir, memory+"c.md", entryContent("c", "project", "no links"))
+
+		applied, err := Apply(opts(workDir), Change{Kind: KindRewrite, File: "a.md", Content: []byte(entryContent("new-name", "project", "new"))})
+
+		require.NoError(t, err)
+		assert.Equal(t, []string{memory + "MEMORY.md", memory + "a.md", memory + "b.md"}, applied.Paths)
+		assert.Contains(t, readFile(t, workDir, memory+"b.md"), "see [[new-name]] and [[new-name]]")
+		assert.Equal(t, entryContent("c", "project", "no links"), readFile(t, workDir, memory+"c.md"))
+	})
+
+	t.Run("missing entry fails", func(t *testing.T) {
+		_, err := Apply(opts(t.TempDir()), Change{Kind: KindRewrite, File: "ghost.md", Content: validMergeContent()})
+
+		require.Error(t, err)
+	})
+}

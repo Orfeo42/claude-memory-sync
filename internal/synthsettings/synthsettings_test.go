@@ -302,24 +302,22 @@ func TestServiceParams(t *testing.T) {
 		require.NoError(t, err)
 		assert.Len(t, store.ListSettingsCalls(), 1)
 		assert.Empty(t, store.GetSettingCalls())
-		require.Len(t, got, 6)
+		require.Len(t, got, 5)
 		assert.Equal(t, flows.ParamSynthModel, got[0].Key)
 		assert.Equal(t, flows.ParamFidelityModel, got[1].Key)
-		assert.Equal(t, flows.ParamStalenessEnabled, got[2].Key)
-		assert.Equal(t, flows.ParamHotcacheMaxBytes, got[3].Key)
-		assert.Equal(t, flows.ParamDreamArchiveMaxPercent, got[4].Key)
-		assert.Equal(t, KindInt, got[4].Kind)
-		assert.Equal(t, "20", got[4].Default)
-		assert.Equal(t, flows.ParamNotifyURL, got[5].Key)
-		assert.Equal(t, KindURL, got[5].Kind)
-		assert.Empty(t, got[5].Default)
+		assert.Equal(t, flows.ParamHotcacheMaxBytes, got[2].Key)
+		assert.Equal(t, flows.ParamDreamArchiveMaxPercent, got[3].Key)
+		assert.Equal(t, KindInt, got[3].Kind)
+		assert.Equal(t, "20", got[3].Default)
+		assert.Equal(t, flows.ParamNotifyURL, got[4].Key)
+		assert.Equal(t, KindURL, got[4].Kind)
+		assert.Empty(t, got[4].Default)
 		assert.Equal(t, "opus", got[1].Value)
 		assert.Equal(t, "haiku", got[1].Default)
 		assert.True(t, got[1].Overridden)
 		assert.Equal(t, "sonnet", got[0].Value)
 		assert.False(t, got[0].Overridden)
-		assert.Equal(t, KindBool, got[2].Kind)
-		assert.Equal(t, KindInt, got[3].Kind)
+		assert.Equal(t, KindInt, got[2].Kind)
 	})
 
 	t.Run("store error propagates", func(t *testing.T) {
@@ -352,25 +350,6 @@ func TestServiceSetParam(t *testing.T) {
 
 	t.Run("model unknown value rejected", func(t *testing.T) {
 		_, err := New(notFoundStore(), "").SetParam(context.Background(), flows.ParamSynthModel, "gpt")
-		require.ErrorIs(t, err, domain.ErrValidation)
-	})
-
-	t.Run("bool true accepted", func(t *testing.T) {
-		got, err := New(notFoundStore(), "").SetParam(context.Background(), flows.ParamStalenessEnabled, "true")
-		require.NoError(t, err)
-		assert.Equal(t, "true", got.Value)
-		assert.True(t, got.Overridden)
-	})
-
-	t.Run("bool false accepted", func(t *testing.T) {
-		got, err := New(notFoundStore(), "").SetParam(context.Background(), flows.ParamStalenessEnabled, "false")
-		require.NoError(t, err)
-		assert.Equal(t, "false", got.Value)
-		assert.True(t, got.Overridden)
-	})
-
-	t.Run("bool invalid value", func(t *testing.T) {
-		_, err := New(notFoundStore(), "").SetParam(context.Background(), flows.ParamStalenessEnabled, "yes")
 		require.ErrorIs(t, err, domain.ErrValidation)
 	})
 

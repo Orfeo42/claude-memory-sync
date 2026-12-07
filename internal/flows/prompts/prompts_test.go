@@ -14,7 +14,6 @@ import (
 func TestNames(t *testing.T) {
 	t.Run("returns all prompts sorted", func(t *testing.T) {
 		assert.Equal(t, []string{
-			"condense-fidelity",
 			"distill-scan",
 			"distill-write",
 			"dream-fidelity",
@@ -22,8 +21,6 @@ func TestNames(t *testing.T) {
 			"hotcache-digest",
 			"intake-judge",
 			"proposal-chat",
-			"synth-condense",
-			"synth-staleness",
 			"taskmine-cleanup",
 			"taskmine-draft",
 		}, prompts.Names())

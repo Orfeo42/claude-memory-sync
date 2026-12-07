@@ -42,6 +42,8 @@ func Apply(opts ApplyOptions, change Change) (Applied, error) {
 	switch change.Kind {
 	case KindMerge:
 		applied, err = applyMerge(root, opts, change)
+	case KindRewrite:
+		applied, err = applyRewrite(root, opts, change)
 	case KindMove:
 		applied, err = applyMove(root, opts, change)
 	case KindArchive:
@@ -182,6 +184,34 @@ func applyMerge(root *os.Root, opts ApplyOptions, change Change) (Applied, error
 		Reason:  string(archive.ReasonDuplicate),
 		Summary: "merged " + strings.Join(change.From, ", ") + " into " + change.File + " in " + opts.Project,
 		Paths:   append(paths, rewritten...),
+	}, nil
+}
+
+func applyRewrite(root *os.Root, opts ApplyOptions, change Change) (Applied, error) {
+	memoryDir := memoryPath(opts.Project)
+	filePath := path.Join(memoryDir, change.File)
+
+	old, err := root.ReadFile(filePath)
+	if err != nil {
+		return Applied{}, domain.Error(err, "read memory entry failed")
+	}
+	if err := root.WriteFile(filePath, change.Content, 0o600); err != nil {
+		return Applied{}, domain.Error(err, "write rewritten entry failed")
+	}
+
+	rewritten, err := rewriteLinks(root, memoryDir, []string{change.File}, slugsOf(old, change.File), slugOf(change.Content, change.File))
+	if err != nil {
+		return Applied{}, err
+	}
+	if err := rebuildIndex(opts.WorkDir, opts.Project); err != nil {
+		return Applied{}, err
+	}
+
+	return Applied{
+		Kind:    changes.KindRewritten,
+		Reason:  "unclear",
+		Summary: "rewrote " + change.File + " in " + opts.Project,
+		Paths:   append([]string{filePath, path.Join(memoryDir, indexFile)}, rewritten...),
 	}, nil
 }
 

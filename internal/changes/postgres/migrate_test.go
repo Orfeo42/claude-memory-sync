@@ -65,4 +65,24 @@ func TestMigrate(t *testing.T) {
 		require.NoError(t, err)
 		assert.True(t, tablePresent(t))
 	})
+
+	t.Run("kind migration statements are idempotent when replayed", func(t *testing.T) {
+		ctx := t.Context()
+		migration, err := migrationsFS.ReadFile("migrations/00002_kind_rewritten.sql")
+		require.NoError(t, err)
+
+		up, down, found := strings.Cut(string(migration), "-- +goose Down")
+		require.True(t, found)
+
+		_, err = testDB.ExecContext(ctx, up)
+		require.NoError(t, err)
+		_, err = testDB.ExecContext(ctx, up)
+		require.NoError(t, err)
+		_, err = testDB.ExecContext(ctx, down)
+		require.NoError(t, err)
+		_, err = testDB.ExecContext(ctx, down)
+		require.NoError(t, err)
+		_, err = testDB.ExecContext(ctx, up)
+		require.NoError(t, err)
+	})
 }

@@ -48,7 +48,7 @@ Releases are cut by publishing a GitHub release `vX.Y.Z`. This publishes the thr
 - Never sync: `sessions/`, `ide/`, `daemon/`, `.credentials.json`, `cache/`,
   `paste-cache/`, `telemetry/`, `history.jsonl`, `shell-snapshots/`,
   `jobs/`, `tasks/`, `file-history/`.
-- Condense/dedup (phases 3/5) may auto-apply, with git as the safety
+- Merging, rewriting and forgetting inside a project is done by the `dream` flow (daily-synth only does cross-project distillation and the hot cache), and may auto-apply, with git as the safety
   net: one commit per logical change, reviewable/revertable after the
   fact (post-hoc audit — decided 2026-07-19, see .docs/05).
   Rule-generation (phase 4) still requires explicit human pre-approval —

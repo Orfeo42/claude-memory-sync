@@ -35,6 +35,15 @@ describe("ChangesPage", () => {
     );
   });
 
+  it("renders a rewritten change", async () => {
+    vi.mocked(api.listChanges).mockResolvedValue([
+      makeChange({ kind: "rewritten", summary: "Rewrote the deploy note" }),
+    ]);
+    render(<ChangesPage />);
+    expect(await screen.findByText("Rewrote the deploy note")).toBeInTheDocument();
+    expect(screen.getByText("rewritten")).toHaveClass("kind-rewritten");
+  });
+
   it("sends the filter to the server", async () => {
     const user = userEvent.setup();
     render(<ChangesPage />);

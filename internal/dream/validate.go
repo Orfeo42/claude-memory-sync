@@ -17,17 +17,19 @@ import (
 const (
 	indexFile = "MEMORY.md"
 
-	reasonInvalidName   = "invalid file name"
-	reasonNoEntry       = "no such entry"
-	reasonUsed          = "file already used by another change"
-	reasonInvalidMerge  = "invalid merge"
-	reasonUnknownTarget = "unknown target project"
-	reasonTargetExists  = "target entry exists"
-	reasonFeedback      = "feedback entries are exempt"
-	reasonSupersededRef = "superseded reference missing"
-	reasonLiftedRef     = "lifted reference missing"
-	reasonArchiveReason = "invalid archive reason"
-	reasonUnknownKind   = "unknown change kind"
+	reasonInvalidName    = "invalid file name"
+	reasonNoEntry        = "no such entry"
+	reasonUsed           = "file already used by another change"
+	reasonInvalidMerge   = "invalid merge"
+	reasonInvalidRewrite = "invalid rewrite"
+	reasonTypeChanged    = "rewrite changes the entry type"
+	reasonUnknownTarget  = "unknown target project"
+	reasonTargetExists   = "target entry exists"
+	reasonFeedback       = "feedback entries are exempt"
+	reasonSupersededRef  = "superseded reference missing"
+	reasonLiftedRef      = "lifted reference missing"
+	reasonArchiveReason  = "invalid archive reason"
+	reasonUnknownKind    = "unknown change kind"
 )
 
 type Facts struct {
@@ -81,10 +83,12 @@ type validator struct {
 	facts Facts
 	used  map[string]bool
 	refs  map[string]bool
+
+	rewritten map[string]bool
 }
 
 func Validate(changes []Change, facts Facts) ([]Change, []Rejected) {
-	v := &validator{facts: facts, used: map[string]bool{}, refs: map[string]bool{}}
+	v := &validator{facts: facts, used: map[string]bool{}, refs: map[string]bool{}, rewritten: map[string]bool{}}
 	accepted := []Change{}
 	rejected := []Rejected{}
 
@@ -95,6 +99,10 @@ func Validate(changes []Change, facts Facts) ([]Change, []Rejected) {
 			continue
 		}
 		accepted = append(accepted, change)
+		if change.Kind == KindRewrite {
+			v.rewritten[change.File] = true
+			continue
+		}
 		v.used[change.File] = true
 		for _, name := range change.From {
 			v.used[name] = true
@@ -137,6 +145,8 @@ func (v *validator) check(change Change) string {
 	switch change.Kind {
 	case KindMerge:
 		return checkMerge(change)
+	case KindRewrite:
+		return v.checkRewrite(change)
 	case KindMove:
 		return v.checkMove(change)
 	case KindArchive:
@@ -145,15 +155,19 @@ func (v *validator) check(change Change) string {
 	return reasonUnknownKind
 }
 
-func (v *validator) checkUsage(change Change) string {
-	if v.used[change.File] {
-		return reasonUsed
+func (v *validator) fileUsed(change Change) bool {
+	if v.used[change.File] || v.rewritten[change.File] {
+		return true
 	}
-	if change.Kind != KindMerge && v.refs[change.File] {
+	return change.Kind != KindMerge && change.Kind != KindRewrite && v.refs[change.File]
+}
+
+func (v *validator) checkUsage(change Change) string {
+	if v.fileUsed(change) {
 		return reasonUsed
 	}
 	for _, name := range change.From {
-		if v.used[name] || v.refs[name] {
+		if v.used[name] || v.refs[name] || v.rewritten[name] {
 			return reasonUsed
 		}
 	}
@@ -167,14 +181,32 @@ func checkMerge(change Change) string {
 	if len(change.From) == 0 || slices.Contains(change.From, change.File) {
 		return reasonInvalidMerge
 	}
-	if err := guardrails.ValidateFrontmatter(change.Content); err != nil {
+	return checkContent(change.Content)
+}
+
+func checkContent(content []byte) string {
+	if err := guardrails.ValidateFrontmatter(content); err != nil {
 		return err.Error()
 	}
-	if err := guardrails.ScanSecrets(change.Content); err != nil {
+	if err := guardrails.ScanSecrets(content); err != nil {
 		return err.Error()
 	}
-	if err := guardrails.ScanHidden(change.Content); err != nil {
+	if err := guardrails.ScanHidden(content); err != nil {
 		return err.Error()
+	}
+	return ""
+}
+
+func (v *validator) checkRewrite(change Change) string {
+	if len(change.From) > 0 || change.Target != "" || change.Reason != "" || change.Ref != "" {
+		return reasonInvalidRewrite
+	}
+	if reason := checkContent(change.Content); reason != "" {
+		return reason
+	}
+	doc, err := frontmatter.Parse(change.Content)
+	if err != nil || doc.Type != v.facts.Entries[change.File] {
+		return reasonTypeChanged
 	}
 	return ""
 }

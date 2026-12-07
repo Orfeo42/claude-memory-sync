@@ -13,6 +13,7 @@ const (
 	mergeMarkerPrefix   = "===MERGE: "
 	moveMarkerPrefix    = "===MOVE: "
 	archiveMarkerPrefix = "===ARCHIVE: "
+	rewriteMarkerPrefix = "===REWRITE: "
 	markerSuffix        = "==="
 	endMarker           = "===END==="
 	nothingMarker       = "NOTHING"
@@ -33,6 +34,7 @@ const (
 	KindMerge   Kind = "merge"
 	KindMove    Kind = "move"
 	KindArchive Kind = "archive"
+	KindRewrite Kind = "rewrite"
 )
 
 type Change struct {
@@ -93,7 +95,7 @@ func (p *parser) handle(line string) error {
 		return err
 	}
 	switch change.Kind {
-	case KindMerge:
+	case KindMerge, KindRewrite:
 		p.open = &change
 	case KindMove, KindArchive:
 		p.plan.Changes = append(p.plan.Changes, change)
@@ -120,6 +122,8 @@ func parseMarker(line string) (Change, error) {
 		return parseMove(line)
 	case strings.HasPrefix(line, archiveMarkerPrefix):
 		return parseArchive(line)
+	case strings.HasPrefix(line, rewriteMarkerPrefix):
+		return parseRewrite(line)
 	}
 	return Change{}, nil
 }
@@ -152,6 +156,17 @@ func parseMerge(line string) (Change, error) {
 		from = append(from, name)
 	}
 	return Change{Kind: KindMerge, File: keep, From: from}, nil
+}
+
+func parseRewrite(line string) (Change, error) {
+	body, err := markerBody(line, rewriteMarkerPrefix)
+	if err != nil {
+		return Change{}, err
+	}
+	if body == "" {
+		return Change{}, fmt.Errorf("dream: marker %q: %w", line, ErrMalformedMarker)
+	}
+	return Change{Kind: KindRewrite, File: body}, nil
 }
 
 func parseMove(line string) (Change, error) {
@@ -205,6 +220,10 @@ func Format(changes []Change) string {
 		switch change.Kind {
 		case KindMerge:
 			out.WriteString(mergeMarkerPrefix + change.File + " <= " + strings.Join(change.From, ", ") + markerSuffix + "\n")
+			out.WriteString(strings.TrimRight(string(change.Content), "\n") + "\n")
+			out.WriteString(endMarker + "\n")
+		case KindRewrite:
+			out.WriteString(rewriteMarkerPrefix + change.File + markerSuffix + "\n")
 			out.WriteString(strings.TrimRight(string(change.Content), "\n") + "\n")
 			out.WriteString(endMarker + "\n")
 		case KindMove:

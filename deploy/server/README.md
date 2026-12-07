@@ -20,9 +20,10 @@ Deploy or update with:
 
 ## Synthesis service (synth)
 
-The LLM synthesis passes (intake judgment, daily condense/dedup +
-hot-cache, weekly task mining, proposal apply) run in the `synth`
-service: an in-process scheduler plus flow runner, the `claude` CLI,
+The LLM synthesis passes (intake judgment, the `dream` flow that
+merges, rewrites and forgets entries inside a project, daily-synth
+cross-project distillation + hot-cache, weekly task mining, proposal
+apply) run in the `synth` service: an in-process scheduler plus flow runner, the `claude` CLI,
 and a web UI for approving proposals. It talks to `pipeline-api`
 (proposals, run history, settings and prompt overrides live there) and
 reads/writes the memory repos on the shared `memory-data` volume. The

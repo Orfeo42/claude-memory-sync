@@ -265,3 +265,97 @@ func TestValidate(t *testing.T) {
 		assert.Empty(t, rejected)
 	})
 }
+
+func rewriteContent(name, kind string) []byte {
+	return []byte(entryContent(name, kind, "rewritten"))
+}
+
+func TestValidateRewrite(t *testing.T) {
+	t.Run("accepted", func(t *testing.T) {
+		accepted, rejected := Validate([]Change{{Kind: KindRewrite, File: "a.md", Content: rewriteContent("a", "project")}}, testFacts(t))
+
+		assert.Len(t, accepted, 1)
+		assert.Empty(t, rejected)
+	})
+
+	t.Run("unknown entry", func(t *testing.T) {
+		_, rejected := Validate([]Change{{Kind: KindRewrite, File: "ghost.md", Content: rewriteContent("ghost", "project")}}, testFacts(t))
+
+		assert.Equal(t, []Rejected{{File: "ghost.md", Reason: "no such entry"}}, rejected)
+	})
+
+	t.Run("content is checked", func(t *testing.T) {
+		accepted, rejected := Validate([]Change{{Kind: KindRewrite, File: "a.md", Content: []byte("no frontmatter\n")}}, testFacts(t))
+
+		assert.Empty(t, accepted)
+		require.Len(t, rejected, 1)
+		assert.Equal(t, "a.md", rejected[0].File)
+		assert.NotEmpty(t, rejected[0].Reason)
+	})
+
+	t.Run("type change rejected", func(t *testing.T) {
+		_, rejected := Validate([]Change{{Kind: KindRewrite, File: "a.md", Content: rewriteContent("a", "feedback")}}, testFacts(t))
+
+		assert.Equal(t, []Rejected{{File: "a.md", Reason: "rewrite changes the entry type"}}, rejected)
+	})
+
+	t.Run("extra fields rejected", func(t *testing.T) {
+		_, rejected := Validate([]Change{
+			{Kind: KindRewrite, File: "a.md", From: []string{"b.md"}, Content: rewriteContent("a", "project")},
+			{Kind: KindRewrite, File: "b.md", Target: "HOME-dev-lib", Content: rewriteContent("b", "project")},
+			{Kind: KindRewrite, File: "c.md", Reason: archive.ReasonExpired, Content: rewriteContent("c", "project")},
+			{Kind: KindRewrite, File: "keep.md", Ref: "a.md", Content: rewriteContent("keep", "project")},
+		}, testFacts(t))
+
+		assert.Len(t, rejected, 4)
+		for _, r := range rejected {
+			assert.Equal(t, "invalid rewrite", r.Reason)
+		}
+	})
+
+	t.Run("file already used by an earlier change", func(t *testing.T) {
+		accepted, rejected := Validate([]Change{
+			{Kind: KindArchive, File: "a.md", Reason: archive.ReasonExpired},
+			{Kind: KindRewrite, File: "a.md", Content: rewriteContent("a", "project")},
+		}, testFacts(t))
+
+		assert.Len(t, accepted, 1)
+		assert.Equal(t, []Rejected{{File: "a.md", Reason: "file already used by another change"}}, rejected)
+	})
+
+	t.Run("rewritten file is not changed again", func(t *testing.T) {
+		accepted, rejected := Validate([]Change{
+			{Kind: KindRewrite, File: "a.md", Content: rewriteContent("a", "project")},
+			{Kind: KindArchive, File: "a.md", Reason: archive.ReasonExpired},
+			{Kind: KindRewrite, File: "a.md", Content: rewriteContent("a", "project")},
+			{Kind: KindMove, File: "a.md", Target: "HOME-dev-lib"},
+			{Kind: KindMerge, File: "keep.md", From: []string{"a.md"}, Content: validMergeContent()},
+		}, testFacts(t))
+
+		assert.Len(t, accepted, 1)
+		assert.Len(t, rejected, 4)
+		for _, r := range rejected {
+			assert.Equal(t, "file already used by another change", r.Reason)
+		}
+	})
+
+	t.Run("rewritten file may be the ref of a later superseded archive", func(t *testing.T) {
+		accepted, rejected := Validate([]Change{
+			{Kind: KindRewrite, File: "a.md", Content: rewriteContent("a", "project")},
+			{Kind: KindArchive, File: "b.md", Reason: archive.ReasonSuperseded, Ref: "a.md"},
+		}, testFacts(t))
+
+		assert.Len(t, accepted, 2)
+		assert.Empty(t, rejected)
+	})
+
+	t.Run("a superseded ref may be rewritten later", func(t *testing.T) {
+		accepted, rejected := Validate([]Change{
+			{Kind: KindArchive, File: "b.md", Reason: archive.ReasonSuperseded, Ref: "a.md"},
+			{Kind: KindRewrite, File: "a.md", Content: rewriteContent("a", "project")},
+		}, testFacts(t))
+
+		assert.Len(t, accepted, 2)
+		assert.Empty(t, rejected)
+	})
+}

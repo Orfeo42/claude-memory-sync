@@ -157,7 +157,7 @@ export type Settings = {
   token: TokenStatus;
 };
 
-export type ChangeKind = "merged" | "moved" | "lifted" | "archived";
+export type ChangeKind = "merged" | "moved" | "lifted" | "archived" | "rewritten";
 
 export type Change = {
   id: string;
@@ -517,7 +517,8 @@ const isChangeKind = (value: unknown): value is ChangeKind =>
   value === "merged" ||
   value === "moved" ||
   value === "lifted" ||
-  value === "archived";
+  value === "archived" ||
+  value === "rewritten";
 
 export const isChange = (value: unknown): value is Change =>
   isRecord(value) &&

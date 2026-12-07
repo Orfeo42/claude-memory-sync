@@ -122,10 +122,34 @@ func TestParse(t *testing.T) {
 	})
 }
 
+func TestParseRewrite(t *testing.T) {
+	t.Run("rewrite block", func(t *testing.T) {
+		plan, err := Parse(strings.NewReader("===REWRITE: x.md===\nline one\nline two\n===END===\n"))
+		require.NoError(t, err)
+		assert.Equal(t, []Change{{Kind: KindRewrite, File: "x.md", Content: []byte("line one\nline two\n")}}, plan.Changes)
+	})
+
+	t.Run("marker without suffix", func(t *testing.T) {
+		_, err := Parse(strings.NewReader("===REWRITE: x.md\nbody\n===END===\n"))
+		require.ErrorIs(t, err, ErrMalformedMarker)
+	})
+
+	t.Run("empty file name", func(t *testing.T) {
+		_, err := Parse(strings.NewReader("===REWRITE: ===\nbody\n===END===\n"))
+		require.ErrorIs(t, err, ErrMalformedMarker)
+	})
+
+	t.Run("unterminated block", func(t *testing.T) {
+		_, err := Parse(strings.NewReader("===REWRITE: x.md===\nbody\n"))
+		require.ErrorIs(t, err, ErrUnterminatedBlock)
+	})
+}
+
 func TestFormat(t *testing.T) {
 	t.Run("round trips every kind", func(t *testing.T) {
 		changes := []Change{
 			{Kind: KindMerge, File: "keep.md", From: []string{"a.md", "b.md"}, Content: []byte("---\nname: keep\n---\nbody\n")},
+			{Kind: KindRewrite, File: "r.md", Content: []byte("---\nname: r\n---\nbody\n")},
 			{Kind: KindMove, File: "x.md", Target: "HOME-dev-lib"},
 			{Kind: KindArchive, File: "y.md", Reason: archive.ReasonSuperseded, Ref: "z.md"},
 			{Kind: KindArchive, File: "y2.md", Reason: archive.ReasonExpired},

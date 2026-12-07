@@ -211,6 +211,20 @@ func TestRunnerDream(t *testing.T) {
 		assert.Zero(t, f.counts(t)["archived"])
 	})
 
+	t.Run("rewrite replaces the entry and is recorded as rewritten", func(t *testing.T) {
+		f := newDreamFixture(t, dreamSeed())
+		f.plans[dreamApp] = "===REWRITE: a.md===\n" + strings.Replace(dreamEntry("a"), "a body", "clear body", 1) + "===END===\n"
+
+		f.run(t)
+
+		assert.Equal(t, runs.StatusSucceeded, f.rec.status)
+		assert.Contains(t, f.read(t, "projects/HOME-dev-app/memory/a.md"), "clear body")
+		assert.Equal(t, 1, f.judgeCalls)
+		assert.Equal(t, 1, f.counts(t)["rewritten"])
+		require.Len(t, f.created, 1)
+		assert.Equal(t, changes.KindRewritten, f.created[0].Kind)
+	})
+
 	t.Run("rejected change is not applied and the judge is not asked", func(t *testing.T) {
 		f := newDreamFixture(t, dreamSeed())
 		f.plans[dreamApp] = "===MOVE: x.md => HOME-dev-nope===\n"
@@ -313,5 +327,34 @@ func TestRunnerDream(t *testing.T) {
 		assert.Equal(t, runs.StatusSucceeded, f.rec.status)
 		assert.Equal(t, runs.StepSkipped, f.rec.stepNamed("index:HOME-dev-app").Status)
 		assert.Equal(t, 1, f.counts(t)["index_over_budget"])
+	})
+}
+
+func TestDreamDecodeVerdict(t *testing.T) {
+	t.Run("plain json", func(t *testing.T) {
+		got, err := dreamDecodeVerdict[dreamVerdict](` {"blocked": []}` + "\n")
+		require.NoError(t, err)
+		assert.Empty(t, got.Blocked)
+	})
+
+	t.Run("fenced json with entries", func(t *testing.T) {
+		got, err := dreamDecodeVerdict[dreamVerdict]("```json\n{\"blocked\": [{\"file\": \"a.md\", \"why\": \"x\"}]}\n```")
+		require.NoError(t, err)
+		assert.Equal(t, []dreamBlocked{{File: "a.md", Why: "x"}}, got.Blocked)
+	})
+
+	t.Run("prose around json is rejected", func(t *testing.T) {
+		_, err := dreamDecodeVerdict[dreamVerdict](`Here: {"blocked": []}`)
+		require.ErrorIs(t, err, errDreamJudgeFormat)
+	})
+
+	t.Run("unknown field is rejected", func(t *testing.T) {
+		_, err := dreamDecodeVerdict[dreamVerdict](`{"blocked": [], "extra": 1}`)
+		require.ErrorIs(t, err, errDreamJudgeFormat)
+	})
+
+	t.Run("trailing data is rejected", func(t *testing.T) {
+		_, err := dreamDecodeVerdict[dreamVerdict](`{"blocked": []} {"blocked": []}`)
+		require.ErrorIs(t, err, errDreamJudgeFormat)
 	})
 }

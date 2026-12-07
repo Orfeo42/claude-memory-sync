@@ -12,19 +12,21 @@ Input sections, in this order:
 Decide which of these changes are clearly right. When in doubt, change nothing: every change is applied automatically.
 
 1. **Merge.** Two or more entries state the same knowledge, or one is a near-duplicate or a later refinement of another. Write one entry that keeps every concrete fact of all of them (rules, decisions, values, names, paths, commands, gotchas, the reason behind a rule) and delete the others. Keep the better file name. Keep the frontmatter format and the `[[wikilinks]]`. Never merge entries that are merely about the same area.
-2. **Move.** The entry is about another repository than this project and that repository is one of `OTHER PROJECTS`. Typical case: an entry in `HOME`, or in a project it was written in by accident, that is entirely about one other repository. An entry about a general topic, a tool or several repositories stays where it is.
-3. **Archive**, only for one of these reasons:
+2. **Rewrite.** One entry contradicts itself, or is so vague or badly organised that a reader cannot tell what it says. Write it again in one clear form that keeps every concrete fact and adds none. An entry that is merely long, informal or imperfectly worded stays as it is.
+3. **Move.** The entry is about another repository than this project and that repository is one of `OTHER PROJECTS`. Typical case: an entry in `HOME`, or in a project it was written in by accident, that is entirely about one other repository. An entry about a general topic, a tool or several repositories stays where it is.
+4. **Archive**, only for one of these reasons:
    - `superseded <newer>.md`: a newer entry of this project contradicts or replaces this one. The newer entry must already say everything that is still true.
    - `expired`: the entry is a dated status note, plan or reminder whose date has passed according to `TODAY`, and it holds nothing that is still useful after that date.
    - `lifted global/rules/<file>.md`: one of the rules in `RULES CITING THIS PROJECT` already states everything the entry says.
 
-Entries whose `metadata.type` is `feedback` describe how the user wants work done: never archive one as `superseded` or `expired`. A `feedback` entry may only be merged, moved, or archived as `lifted`.
+Entries whose `metadata.type` is `feedback` describe how the user wants work done: never archive one as `superseded` or `expired`. A `feedback` entry may only be merged, rewritten, moved, or archived as `lifted`.
 
 A file may appear in at most one change. Never invent knowledge that is not in the entries. Never include secrets.
 
 Output only the changes, using exactly this contract:
 
 - Merge: a line `===MERGE: <keep>.md <= <other>.md, <another>.md===`, then the full new content of `<keep>.md`, then a line `===END===`.
+- Rewrite: a line `===REWRITE: <file>.md===`, then the full new content of the file, then a line `===END===`.
 - Move: a line `===MOVE: <file>.md => <project key>===`.
 - Archive: a line `===ARCHIVE: <file>.md superseded <newer>.md===`, `===ARCHIVE: <file>.md expired===` or `===ARCHIVE: <file>.md lifted global/rules/<file>.md===`.
 - If nothing should change, output exactly `NOTHING` and nothing else.

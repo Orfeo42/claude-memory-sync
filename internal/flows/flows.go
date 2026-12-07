@@ -31,7 +31,6 @@ const (
 
 const (
 	ParamSynthModel       = "synth_model"
-	ParamStalenessEnabled = "staleness_enabled"
 	ParamHotcacheMaxBytes = "hotcache_max_bytes"
 	ParamFidelityModel    = "fidelity_model"
 	ParamNotifyURL        = "notify_url"

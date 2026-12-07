@@ -3,7 +3,6 @@ package flows
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -22,9 +21,7 @@ import (
 )
 
 const (
-	synthMergedOps = "===FILE: merged.md===\n---\nname: merged\ndescription: merged alpha\nmetadata:\n  type: fact\n---\nalpha merged\n===END===\n" +
-		"===DELETE: a1.md===\n===DELETE: a2.md===\n"
-	synthClusterLine = `{"kind":"cluster","title":"shared rule","entries":["proj-a/merged.md","proj-b/b1.md"],"reason":"r"}`
+	synthClusterLine = `{"kind":"cluster","title":"shared rule","entries":["proj-a/a1.md","proj-b/b1.md"],"reason":"r"}`
 	synthPlainIndex  = "# Memory index\n"
 	synthHotIndex    = "# Memory index\n\n<!-- HOT:BEGIN -->\nold digest\n<!-- HOT:END -->\n\n"
 	synthProposalOps = "===PROPOSAL: global/rules/shared.md===\n---\nname: shared\ndescription: shared\nmetadata:\n  type: rule\n---\nbody\n===END===\n"
@@ -35,31 +32,22 @@ func synthEntry(name, word string) string {
 }
 
 type synthFixture struct {
-	runner   *Runner
-	workDir  string
-	bareDir  string
-	steps    []StepResult
-	status   runs.Status
-	condense func(prompt string) (string, error)
-	fidelity func(prompt string) (string, error)
-	scan     string
-	write    string
-	created  []client.CreateRequest
+	runner  *Runner
+	workDir string
+	bareDir string
+	steps   []StepResult
+	status  runs.Status
+	scan    string
+	write   string
+	created []client.CreateRequest
 }
 
 func newSynthFixture(t *testing.T, betaEntries int, betaIndex string) *synthFixture {
 	t.Helper()
 
 	f := &synthFixture{
-		condense: func(prompt string) (string, error) {
-			if strings.Contains(prompt, "alpha") {
-				return synthMergedOps, nil
-			}
-			return "NOTHING", nil
-		},
-		fidelity: func(string) (string, error) { return `{"lost": []}`, nil },
-		scan:     "NOTHING",
-		write:    "NOTHING",
+		scan:  "NOTHING",
+		write: "NOTHING",
 	}
 
 	reposDir := t.TempDir()
@@ -80,14 +68,10 @@ func newSynthFixture(t *testing.T, betaEntries int, betaIndex string) *synthFixt
 	f.workDir = filepath.Join(t.TempDir(), "work")
 	cfg := Config{ReposDir: reposDir, WorkDir: f.workDir, Lock: filepath.Join(t.TempDir(), "canonical.lock"), Worker: "w"}
 
-	params := map[string]string{ParamSynthModel: "m", ParamFidelityModel: "f", ParamStalenessEnabled: "false", ParamHotcacheMaxBytes: "4000"}
+	params := map[string]string{ParamSynthModel: "m", ParamHotcacheMaxBytes: "4000"}
 	deps := Deps{
 		LLM: &MockLLM{RunFunc: func(_ context.Context, req llm.Request) (string, error) {
 			switch {
-			case strings.HasPrefix(req.Prompt, "PROMPT:condense-fidelity"):
-				return f.fidelity(req.Prompt)
-			case strings.HasPrefix(req.Prompt, "PROMPT:synth-condense"):
-				return f.condense(req.Prompt)
 			case strings.HasPrefix(req.Prompt, "PROMPT:distill-scan"):
 				return f.scan, nil
 			case strings.HasPrefix(req.Prompt, "PROMPT:distill-write"):
@@ -142,92 +126,20 @@ func (f *synthFixture) fileExists(rel string) bool {
 }
 
 func TestDailySynth(t *testing.T) {
-	t.Run("condense applied when judge finds nothing lost", func(t *testing.T) {
+	t.Run("no condense step and no condense model call", func(t *testing.T) {
 		f := newSynthFixture(t, 1, synthPlainIndex)
 
 		_, err := f.runner.Run(t.Context(), DailySynth, runs.TriggerManual)
 		require.NoError(t, err)
 
 		assert.Equal(t, runs.StatusSucceeded, f.status)
-		assert.True(t, f.fileExists("projects/proj-a/memory/merged.md"))
-		assert.False(t, f.fileExists("projects/proj-a/memory/a1.md"))
-		assert.Equal(t, runs.StepSucceeded, f.step(t, "condense:proj-a").Status)
-		assert.Contains(t, f.bareLog(t), "synthesize: proj-a")
-	})
-
-	t.Run("condense NOTHING skips the fidelity judge", func(t *testing.T) {
-		f := newSynthFixture(t, 1, synthPlainIndex)
-		f.condense = func(string) (string, error) { return "NOTHING\n", nil }
-		judged := false
-		f.fidelity = func(string) (string, error) {
-			judged = true
-			return `{"lost": []}`, nil
+		names := make([]string, 0, len(f.steps))
+		for _, s := range f.steps {
+			assert.False(t, strings.HasPrefix(s.Step, "condense"), s.Step)
+			names = append(names, s.Step)
 		}
-
-		_, err := f.runner.Run(t.Context(), DailySynth, runs.TriggerManual)
-		require.NoError(t, err)
-
-		assert.False(t, judged)
-		assert.Equal(t, runs.StepSucceeded, f.step(t, "condense:proj-a").Status)
+		assert.Equal(t, []string{"ensure_work", "corpus_list", "distill_scan", "push"}, names)
 		assert.True(t, f.fileExists("projects/proj-a/memory/a1.md"))
-	})
-
-	t.Run("lossy verdict marks step lossy and leaves files unchanged", func(t *testing.T) {
-		f := newSynthFixture(t, 1, synthPlainIndex)
-		f.fidelity = func(string) (string, error) { return "```json\n{\"lost\": [\"the alpha port\"]}\n```", nil }
-
-		_, err := f.runner.Run(t.Context(), DailySynth, runs.TriggerManual)
-		require.NoError(t, err)
-
-		step := f.step(t, "condense:proj-a")
-		assert.Equal(t, runs.StepLossy, step.Status)
-		require.NotNil(t, step.OutputTail)
-		assert.Contains(t, *step.OutputTail, "the alpha port")
-		assert.True(t, f.fileExists("projects/proj-a/memory/a1.md"))
-		assert.False(t, f.fileExists("projects/proj-a/memory/merged.md"))
-		assert.NotContains(t, f.bareLog(t), "synthesize: proj-a")
-	})
-
-	t.Run("judge garbage fails the step closed and leaves files unchanged", func(t *testing.T) {
-		f := newSynthFixture(t, 1, synthPlainIndex)
-		f.fidelity = func(string) (string, error) { return "looks fine to me", nil }
-
-		_, err := f.runner.Run(t.Context(), DailySynth, runs.TriggerManual)
-		require.NoError(t, err)
-
-		assert.Equal(t, runs.StepFailed, f.step(t, "condense:proj-a").Status)
-		assert.Equal(t, runs.StatusPartial, f.status)
-		assert.True(t, f.fileExists("projects/proj-a/memory/a1.md"))
-		assert.False(t, f.fileExists("projects/proj-a/memory/merged.md"))
-	})
-
-	t.Run("judge error fails the step closed", func(t *testing.T) {
-		f := newSynthFixture(t, 1, synthPlainIndex)
-		f.fidelity = func(string) (string, error) { return "", errors.New("judge down") }
-
-		_, err := f.runner.Run(t.Context(), DailySynth, runs.TriggerManual)
-		require.NoError(t, err)
-
-		assert.Equal(t, runs.StepFailed, f.step(t, "condense:proj-a").Status)
-		assert.False(t, f.fileExists("projects/proj-a/memory/merged.md"))
-	})
-
-	t.Run("one project LLM error does not stop the others", func(t *testing.T) {
-		f := newSynthFixture(t, 2, synthPlainIndex)
-		f.condense = func(prompt string) (string, error) {
-			if strings.Contains(prompt, "beta") {
-				return "", errors.New("llm down")
-			}
-			return synthMergedOps, nil
-		}
-
-		_, err := f.runner.Run(t.Context(), DailySynth, runs.TriggerManual)
-		require.NoError(t, err)
-
-		assert.Equal(t, runs.StepFailed, f.step(t, "condense:proj-b").Status)
-		assert.Equal(t, runs.StepSucceeded, f.step(t, "condense:proj-a").Status)
-		assert.True(t, f.fileExists("projects/proj-a/memory/merged.md"))
-		assert.Equal(t, runs.StatusPartial, f.status)
 	})
 
 	t.Run("distill proposals are submitted with source flow daily-synth", func(t *testing.T) {
@@ -314,40 +226,6 @@ func TestDailySynth(t *testing.T) {
 		}
 		assert.Equal(t, 1, pushes)
 		assert.Equal(t, "push", f.steps[len(f.steps)-1].Step)
-	})
-}
-
-func TestSynthParseLost(t *testing.T) {
-	t.Run("empty list", func(t *testing.T) {
-		lost, err := synthParseLost(" {\"lost\": []}\n")
-		require.NoError(t, err)
-		assert.Empty(t, lost)
-	})
-
-	t.Run("fenced json with facts", func(t *testing.T) {
-		lost, err := synthParseLost("```json\n{\"lost\": [\"a\", \"b\"]}\n```")
-		require.NoError(t, err)
-		assert.Equal(t, []string{"a", "b"}, lost)
-	})
-
-	t.Run("prose around json is rejected", func(t *testing.T) {
-		_, err := synthParseLost("Here: {\"lost\": []}")
-		require.ErrorIs(t, err, errSynthJudgeFormat)
-	})
-
-	t.Run("missing lost key is rejected", func(t *testing.T) {
-		_, err := synthParseLost("{}")
-		require.ErrorIs(t, err, errSynthJudgeFormat)
-	})
-
-	t.Run("unknown field is rejected", func(t *testing.T) {
-		_, err := synthParseLost(`{"lost": [], "extra": 1}`)
-		require.ErrorIs(t, err, errSynthJudgeFormat)
-	})
-
-	t.Run("trailing data is rejected", func(t *testing.T) {
-		_, err := synthParseLost(`{"lost": []} {"lost": []}`)
-		require.ErrorIs(t, err, errSynthJudgeFormat)
 	})
 }
 
