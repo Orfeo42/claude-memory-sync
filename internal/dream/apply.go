@@ -15,6 +15,7 @@ import (
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/frontmatter"
 	"claude-memory-sync/internal/guardrails"
+	"claude-memory-sync/internal/topics"
 )
 
 type ApplyOptions struct {
@@ -139,6 +140,14 @@ func rewriteEntry(root *os.Root, entryPath string, replacer *strings.Replacer) (
 	return true, nil
 }
 
+func repathTopics(workDir, oldPath, newPath string) ([]string, error) {
+	changed, err := topics.Repath(workDir, oldPath, newPath)
+	if err != nil {
+		return nil, domain.WrapError(err, slog.String("old_path", oldPath), slog.String("new_path", newPath))
+	}
+	return changed, nil
+}
+
 func rebuildIndex(workDir, project string) error {
 	if err := guardrails.RebuildIndex(filepath.Join(workDir, filepath.FromSlash(memoryPath(project)))); err != nil {
 		return domain.Error(err, "rebuild memory index failed", slog.String("project", project))
@@ -171,6 +180,11 @@ func applyMerge(root *os.Root, opts ApplyOptions, change Change) (Applied, error
 			return Applied{}, domain.Error(err, "remove absorbed entry failed", slog.String("file", name))
 		}
 		paths = append(paths, path.Join(memoryDir, name))
+		topicPaths, err := repathTopics(opts.WorkDir, path.Join(memoryDir, name), keepPath)
+		if err != nil {
+			return Applied{}, err
+		}
+		paths = append(paths, topicPaths...)
 	}
 
 	rewritten, err := rewriteLinks(root, memoryDir, append([]string{change.File}, change.From...), olds, slugOf(change.Content, change.File))
@@ -205,17 +219,21 @@ func applyMergeInto(root *os.Root, opts ApplyOptions, change Change) (Applied, e
 	if err := rebuildIndex(opts.WorkDir, change.Target); err != nil {
 		return Applied{}, err
 	}
+	topicPaths, err := repathTopics(opts.WorkDir, path.Join(sourceDir, change.File), path.Join(targetDir, change.File))
+	if err != nil {
+		return Applied{}, err
+	}
 
 	return Applied{
 		Kind:    changes.KindMerged,
 		Reason:  string(archive.ReasonDuplicate),
 		Summary: "merged " + change.File + " from " + opts.Project + " into " + change.Target,
-		Paths: []string{
+		Paths: append([]string{
 			path.Join(sourceDir, change.File),
 			path.Join(targetDir, change.File),
 			path.Join(sourceDir, indexFile),
 			path.Join(targetDir, indexFile),
-		},
+		}, topicPaths...),
 	}, nil
 }
 
@@ -263,17 +281,21 @@ func applyMove(root *os.Root, opts ApplyOptions, change Change) (Applied, error)
 	if err := rebuildIndex(opts.WorkDir, change.Target); err != nil {
 		return Applied{}, err
 	}
+	topicPaths, err := repathTopics(opts.WorkDir, path.Join(sourceDir, change.File), path.Join(targetDir, change.File))
+	if err != nil {
+		return Applied{}, err
+	}
 
 	return Applied{
 		Kind:    changes.KindMoved,
 		Reason:  "misfiled",
 		Summary: "moved " + change.File + " from " + opts.Project + " to " + change.Target,
-		Paths: []string{
+		Paths: append([]string{
 			path.Join(sourceDir, change.File),
 			path.Join(targetDir, change.File),
 			path.Join(sourceDir, indexFile),
 			path.Join(targetDir, indexFile),
-		},
+		}, topicPaths...),
 	}, nil
 }
 
@@ -297,6 +319,16 @@ func applyArchive(root *os.Root, opts ApplyOptions, change Change) (Applied, err
 	if err := rebuildIndex(opts.WorkDir, opts.Project); err != nil {
 		return Applied{}, err
 	}
+
+	newPath := ""
+	if change.Reason == archive.ReasonSuperseded {
+		newPath = path.Join(memoryDir, change.Ref)
+	}
+	topicPaths, err := repathTopics(opts.WorkDir, sourcePath, newPath)
+	if err != nil {
+		return Applied{}, err
+	}
+	paths = append(paths, topicPaths...)
 
 	summary := "archived " + change.File + " in " + opts.Project + ": " + string(change.Reason)
 	if change.Ref != "" {

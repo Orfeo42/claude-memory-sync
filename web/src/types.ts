@@ -157,7 +157,7 @@ export type Settings = {
   token: TokenStatus;
 };
 
-export type ChangeKind = "merged" | "moved" | "lifted" | "archived" | "rewritten";
+export type ChangeKind = "merged" | "moved" | "lifted" | "archived" | "rewritten" | "topics";
 
 export type Change = {
   id: string;
@@ -210,6 +210,8 @@ export const NODE_KINDS = [
   "skill",
   "agent",
   "claude-md",
+  "topic",
+  "project",
 ] as const;
 export type NodeKind = (typeof NODE_KINDS)[number];
 
@@ -232,9 +234,12 @@ export type GraphNode = {
   promotion_candidate: boolean;
   uses: number;
   last_used?: string;
+  topics: string[];
+  members?: number;
+  parent?: string;
 };
 
-export type EdgeKind = "link" | "index";
+export type EdgeKind = "link" | "index" | "topic" | "parent" | "project";
 export type Provenance = "extracted" | "inferred";
 
 export type GraphEdge = {
@@ -290,6 +295,20 @@ export type GraphCounts = {
   dangling: number;
   promotion: number;
   forget_candidates: number;
+  topics: number;
+  untopiced: number;
+};
+
+export type TopicSummary = {
+  slug: string;
+  description: string;
+  parent: string;
+  members: number;
+};
+
+export type UntopicedCount = {
+  project: string;
+  count: number;
 };
 
 export type GraphReport = {
@@ -302,6 +321,8 @@ export type GraphReport = {
   usage_since?: string;
   broken_links: BrokenLink[];
   index_gaps: IndexGap[];
+  topics: TopicSummary[];
+  untopiced: UntopicedCount[];
 };
 
 export type Neighbour = NodeRef & {
@@ -518,7 +539,8 @@ const isChangeKind = (value: unknown): value is ChangeKind =>
   value === "moved" ||
   value === "lifted" ||
   value === "archived" ||
-  value === "rewritten";
+  value === "rewritten" ||
+  value === "topics";
 
 export const isChange = (value: unknown): value is Change =>
   isRecord(value) &&
@@ -571,7 +593,11 @@ export const isNodeKind = (value: unknown): value is NodeKind =>
   NODE_KINDS.some((kind) => kind === value);
 
 const isEdgeKind = (value: unknown): value is EdgeKind =>
-  value === "link" || value === "index";
+  value === "link" ||
+  value === "index" ||
+  value === "topic" ||
+  value === "parent" ||
+  value === "project";
 
 const isProvenance = (value: unknown): value is Provenance =>
   value === "extracted" || value === "inferred";
@@ -595,7 +621,10 @@ export const isGraphNode = (value: unknown): value is GraphNode =>
   typeof value.orphan === "boolean" &&
   typeof value.promotion_candidate === "boolean" &&
   typeof value.uses === "number" &&
-  (value.last_used === undefined || typeof value.last_used === "string");
+  (value.last_used === undefined || typeof value.last_used === "string") &&
+  isStringArray(value.topics) &&
+  (value.members === undefined || typeof value.members === "number") &&
+  (value.parent === undefined || typeof value.parent === "string");
 
 const isGraphEdge = (value: unknown): value is GraphEdge =>
   isRecord(value) &&
@@ -655,7 +684,21 @@ const isGraphCounts = (value: unknown): value is GraphCounts =>
   typeof value.unindexed === "number" &&
   typeof value.dangling === "number" &&
   typeof value.promotion === "number" &&
-  typeof value.forget_candidates === "number";
+  typeof value.forget_candidates === "number" &&
+  typeof value.topics === "number" &&
+  typeof value.untopiced === "number";
+
+const isTopicSummary = (value: unknown): value is TopicSummary =>
+  isRecord(value) &&
+  typeof value.slug === "string" &&
+  typeof value.description === "string" &&
+  typeof value.parent === "string" &&
+  typeof value.members === "number";
+
+const isUntopicedCount = (value: unknown): value is UntopicedCount =>
+  isRecord(value) &&
+  typeof value.project === "string" &&
+  typeof value.count === "number";
 
 export const isGraphReport = (value: unknown): value is GraphReport =>
   isRecord(value) &&
@@ -667,7 +710,9 @@ export const isGraphReport = (value: unknown): value is GraphReport =>
   isArrayOf(value.forget_candidates, isNodeRef) &&
   (value.usage_since === undefined || typeof value.usage_since === "string") &&
   isArrayOf(value.broken_links, isBrokenLink) &&
-  isArrayOf(value.index_gaps, isIndexGap);
+  isArrayOf(value.index_gaps, isIndexGap) &&
+  isArrayOf(value.topics, isTopicSummary) &&
+  isArrayOf(value.untopiced, isUntopicedCount);
 
 export const isNodeDetail = (value: unknown): value is NodeDetail =>
   isRecord(value) &&

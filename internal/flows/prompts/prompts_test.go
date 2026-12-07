@@ -18,6 +18,8 @@ func TestNames(t *testing.T) {
 			"distill-write",
 			"dream-fidelity",
 			"dream-plan",
+			"dream-topics",
+			"dream-topics-curate",
 			"hotcache-digest",
 			"intake-judge",
 			"proposal-chat",

@@ -10,11 +10,13 @@ import (
 )
 
 type graphInput struct {
-	Project string `query:"project" maxLength:"200"`
-	Kind    string `query:"kind" enum:"memory,index,rule,skill,agent,claude-md"`
-	Type    string `query:"type" maxLength:"100"`
-	Orphans bool   `query:"orphans"`
-	Broken  bool   `query:"broken"`
+	Project  string `query:"project" maxLength:"200"`
+	Kind     string `query:"kind" enum:"memory,index,rule,skill,agent,claude-md,topic,project"`
+	Type     string `query:"type" maxLength:"100"`
+	Orphans  bool   `query:"orphans"`
+	Broken   bool   `query:"broken"`
+	Index    bool   `query:"index"`
+	Projects bool   `query:"projects"`
 }
 
 type graphOutput struct {
@@ -41,11 +43,13 @@ func (s *server) registerGraph(api huma.API) {
 
 func (s *server) getGraph(ctx context.Context, in *graphInput) (*graphOutput, error) {
 	filter := knowgraph.Filter{
-		Project: in.Project,
-		Kind:    knowgraph.NodeKind(in.Kind),
-		Type:    in.Type,
-		Orphans: in.Orphans,
-		Broken:  in.Broken,
+		Project:  in.Project,
+		Kind:     knowgraph.NodeKind(in.Kind),
+		Type:     in.Type,
+		Orphans:  in.Orphans,
+		Broken:   in.Broken,
+		Index:    in.Index,
+		Projects: in.Projects,
 	}
 	graph, err := s.Graph.View(ctx, filter)
 	if err != nil {

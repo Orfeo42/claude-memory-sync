@@ -347,6 +347,7 @@ button.danger {
   color: var(--danger);
 }
 
+.kind-topics,
 .status-succeeded {
   border-color: var(--success);
   color: var(--success);

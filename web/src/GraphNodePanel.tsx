@@ -3,7 +3,7 @@ import type { JSX } from "react";
 import Markdown from "react-markdown";
 import { ApiError, errorMessage, getGraphNode } from "./api";
 import { formatBytes, formatUnixTime } from "./format";
-import { nodeHref } from "./graphStyle";
+import { nodeHref, topicId } from "./graphStyle";
 import type { Neighbour, NodeDetail } from "./types";
 
 type NeighbourListProps = {
@@ -41,6 +41,24 @@ type Loaded =
   | { id: string; state: "ready"; detail: NodeDetail }
   | { id: string; state: "missing" }
   | { id: string; state: "error"; message: string };
+
+type TopicLinksProps = {
+  slugs: readonly string[];
+};
+
+const TopicLinks = ({ slugs }: TopicLinksProps): JSX.Element =>
+  slugs.length === 0 ? (
+    <>—</>
+  ) : (
+    <>
+      {slugs.map((slug, index) => (
+        <span key={slug}>
+          {index > 0 && ", "}
+          <a href={nodeHref(topicId(slug))}>{slug}</a>
+        </span>
+      ))}
+    </>
+  );
 
 export const GraphNodePanel = ({ id }: GraphNodePanelProps): JSX.Element => {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
@@ -84,6 +102,44 @@ export const GraphNodePanel = ({ id }: GraphNodePanelProps): JSX.Element => {
 
   const { node, content, links_out, links_in, broken } = loaded.detail;
 
+  if (node.kind === "topic" || node.kind === "project") {
+    return (
+      <div className="stack">
+        <h2>{node.name}</h2>
+        <code>{node.id}</code>
+        <dl className="facts">
+          <div className="fact">
+            <dt>Kind</dt>
+            <dd>{node.kind}</dd>
+          </div>
+          {node.kind === "topic" && (
+            <>
+              <div className="fact">
+                <dt>Description</dt>
+                <dd>{node.description === "" ? "—" : node.description}</dd>
+              </div>
+              <div className="fact">
+                <dt>Parent</dt>
+                <dd>
+                  {node.parent === undefined || node.parent === "" ? (
+                    "—"
+                  ) : (
+                    <a href={nodeHref(topicId(node.parent))}>{node.parent}</a>
+                  )}
+                </dd>
+              </div>
+            </>
+          )}
+          <div className="fact">
+            <dt>Members</dt>
+            <dd>{node.members ?? 0}</dd>
+          </div>
+        </dl>
+        <NeighbourList title="Members" items={links_out} />
+      </div>
+    );
+  }
+
   return (
     <div className="stack">
       <h2>{node.name}</h2>
@@ -96,6 +152,12 @@ export const GraphNodePanel = ({ id }: GraphNodePanelProps): JSX.Element => {
         <div className="fact">
           <dt>Project</dt>
           <dd>{node.project === "" ? "global" : node.project}</dd>
+        </div>
+        <div className="fact">
+          <dt>Topics</dt>
+          <dd>
+            <TopicLinks slugs={node.topics} />
+          </dd>
         </div>
         <div className="fact">
           <dt>Type</dt>

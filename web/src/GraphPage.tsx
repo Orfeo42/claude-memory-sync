@@ -19,6 +19,8 @@ const EMPTY_FILTER: GraphFilter = {
   type: "",
   orphans: false,
   broken: false,
+  index: false,
+  projects: true,
 };
 
 type View = "graph" | "report";
@@ -137,6 +139,26 @@ export const GraphPage = ({ selectedId }: GraphPageProps): JSX.Element => {
             }}
           />
           broken links only
+        </label>
+        <label>
+          <input
+            type="checkbox"
+            checked={filter.projects}
+            onChange={(event) => {
+              setFilter({ ...filter, projects: event.target.checked });
+            }}
+          />
+          Projects
+        </label>
+        <label>
+          <input
+            type="checkbox"
+            checked={filter.index}
+            onChange={(event) => {
+              setFilter({ ...filter, index: event.target.checked });
+            }}
+          />
+          Index files
         </label>
         <label>
           Size by

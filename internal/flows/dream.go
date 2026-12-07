@@ -115,6 +115,9 @@ func (r *Runner) dream(ctx context.Context, x *run) error {
 	if err := r.dreamProjects(ctx, x, scope); err != nil {
 		return err
 	}
+	if err := r.dreamTopics(ctx, x, scope); err != nil {
+		return err
+	}
 	if err := r.dreamIndexCheck(ctx, x); err != nil {
 		return err
 	}
@@ -404,7 +407,9 @@ func (r *Runner) dreamApplyAll(ctx context.Context, x *run, key string, valid []
 		if committed.sha == "" {
 			continue
 		}
-		if err := r.dreamRecord(ctx, x, committed); err != nil {
+		change := committed.applied
+		err = r.dreamRecord(ctx, x, client.CreateChangeRequest{Kind: change.Kind, Reason: change.Reason, Summary: change.Summary, Paths: change.Paths, CommitSHA: committed.sha})
+		if err != nil {
 			return nil, err
 		}
 		x.count(string(committed.applied.Kind), 1)
@@ -424,10 +429,7 @@ func (r *Runner) dreamCommit(ctx context.Context, runID, key string, change drea
 		if err == nil {
 			return nil
 		}
-		if discardErr := workrepo.Discard(ctx, r.cfg.WorkDir); discardErr != nil {
-			return errors.Join(err, discardErr)
-		}
-		return err
+		return r.dreamAbort(ctx, err)
 	})
 	if err != nil {
 		return dreamCommitted{}, domain.WrapError(err, slog.String("project", key), slog.String("file", change.File))
@@ -435,29 +437,29 @@ func (r *Runner) dreamCommit(ctx context.Context, runID, key string, change drea
 	return committed, nil
 }
 
-func (r *Runner) dreamRecord(ctx context.Context, x *run, committed dreamCommitted) error {
-	applied := committed.applied
-	_, err := r.deps.Pipeline.CreateChange(ctx, client.CreateChangeRequest{
-		RunID:     x.id,
-		Flow:      string(Dream),
-		Kind:      applied.Kind,
-		Reason:    applied.Reason,
-		Summary:   applied.Summary,
-		Paths:     applied.Paths,
-		CommitSHA: committed.sha,
-	})
+func (r *Runner) dreamAbort(ctx context.Context, err error) error {
+	if discardErr := workrepo.Discard(ctx, r.cfg.WorkDir); discardErr != nil {
+		return errors.Join(err, discardErr)
+	}
+	return err
+}
+
+func (r *Runner) dreamRecord(ctx context.Context, x *run, req client.CreateChangeRequest) error {
+	req.RunID = x.id
+	req.Flow = string(Dream)
+	_, err := r.deps.Pipeline.CreateChange(ctx, req)
 	if err == nil {
 		return nil
 	}
 
 	revertErr := gitutil.WithFileLock(r.cfg.Lock, func() error {
-		_, err := workrepo.Revert(ctx, r.cfg.WorkDir, committed.sha)
+		_, err := workrepo.Revert(ctx, r.cfg.WorkDir, req.CommitSHA)
 		return err
 	})
 	if revertErr != nil {
-		return errors.Join(domain.WrapError(err, slog.String("sha", committed.sha)), revertErr)
+		return errors.Join(domain.WrapError(err, slog.String("sha", req.CommitSHA)), revertErr)
 	}
-	return domain.WrapError(err, slog.String("sha", committed.sha))
+	return domain.WrapError(err, slog.String("sha", req.CommitSHA))
 }
 
 func (r *Runner) dreamIndexCheck(ctx context.Context, x *run) error {

@@ -19,12 +19,25 @@ func TestGetGraph(t *testing.T) {
 			got = f
 			return knowgraph.Graph{BuiltFrom: "abc", Nodes: []knowgraph.Node{}}, nil
 		}}
-		rec := do(t, New(Deps{Graph: g}), http.MethodGet, "/api/graph?project=p&kind=rule&type=feedback&orphans=true&broken=true", "")
+		rec := do(t, New(Deps{Graph: g}), http.MethodGet, "/api/graph?project=p&kind=rule&type=feedback&orphans=true&broken=true&index=true", "")
 
 		require.Equal(t, http.StatusOK, rec.Code)
-		assert.Equal(t, knowgraph.Filter{Project: "p", Kind: knowgraph.KindRule, Type: "feedback", Orphans: true, Broken: true}, got)
+		assert.Equal(t, knowgraph.Filter{Project: "p", Kind: knowgraph.KindRule, Type: "feedback", Orphans: true, Broken: true, Index: true}, got)
 		assert.Contains(t, rec.Body.String(), `"built_from":"abc"`)
 		assert.Contains(t, rec.Body.String(), `"nodes":[]`)
+	})
+
+	t.Run("projects param and project kind accepted", func(t *testing.T) {
+		var got knowgraph.Filter
+		g := &MockGraph{ViewFunc: func(_ context.Context, f knowgraph.Filter) (knowgraph.Graph, error) {
+			got = f
+			return knowgraph.Graph{}, nil
+		}}
+		rec := do(t, New(Deps{Graph: g}), http.MethodGet, "/api/graph?projects=true&kind=project", "")
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.True(t, got.Projects)
+		assert.Equal(t, knowgraph.KindProject, got.Kind)
 	})
 
 	t.Run("no params gives zero filter", func(t *testing.T) {
@@ -37,6 +50,19 @@ func TestGetGraph(t *testing.T) {
 
 		require.Equal(t, http.StatusOK, rec.Code)
 		assert.Equal(t, knowgraph.Filter{}, got)
+	})
+
+	t.Run("kind topic accepted", func(t *testing.T) {
+		var got knowgraph.Filter
+		g := &MockGraph{ViewFunc: func(_ context.Context, f knowgraph.Filter) (knowgraph.Graph, error) {
+			got = f
+			return knowgraph.Graph{}, nil
+		}}
+		rec := do(t, New(Deps{Graph: g}), http.MethodGet, "/api/graph?kind=topic", "")
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Equal(t, knowgraph.KindTopic, got.Kind)
+		assert.False(t, got.Index)
 	})
 
 	t.Run("invalid kind is 422 and view not called", func(t *testing.T) {

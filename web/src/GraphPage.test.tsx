@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "./api";
 import { ApiError } from "./api";
-import { makeGraph, makeNodeDetail, makeReport } from "./graphData";
+import { makeGraph, makeNodeDetail, makeProjectDetail, makeReport, makeTopicDetail } from "./graphData";
 import { GraphPage } from "./GraphPage";
 
 vi.mock("./api", async (importOriginal) => ({
@@ -35,14 +35,47 @@ describe("GraphPage", () => {
     render(<GraphPage selectedId={null} />);
     expect(await screen.findByTestId("canvas")).toHaveTextContent("2 drawn by links");
     expect(api.getGraph).toHaveBeenLastCalledWith(
-      { project: "", kind: "", type: "", orphans: false, broken: false },
+      { project: "", kind: "", type: "", orphans: false, broken: false, index: false, projects: true },
       expect.anything(),
     );
     await user.click(screen.getByRole("checkbox", { name: "orphans only" }));
     await user.selectOptions(screen.getByLabelText("Kind"), "rule");
     await waitFor(() => {
       expect(api.getGraph).toHaveBeenLastCalledWith(
-        { project: "", kind: "rule", type: "", orphans: true, broken: false },
+        { project: "", kind: "rule", type: "", orphans: true, broken: false, index: false, projects: true },
+        expect.anything(),
+      );
+    });
+  });
+
+  it("has Projects checked and Index files unchecked by default", async () => {
+    render(<GraphPage selectedId={null} />);
+    await screen.findByTestId("canvas");
+    expect(screen.getByRole("checkbox", { name: "Projects" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Index files" })).not.toBeChecked();
+  });
+
+  it("requests index nodes when Index files is checked", async () => {
+    const user = userEvent.setup();
+    render(<GraphPage selectedId={null} />);
+    await screen.findByTestId("canvas");
+    await user.click(screen.getByRole("checkbox", { name: "Index files" }));
+    await waitFor(() => {
+      expect(api.getGraph).toHaveBeenLastCalledWith(
+        expect.objectContaining({ index: true, projects: true }),
+        expect.anything(),
+      );
+    });
+  });
+
+  it("stops requesting project nodes when Projects is unchecked", async () => {
+    const user = userEvent.setup();
+    render(<GraphPage selectedId={null} />);
+    await screen.findByTestId("canvas");
+    await user.click(screen.getByRole("checkbox", { name: "Projects" }));
+    await waitFor(() => {
+      expect(api.getGraph).toHaveBeenLastCalledWith(
+        expect.objectContaining({ index: false, projects: false }),
         expect.anything(),
       );
     });
@@ -152,6 +185,50 @@ describe("GraphPage", () => {
     expect(screen.getByRole("link", { name: "MEMORY.md" })).toBeInTheDocument();
     expect(screen.getByText("missing.md")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Heading" })).toBeInTheDocument();
+  });
+
+  it("shows the project reference and topic links of a memory node", async () => {
+    render(<GraphPage selectedId="projects/alpha/memory/a.md" />);
+    await screen.findByRole("heading", { name: "a.md" });
+    expect(screen.getByText("Project", { selector: "dt" }).nextElementSibling).toHaveTextContent("alpha");
+    expect(screen.getByRole("link", { name: "testing" })).toHaveAttribute(
+      "href",
+      "#/graph/topics%2Ftesting.md",
+    );
+  });
+
+  it("shows description, parent link and members of a topic node", async () => {
+    vi.mocked(api.getGraphNode).mockResolvedValue(makeTopicDetail());
+    render(<GraphPage selectedId="topics/unit-tests.md" />);
+    await screen.findByRole("heading", { name: "unit-tests" });
+    expect(screen.getByText("Description").nextElementSibling).toHaveTextContent("Unit test style");
+    expect(screen.getByText("Parent", { selector: "dt" }).nextElementSibling).toHaveTextContent("testing");
+    expect(screen.getByRole("link", { name: "a.md" })).toHaveAttribute(
+      "href",
+      "#/graph/projects%2Falpha%2Fmemory%2Fa.md",
+    );
+    expect(screen.getByText("Members", { selector: "dt" }).nextElementSibling).toHaveTextContent("2");
+  });
+
+  it("shows the member list of a project node", async () => {
+    vi.mocked(api.getGraphNode).mockResolvedValue(makeProjectDetail());
+    render(<GraphPage selectedId="projects/alpha" />);
+    await screen.findByRole("heading", { name: "alpha" });
+    expect(screen.getByRole("link", { name: "a.md" })).toBeInTheDocument();
+    expect(screen.queryByText("Last commit")).toBeNull();
+  });
+
+  it("renders the topics and without-a-topic sections of the report", async () => {
+    const user = userEvent.setup();
+    render(<GraphPage selectedId={null} />);
+    await screen.findByTestId("canvas");
+    await user.click(screen.getByRole("button", { name: "Report" }));
+    expect(await screen.findByRole("table", { name: "Topics" })).toBeInTheDocument();
+    expect(screen.getByRole("table", { name: "Without a topic" })).toBeInTheDocument();
+    expect(screen.getByText("Topics", { selector: "dt" }).nextElementSibling).toHaveTextContent("2");
+    expect(screen.getByText("Without a topic", { selector: "dt" }).nextElementSibling).toHaveTextContent("4");
+    await user.click(screen.getByRole("button", { name: "unit-tests" }));
+    expect(window.location.hash).toBe("#/graph/topics%2Funit-tests.md");
   });
 
   it("shows not found for a 404", async () => {

@@ -2,7 +2,7 @@ package knowgraph
 
 import "time"
 
-const FormatVersion = 1
+const FormatVersion = 2
 
 type NodeKind string
 
@@ -13,13 +13,18 @@ const (
 	KindSkill    NodeKind = "skill"
 	KindAgent    NodeKind = "agent"
 	KindClaudeMD NodeKind = "claude-md"
+	KindTopic    NodeKind = "topic"
+	KindProject  NodeKind = "project"
 )
 
 type EdgeKind string
 
 const (
-	EdgeLink  EdgeKind = "link"
-	EdgeIndex EdgeKind = "index"
+	EdgeLink    EdgeKind = "link"
+	EdgeIndex   EdgeKind = "index"
+	EdgeTopic   EdgeKind = "topic"
+	EdgeParent  EdgeKind = "parent"
+	EdgeProject EdgeKind = "project"
 )
 
 type Provenance string
@@ -55,6 +60,9 @@ type Node struct {
 	PromotionCandidate bool     `json:"promotion_candidate"`
 	Uses               int      `json:"uses"`
 	LastUsed           string   `json:"last_used,omitempty"`
+	Topics             []string `json:"topics"`
+	Members            int      `json:"members"`
+	Parent             string   `json:"parent,omitempty"`
 }
 
 type Edge struct {
@@ -87,11 +95,13 @@ type Graph struct {
 }
 
 type Filter struct {
-	Project string
-	Kind    NodeKind
-	Type    string
-	Orphans bool
-	Broken  bool
+	Project  string
+	Kind     NodeKind
+	Type     string
+	Orphans  bool
+	Broken   bool
+	Index    bool
+	Projects bool
 }
 
 type NodeRef struct {
@@ -116,6 +126,8 @@ type Counts struct {
 	Unindexed   int `json:"unindexed"`
 	Dangling    int `json:"dangling"`
 	Promotion   int `json:"promotion"`
+	Topics      int `json:"topics"`
+	Untopiced   int `json:"untopiced"`
 
 	ForgetCandidates int `json:"forget_candidates"`
 }
@@ -131,6 +143,21 @@ type Overview struct {
 
 	UsageSince       string    `json:"usage_since,omitempty"`
 	ForgetCandidates []NodeRef `json:"forget_candidates"`
+
+	Topics    []TopicSummary   `json:"topics"`
+	Untopiced []UntopicedCount `json:"untopiced"`
+}
+
+type TopicSummary struct {
+	Slug        string `json:"slug"`
+	Description string `json:"description"`
+	Parent      string `json:"parent"`
+	Members     int    `json:"members"`
+}
+
+type UntopicedCount struct {
+	Project string `json:"project"`
+	Count   int    `json:"count"`
 }
 
 type Neighbour struct {

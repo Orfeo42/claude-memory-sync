@@ -23,7 +23,7 @@ type createInput struct {
 	Body struct {
 		RunID     string   `json:"run_id" format:"uuid"`
 		Flow      string   `json:"flow" minLength:"1" maxLength:"64" pattern:"^[a-z][a-z0-9-]*$"`
-		Kind      string   `json:"kind" enum:"merged,moved,lifted,archived,rewritten"`
+		Kind      string   `json:"kind" enum:"merged,moved,lifted,archived,rewritten,topics"`
 		Reason    string   `json:"reason" maxLength:"2000"`
 		Summary   string   `json:"summary" minLength:"1" maxLength:"2000"`
 		Paths     []string `json:"paths" minItems:"1" maxItems:"500"`

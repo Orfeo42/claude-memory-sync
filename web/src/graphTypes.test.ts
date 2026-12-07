@@ -1,12 +1,43 @@
 import { describe, expect, it } from "vitest";
 import { makeGraph, makeGraphNode, makeNodeDetail, makeReport } from "./graphData";
-import { isGraph, isGraphReport, isNodeDetail } from "./types";
+import { isGraph, isGraphReport, isNodeDetail, isNodeKind } from "./types";
 
 describe("graph guards", () => {
   it("accepts valid samples", () => {
     expect(isGraph(makeGraph())).toBe(true);
     expect(isGraphReport(makeReport())).toBe(true);
     expect(isNodeDetail(makeNodeDetail())).toBe(true);
+  });
+
+  it("accepts topic and project node kinds and the new edge kinds", () => {
+    const nodes = [
+      makeGraphNode({ id: "topics/x.md", kind: "topic", members: 2, parent: "y" }),
+      makeGraphNode({ id: "projects/alpha", kind: "project", members: 1 }),
+    ];
+    const edges = [
+      { source: "a", target: "b", kind: "topic", provenance: "extracted", cross_project: false, ambiguous: false },
+      { source: "a", target: "b", kind: "parent", provenance: "extracted", cross_project: false, ambiguous: false },
+      { source: "a", target: "b", kind: "project", provenance: "extracted", cross_project: false, ambiguous: false },
+    ];
+    expect(isGraph({ ...makeGraph(), nodes, edges })).toBe(true);
+    expect(isNodeKind("topic")).toBe(true);
+    expect(isNodeKind("project")).toBe(true);
+  });
+
+  it("rejects a node without topics", () => {
+    expect(isGraph({ ...makeGraph(), nodes: [{ ...makeGraphNode(), topics: undefined }] })).toBe(false);
+  });
+
+  it("rejects a non-numeric members and a non-string parent", () => {
+    expect(isGraph({ ...makeGraph(), nodes: [{ ...makeGraphNode(), members: "2" }] })).toBe(false);
+    expect(isGraph({ ...makeGraph(), nodes: [{ ...makeGraphNode(), parent: 2 }] })).toBe(false);
+  });
+
+  it("rejects a report without topics or untopiced", () => {
+    expect(isGraphReport({ ...makeReport(), topics: undefined })).toBe(false);
+    expect(isGraphReport({ ...makeReport(), untopiced: undefined })).toBe(false);
+    const report = makeReport();
+    expect(isGraphReport({ ...report, counts: { ...report.counts, topics: undefined } })).toBe(false);
   });
 
   it("rejects an unknown node kind", () => {

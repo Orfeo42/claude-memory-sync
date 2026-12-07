@@ -112,6 +112,15 @@ func TestCreateChange(t *testing.T) {
 		assert.Equal(t, changes.KindRewritten, repo.CreateChangeCalls()[0].N.Kind)
 	})
 
+	t.Run("topics kind is accepted", func(t *testing.T) {
+		repo := &changes.MockRepository{CreateChangeFunc: echoCreate}
+		body := strings.Replace(createBody, `"merged"`, `"topics"`, 1)
+
+		rec := do(t, newHandler(repo), http.MethodPost, "/v1/changes", writerToken, body)
+		require.Equal(t, http.StatusCreated, rec.Code)
+		assert.Equal(t, changes.KindTopics, repo.CreateChangeCalls()[0].N.Kind)
+	})
+
 	t.Run("unknown kind is rejected", func(t *testing.T) {
 		body := strings.Replace(createBody, `"merged"`, `"deleted"`, 1)
 		rec := do(t, newHandler(&changes.MockRepository{}), http.MethodPost, "/v1/changes", writerToken, body)

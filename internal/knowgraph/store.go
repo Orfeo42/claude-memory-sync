@@ -31,6 +31,10 @@ func nodeRef(node Node) NodeRef {
 }
 
 func matches(filter Filter, node Node) bool {
+	return (filter.Index || filter.Kind == KindIndex || node.Kind != KindIndex) && matchesFields(filter, node)
+}
+
+func matchesFields(filter Filter, node Node) bool {
 	return (filter.Project == "" || node.Project == filter.Project) &&
 		(filter.Kind == "" || node.Kind == filter.Kind) &&
 		(filter.Type == "" || node.Type == filter.Type) &&
@@ -86,6 +90,9 @@ func (s *Store) View(ctx context.Context, filter Filter) (Graph, error) {
 	s.overlayUsage(ctx, &b, now)
 
 	graph := filterBuilt(b, filter)
+	if filter.Projects {
+		graph.addProjects()
+	}
 	graph.BuiltFrom = snap.BuiltFrom
 	graph.GeneratedAt = now
 	return graph, nil
@@ -112,6 +119,7 @@ func (s *Store) Report(ctx context.Context) (Overview, error) {
 		UsageSince:       totals.Since,
 		ForgetCandidates: []NodeRef{},
 	}
+	report.addTopics(b.nodes)
 	report.addForget(forgetCandidates(b.nodes, totals, now))
 	for _, node := range b.nodes {
 		if node.Orphan {
@@ -151,14 +159,15 @@ func (s *Store) Node(ctx context.Context, id string) (NodeDetail, error) {
 	b := buildGraph(snap.Files)
 	s.overlayUsage(ctx, &b, s.now())
 
+	if detail, ok := projectDetail(b.nodes, id); ok {
+		return detail, nil
+	}
+
 	index := slices.IndexFunc(b.nodes, func(node Node) bool { return node.ID == id })
 	if index < 0 {
 		return NodeDetail{}, domain.Error(domain.ErrNotFound, "graph node not found", slog.String("node_id", id))
 	}
-	byID := map[string]Node{}
-	for _, node := range b.nodes {
-		byID[node.ID] = node
-	}
+	byID := nodesByID(b.nodes)
 
 	blobs, err := readBlobs(ctx, s.workDir, []string{snap.BuiltFrom + ":" + id})
 	if err != nil {
@@ -186,4 +195,29 @@ func (s *Store) Node(ctx context.Context, id string) (NodeDetail, error) {
 		}
 	}
 	return detail, nil
+}
+
+func (o *Overview) addTopics(nodes []Node) {
+	o.Topics = []TopicSummary{}
+	o.Untopiced = []UntopicedCount{}
+	perProject := map[string]int{}
+	for _, node := range nodes {
+		if node.Kind == KindTopic {
+			o.Topics = append(o.Topics, TopicSummary{Slug: node.Name, Description: node.Description, Parent: node.Parent, Members: node.Members})
+		}
+		if node.Kind == KindMemory && len(node.Topics) == 0 {
+			perProject[node.Project]++
+			o.Counts.Untopiced++
+		}
+	}
+	for project, count := range perProject {
+		o.Untopiced = append(o.Untopiced, UntopicedCount{Project: project, Count: count})
+	}
+	slices.SortFunc(o.Topics, func(x, y TopicSummary) int {
+		return cmp.Or(cmp.Compare(y.Members, x.Members), strings.Compare(x.Slug, y.Slug))
+	})
+	slices.SortFunc(o.Untopiced, func(x, y UntopicedCount) int {
+		return cmp.Or(cmp.Compare(y.Count, x.Count), strings.Compare(x.Project, y.Project))
+	})
+	o.Counts.Topics = len(o.Topics)
 }

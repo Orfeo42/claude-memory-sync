@@ -12,6 +12,7 @@ import (
 	"claude-memory-sync/internal/archive"
 	"claude-memory-sync/internal/changes"
 	"claude-memory-sync/internal/domain"
+	"claude-memory-sync/internal/topics"
 )
 
 var applyTime = time.Date(2026, 12, 7, 3, 0, 0, 0, time.UTC)
@@ -174,6 +175,115 @@ func TestApply(t *testing.T) {
 		_, err := Apply(opts(t.TempDir()), Change{Kind: "explode", File: "a.md"})
 
 		require.ErrorIs(t, err, domain.ErrValidation)
+	})
+}
+
+func writeTopic(t *testing.T, workDir string, entries ...string) {
+	t.Helper()
+	topic := topics.Topic{Slug: "tooling", Description: "Tooling", Entries: entries}
+	writeFile(t, workDir, topics.Path("tooling"), string(topic.Marshal()))
+}
+
+func TestApplyTopics(t *testing.T) {
+	const memory = "projects/HOME-dev-app/memory/"
+	const lib = "projects/HOME-dev-lib/memory/"
+
+	t.Run("merge", func(t *testing.T) {
+		workDir := t.TempDir()
+		writeFile(t, workDir, memory+"keep.md", entryContent("keep", "project", "old"))
+		writeFile(t, workDir, memory+"a.md", entryContent("a", "project", "a"))
+		writeTopic(t, workDir, memory+"a.md")
+
+		applied, err := Apply(opts(workDir), Change{Kind: KindMerge, File: "keep.md", From: []string{"a.md"}, Content: []byte(entryContent("keep", "project", "merged"))})
+
+		require.NoError(t, err)
+		assert.Contains(t, applied.Paths, "topics/tooling.md")
+		topic := readFile(t, workDir, "topics/tooling.md")
+		assert.Contains(t, topic, memory+"keep.md")
+		assert.NotContains(t, topic, memory+"a.md")
+	})
+
+	t.Run("merge into", func(t *testing.T) {
+		workDir := t.TempDir()
+		writeFile(t, workDir, memory+"x.md", entryContent("x", "project", "app side"))
+		writeFile(t, workDir, lib+"x.md", entryContent("x", "project", "lib side"))
+		writeTopic(t, workDir, memory+"x.md")
+
+		applied, err := Apply(opts(workDir), Change{Kind: KindMergeInto, File: "x.md", Target: "HOME-dev-lib", Content: []byte(entryContent("x", "project", "both"))})
+
+		require.NoError(t, err)
+		assert.Contains(t, applied.Paths, "topics/tooling.md")
+		topic := readFile(t, workDir, "topics/tooling.md")
+		assert.Contains(t, topic, lib+"x.md")
+		assert.NotContains(t, topic, memory+"x.md")
+	})
+
+	t.Run("move", func(t *testing.T) {
+		workDir := t.TempDir()
+		writeFile(t, workDir, memory+"x.md", entryContent("x", "project", "x"))
+		writeTopic(t, workDir, memory+"x.md")
+
+		applied, err := Apply(opts(workDir), Change{Kind: KindMove, File: "x.md", Target: "HOME-dev-lib"})
+
+		require.NoError(t, err)
+		assert.Contains(t, applied.Paths, "topics/tooling.md")
+		topic := readFile(t, workDir, "topics/tooling.md")
+		assert.Contains(t, topic, lib+"x.md")
+		assert.NotContains(t, topic, memory+"x.md")
+	})
+
+	t.Run("archive superseded", func(t *testing.T) {
+		workDir := t.TempDir()
+		writeFile(t, workDir, memory+"old.md", entryContent("old", "project", "old"))
+		writeFile(t, workDir, memory+"new.md", entryContent("new", "project", "new"))
+		writeTopic(t, workDir, memory+"old.md")
+
+		applied, err := Apply(opts(workDir), Change{Kind: KindArchive, File: "old.md", Reason: archive.ReasonSuperseded, Ref: "new.md"})
+
+		require.NoError(t, err)
+		assert.Contains(t, applied.Paths, "topics/tooling.md")
+		topic := readFile(t, workDir, "topics/tooling.md")
+		assert.Contains(t, topic, memory+"new.md")
+		assert.NotContains(t, topic, memory+"old.md")
+	})
+
+	t.Run("archive unused removes the member", func(t *testing.T) {
+		workDir := t.TempDir()
+		writeFile(t, workDir, memory+"old.md", entryContent("old", "project", "old"))
+		writeFile(t, workDir, memory+"keep.md", entryContent("keep", "project", "keep"))
+		writeTopic(t, workDir, memory+"old.md", memory+"keep.md")
+
+		applied, err := Apply(opts(workDir), Change{Kind: KindArchive, File: "old.md", Reason: archive.ReasonUnused})
+
+		require.NoError(t, err)
+		assert.Contains(t, applied.Paths, "topics/tooling.md")
+		topic := readFile(t, workDir, "topics/tooling.md")
+		assert.Contains(t, topic, memory+"keep.md")
+		assert.NotContains(t, topic, memory+"old.md")
+	})
+
+	t.Run("archive lifted removes the member", func(t *testing.T) {
+		workDir := t.TempDir()
+		writeFile(t, workDir, memory+"old.md", entryContent("old", "project", "old"))
+		writeFile(t, workDir, memory+"keep.md", entryContent("keep", "project", "keep"))
+		writeTopic(t, workDir, memory+"old.md", memory+"keep.md")
+
+		applied, err := Apply(opts(workDir), Change{Kind: KindArchive, File: "old.md", Reason: archive.ReasonLifted, Ref: "global/rules/r.md"})
+
+		require.NoError(t, err)
+		assert.Contains(t, applied.Paths, "topics/tooling.md")
+		assert.NotContains(t, readFile(t, workDir, "topics/tooling.md"), memory+"old.md")
+	})
+
+	t.Run("rewrite leaves topics alone", func(t *testing.T) {
+		workDir := t.TempDir()
+		writeFile(t, workDir, memory+"x.md", entryContent("x", "project", "x"))
+		writeTopic(t, workDir, memory+"x.md")
+
+		applied, err := Apply(opts(workDir), Change{Kind: KindRewrite, File: "x.md", Content: []byte(entryContent("x", "project", "new"))})
+
+		require.NoError(t, err)
+		assert.NotContains(t, applied.Paths, "topics/tooling.md")
 	})
 }
 

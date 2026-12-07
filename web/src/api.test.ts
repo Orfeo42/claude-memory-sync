@@ -206,7 +206,7 @@ describe("graph api", () => {
     vi.unstubAllGlobals();
   });
 
-  const empty = { project: "", kind: "", type: "", orphans: false, broken: false } as const;
+  const empty = { project: "", kind: "", type: "", orphans: false, broken: false, index: false, projects: false } as const;
 
   it("omits empty filters", async () => {
     fetchMock.mockResolvedValue(json(makeGraph()));
@@ -216,8 +216,14 @@ describe("graph api", () => {
 
   it("sends only the set filters", async () => {
     fetchMock.mockResolvedValue(json(makeGraph()));
-    await getGraph({ project: "alpha", kind: "rule", type: "", orphans: true, broken: false });
+    await getGraph({ project: "alpha", kind: "rule", type: "", orphans: true, broken: false, index: false, projects: false });
     expect(lastCall().url).toBe("/api/graph?project=alpha&kind=rule&orphans=true");
+  });
+
+  it("sends the index and projects flags when set", async () => {
+    fetchMock.mockResolvedValue(json(makeGraph()));
+    await getGraph({ ...empty, index: true, projects: true });
+    expect(lastCall().url).toBe("/api/graph?index=true&projects=true");
   });
 
   it("rejects a malformed graph", async () => {

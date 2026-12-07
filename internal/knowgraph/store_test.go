@@ -21,7 +21,7 @@ func TestStoreView(t *testing.T) {
 	fixedNow := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	store.now = func() time.Time { return fixedNow }
 
-	full, err := store.View(ctx, Filter{})
+	full, err := store.View(ctx, Filter{Index: true})
 	require.NoError(t, err)
 
 	t.Run("built from head and generated at from clock", func(t *testing.T) {
@@ -305,7 +305,7 @@ func TestStoreReport(t *testing.T) {
 	require.NoError(t, err)
 
 	t.Run("counts", func(t *testing.T) {
-		assert.Equal(t, Counts{Nodes: 13, Edges: 15, BrokenLinks: 2, Orphans: 1, Unindexed: 4, Dangling: 1, Promotion: 1}, report.Counts)
+		assert.Equal(t, Counts{Nodes: 13, Edges: 15, BrokenLinks: 2, Orphans: 1, Unindexed: 4, Dangling: 1, Promotion: 1, Untopiced: 7}, report.Counts)
 	})
 
 	t.Run("hubs ordered by in degree then id with linking projects", func(t *testing.T) {
@@ -522,7 +522,7 @@ func TestStoreSnapshotUpdate(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, os.WriteFile(store.file, []byte("{not json"), 0o600))
 
-		graph, err := store.View(ctx, Filter{})
+		graph, err := store.View(ctx, Filter{Index: true})
 		require.NoError(t, err)
 		assert.Len(t, graph.Nodes, 13)
 	})

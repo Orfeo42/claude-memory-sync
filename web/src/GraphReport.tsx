@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { JSX } from "react";
 import { errorMessage, getGraphReport } from "./api";
 import { formatTime } from "./format";
+import { topicId } from "./graphStyle";
 import type { GraphReport as Report } from "./types";
 
 type GraphReportProps = {
@@ -99,7 +100,69 @@ export const GraphReport = ({ onSelect }: GraphReportProps): JSX.Element => {
           <dt>Forget candidates</dt>
           <dd>{counts.forget_candidates}</dd>
         </div>
+        <div className="fact">
+          <dt>Topics</dt>
+          <dd>{counts.topics}</dd>
+        </div>
+        <div className="fact">
+          <dt>Without a topic</dt>
+          <dd>{counts.untopiced}</dd>
+        </div>
       </dl>
+
+      <h3>Topics</h3>
+      {report.topics.length === 0 ? (
+        <p className="hint">No topics.</p>
+      ) : (
+        <div className="table-scroll">
+          <table aria-label="Topics">
+            <thead>
+              <tr>
+                <th scope="col">Topic</th>
+                <th scope="col">Members</th>
+                <th scope="col">Parent</th>
+                <th scope="col">Description</th>
+              </tr>
+            </thead>
+            <tbody>
+              {report.topics.map((topic) => (
+                <tr key={topic.slug}>
+                  <td>
+                    <SelectButton id={topicId(topic.slug)} label={topic.slug} onSelect={onSelect} />
+                  </td>
+                  <td>{topic.members}</td>
+                  <td>{topic.parent === "" ? "—" : topic.parent}</td>
+                  <td>{topic.description}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      <h3>Without a topic</h3>
+      {report.untopiced.length === 0 ? (
+        <p className="hint">Every entry has a topic.</p>
+      ) : (
+        <div className="table-scroll">
+          <table aria-label="Without a topic">
+            <thead>
+              <tr>
+                <th scope="col">Project</th>
+                <th scope="col">Entries</th>
+              </tr>
+            </thead>
+            <tbody>
+              {report.untopiced.map((row) => (
+                <tr key={row.project}>
+                  <td>{projectLabel(row.project)}</td>
+                  <td>{row.count}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
 
       <h3>Hubs</h3>
       {report.hubs.length === 0 ? (

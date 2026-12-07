@@ -44,6 +44,15 @@ describe("ChangesPage", () => {
     expect(screen.getByText("rewritten")).toHaveClass("kind-rewritten");
   });
 
+  it("renders a topics change", async () => {
+    vi.mocked(api.listChanges).mockResolvedValue([
+      makeChange({ kind: "topics", summary: "Grouped the deploy notes" }),
+    ]);
+    render(<ChangesPage />);
+    expect(await screen.findByText("Grouped the deploy notes")).toBeInTheDocument();
+    expect(screen.getByText("topics")).toHaveClass("kind-topics");
+  });
+
   it("sends the filter to the server", async () => {
     const user = userEvent.setup();
     render(<ChangesPage />);

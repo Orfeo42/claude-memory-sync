@@ -2,7 +2,10 @@ import Graphology from "graphology";
 import forceAtlas2 from "graphology-layout-forceatlas2";
 import {
   BROKEN_COLOR,
+  DIMMED_COLOR,
   EDGE_COLORS,
+  EDGE_SIZES,
+  EDGE_WEIGHTS,
   INFERRED_EDGE_COLOR,
   KIND_COLORS,
   ORPHAN_COLOR,
@@ -15,6 +18,9 @@ import type { Graph, GraphNode } from "./types";
 const LAYOUT_ITERATIONS = 200;
 
 const nodeColor = (node: GraphNode): string => {
+  if (node.kind === "topic" || node.kind === "project") {
+    return KIND_COLORS[node.kind];
+  }
   if (node.broken_links > 0) {
     return BROKEN_COLOR;
   }
@@ -38,6 +44,7 @@ export const buildGraph = (data: Graph, sizeBy: SizeBy): Graphology => {
       y: Math.sin(angle),
       size: nodeSize(node, sizeBy),
       color: nodeColor(node),
+      forceLabel: node.kind === "topic",
     });
   });
   data.edges.forEach((edge) => {
@@ -45,7 +52,8 @@ export const buildGraph = (data: Graph, sizeBy: SizeBy): Graphology => {
       return;
     }
     graph.addEdge(edge.source, edge.target, {
-      size: 1,
+      size: EDGE_SIZES[edge.kind],
+      weight: EDGE_WEIGHTS[edge.kind],
       color:
         edge.provenance === "inferred"
           ? INFERRED_EDGE_COLOR
@@ -55,8 +63,28 @@ export const buildGraph = (data: Graph, sizeBy: SizeBy): Graphology => {
   if (count > 1) {
     forceAtlas2.assign(graph, {
       iterations: LAYOUT_ITERATIONS,
-      settings: forceAtlas2.inferSettings(graph),
+      settings: { ...forceAtlas2.inferSettings(graph), edgeWeightInfluence: 1 },
     });
   }
   return graph;
+};
+
+type ReducedNode = {
+  color?: string;
+  labelVisibility?: "visible" | "hidden";
+};
+
+export const SELECTED_ATTRIBUTE = "selected";
+
+export const reduceNode = (graph: Graphology, id: string, forceLabel: boolean): ReducedNode => {
+  const selected: unknown = graph.getAttribute(SELECTED_ATTRIBUTE);
+  const dimmed =
+    typeof selected === "string" &&
+    graph.hasNode(selected) &&
+    id !== selected &&
+    !graph.areNeighbors(selected, id);
+  if (dimmed) {
+    return { color: DIMMED_COLOR, labelVisibility: "hidden" };
+  }
+  return forceLabel ? { labelVisibility: "visible" } : {};
 };

@@ -1,6 +1,7 @@
 package flows
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"os"
@@ -52,32 +53,38 @@ func dreamSeed() map[string]string {
 }
 
 type dreamFixture struct {
-	runner      *Runner
-	cfg         Config
-	bare        string
-	seedHead    string
-	rec         *recorded
-	notifier    *MockNotifier
-	plans       map[string]string
-	verdict     string
-	planCalls   []string
-	planInputs  []string
-	judgeInputs []string
-	judgeCalls  int
-	created     []client.CreateChangeRequest
-	createErr   error
-	candidates  []knowgraph.Node
-	graph       knowgraph.Graph
-	params      map[string]string
+	runner       *Runner
+	cfg          Config
+	bare         string
+	seedHead     string
+	rec          *recorded
+	notifier     *MockNotifier
+	plans        map[string]string
+	verdict      string
+	planCalls    []string
+	planInputs   []string
+	judgeInputs  []string
+	judgeCalls   int
+	topicPlans   map[string]string
+	topicKeys    []string
+	topicInputs  []string
+	curatePlan   string
+	curateInputs []string
+	created      []client.CreateChangeRequest
+	createErr    error
+	candidates   []knowgraph.Node
+	graph        knowgraph.Graph
+	params       map[string]string
 }
 
 func newDreamFixture(t *testing.T, seed map[string]string) *dreamFixture {
 	t.Helper()
 
 	f := &dreamFixture{
-		plans:   map[string]string{},
-		verdict: dreamNoBlocks,
-		params:  map[string]string{ParamDreamArchiveMaxPercent: "20", ParamDreamIndexMaxBytes: "18000", ParamNotifyURL: "https://hook.example/x"},
+		plans:      map[string]string{},
+		topicPlans: map[string]string{},
+		verdict:    dreamNoBlocks,
+		params:     map[string]string{ParamDreamArchiveMaxPercent: "20", ParamDreamIndexMaxBytes: "18000", ParamNotifyURL: "https://hook.example/x"},
 	}
 	f.cfg = newTestConfig(t, seed)
 	f.bare = filepath.Join(f.cfg.ReposDir, "canonical.git")
@@ -115,7 +122,16 @@ func (f *dreamFixture) llmRun(_ context.Context, req llm.Request) (string, error
 		f.judgeInputs = append(f.judgeInputs, req.Prompt)
 		return f.verdict, nil
 	}
+	if strings.HasPrefix(req.Prompt, "PROMPT:dream-topics-curate") {
+		f.curateInputs = append(f.curateInputs, req.Prompt)
+		return cmp.Or(f.curatePlan, "NOTHING"), nil
+	}
 	key := dreamProjectLine.FindStringSubmatch(req.Prompt)[1]
+	if strings.HasPrefix(req.Prompt, "PROMPT:dream-topics") {
+		f.topicKeys = append(f.topicKeys, key)
+		f.topicInputs = append(f.topicInputs, req.Prompt)
+		return cmp.Or(f.topicPlans[key], "NOTHING"), nil
+	}
 	f.planCalls = append(f.planCalls, key)
 	f.planInputs = append(f.planInputs, req.Prompt)
 	if plan, ok := f.plans[key]; ok {
@@ -179,7 +195,7 @@ func TestRunnerDream(t *testing.T) {
 		assert.True(t, f.exists("projects/HOME-dev-lib/memory/x.md"))
 		assert.False(t, f.exists("projects/HOME-dev-app/memory/x.md"))
 		assert.True(t, f.exists("archive/projects/HOME-dev-app/memory/old.md"))
-		assert.Equal(t, map[string]int{"projects": 2, "rejected": 0, "blocked": 0, "merged": 1, "moved": 1, "archived": 1}, f.counts(t))
+		assert.Equal(t, map[string]int{"projects": 2, "rejected": 0, "blocked": 0, "merged": 1, "moved": 1, "archived": 1, "topics_created": 0, "topics_linked": 0, "topics_rejected": 0}, f.counts(t))
 
 		require.Len(t, f.created, 3)
 		assert.Equal(t, []changes.Kind{changes.KindMerged, changes.KindMoved, changes.KindArchived}, []changes.Kind{f.created[0].Kind, f.created[1].Kind, f.created[2].Kind})

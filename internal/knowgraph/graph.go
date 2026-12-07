@@ -5,6 +5,8 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	"claude-memory-sync/internal/topics"
 )
 
 type built struct {
@@ -26,7 +28,7 @@ func newLookup(files map[string]fileFacts, ids []string) lookup {
 	projects := map[string]bool{}
 	for _, id := range ids {
 		facts := files[id]
-		if facts.Kind == KindIndex {
+		if facts.Kind == KindIndex || facts.Kind == KindTopic {
 			continue
 		}
 		add(l.byName, facts.Project, facts.Name, id)
@@ -87,6 +89,44 @@ type builder struct {
 	result   built
 	edgeSeen map[Edge]bool
 	indexed  map[string]map[string]bool
+}
+
+func (b *builder) addTopic(id string, facts fileFacts) {
+	for _, member := range facts.Members {
+		if b.files[member].Kind != KindMemory {
+			b.result.broken = append(b.result.broken, BrokenLink{Source: id, Target: member})
+			continue
+		}
+		b.addEdge(Edge{Source: id, Target: member, Kind: EdgeTopic, Provenance: ProvenanceExtracted})
+	}
+	if facts.Parent == "" {
+		return
+	}
+	parent := topics.Path(facts.Parent)
+	if parent == id || b.files[parent].Kind != KindTopic {
+		b.result.broken = append(b.result.broken, BrokenLink{Source: id, Target: parent})
+		return
+	}
+	b.addEdge(Edge{Source: id, Target: parent, Kind: EdgeParent, Provenance: ProvenanceExtracted})
+}
+
+func (b *builder) topicIndex(ids []string) (map[string]int, map[string][]string) {
+	members := map[string]int{}
+	topicsOf := map[string][]string{}
+	for _, id := range ids {
+		topicsOf[id] = []string{}
+	}
+	for _, edge := range b.result.edges {
+		if edge.Kind != EdgeTopic {
+			continue
+		}
+		members[edge.Source]++
+		topicsOf[edge.Target] = append(topicsOf[edge.Target], b.files[edge.Source].Name)
+	}
+	for _, slugs := range topicsOf {
+		slices.Sort(slugs)
+	}
+	return members, topicsOf
 }
 
 func (b *builder) addEdge(edge Edge) {
@@ -155,6 +195,7 @@ func (b *builder) addNodes(ids []string) {
 		brokenCount[link.Source]++
 	}
 	linkProjects := b.linkProjects()
+	members, topicsOf := b.topicIndex(ids)
 
 	for _, id := range ids {
 		facts := b.files[id]
@@ -162,6 +203,7 @@ func (b *builder) addNodes(ids []string) {
 			ID: id, Kind: facts.Kind, Project: facts.Project, Name: facts.Name, Type: facts.Type,
 			Description: facts.Description, Bytes: facts.Bytes, Lines: facts.Lines, LastCommit: facts.LastCommit,
 			Scoped: facts.Scoped, InDegree: in[id], OutDegree: out[id], BrokenLinks: brokenCount[id],
+			Topics: topicsOf[id], Members: members[id], Parent: facts.Parent,
 		}
 		b.result.linking[id] = len(linkProjects[id])
 		if facts.Kind == KindMemory {
@@ -197,12 +239,13 @@ func buildGraph(files map[string]fileFacts) built {
 		if files[id].Kind == KindIndex {
 			b.addIndex(id, files[id])
 		}
+		if files[id].Kind == KindTopic {
+			b.addTopic(id, files[id])
+		}
 	}
 	b.addNodes(ids)
 
-	slices.SortFunc(b.result.edges, func(x, y Edge) int {
-		return cmp.Or(strings.Compare(x.Source, y.Source), strings.Compare(x.Target, y.Target), strings.Compare(string(x.Kind), string(y.Kind)))
-	})
+	slices.SortFunc(b.result.edges, compareEdges)
 	slices.SortFunc(b.result.broken, func(x, y BrokenLink) int {
 		return cmp.Or(strings.Compare(x.Source, y.Source), strings.Compare(x.Target, y.Target))
 	})

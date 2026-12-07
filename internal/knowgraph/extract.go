@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"claude-memory-sync/internal/frontmatter"
+	"claude-memory-sync/internal/topics"
 )
 
 const (
@@ -18,6 +19,7 @@ const (
 	dirRules        = "rules"
 	dirAgents       = "agents"
 	dirMemory       = "memory"
+	typeTopic       = "topic"
 )
 
 var (
@@ -44,6 +46,8 @@ type fileFacts struct {
 	Scoped       bool     `json:"scoped"`
 	Links        []string `json:"links,omitempty"`
 	IndexTargets []string `json:"index_targets,omitempty"`
+	Members      []string `json:"members,omitempty"`
+	Parent       string   `json:"parent,omitempty"`
 }
 
 func classify(p string) (location, bool) {
@@ -56,6 +60,8 @@ func classify(p string) (location, bool) {
 		return classifyGlobal(p, parts)
 	case dirProjects:
 		return classifyProject(p, parts)
+	case topics.Dir:
+		return classifyTopic(p, parts)
 	}
 	return location{}, false
 }
@@ -74,6 +80,13 @@ func classifyGlobal(p string, parts []string) (location, bool) {
 		return location{id: p, kind: KindAgent}, true
 	}
 	return location{}, false
+}
+
+func classifyTopic(p string, parts []string) (location, bool) {
+	if len(parts) != 2 || !strings.HasSuffix(p, ".md") {
+		return location{}, false
+	}
+	return location{id: p, kind: KindTopic}, true
 }
 
 func classifyProject(p string, parts []string) (location, bool) {
@@ -101,7 +114,23 @@ func countLines(content []byte) int {
 	return lines
 }
 
+func extractTopic(loc location, content []byte) fileFacts {
+	slug := stem(loc.id, loc.kind)
+	facts := fileFacts{Kind: KindTopic, Name: slug, Type: typeTopic, Bytes: len(content), Lines: countLines(content)}
+	topic, err := topics.Parse(slug, content)
+	if err != nil {
+		return facts
+	}
+	facts.Description = topic.Description
+	facts.Members = topic.Entries
+	facts.Parent = topic.Parent
+	return facts
+}
+
 func extract(loc location, content []byte, skillBytes int) fileFacts {
+	if loc.kind == KindTopic {
+		return extractTopic(loc, content)
+	}
 	doc, err := frontmatter.Parse(content)
 	if err != nil {
 		doc = frontmatter.Document{Body: doc.Body}

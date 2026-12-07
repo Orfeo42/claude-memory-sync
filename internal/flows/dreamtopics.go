@@ -1,0 +1,293 @@
+package flows
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+
+	"claude-memory-sync/internal/changes"
+	"claude-memory-sync/internal/domain"
+	"claude-memory-sync/internal/dream"
+	"claude-memory-sync/internal/frontmatter"
+	"claude-memory-sync/internal/gitutil"
+	"claude-memory-sync/internal/pipeline/client"
+	"claude-memory-sync/internal/topics"
+	"claude-memory-sync/internal/workrepo"
+)
+
+const (
+	dreamTopicsPrompt        = "dream-topics"
+	dreamTopicsCuratePrompt  = "dream-topics-curate"
+	dreamTopicsReason        = "sorted by topic"
+	dreamTopicsCurateReason  = "topics curated"
+	dreamTopicsCurateMessage = "dream: curate topics"
+	dreamTopicsCurateStep    = "topics:curate"
+	dreamNoValue             = "-"
+)
+
+type dreamTopicsOptions struct {
+	project string
+	message string
+	reason  string
+	prune   bool
+}
+
+type dreamTopicsApplied struct {
+	result topics.Result
+	sha    string
+}
+
+func (r *Runner) dreamTopics(ctx context.Context, x *run, scope dreamScope) error {
+	known, err := topics.Load(r.cfg.WorkDir)
+	if err != nil {
+		return x.step(ctx, "topics", func(context.Context) (string, error) { return "", err })
+	}
+
+	committed := false
+	for _, key := range dreamTopicProjects(scope, known) {
+		done, err := r.dreamTopicsProject(ctx, x, key)
+		if err != nil {
+			if ctx.Err() != nil {
+				return domain.Error(ctx.Err(), "dream cancelled")
+			}
+			continue
+		}
+		committed = committed || done
+	}
+	return r.dreamTopicsCurate(ctx, x, scope, committed)
+}
+
+func dreamTopicProjects(scope dreamScope, known map[string]topics.Topic) []string {
+	picked := map[string]bool{}
+	for _, key := range scope.visit {
+		picked[key] = true
+	}
+	for _, key := range scope.all {
+		prefix := "projects/" + key + "/memory/"
+		sorted := false
+		for _, topic := range known {
+			sorted = sorted || slices.ContainsFunc(topic.Entries, func(entry string) bool { return strings.HasPrefix(entry, prefix) })
+		}
+		if !sorted {
+			picked[key] = true
+		}
+	}
+	return slices.Sorted(maps.Keys(picked))
+}
+
+func (r *Runner) dreamTopicsProject(ctx context.Context, x *run, key string) (bool, error) {
+	entries, err := dream.ReadEntries(r.cfg.WorkDir, key)
+	if err != nil {
+		return false, x.step(ctx, "topics:"+key, func(context.Context) (string, error) { return "", err })
+	}
+	if len(entries) == 0 {
+		return false, nil
+	}
+
+	committed := false
+	err = x.step(ctx, "topics:"+key, func(ctx context.Context) (string, error) {
+		applied, err := r.dreamTopicsSort(ctx, x, key, slices.Sorted(maps.Keys(entries)))
+		if err != nil {
+			return "", err
+		}
+		committed = applied.sha != ""
+		x.count("topics_created", len(applied.result.Created))
+		x.count("topics_linked", applied.result.Linked)
+		x.count("topics_rejected", len(applied.result.Rejected))
+		out, err := json.Marshal(applied.result)
+		if err != nil {
+			return "", domain.Error(err, "encode dream topics result failed", slog.String("project", key))
+		}
+		return string(out), nil
+	})
+	return committed, err
+}
+
+func (r *Runner) dreamTopicsSort(ctx context.Context, x *run, key string, files []string) (dreamTopicsApplied, error) {
+	known, err := topics.Load(r.cfg.WorkDir)
+	if err != nil {
+		return dreamTopicsApplied{}, err
+	}
+	slugs := slices.Sorted(maps.Keys(known))
+
+	var input strings.Builder
+	input.WriteString("PROJECT: " + key + "\nTOPICS:\n")
+	for _, slug := range slugs {
+		topic := known[slug]
+		input.WriteString(slug + " (" + strconv.Itoa(len(topic.Entries)) + ") parent=" + dreamOrDash(topic.Parent) + " : " + topic.Description + "\n")
+	}
+	input.WriteString("ENTRIES:\n")
+	for _, file := range files {
+		rel := "projects/" + key + "/memory/" + file
+		doc, err := r.dreamEntryDoc(rel)
+		if err != nil {
+			return dreamTopicsApplied{}, err
+		}
+		var member []string
+		for _, slug := range slugs {
+			if slices.Contains(known[slug].Entries, rel) {
+				member = append(member, slug)
+			}
+		}
+		input.WriteString("--- " + file + " ---\nname: " + doc.Name + "\ntype: " + doc.Type + "\ntopics: " + dreamOrDash(strings.Join(member, ", ")) + "\ndescription: " + doc.Description + "\n")
+	}
+
+	text, err := x.ask(ctx, dreamTopicsPrompt, ParamSynthModel, input.String())
+	if err != nil {
+		return dreamTopicsApplied{}, err
+	}
+	plan, err := topics.ParsePlan(strings.NewReader(text))
+	if err != nil {
+		return dreamTopicsApplied{}, domain.Error(err, "parse dream topics plan failed", slog.String("project", key))
+	}
+	return r.dreamTopicsApply(ctx, x, plan, dreamTopicsOptions{project: key, message: "dream: topics for " + key, reason: dreamTopicsReason, prune: true})
+}
+
+func (r *Runner) dreamTopicsCurate(ctx context.Context, x *run, scope dreamScope, committed bool) error {
+	known, err := topics.Load(r.cfg.WorkDir)
+	if err != nil {
+		return r.dreamTopicsCurateFailed(ctx, x, err)
+	}
+	due, err := r.dreamTopicsCurateDue(ctx, scope, committed, len(known))
+	if err != nil {
+		return r.dreamTopicsCurateFailed(ctx, x, err)
+	}
+	if !due {
+		return nil
+	}
+
+	err = x.step(ctx, dreamTopicsCurateStep, func(ctx context.Context) (string, error) {
+		applied, err := r.dreamTopicsCurateRun(ctx, x, known)
+		if err != nil {
+			return "", err
+		}
+		x.count("topics_merged", len(applied.result.Merged))
+		x.count("topics_rejected", len(applied.result.Rejected))
+		out, err := json.Marshal(applied.result)
+		if err != nil {
+			return "", domain.Error(err, "encode dream topics result failed")
+		}
+		return string(out), nil
+	})
+	if err != nil && ctx.Err() != nil {
+		return domain.Error(ctx.Err(), "dream cancelled")
+	}
+	return nil
+}
+
+func (r *Runner) dreamTopicsCurateDue(ctx context.Context, scope dreamScope, committed bool, known int) (bool, error) {
+	if known == 0 || committed {
+		return known > 0, nil
+	}
+	if scope.first {
+		return false, nil
+	}
+	changed, err := workrepo.ChangedPaths(ctx, r.cfg.WorkDir, scope.marker, scope.head)
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(changed, func(p string) bool { return strings.HasPrefix(p, topics.Dir+"/") }), nil
+}
+
+func (r *Runner) dreamTopicsCurateFailed(ctx context.Context, x *run, cause error) error {
+	err := x.step(ctx, dreamTopicsCurateStep, func(context.Context) (string, error) { return "", cause })
+	if err != nil && ctx.Err() != nil {
+		return domain.Error(ctx.Err(), "dream cancelled")
+	}
+	return nil
+}
+
+func (r *Runner) dreamTopicsCurateRun(ctx context.Context, x *run, known map[string]topics.Topic) (dreamTopicsApplied, error) {
+	var input strings.Builder
+	input.WriteString("TOPICS:\n")
+	for _, slug := range slices.Sorted(maps.Keys(known)) {
+		topic := known[slug]
+		input.WriteString("--- " + slug + " ---\ndescription: " + topic.Description + "\nparent: " + dreamOrDash(topic.Parent) + "\nentries:\n")
+		for _, entry := range topic.Entries {
+			doc, err := r.dreamEntryDoc(entry)
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			if err != nil {
+				return dreamTopicsApplied{}, err
+			}
+			input.WriteString(entry + " | " + doc.Name + " | " + doc.Description + "\n")
+		}
+	}
+
+	text, err := x.ask(ctx, dreamTopicsCuratePrompt, ParamSynthModel, input.String())
+	if err != nil {
+		return dreamTopicsApplied{}, err
+	}
+	plan, err := topics.ParsePlan(strings.NewReader(text))
+	if err != nil {
+		return dreamTopicsApplied{}, domain.Error(err, "parse dream topics plan failed")
+	}
+	return r.dreamTopicsApply(ctx, x, plan, dreamTopicsOptions{message: dreamTopicsCurateMessage, reason: dreamTopicsCurateReason})
+}
+
+func (r *Runner) dreamTopicsApply(ctx context.Context, x *run, plan topics.Plan, opts dreamTopicsOptions) (dreamTopicsApplied, error) {
+	var applied dreamTopicsApplied
+	var paths []string
+	err := gitutil.WithFileLock(r.cfg.Lock, func() error {
+		var err error
+		if opts.prune {
+			paths, err = topics.Prune(r.cfg.WorkDir)
+		}
+		if err == nil {
+			applied.result, err = topics.Apply(r.cfg.WorkDir, opts.project, plan.Ops)
+		}
+		if err == nil {
+			paths = slices.Compact(slices.Sorted(slices.Values(slices.Concat(paths, applied.result.Paths))))
+			applied.sha, err = workrepo.CommitPaths(ctx, r.cfg.WorkDir, opts.message, paths)
+		}
+		if err == nil {
+			return nil
+		}
+		return r.dreamAbort(ctx, err)
+	})
+	if err != nil {
+		return dreamTopicsApplied{}, domain.WrapError(err, slog.String("project", opts.project))
+	}
+	if applied.sha == "" {
+		return applied, nil
+	}
+
+	err = r.dreamRecord(ctx, x, client.CreateChangeRequest{
+		Kind:      changes.KindTopics,
+		Reason:    opts.reason,
+		Summary:   applied.result.Summary(),
+		Paths:     paths,
+		CommitSHA: applied.sha,
+	})
+	if err != nil {
+		return dreamTopicsApplied{}, err
+	}
+	return applied, nil
+}
+
+func (r *Runner) dreamEntryDoc(rel string) (frontmatter.Document, error) {
+	content, err := os.ReadFile(filepath.Join(r.cfg.WorkDir, rel))
+	if err != nil {
+		return frontmatter.Document{}, domain.Error(err, "read memory entry failed", slog.String("path", rel))
+	}
+	doc, err := frontmatter.Parse(content)
+	if errors.Is(err, frontmatter.ErrMalformed) {
+		return frontmatter.Document{}, nil
+	}
+	return doc, err
+}
+
+func dreamOrDash(value string) string {
+	if value == "" {
+		return dreamNoValue
+	}
+	return value
+}
