@@ -169,3 +169,27 @@ func Namesakes(workDir, project string, projects []string) (string, error) {
 	}
 	return out.String(), nil
 }
+
+func NamesakeProjects(workDir string, projects []string) ([]string, error) {
+	owners := map[string][]string{}
+	for _, project := range projects {
+		entries, err := ReadEntries(workDir, project)
+		if err != nil {
+			return nil, err
+		}
+		for file := range entries {
+			owners[file] = append(owners[file], project)
+		}
+	}
+
+	shared := map[string]bool{}
+	for _, keys := range owners {
+		if len(keys) < 2 {
+			continue
+		}
+		for _, key := range keys {
+			shared[key] = true
+		}
+	}
+	return slices.AppendSeq(make([]string, 0, len(shared)), slices.Values(slices.Sorted(maps.Keys(shared)))), nil
+}

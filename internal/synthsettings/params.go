@@ -27,6 +27,7 @@ func paramCatalog() []paramDef {
 		{flows.ParamFidelityModel, "haiku", KindModel, "Model used for cheap fidelity and judgment checks."},
 		{flows.ParamHotcacheMaxBytes, "4000", KindInt, "Maximum size in bytes of the generated hot cache."},
 		{flows.ParamDreamArchiveMaxPercent, "20", KindInt, "Largest share of a project's entries, in percent, that one dream run may archive. A project over it is skipped and reported."},
+		{flows.ParamDreamIndexMaxBytes, "18000", KindInt, "Largest size in bytes of a project's MEMORY.md before the dream run reports it as over budget."},
 		{flows.ParamNotifyURL, "", KindURL, "URL that receives a JSON POST when a run fails or ends partially, and after every dream run. Empty turns notifications off."},
 	}
 }

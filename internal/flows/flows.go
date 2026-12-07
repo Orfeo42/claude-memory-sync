@@ -36,6 +36,7 @@ const (
 	ParamNotifyURL        = "notify_url"
 
 	ParamDreamArchiveMaxPercent = "dream_archive_max_percent"
+	ParamDreamIndexMaxBytes     = "dream_index_max_bytes"
 
 	maxOutputTail = 8000
 )

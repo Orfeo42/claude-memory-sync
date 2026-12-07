@@ -152,3 +152,51 @@ func TestNamesakes(t *testing.T) {
 		assert.Equal(t, "--- HOME-dev-lib/a.md ---\nlib a.md\n--- HOME-dev-api/a.md ---\napi a.md\n--- HOME-dev-lib/b.md ---\nlib b.md\n--- HOME-dev-api/b.md ---\napi b.md\n", out)
 	})
 }
+
+func TestNamesakeProjects(t *testing.T) {
+	t.Run("none", func(t *testing.T) {
+		workDir := t.TempDir()
+		writeFile(t, workDir, "projects/HOME-dev-app/memory/a.md", entryContent("a", "project", "x"))
+		writeFile(t, workDir, "projects/HOME-dev-lib/memory/b.md", entryContent("b", "project", "y"))
+
+		got, err := NamesakeProjects(workDir, []string{"HOME-dev-app", "HOME-dev-lib"})
+
+		require.NoError(t, err)
+		assert.Empty(t, got)
+		assert.NotNil(t, got)
+	})
+
+	t.Run("a pair", func(t *testing.T) {
+		workDir := t.TempDir()
+		writeFile(t, workDir, "projects/HOME-dev-lib/memory/a.md", "lib\n")
+		writeFile(t, workDir, "projects/HOME-dev-app/memory/a.md", "app\n")
+
+		got, err := NamesakeProjects(workDir, []string{"HOME-dev-lib", "HOME-dev-app"})
+
+		require.NoError(t, err)
+		assert.Equal(t, []string{"HOME-dev-app", "HOME-dev-lib"}, got)
+	})
+
+	t.Run("the index never counts", func(t *testing.T) {
+		workDir := t.TempDir()
+		writeFile(t, workDir, "projects/HOME-dev-app/memory/MEMORY.md", "app\n")
+		writeFile(t, workDir, "projects/HOME-dev-lib/memory/MEMORY.md", "lib\n")
+
+		got, err := NamesakeProjects(workDir, []string{"HOME-dev-app", "HOME-dev-lib"})
+
+		require.NoError(t, err)
+		assert.Empty(t, got)
+	})
+
+	t.Run("only the projects sharing a name", func(t *testing.T) {
+		workDir := t.TempDir()
+		writeFile(t, workDir, "projects/HOME-dev-app/memory/a.md", "app\n")
+		writeFile(t, workDir, "projects/HOME-dev-lib/memory/a.md", "lib\n")
+		writeFile(t, workDir, "projects/HOME-dev-api/memory/b.md", "api\n")
+
+		got, err := NamesakeProjects(workDir, []string{"HOME-dev-app", "HOME-dev-lib", "HOME-dev-api"})
+
+		require.NoError(t, err)
+		assert.Equal(t, []string{"HOME-dev-app", "HOME-dev-lib"}, got)
+	})
+}

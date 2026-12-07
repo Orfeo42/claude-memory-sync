@@ -8,10 +8,7 @@ import (
 	"claude-memory-sync/internal/domain"
 )
 
-const (
-	IndexMaxLines = 150
-	IndexMaxBytes = 18000
-)
+const IndexMaxLines = 150
 
 type IndexBudget struct {
 	Lines int  `json:"lines"`
@@ -23,7 +20,7 @@ func ArchiveCap(entries, percent int) int {
 	return max(1, entries*percent/100)
 }
 
-func CheckIndex(memoryDir string) (IndexBudget, error) {
+func CheckIndex(memoryDir string, maxBytes int) (IndexBudget, error) {
 	data, err := os.ReadFile(filepath.Join(memoryDir, indexFile))
 	if os.IsNotExist(err) {
 		return IndexBudget{}, nil
@@ -39,6 +36,6 @@ func CheckIndex(memoryDir string) (IndexBudget, error) {
 	return IndexBudget{
 		Lines: lines,
 		Bytes: len(data),
-		Over:  lines > IndexMaxLines || len(data) > IndexMaxBytes,
+		Over:  lines > IndexMaxLines || len(data) > maxBytes,
 	}, nil
 }

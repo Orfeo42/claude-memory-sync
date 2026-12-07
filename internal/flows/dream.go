@@ -166,7 +166,7 @@ func (r *Runner) dreamReplay(ctx context.Context) (dreamScope, error) {
 	}
 	sort.Strings(all)
 
-	planned, err := r.dreamPlanned(ctx, marker, head, projects)
+	planned, err := r.dreamPlanned(ctx, marker, head, projects, all)
 	if err != nil {
 		return dreamScope{}, err
 	}
@@ -192,7 +192,7 @@ func (r *Runner) dreamReplay(ctx context.Context) (dreamScope, error) {
 	return scope, nil
 }
 
-func (r *Runner) dreamPlanned(ctx context.Context, marker, head string, projects []corpus.ProjectSummary) ([]string, error) {
+func (r *Runner) dreamPlanned(ctx context.Context, marker, head string, projects []corpus.ProjectSummary, all []string) ([]string, error) {
 	if marker == "" {
 		return synthKeysInRange(projects, 1, math.MaxInt), nil
 	}
@@ -204,7 +204,15 @@ func (r *Runner) dreamPlanned(ctx context.Context, marker, head string, projects
 	if err != nil {
 		return nil, domain.WrapError(err, slog.String("operation", "graph_view"))
 	}
-	return dream.Scope(r.cfg.WorkDir, changed, graph)
+	scoped, err := dream.Scope(r.cfg.WorkDir, changed, graph)
+	if err != nil {
+		return nil, err
+	}
+	namesakes, err := dream.NamesakeProjects(r.cfg.WorkDir, all)
+	if err != nil {
+		return nil, err
+	}
+	return slices.Compact(slices.Sorted(slices.Values(slices.Concat(scoped, namesakes)))), nil
 }
 
 func (r *Runner) dreamProject(ctx context.Context, x *run, scope dreamScope, key string) error {
@@ -458,8 +466,19 @@ func (r *Runner) dreamIndexCheck(ctx context.Context, x *run) error {
 		return x.step(ctx, "index_check", func(context.Context) (string, error) { return "", err })
 	}
 
+	raw, err := r.deps.Settings.Param(ctx, ParamDreamIndexMaxBytes)
+	if err != nil {
+		err = domain.WrapError(err, slog.String("param", ParamDreamIndexMaxBytes))
+		return x.step(ctx, "index_check", func(context.Context) (string, error) { return "", err })
+	}
+	maxBytes, err := strconv.Atoi(raw)
+	if err != nil {
+		err = domain.Error(domain.ErrValidation, "dream_index_max_bytes is not an integer", slog.String("value", raw))
+		return x.step(ctx, "index_check", func(context.Context) (string, error) { return "", err })
+	}
+
 	for _, p := range projects {
-		budget, err := dream.CheckIndex(filepath.Join(r.cfg.WorkDir, "projects", p.Key, "memory"))
+		budget, err := dream.CheckIndex(filepath.Join(r.cfg.WorkDir, "projects", p.Key, "memory"), maxBytes)
 		if err != nil {
 			if stepErr := x.step(ctx, "index:"+p.Key, func(context.Context) (string, error) { return "", err }); stepErr != nil && ctx.Err() != nil {
 				return domain.Error(ctx.Err(), "dream cancelled")

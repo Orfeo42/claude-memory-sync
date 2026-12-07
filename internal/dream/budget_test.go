@@ -10,6 +10,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+const indexTestMaxBytes = 18000
+
 func TestArchiveCap(t *testing.T) {
 	t.Run("percent of entries", func(t *testing.T) {
 		assert.Equal(t, 5, ArchiveCap(50, 10))
@@ -33,32 +35,32 @@ func TestCheckIndex(t *testing.T) {
 	}
 
 	t.Run("missing index", func(t *testing.T) {
-		budget, err := CheckIndex(t.TempDir())
+		budget, err := CheckIndex(t.TempDir(), indexTestMaxBytes)
 		require.NoError(t, err)
 		assert.Equal(t, IndexBudget{}, budget)
 	})
 
 	t.Run("within budget", func(t *testing.T) {
-		budget, err := CheckIndex(writeIndex(t, "a\nb\nc"))
+		budget, err := CheckIndex(writeIndex(t, "a\nb\nc"), indexTestMaxBytes)
 		require.NoError(t, err)
 		assert.Equal(t, IndexBudget{Lines: 3, Bytes: 5}, budget)
 	})
 
 	t.Run("over lines", func(t *testing.T) {
-		budget, err := CheckIndex(writeIndex(t, strings.Repeat("x\n", IndexMaxLines+1)))
+		budget, err := CheckIndex(writeIndex(t, strings.Repeat("x\n", IndexMaxLines+1)), indexTestMaxBytes)
 		require.NoError(t, err)
 		assert.Equal(t, IndexMaxLines+1, budget.Lines)
 		assert.True(t, budget.Over)
 	})
 
 	t.Run("exactly at lines limit", func(t *testing.T) {
-		budget, err := CheckIndex(writeIndex(t, strings.Repeat("x\n", IndexMaxLines)))
+		budget, err := CheckIndex(writeIndex(t, strings.Repeat("x\n", IndexMaxLines)), indexTestMaxBytes)
 		require.NoError(t, err)
 		assert.False(t, budget.Over)
 	})
 
 	t.Run("over bytes", func(t *testing.T) {
-		budget, err := CheckIndex(writeIndex(t, strings.Repeat("x", IndexMaxBytes+1)))
+		budget, err := CheckIndex(writeIndex(t, strings.Repeat("x", indexTestMaxBytes+1)), indexTestMaxBytes)
 		require.NoError(t, err)
 		assert.Equal(t, 1, budget.Lines)
 		assert.True(t, budget.Over)

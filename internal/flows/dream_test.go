@@ -77,7 +77,7 @@ func newDreamFixture(t *testing.T, seed map[string]string) *dreamFixture {
 	f := &dreamFixture{
 		plans:   map[string]string{},
 		verdict: dreamNoBlocks,
-		params:  map[string]string{ParamDreamArchiveMaxPercent: "20", ParamNotifyURL: "https://hook.example/x"},
+		params:  map[string]string{ParamDreamArchiveMaxPercent: "20", ParamDreamIndexMaxBytes: "18000", ParamNotifyURL: "https://hook.example/x"},
 	}
 	f.cfg = newTestConfig(t, seed)
 	f.bare = filepath.Join(f.cfg.ReposDir, "canonical.git")
@@ -360,6 +360,38 @@ func TestRunnerDream(t *testing.T) {
 		assert.Equal(t, runs.StatusSucceeded, f.rec.status)
 		assert.Equal(t, []string{dreamLib}, f.planCalls)
 		assert.NotEqual(t, f.seedHead, f.marker(t))
+	})
+
+	t.Run("later run asks the model for projects sharing an entry name", func(t *testing.T) {
+		seed := dreamSeed()
+		seed["projects/HOME-dev-lib/memory/a.md"] = dreamEntry("a")
+		f := newDreamFixture(t, seed)
+		f.markerAtSeed(t)
+
+		f.run(t)
+
+		assert.Equal(t, runs.StatusSucceeded, f.rec.status)
+		assert.ElementsMatch(t, []string{dreamApp, dreamLib}, f.planCalls)
+	})
+
+	t.Run("index over the byte budget is reported as a skipped step", func(t *testing.T) {
+		f := newDreamFixture(t, dreamSeed())
+		f.params[ParamDreamIndexMaxBytes] = "5"
+
+		f.run(t)
+
+		assert.Equal(t, runs.StepSkipped, f.rec.stepNamed("index:HOME-dev-app").Status)
+		assert.Equal(t, 2, f.counts(t)["index_over_budget"])
+	})
+
+	t.Run("invalid index byte param fails the index check", func(t *testing.T) {
+		f := newDreamFixture(t, dreamSeed())
+		f.params[ParamDreamIndexMaxBytes] = "many"
+
+		_, err := f.runner.Run(t.Context(), Dream, runs.TriggerManual)
+
+		require.ErrorIs(t, err, domain.ErrValidation)
+		assert.Equal(t, runs.StepFailed, f.rec.stepNamed("index_check").Status)
 	})
 
 	t.Run("index over budget is reported as a skipped step", func(t *testing.T) {
