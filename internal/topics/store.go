@@ -71,25 +71,38 @@ func (s *store) finish() ([]string, error) {
 }
 
 func settle(topics map[string]Topic) []string {
-	var empty []string
-	for slug, topic := range topics {
-		if len(topic.Entries) == 0 {
-			empty = append(empty, slug)
+	var deleted []string
+	for {
+		hasChild := map[string]bool{}
+		for _, topic := range topics {
+			hasChild[topic.Parent] = true
 		}
-	}
-	slices.Sort(empty)
-
-	for _, slug := range empty {
-		parent := topics[slug].Parent
-		delete(topics, slug)
-		for childSlug, child := range topics {
-			if child.Parent == slug {
-				child.Parent = parent
-				topics[childSlug] = child
+		removed := false
+		for slug, topic := range topics {
+			if len(topic.Entries) > 0 || hasChild[slug] {
+				continue
 			}
+			delete(topics, slug)
+			deleted = append(deleted, slug)
+			removed = true
+		}
+		if !removed {
+			break
 		}
 	}
-	return empty
+	slices.Sort(deleted)
+	return deleted
+}
+
+func Roots(all map[string]Topic) []string {
+	roots := []string{}
+	for slug, topic := range all {
+		if _, ok := all[topic.Parent]; topic.Parent == "" || !ok {
+			roots = append(roots, slug)
+		}
+	}
+	slices.Sort(roots)
+	return roots
 }
 
 func reaches(topics map[string]Topic, from, target string) bool {

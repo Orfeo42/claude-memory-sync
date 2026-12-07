@@ -13,6 +13,11 @@ describe("GraphLegend", () => {
     render(<GraphLegend />);
     expect(screen.getByText("topic edge")).toBeInTheDocument();
     expect(screen.getByText("parent edge")).toBeInTheDocument();
-    expect(screen.getByText("project edge")).toBeInTheDocument();
+    expect(screen.getByText("project edge (shown on selection)")).toBeInTheDocument();
+  });
+
+  it("states the reading direction", () => {
+    render(<GraphLegend />);
+    expect(screen.getByText("centre = most general, outward = more specific")).toBeInTheDocument();
   });
 });

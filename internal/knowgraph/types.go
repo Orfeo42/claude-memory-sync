@@ -63,6 +63,9 @@ type Node struct {
 	Topics             []string `json:"topics"`
 	Members            int      `json:"members"`
 	Parent             string   `json:"parent,omitempty"`
+	Depth              int      `json:"depth"`
+	Total              int      `json:"total"`
+	Children           int      `json:"children"`
 }
 
 type Edge struct {
@@ -128,6 +131,8 @@ type Counts struct {
 	Promotion   int `json:"promotion"`
 	Topics      int `json:"topics"`
 	Untopiced   int `json:"untopiced"`
+	Roots       int `json:"roots"`
+	MaxDepth    int `json:"max_depth"`
 
 	ForgetCandidates int `json:"forget_candidates"`
 }
@@ -153,6 +158,9 @@ type TopicSummary struct {
 	Description string `json:"description"`
 	Parent      string `json:"parent"`
 	Members     int    `json:"members"`
+	Depth       int    `json:"depth"`
+	Total       int    `json:"total"`
+	Children    int    `json:"children"`
 }
 
 type UntopicedCount struct {

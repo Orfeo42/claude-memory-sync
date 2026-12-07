@@ -203,7 +203,7 @@ func (o *Overview) addTopics(nodes []Node) {
 	perProject := map[string]int{}
 	for _, node := range nodes {
 		if node.Kind == KindTopic {
-			o.Topics = append(o.Topics, TopicSummary{Slug: node.Name, Description: node.Description, Parent: node.Parent, Members: node.Members})
+			o.Topics = append(o.Topics, TopicSummary{Slug: node.Name, Description: node.Description, Parent: node.Parent, Members: node.Members, Depth: node.Depth, Total: node.Total, Children: node.Children})
 		}
 		if node.Kind == KindMemory && len(node.Topics) == 0 {
 			perProject[node.Project]++
@@ -213,11 +213,54 @@ func (o *Overview) addTopics(nodes []Node) {
 	for project, count := range perProject {
 		o.Untopiced = append(o.Untopiced, UntopicedCount{Project: project, Count: count})
 	}
-	slices.SortFunc(o.Topics, func(x, y TopicSummary) int {
-		return cmp.Or(cmp.Compare(y.Members, x.Members), strings.Compare(x.Slug, y.Slug))
-	})
+	o.Topics = preOrderTopics(o.Topics)
+	for _, topic := range o.Topics {
+		if topic.Depth == 0 {
+			o.Counts.Roots++
+		}
+		o.Counts.MaxDepth = max(o.Counts.MaxDepth, topic.Depth)
+	}
 	slices.SortFunc(o.Untopiced, func(x, y UntopicedCount) int {
 		return cmp.Or(cmp.Compare(y.Count, x.Count), strings.Compare(x.Project, y.Project))
 	})
 	o.Counts.Topics = len(o.Topics)
+}
+
+func preOrderTopics(summaries []TopicSummary) []TopicSummary {
+	slices.SortFunc(summaries, func(x, y TopicSummary) int {
+		return cmp.Or(cmp.Compare(y.Total, x.Total), strings.Compare(x.Slug, y.Slug))
+	})
+	known := map[string]bool{}
+	for _, summary := range summaries {
+		known[summary.Slug] = true
+	}
+	kids := map[string][]TopicSummary{}
+	var roots []TopicSummary
+	for _, summary := range summaries {
+		if summary.Parent == "" || summary.Parent == summary.Slug || !known[summary.Parent] {
+			roots = append(roots, summary)
+			continue
+		}
+		kids[summary.Parent] = append(kids[summary.Parent], summary)
+	}
+	ordered := make([]TopicSummary, 0, len(summaries))
+	seen := map[string]bool{}
+	var visit func(summary TopicSummary)
+	visit = func(summary TopicSummary) {
+		if seen[summary.Slug] {
+			return
+		}
+		seen[summary.Slug] = true
+		ordered = append(ordered, summary)
+		for _, child := range kids[summary.Slug] {
+			visit(child)
+		}
+	}
+	for _, root := range roots {
+		visit(root)
+	}
+	for _, summary := range summaries {
+		visit(summary)
+	}
+	return ordered
 }

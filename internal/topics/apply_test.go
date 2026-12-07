@@ -217,16 +217,45 @@ func TestApplyEmptyTopicDeletion(t *testing.T) {
 		assert.True(t, os.IsNotExist(statErr))
 	})
 
-	t.Run("child of a deleted topic gets its parent", func(t *testing.T) {
+	t.Run("emptied topic with a child survives", func(t *testing.T) {
 		dir := workTree(t)
-		seed(t, dir, "identity", "", libEntry)
-		seed(t, dir, "keycloak", "identity", appOther)
+		seed(t, dir, "keycloak", "", appOther)
 		seed(t, dir, "tokens", "keycloak", appEntry)
-		_, err := topics.Apply(dir, "HOME-dev-app", []topics.Op{{Kind: topics.OpUnlink, Entry: "tokens.md", Slug: "keycloak"}})
+		result, err := topics.Apply(dir, "HOME-dev-app", []topics.Op{{Kind: topics.OpUnlink, Entry: "tokens.md", Slug: "keycloak"}})
 		require.NoError(t, err)
+		assert.Empty(t, result.Deleted)
 		loaded := mustLoad(t, dir)
-		assert.NotContains(t, loaded, "keycloak")
-		assert.Equal(t, "identity", loaded["tokens"].Parent)
+		assert.Empty(t, loaded["keycloak"].Entries)
+		assert.Equal(t, "keycloak", loaded["tokens"].Parent)
+	})
+
+	t.Run("grouping topic with no entries survives", func(t *testing.T) {
+		dir := workTree(t)
+		seed(t, dir, "mariadb", "", appEntry)
+		result, err := topics.Apply(dir, "HOME-dev-app", []topics.Op{
+			{Kind: topics.OpTopic, Slug: "data", Description: "Data"},
+			{Kind: topics.OpParent, Slug: "mariadb", Parent: "data"},
+		})
+		require.NoError(t, err)
+		assert.Equal(t, []string{"data"}, result.Created)
+		assert.Empty(t, result.Deleted)
+		loaded := mustLoad(t, dir)
+		assert.Empty(t, loaded["data"].Entries)
+		assert.Equal(t, "data", loaded["mariadb"].Parent)
+	})
+
+	t.Run("deletion cascades up through empty parents", func(t *testing.T) {
+		dir := workTree(t)
+		seed(t, dir, "root", "")
+		seed(t, dir, "identity", "root")
+		seed(t, dir, "keycloak", "identity", appEntry)
+		seed(t, dir, "other", "root", libEntry)
+		result, err := topics.Apply(dir, "HOME-dev-app", []topics.Op{{Kind: topics.OpUnlink, Entry: "keycloak-init.md", Slug: "keycloak"}})
+		require.NoError(t, err)
+		assert.Equal(t, []string{"identity", "keycloak"}, result.Deleted)
+		loaded := mustLoad(t, dir)
+		assert.Contains(t, loaded, "root")
+		assert.Contains(t, loaded, "other")
 	})
 
 	t.Run("topic created without entries leaves no trace", func(t *testing.T) {
@@ -456,17 +485,30 @@ func TestRepath(t *testing.T) {
 		assert.Equal(t, []string{"projects/HOME-dev-lib/memory/moved.md"}, loaded["auth"].Entries)
 	})
 
-	t.Run("empty new path removes the member and deletes emptied topics", func(t *testing.T) {
+	t.Run("empty new path deletes an emptied leaf and cascades to its empty parent", func(t *testing.T) {
 		dir := workTree(t)
-		seed(t, dir, "identity", "", libEntry)
+		seed(t, dir, "root", "")
+		seed(t, dir, "identity", "root")
 		seed(t, dir, "keycloak", "identity", appEntry)
+		seed(t, dir, "other", "root", libEntry)
+		paths, err := topics.Repath(dir, appEntry, "")
+		require.NoError(t, err)
+		assert.Equal(t, []string{"topics/identity.md", "topics/keycloak.md"}, paths)
+		loaded := mustLoad(t, dir)
+		assert.Contains(t, loaded, "root")
+		assert.Contains(t, loaded, "other")
+	})
+
+	t.Run("emptied topic with a remaining child survives", func(t *testing.T) {
+		dir := workTree(t)
+		seed(t, dir, "keycloak", "", appEntry)
 		seed(t, dir, "tokens", "keycloak", appOther)
 		paths, err := topics.Repath(dir, appEntry, "")
 		require.NoError(t, err)
-		assert.Equal(t, []string{"topics/keycloak.md", "topics/tokens.md"}, paths)
+		assert.Equal(t, []string{"topics/keycloak.md"}, paths)
 		loaded := mustLoad(t, dir)
-		assert.NotContains(t, loaded, "keycloak")
-		assert.Equal(t, "identity", loaded["tokens"].Parent)
+		assert.Empty(t, loaded["keycloak"].Entries)
+		assert.Equal(t, "keycloak", loaded["tokens"].Parent)
 	})
 
 	t.Run("collapses duplicates when the new path is already a member", func(t *testing.T) {
@@ -509,15 +551,28 @@ func TestPrune(t *testing.T) {
 		assert.Equal(t, []string{appEntry}, mustLoad(t, dir)["keycloak"].Entries)
 	})
 
-	t.Run("deletes topics left empty and reparents children", func(t *testing.T) {
+	t.Run("deletes a leaf left empty and cascades to its empty parent", func(t *testing.T) {
 		dir := workTree(t)
-		seed(t, dir, "identity", "", libEntry)
+		seed(t, dir, "root", "")
+		seed(t, dir, "identity", "root")
 		seed(t, dir, "keycloak", "identity", "projects/HOME-dev-app/memory/ghost.md")
-		seed(t, dir, "tokens", "keycloak", appOther)
+		seed(t, dir, "other", "root", libEntry)
 		paths, err := topics.Prune(dir)
 		require.NoError(t, err)
-		assert.Equal(t, []string{"topics/keycloak.md", "topics/tokens.md"}, paths)
-		assert.Equal(t, "identity", mustLoad(t, dir)["tokens"].Parent)
+		assert.Equal(t, []string{"topics/identity.md", "topics/keycloak.md"}, paths)
+		loaded := mustLoad(t, dir)
+		assert.Contains(t, loaded, "root")
+		assert.Contains(t, loaded, "other")
+	})
+
+	t.Run("keeps an empty grouping topic that still has a child", func(t *testing.T) {
+		dir := workTree(t)
+		seed(t, dir, "identity", "")
+		seed(t, dir, "keycloak", "identity", appOther)
+		paths, err := topics.Prune(dir)
+		require.NoError(t, err)
+		assert.Empty(t, paths)
+		assert.Contains(t, mustLoad(t, dir), "identity")
 	})
 
 	t.Run("ignores entries escaping the work tree", func(t *testing.T) {

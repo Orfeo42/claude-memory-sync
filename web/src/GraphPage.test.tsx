@@ -197,7 +197,7 @@ describe("GraphPage", () => {
     );
   });
 
-  it("shows description, parent link and members of a topic node", async () => {
+  it("shows level, entries beneath and child topics of a topic node", async () => {
     vi.mocked(api.getGraphNode).mockResolvedValue(makeTopicDetail());
     render(<GraphPage selectedId="topics/unit-tests.md" />);
     await screen.findByRole("heading", { name: "unit-tests" });
@@ -207,7 +207,11 @@ describe("GraphPage", () => {
       "href",
       "#/graph/projects%2Falpha%2Fmemory%2Fa.md",
     );
-    expect(screen.getByText("Members", { selector: "dt" }).nextElementSibling).toHaveTextContent("2");
+    expect(screen.getByText("Level", { selector: "dt" }).nextElementSibling).toHaveTextContent("1");
+    expect(screen.getByText("Own entries", { selector: "dt" }).nextElementSibling).toHaveTextContent("2");
+    expect(screen.getByText("Entries beneath", { selector: "dt" }).nextElementSibling).toHaveTextContent("3");
+    expect(screen.getByRole("region", { name: "Child topics" })).toHaveTextContent("mocks");
+    expect(screen.getByRole("region", { name: "Entries" })).toHaveTextContent("a.md");
   });
 
   it("shows the member list of a project node", async () => {
@@ -227,6 +231,12 @@ describe("GraphPage", () => {
     expect(screen.getByRole("table", { name: "Without a topic" })).toBeInTheDocument();
     expect(screen.getByText("Topics", { selector: "dt" }).nextElementSibling).toHaveTextContent("2");
     expect(screen.getByText("Without a topic", { selector: "dt" }).nextElementSibling).toHaveTextContent("4");
+    expect(screen.getByText("Root topics", { selector: "dt" }).nextElementSibling).toHaveTextContent("1");
+    expect(screen.getByText("Max depth", { selector: "dt" }).nextElementSibling).toHaveTextContent("1");
+    const row = screen.getByRole("button", { name: "unit-tests" }).closest("td");
+    expect(row?.getAttribute("style")).toContain("padding-left: 1.25rem");
+    expect(row?.nextElementSibling).toHaveTextContent("2");
+    expect(row?.nextElementSibling?.nextElementSibling).toHaveTextContent("2");
     await user.click(screen.getByRole("button", { name: "unit-tests" }));
     expect(window.location.hash).toBe("#/graph/topics%2Funit-tests.md");
   });

@@ -145,11 +145,38 @@ func TestTopicMarshal(t *testing.T) {
 		assert.Equal(t, original.Marshal(), parsed.Marshal())
 	})
 
+	t.Run("round trips a topic with a parent and no entries", func(t *testing.T) {
+		original := topics.Topic{Slug: "data", Description: "Data", Parent: "infra"}
+		parsed, err := topics.Parse("data", original.Marshal())
+		require.NoError(t, err)
+		assert.Equal(t, original, parsed)
+		assert.Equal(t, original.Marshal(), parsed.Marshal())
+	})
+
 	t.Run("round trips a yaml keyword description", func(t *testing.T) {
 		original := topics.Topic{Slug: "go", Description: "null", Entries: []string{appEntry}}
 		parsed, err := topics.Parse("go", original.Marshal())
 		require.NoError(t, err)
 		assert.Equal(t, "null", parsed.Description)
+	})
+}
+
+func TestRoots(t *testing.T) {
+	t.Run("lists topics without parent or with a missing parent, sorted", func(t *testing.T) {
+		all := map[string]topics.Topic{
+			"zeta":     {Slug: "zeta"},
+			"alpha":    {Slug: "alpha", Parent: "zeta"},
+			"orphan":   {Slug: "orphan", Parent: "gone"},
+			"mariadb":  {Slug: "mariadb", Parent: "alpha"},
+			"identity": {Slug: "identity"},
+		}
+		assert.Equal(t, []string{"identity", "orphan", "zeta"}, topics.Roots(all))
+	})
+
+	t.Run("empty map gives an empty non-nil slice", func(t *testing.T) {
+		roots := topics.Roots(map[string]topics.Topic{})
+		assert.NotNil(t, roots)
+		assert.Empty(t, roots)
 	})
 }
 

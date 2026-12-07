@@ -237,6 +237,9 @@ export type GraphNode = {
   topics: string[];
   members?: number;
   parent?: string;
+  depth: number;
+  total: number;
+  children: number;
 };
 
 export type EdgeKind = "link" | "index" | "topic" | "parent" | "project";
@@ -297,6 +300,8 @@ export type GraphCounts = {
   forget_candidates: number;
   topics: number;
   untopiced: number;
+  roots: number;
+  max_depth: number;
 };
 
 export type TopicSummary = {
@@ -304,6 +309,9 @@ export type TopicSummary = {
   description: string;
   parent: string;
   members: number;
+  depth: number;
+  total: number;
+  children: number;
 };
 
 export type UntopicedCount = {
@@ -347,7 +355,7 @@ const isStringOrNull = (value: unknown): value is string | null =>
 const isOptionalString = (value: unknown): value is string | null | undefined =>
   value === undefined || isStringOrNull(value);
 
-const isStringArray = (value: unknown): value is string[] =>
+export const isStringArray = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every((item) => typeof item === "string");
 
 const isArrayOf = (
@@ -624,7 +632,10 @@ export const isGraphNode = (value: unknown): value is GraphNode =>
   (value.last_used === undefined || typeof value.last_used === "string") &&
   isStringArray(value.topics) &&
   (value.members === undefined || typeof value.members === "number") &&
-  (value.parent === undefined || typeof value.parent === "string");
+  (value.parent === undefined || typeof value.parent === "string") &&
+  typeof value.depth === "number" &&
+  typeof value.total === "number" &&
+  typeof value.children === "number";
 
 const isGraphEdge = (value: unknown): value is GraphEdge =>
   isRecord(value) &&
@@ -686,14 +697,19 @@ const isGraphCounts = (value: unknown): value is GraphCounts =>
   typeof value.promotion === "number" &&
   typeof value.forget_candidates === "number" &&
   typeof value.topics === "number" &&
-  typeof value.untopiced === "number";
+  typeof value.untopiced === "number" &&
+  typeof value.roots === "number" &&
+  typeof value.max_depth === "number";
 
 const isTopicSummary = (value: unknown): value is TopicSummary =>
   isRecord(value) &&
   typeof value.slug === "string" &&
   typeof value.description === "string" &&
   typeof value.parent === "string" &&
-  typeof value.members === "number";
+  typeof value.members === "number" &&
+  typeof value.depth === "number" &&
+  typeof value.total === "number" &&
+  typeof value.children === "number";
 
 const isUntopicedCount = (value: unknown): value is UntopicedCount =>
   isRecord(value) &&

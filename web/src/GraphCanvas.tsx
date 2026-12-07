@@ -5,7 +5,7 @@ import { DEFAULT_STYLES } from "sigma";
 import type { SigmaOptions } from "sigma/types";
 import { useEffect, useMemo } from "react";
 import type { JSX } from "react";
-import { SELECTED_ATTRIBUTE, buildGraph, reduceNode } from "./graphBuild";
+import { SELECTED_ATTRIBUTE, buildGraph, reduceEdge, reduceNode } from "./graphBuild";
 import type { SizeBy } from "./graphStyle";
 import type { Graph } from "./types";
 
@@ -49,6 +49,7 @@ const themeColor = (name: string): string =>
 
 const sigmaOptions = (graph: Graphology): Partial<SigmaOptions> => ({
   nodeReducer: (id, _data, attrs) => reduceNode(graph, id, attrs.forceLabel === true),
+  edgeReducer: (id) => reduceEdge(graph, id),
   styles: {
     nodes: {
       ...DEFAULT_STYLES.nodes,

@@ -30,6 +30,7 @@ const (
 	dreamTopicsCurateMessage = "dream: curate topics"
 	dreamTopicsCurateStep    = "topics:curate"
 	dreamNoValue             = "-"
+	dreamTopicRootsMax       = 7
 )
 
 type dreamTopicsOptions struct {
@@ -45,14 +46,9 @@ type dreamTopicsApplied struct {
 }
 
 func (r *Runner) dreamTopics(ctx context.Context, x *run, scope dreamScope) error {
-	known, err := topics.Load(r.cfg.WorkDir)
-	if err != nil {
-		return x.step(ctx, "topics", func(context.Context) (string, error) { return "", err })
-	}
-
 	committed := false
-	for _, key := range dreamTopicProjects(scope, known) {
-		done, err := r.dreamTopicsProject(ctx, x, key)
+	for _, key := range slices.Compact(slices.Sorted(slices.Values(slices.Concat(scope.visit, scope.all)))) {
+		done, err := r.dreamTopicsProject(ctx, x, key, slices.Contains(scope.visit, key))
 		if err != nil {
 			if ctx.Err() != nil {
 				return domain.Error(ctx.Err(), "dream cancelled")
@@ -64,31 +60,22 @@ func (r *Runner) dreamTopics(ctx context.Context, x *run, scope dreamScope) erro
 	return r.dreamTopicsCurate(ctx, x, scope, committed)
 }
 
-func dreamTopicProjects(scope dreamScope, known map[string]topics.Topic) []string {
-	picked := map[string]bool{}
-	for _, key := range scope.visit {
-		picked[key] = true
-	}
-	for _, key := range scope.all {
-		prefix := "projects/" + key + "/memory/"
-		sorted := false
-		for _, topic := range known {
-			sorted = sorted || slices.ContainsFunc(topic.Entries, func(entry string) bool { return strings.HasPrefix(entry, prefix) })
-		}
-		if !sorted {
-			picked[key] = true
-		}
-	}
-	return slices.Sorted(maps.Keys(picked))
-}
-
-func (r *Runner) dreamTopicsProject(ctx context.Context, x *run, key string) (bool, error) {
+func (r *Runner) dreamTopicsProject(ctx context.Context, x *run, key string, forced bool) (bool, error) {
 	entries, err := dream.ReadEntries(r.cfg.WorkDir, key)
 	if err != nil {
 		return false, x.step(ctx, "topics:"+key, func(context.Context) (string, error) { return "", err })
 	}
 	if len(entries) == 0 {
 		return false, nil
+	}
+	if !forced {
+		unsorted, err := r.dreamTopicsUnsorted(key, slices.Sorted(maps.Keys(entries)))
+		if err != nil {
+			return false, x.step(ctx, "topics:"+key, func(context.Context) (string, error) { return "", err })
+		}
+		if !unsorted {
+			return false, nil
+		}
 	}
 
 	committed := false
@@ -108,6 +95,20 @@ func (r *Runner) dreamTopicsProject(ctx context.Context, x *run, key string) (bo
 		return string(out), nil
 	})
 	return committed, err
+}
+
+func (r *Runner) dreamTopicsUnsorted(key string, files []string) (bool, error) {
+	known, err := topics.Load(r.cfg.WorkDir)
+	if err != nil {
+		return false, err
+	}
+	members := map[string]bool{}
+	for _, topic := range known {
+		for _, entry := range topic.Entries {
+			members[entry] = true
+		}
+	}
+	return slices.ContainsFunc(files, func(file string) bool { return !members["projects/"+key+"/memory/"+file] }), nil
 }
 
 func (r *Runner) dreamTopicsSort(ctx context.Context, x *run, key string, files []string) (dreamTopicsApplied, error) {
@@ -155,7 +156,7 @@ func (r *Runner) dreamTopicsCurate(ctx context.Context, x *run, scope dreamScope
 	if err != nil {
 		return r.dreamTopicsCurateFailed(ctx, x, err)
 	}
-	due, err := r.dreamTopicsCurateDue(ctx, scope, committed, len(known))
+	due, err := r.dreamTopicsCurateDue(ctx, scope, committed, known)
 	if err != nil {
 		return r.dreamTopicsCurateFailed(ctx, x, err)
 	}
@@ -182,9 +183,18 @@ func (r *Runner) dreamTopicsCurate(ctx context.Context, x *run, scope dreamScope
 	return nil
 }
 
-func (r *Runner) dreamTopicsCurateDue(ctx context.Context, scope dreamScope, committed bool, known int) (bool, error) {
-	if known == 0 || committed {
-		return known > 0, nil
+func (r *Runner) dreamTopicsCurateDue(ctx context.Context, scope dreamScope, committed bool, known map[string]topics.Topic) (bool, error) {
+	if len(known) == 0 {
+		return false, nil
+	}
+	roots := 0
+	for _, topic := range known {
+		if _, ok := known[topic.Parent]; !ok {
+			roots++
+		}
+	}
+	if committed || roots > dreamTopicRootsMax {
+		return true, nil
 	}
 	if scope.first {
 		return false, nil

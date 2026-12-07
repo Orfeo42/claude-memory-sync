@@ -19,6 +19,14 @@ const (
 	topicSeedOps = "---\nname: ops\ndescription: operations\nmetadata:\n  type: topic\n---\n\n## Entries\n\n- projects/HOME-dev-app/memory/a.md\n"
 )
 
+func topicSeedEmpty(slug, parent string) string {
+	out := "---\nname: " + slug + "\ndescription: " + slug + "\nmetadata:\n  type: topic\n---\n\n"
+	if parent != "" {
+		out += "Parent: [[" + parent + "]]\n\n"
+	}
+	return out + "## Entries\n\n"
+}
+
 func topicsSeed() map[string]string {
 	seed := dreamSeed()
 	seed["topics/go.md"] = topicSeedGo
@@ -45,15 +53,31 @@ func TestRunnerDreamTopics(t *testing.T) {
 		assert.Zero(t, f.counts(t)["topics_rejected"])
 	})
 
-	t.Run("never sorted project outside the scope is visited and a sorted one is not", func(t *testing.T) {
-		f := newDreamFixture(t, topicsSeed())
+	t.Run("project outside the scope with an unsorted entry is visited", func(t *testing.T) {
+		seed := dreamSeed()
+		seed["topics/go.md"] = topicSeedGo + "- projects/HOME-dev-lib/memory/l.md\n"
+		f := newDreamFixture(t, seed)
 		f.markerAtSeed(t)
 
 		f.run(t)
 
-		assert.Equal(t, []string{dreamLib}, f.topicKeys)
-		assert.Equal(t, runs.StepSucceeded, f.rec.stepNamed("topics:HOME-dev-lib").Status)
+		assert.Equal(t, []string{dreamApp}, f.topicKeys)
+		assert.Equal(t, runs.StepSucceeded, f.rec.stepNamed("topics:"+dreamApp).Status)
+		assert.Empty(t, f.rec.stepNamed("topics:"+dreamLib).Step)
+	})
+
+	t.Run("project outside the scope with every entry sorted is not visited", func(t *testing.T) {
+		seed := dreamSeed()
+		seed["topics/go.md"] = topicSeedGo + "- projects/HOME-dev-lib/memory/l.md\n"
+		seed["topics/ops.md"] = topicSeedOps + "- projects/HOME-dev-app/memory/b.md\n- projects/HOME-dev-app/memory/old.md\n"
+		f := newDreamFixture(t, seed)
+		f.markerAtSeed(t)
+
+		f.run(t)
+
+		assert.Empty(t, f.topicKeys)
 		assert.Empty(t, f.rec.stepNamed("topics:"+dreamApp).Step)
+		assert.Empty(t, f.rec.stepNamed("topics:"+dreamLib).Step)
 	})
 
 	t.Run("nothing answer commits and records nothing", func(t *testing.T) {
@@ -109,6 +133,52 @@ func TestRunnerDreamTopics(t *testing.T) {
 
 		assert.Empty(t, f.curateInputs)
 		assert.Empty(t, f.rec.stepNamed("topics:curate").Step)
+	})
+
+	t.Run("curate runs when more than seven topics have no parent", func(t *testing.T) {
+		seed := dreamSeed()
+		seed["topics/go.md"] = topicSeedGo + "- projects/HOME-dev-lib/memory/l.md\n"
+		seed["topics/ops.md"] = topicSeedOps + "- projects/HOME-dev-app/memory/b.md\n- projects/HOME-dev-app/memory/old.md\n"
+		for _, slug := range []string{"t1", "t2", "t3", "t4", "t5", "t6"} {
+			seed["topics/"+slug+".md"] = topicSeedEmpty(slug, "")
+		}
+		f := newDreamFixture(t, seed)
+		f.markerAtSeed(t)
+
+		f.run(t)
+
+		require.Len(t, f.curateInputs, 1)
+		assert.Equal(t, runs.StepSucceeded, f.rec.stepNamed("topics:curate").Status)
+	})
+
+	t.Run("curate does not run with seven roots and nothing changed", func(t *testing.T) {
+		seed := dreamSeed()
+		seed["topics/go.md"] = topicSeedGo + "- projects/HOME-dev-lib/memory/l.md\n"
+		seed["topics/ops.md"] = topicSeedOps + "- projects/HOME-dev-app/memory/b.md\n- projects/HOME-dev-app/memory/old.md\n"
+		for _, slug := range []string{"t1", "t2", "t3", "t4", "t5"} {
+			seed["topics/"+slug+".md"] = topicSeedEmpty(slug, "")
+		}
+		f := newDreamFixture(t, seed)
+		f.markerAtSeed(t)
+
+		f.run(t)
+
+		assert.Empty(t, f.curateInputs)
+	})
+
+	t.Run("curate input lists a grouping topic without entries", func(t *testing.T) {
+		f := newDreamFixture(t, dreamSeed())
+		f.markerAtSeed(t)
+		f.pushToCanonical(t, map[string]string{
+			"topics/go.md":    topicSeedEmpty("go", "tools") + "- projects/HOME-dev-app/memory/x.md\n",
+			"topics/tools.md": topicSeedEmpty("tools", ""),
+		})
+
+		f.run(t)
+
+		require.Len(t, f.curateInputs, 1)
+		assert.Contains(t, f.curateInputs[0], "--- tools ---\ndescription: tools\nparent: -\nentries:\n")
+		assert.NotContains(t, f.curateInputs[0], "--- tools ---\ndescription: tools\nparent: -\nentries:\nprojects")
 	})
 
 	t.Run("curate runs when a topic file changed since the marker", func(t *testing.T) {

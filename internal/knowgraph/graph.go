@@ -203,7 +203,7 @@ func (b *builder) addNodes(ids []string) {
 			ID: id, Kind: facts.Kind, Project: facts.Project, Name: facts.Name, Type: facts.Type,
 			Description: facts.Description, Bytes: facts.Bytes, Lines: facts.Lines, LastCommit: facts.LastCommit,
 			Scoped: facts.Scoped, InDegree: in[id], OutDegree: out[id], BrokenLinks: brokenCount[id],
-			Topics: topicsOf[id], Members: members[id], Parent: facts.Parent,
+			Topics: topicsOf[id], Members: members[id], Parent: facts.Parent, Depth: -1,
 		}
 		b.result.linking[id] = len(linkProjects[id])
 		if facts.Kind == KindMemory {
@@ -215,6 +215,87 @@ func (b *builder) addNodes(ids []string) {
 			}
 		}
 		b.result.nodes = append(b.result.nodes, node)
+	}
+	b.addHierarchy()
+}
+
+func topicChain(start string, parentOf map[string]string) []string {
+	chain := []string{start}
+	seen := map[string]bool{start: true}
+	for current := start; ; {
+		parent, ok := parentOf[current]
+		if !ok || seen[parent] {
+			return chain
+		}
+		seen[parent] = true
+		chain = append(chain, parent)
+		current = parent
+	}
+}
+
+type hierarchy struct {
+	parentOf map[string]string
+	children map[string]int
+	own      map[string][]string
+	topicsOf map[string][]string
+	depth    map[string]int
+	subtree  map[string]map[string]bool
+}
+
+func (b *builder) newHierarchy() hierarchy {
+	h := hierarchy{
+		parentOf: map[string]string{},
+		children: map[string]int{},
+		own:      map[string][]string{},
+		topicsOf: map[string][]string{},
+		depth:    map[string]int{},
+		subtree:  map[string]map[string]bool{},
+	}
+	for _, edge := range b.result.edges {
+		if edge.Kind == EdgeParent {
+			h.parentOf[edge.Source] = edge.Target
+			h.children[edge.Target]++
+		}
+		if edge.Kind == EdgeTopic {
+			h.own[edge.Source] = append(h.own[edge.Source], edge.Target)
+			h.topicsOf[edge.Target] = append(h.topicsOf[edge.Target], edge.Source)
+		}
+	}
+	for _, node := range b.result.nodes {
+		if node.Kind == KindTopic {
+			h.addTopic(node.ID)
+		}
+	}
+	return h
+}
+
+func (h hierarchy) addTopic(id string) {
+	chain := topicChain(id, h.parentOf)
+	h.depth[id] = len(chain) - 1
+	for _, ancestor := range chain {
+		if h.subtree[ancestor] == nil {
+			h.subtree[ancestor] = map[string]bool{}
+		}
+		for _, member := range h.own[id] {
+			h.subtree[ancestor][member] = true
+		}
+	}
+}
+
+func (b *builder) addHierarchy() {
+	h := b.newHierarchy()
+	for i := range b.result.nodes {
+		node := &b.result.nodes[i]
+		if node.Kind == KindTopic {
+			node.Depth = h.depth[node.ID]
+			node.Total = len(h.subtree[node.ID])
+			node.Children = h.children[node.ID]
+		}
+		if node.Kind == KindMemory {
+			for _, topic := range h.topicsOf[node.ID] {
+				node.Depth = max(node.Depth, h.depth[topic]+1)
+			}
+		}
 	}
 }
 

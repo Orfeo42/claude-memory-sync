@@ -8,7 +8,7 @@ export const KIND_COLORS: Record<NodeKind, string> = {
   agent: "#db2777",
   "claude-md": "#475569",
   topic: "#ea580c",
-  project: "#d1d5db",
+  project: "#94a3b8",
 };
 
 export const BROKEN_COLOR = "#dc2626";
@@ -16,19 +16,11 @@ export const ORPHAN_COLOR = "#9ca3af";
 export const PROMOTION_COLOR = "#f59e0b";
 
 export const EDGE_COLORS: Record<EdgeKind, string> = {
-  link: "#94a3b8",
+  link: "#eef2f7",
   index: "#67e8f9",
-  topic: "#fb923c",
+  topic: "#fed7aa",
   parent: "#7c2d12",
-  project: "#e5e7eb",
-};
-
-export const EDGE_WEIGHTS: Record<EdgeKind, number> = {
-  link: 1,
-  index: 1,
-  topic: 2,
-  parent: 2,
-  project: 0.05,
+  project: "#cbd5e1",
 };
 
 export const EDGE_SIZES: Record<EdgeKind, number> = {
@@ -36,11 +28,16 @@ export const EDGE_SIZES: Record<EdgeKind, number> = {
   index: 1,
   topic: 1,
   parent: 2,
-  project: 0.5,
+  project: 1,
 };
 
+export const TOPIC_DEPTH_COLORS: readonly string[] = ["#7c2d12", "#ea580c", "#fb923c"];
+
+export const topicColor = (depth: number): string =>
+  TOPIC_DEPTH_COLORS[Math.min(Math.max(depth, 0), TOPIC_DEPTH_COLORS.length - 1)] ?? KIND_COLORS.topic;
+
 export const DIMMED_COLOR = "#e5e7eb";
-export const PROJECT_NODE_SIZE = 3;
+export const PROJECT_NODE_SIZE = 5;
 
 export const INFERRED_EDGE_COLOR = "#f472b6";
 
@@ -53,7 +50,7 @@ export const isSizeBy = (value: unknown): value is SizeBy =>
 
 export const nodeSize = (node: GraphNode, sizeBy: SizeBy): number => {
   if (node.kind === "topic") {
-    return 6 + 3 * Math.sqrt(node.members ?? 0);
+    return 6 + 3 * Math.sqrt(node.total);
   }
   if (node.kind === "project") {
     return PROJECT_NODE_SIZE;
@@ -65,3 +62,8 @@ export const topicId = (slug: string): string => `topics/${slug}.md`;
 
 export const nodeHref = (id: string): string =>
   `#/graph/${encodeURIComponent(id)}`;
+
+const HOME_PREFIX = "HOME-";
+
+export const projectLabel = (name: string): string =>
+  name.startsWith(HOME_PREFIX) ? name.slice(HOME_PREFIX.length) : name;

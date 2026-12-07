@@ -12,6 +12,8 @@ The project (the repository a session ran in) is where an entry was written, not
 2. Topics are not a fixed list. They are created, linked, moved, merged and deleted by the dream, like entries.
 3. Project-only knowledge stays in the project memory folder.
 4. The graph shows knowledge around topics. Projects are shown, but never as the centre.
+6. Knowledge is a hierarchy by generality. A general subject contains more specific ones (physics contains chemistry, which contains biology, which contains medicine), and the more general a topic the more important it is. A single entry, or a fact about one application, is the most specific thing and sits at the bottom. Every topic has a parent up to a few roots; the dream builds the levels upward, creating the general topic when several topics are cases of it.
+5. The link to a project is true but it is a location, not knowledge. Every entry gets at least one topic; an entry specific to one application takes the feature, component or business area it is about as its subject, never the repository.
 
 ## What a topic is
 
@@ -36,7 +38,7 @@ Parent: [[identity]]
 - `<slug>` is lower-case letters, digits and `-`, and equals `name`.
 - `Parent:` is optional and names one other topic. A topic cannot be its own ancestor.
 - `## Entries` lists canonical paths of memory entries, sorted, one per line. An entry can be in several topics. The topic file is the only place that records membership: entries are not edited, so no machine sees churn.
-- A topic with no entries is deleted by code at the end of the step that emptied it.
+- A topic may have no entries when it groups other topics. A topic with neither entries nor child topics is deleted by code at the end of the step that emptied it, and the deletion cascades upward.
 
 ## How the dream manages topics
 
@@ -44,7 +46,7 @@ Two stages in the `dream` flow, after the per-project changes and before the ind
 
 ### `topics:<project>` — sort a project's entries
 
-Runs for a project that the run already looks at, and for any project with entries of which none is in a topic (never sorted). One model call (`dream-topics` prompt). The model sees every existing topic (slug, description, parent, number of entries) and, for the project, each entry's file name, name, type, description and current topics. It answers:
+Runs for a project that the run already looks at, and for any project with at least one entry that is in no topic. One model call (`dream-topics` prompt). The model sees every existing topic (slug, description, parent, number of entries) and, for the project, each entry's file name, name, type, description and current topics. It answers:
 
 ```text
 ===TOPIC: <slug>===
@@ -55,11 +57,13 @@ Runs for a project that the run already looks at, and for any project with entri
 NOTHING
 ```
 
-`===TOPIC:` creates a topic or replaces the description of an existing one. The prompt requires reuse of an existing topic before a new one, and leaves project-only entries without a topic. Projects are processed one after the other, so a topic created for one project is visible to the next.
+`===TOPIC:` creates a topic or replaces the description of an existing one. The prompt requires reuse of an existing topic before a new one, and a topic for every entry. Projects are processed one after the other, so a topic created for one project is visible to the next.
 
 ### `topics:curate` — keep the set of topics in order
 
-One model call (`dream-topics-curate` prompt) when any topic changed in this run or since the marker. The model sees every topic with its description, parent and member entries (path, name, description). It answers:
+This step builds and maintains the hierarchy: a parent for every topic up to at most about seven roots, a new general topic where several topics are cases of one subject, entries at the most specific topic that fits, duplicates merged, single-entry topics absorbed.
+
+One model call (`dream-topics-curate` prompt) when any topic changed in this run or since the marker, or while there are more than seven root topics. The model sees every topic with its description, parent and member entries (path, name, description). It answers:
 
 ```text
 ===TOPIC: <slug>===
@@ -89,9 +93,11 @@ When the dream merges, moves or archives an entry, the topic files that list the
 ## Graph
 
 - New node kind `topic` and edge kinds `topic` (topic → entry) and `parent` (topic → parent topic).
+- The server computes the hierarchy facts: a topic's `depth` (steps to its root), `total` (distinct entries in its subtree) and `children`; an entry's `depth` is one below its deepest topic. The report lists the topics as a tree, with the number of roots and the largest depth.
+- The page draws a radial tree, not a force layout: roots in the centre, each level one ring further out, a topic's angular span proportional to what is beneath it, entries around their deepest topic, everything that is not in the tree on an outer ring. A topic's size comes from `total`. Selecting a topic highlights its whole subtree.
 - The default view is topics with their entries. `MEMORY.md` index nodes and their edges are not part of the default view; the index gaps stay in the report.
 - A memory node keeps its `project` and gets `topics`, the slugs it is a member of.
-- Project reference nodes (kind `project`, id `projects/<key>`, edge kind `project` to each of the project's entries) are added only when the request asks for them (`projects=true`). They are a view-time overlay: never stored, never counted, never part of degrees. The page draws them small and muted with weak edges, so they do not shape the layout; entries without a topic stay visible next to their project's reference.
+- Project reference nodes (kind `project`, id `projects/<key>`, edge kind `project` to each of the project's entries) are added only when the request asks for them (`projects=true`). They are a view-time overlay: never stored, never counted, never part of degrees. The page leaves them out of the layout, puts them on an outer ring with their name, and draws a project's edges only while that project or one of its entries is selected.
 - Report: topics with their entry counts, entries without a topic per project.
 
 ## Later

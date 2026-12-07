@@ -190,12 +190,12 @@ func TestStoreReportTopics(t *testing.T) {
 	report, err := store.Report(t.Context())
 	require.NoError(t, err)
 
-	t.Run("topics sorted by members then slug", func(t *testing.T) {
+	t.Run("topics in hierarchy pre-order", func(t *testing.T) {
 		assert.Equal(t, []TopicSummary{
-			{Slug: "keycloak", Description: "Keycloak realms", Parent: "identity", Members: 2},
-			{Slug: "identity", Description: "Identity", Members: 1},
-			{Slug: "orphan", Description: "x", Parent: "missing", Members: 1},
-			{Slug: "bad", Members: 0},
+			{Slug: "identity", Description: "Identity", Members: 1, Total: 2, Children: 1},
+			{Slug: "keycloak", Description: "Keycloak realms", Parent: "identity", Members: 2, Depth: 1, Total: 2},
+			{Slug: "orphan", Description: "x", Parent: "missing", Members: 1, Total: 1},
+			{Slug: "bad"},
 		}, report.Topics)
 	})
 

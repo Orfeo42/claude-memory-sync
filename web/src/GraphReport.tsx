@@ -108,6 +108,14 @@ export const GraphReport = ({ onSelect }: GraphReportProps): JSX.Element => {
           <dt>Without a topic</dt>
           <dd>{counts.untopiced}</dd>
         </div>
+        <div className="fact">
+          <dt>Root topics</dt>
+          <dd>{counts.roots}</dd>
+        </div>
+        <div className="fact">
+          <dt>Max depth</dt>
+          <dd>{counts.max_depth}</dd>
+        </div>
       </dl>
 
       <h3>Topics</h3>
@@ -119,19 +127,19 @@ export const GraphReport = ({ onSelect }: GraphReportProps): JSX.Element => {
             <thead>
               <tr>
                 <th scope="col">Topic</th>
-                <th scope="col">Members</th>
-                <th scope="col">Parent</th>
+                <th scope="col">Own entries</th>
+                <th scope="col">Entries beneath</th>
                 <th scope="col">Description</th>
               </tr>
             </thead>
             <tbody>
               {report.topics.map((topic) => (
                 <tr key={topic.slug}>
-                  <td>
+                  <td style={{ paddingLeft: `${String(1.25 * topic.depth)}rem` }}>
                     <SelectButton id={topicId(topic.slug)} label={topic.slug} onSelect={onSelect} />
                   </td>
                   <td>{topic.members}</td>
-                  <td>{topic.parent === "" ? "—" : topic.parent}</td>
+                  <td>{topic.total}</td>
                   <td>{topic.description}</td>
                 </tr>
               ))}

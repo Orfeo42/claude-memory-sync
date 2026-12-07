@@ -18,17 +18,20 @@ const ENTRIES: readonly { label: string; color: string }[] = [
   { label: "index edge", color: EDGE_COLORS.index },
   { label: "topic edge", color: EDGE_COLORS.topic },
   { label: "parent edge", color: EDGE_COLORS.parent },
-  { label: "project edge", color: EDGE_COLORS.project },
+  { label: "project edge (shown on selection)", color: EDGE_COLORS.project },
   { label: "inferred edge", color: INFERRED_EDGE_COLOR },
 ];
 
 export const GraphLegend = (): JSX.Element => (
-  <ul className="graph-legend" aria-label="Legend">
-    {ENTRIES.map((entry) => (
-      <li key={entry.label}>
-        <span className="swatch" style={{ background: entry.color }} />
-        {entry.label}
-      </li>
-    ))}
-  </ul>
+  <>
+    <p className="hint graph-reading">centre = most general, outward = more specific</p>
+    <ul className="graph-legend" aria-label="Legend">
+      {ENTRIES.map((entry) => (
+        <li key={entry.label}>
+          <span className="swatch" style={{ background: entry.color }} />
+          {entry.label}
+        </li>
+      ))}
+    </ul>
+  </>
 );

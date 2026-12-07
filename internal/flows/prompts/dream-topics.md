@@ -10,14 +10,14 @@ Input sections, in this order:
 
 For each entry decide which topics it belongs to:
 
-1. **Reuse first.** Link the entry to an existing topic whenever one fits. Create a topic only when no existing one covers the subject.
-2. **Project-only knowledge gets no topic.** An entry that is only true for this one repository (its layout, its deploy steps, a decision about its own code, the state of its own work) is left alone. Most entries of a project about one application are of this kind.
+1. **Reuse first, and link to the most specific topic.** Topics form a hierarchy: `parent=` names the more general topic that contains one. Link the entry to the most specific existing topic that covers it, never also to that topic's ancestors. Create a topic only when no existing one covers the subject; a later pass places new topics in the hierarchy.
+2. **Every entry gets at least one topic.** The repository an entry was written in is only where it was learned; it is never the subject. An entry that is specific to one application still has a subject: the feature, component, integration or business area it is about (for example `invoicing`, `quickbooks-integration`, `user-provisioning`, `deployment`), or the tool it concerns. Use that as the topic, and reuse it for the other entries about the same feature, also from other repositories.
 3. **Several topics are fine** when the entry is about the meeting point of two subjects (for example a Keycloak setting managed through Terraform). Never more than three.
-4. **Name topics after the subject, not the project or the task.** Short, lower-case, words joined by `-`, singular where natural. Not `billing-backend-keycloak`, not `misc`, not `gotchas`.
-5. **Keep topics broad enough to be shared.** A topic that only this one entry could ever belong to is too narrow: use the wider subject.
+4. **Name topics after the subject, never after the repository or the task.** Short, lower-case, words joined by `-`, singular where natural. Not the project key or a part of it, not `billing-backend-keycloak`, not `misc`, not `gotchas`, not `project-notes`.
+5. **Keep topics broad enough to be shared.** A topic that only this one entry could ever belong to is too narrow: use the wider subject. Prefer a topic that already has entries over a new one with a single entry.
 6. Unlink an entry from a topic it is in when the topic clearly does not fit it.
 
-When in doubt, change nothing.
+An entry whose `topics:` is `-` must get a topic in your answer. For an entry that already has topics, change nothing unless a topic is clearly wrong.
 
 Output only the changes, using exactly this contract:
 

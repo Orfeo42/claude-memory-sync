@@ -40,6 +40,19 @@ describe("graph guards", () => {
     expect(isGraphReport({ ...report, counts: { ...report.counts, topics: undefined } })).toBe(false);
   });
 
+  it("rejects a node without depth, total or children", () => {
+    expect(isGraph({ ...makeGraph(), nodes: [{ ...makeGraphNode(), depth: undefined }] })).toBe(false);
+    expect(isGraph({ ...makeGraph(), nodes: [{ ...makeGraphNode(), total: undefined }] })).toBe(false);
+    expect(isGraph({ ...makeGraph(), nodes: [{ ...makeGraphNode(), children: undefined }] })).toBe(false);
+  });
+
+  it("rejects a report without roots, max_depth or topic depth", () => {
+    const report = makeReport();
+    expect(isGraphReport({ ...report, counts: { ...report.counts, roots: undefined } })).toBe(false);
+    expect(isGraphReport({ ...report, counts: { ...report.counts, max_depth: undefined } })).toBe(false);
+    expect(isGraphReport({ ...report, topics: [{ slug: "x", description: "", parent: "", members: 1 }] })).toBe(false);
+  });
+
   it("rejects an unknown node kind", () => {
     const bad = { ...makeGraph(), nodes: [{ ...makeGraphNode(), kind: "nope" }] };
     expect(isGraph(bad)).toBe(false);

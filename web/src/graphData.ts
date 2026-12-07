@@ -19,6 +19,9 @@ export const makeGraphNode = (overrides: Partial<GraphNode> = {}): GraphNode => 
   promotion_candidate: false,
   uses: 0,
   topics: [],
+  depth: -1,
+  total: 0,
+  children: 0,
   ...overrides,
 });
 
@@ -58,6 +61,8 @@ export const makeReport = (): GraphReport => ({
     forget_candidates: 1,
     topics: 2,
     untopiced: 4,
+    roots: 1,
+    max_depth: 1,
   },
   hubs: [
     { id: "global/rules/go.md", name: "go.md", project: "", kind: "rule", in_degree: 5, linking_projects: 3, promotion_candidate: true },
@@ -72,8 +77,8 @@ export const makeReport = (): GraphReport => ({
     { project: "alpha", kind: "dangling", path: "projects/alpha/memory/gone.md" },
   ],
   topics: [
-    { slug: "testing", description: "How we test", parent: "", members: 5 },
-    { slug: "unit-tests", description: "Unit test style", parent: "testing", members: 2 },
+    { slug: "testing", description: "How we test", parent: "", members: 5, depth: 0, total: 7, children: 1 },
+    { slug: "unit-tests", description: "Unit test style", parent: "testing", members: 2, depth: 1, total: 2, children: 0 },
   ],
   untopiced: [{ project: "alpha", count: 4 }],
 });
@@ -85,6 +90,7 @@ export const makeNodeDetail = (): NodeDetail => ({
     project: "alpha",
     kind: "memory",
     topics: ["testing"],
+    depth: 2,
   }),
   content: "# Heading\n\nbody text",
   links_out: [
@@ -104,13 +110,18 @@ export const makeTopicDetail = (): NodeDetail => ({
     description: "Unit test style",
     parent: "testing",
     members: 2,
+    depth: 1,
+    total: 3,
+    children: 1,
   }),
   content: "",
   links_out: [
     { id: "projects/alpha/memory/a.md", name: "a.md", project: "alpha", kind: "memory", edge_kind: "topic", provenance: "extracted" },
     { id: "topics/testing.md", name: "testing", project: "", kind: "topic", edge_kind: "parent", provenance: "extracted" },
   ],
-  links_in: [],
+  links_in: [
+    { id: "topics/mocks.md", name: "mocks", project: "", kind: "topic", edge_kind: "parent", provenance: "extracted" },
+  ],
   broken: [],
 });
 

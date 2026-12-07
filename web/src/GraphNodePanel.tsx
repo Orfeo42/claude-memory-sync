@@ -119,6 +119,10 @@ export const GraphNodePanel = ({ id }: GraphNodePanelProps): JSX.Element => {
                 <dd>{node.description === "" ? "—" : node.description}</dd>
               </div>
               <div className="fact">
+                <dt>Level</dt>
+                <dd>{node.depth}</dd>
+              </div>
+              <div className="fact">
                 <dt>Parent</dt>
                 <dd>
                   {node.parent === undefined || node.parent === "" ? (
@@ -131,11 +135,24 @@ export const GraphNodePanel = ({ id }: GraphNodePanelProps): JSX.Element => {
             </>
           )}
           <div className="fact">
-            <dt>Members</dt>
+            <dt>{node.kind === "topic" ? "Own entries" : "Members"}</dt>
             <dd>{node.members ?? 0}</dd>
           </div>
+          {node.kind === "topic" && (
+            <div className="fact">
+              <dt>Entries beneath</dt>
+              <dd>{node.total}</dd>
+            </div>
+          )}
         </dl>
-        <NeighbourList title="Members" items={links_out} />
+        {node.kind === "topic" ? (
+          <>
+            <NeighbourList title="Child topics" items={links_in.filter((item) => item.edge_kind === "parent")} />
+            <NeighbourList title="Entries" items={links_out.filter((item) => item.edge_kind === "topic")} />
+          </>
+        ) : (
+          <NeighbourList title="Members" items={links_out} />
+        )}
       </div>
     );
   }

@@ -41,6 +41,7 @@ func projectOverlay(nodes []Node) ([]Node, []Edge) {
 			Name:    project,
 			Topics:  []string{},
 			Members: len(entries),
+			Depth:   -1,
 		})
 		for _, entry := range entries {
 			edges = append(edges, Edge{Source: projectID(project), Target: entry.ID, Kind: EdgeProject, Provenance: ProvenanceExtracted})
