@@ -177,3 +177,51 @@ func TestCommitAndPush(t *testing.T) {
 		assert.Contains(t, bareLsTree(t, clientDir), "CLAUDE.md")
 	})
 }
+
+func TestProcessedState(t *testing.T) {
+	ctx := context.Background()
+
+	newPushed := func(t *testing.T) (string, string) {
+		t.Helper()
+		cfg, base := newTestConfig(t, "host-a", "-home-alice")
+		require.NoError(t, ensureStagingRepo(ctx, cfg))
+		dir := stagingDir(cfg)
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "keep.md"), []byte("1"), 0o644))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "change.md"), []byte("1"), 0o644))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "drop.md"), []byte("1"), 0o644))
+		require.NoError(t, commitAndPush(ctx, dir))
+		return dir, clientBareDir(base, "host-a")
+	}
+
+	t.Run("no marker ref is unknown", func(t *testing.T) {
+		dir, _ := newPushed(t)
+
+		state, err := processedState(ctx, dir)
+		require.NoError(t, err)
+		assert.False(t, state.known)
+	})
+
+	t.Run("marker at head has no pending paths", func(t *testing.T) {
+		dir, clientDir := newPushed(t)
+		advanceMarker(t, clientDir)
+
+		state, err := processedState(ctx, dir)
+		require.NoError(t, err)
+		assert.True(t, state.known)
+		assert.Empty(t, state.pending)
+	})
+
+	t.Run("marker behind head lists changed, added and deleted paths", func(t *testing.T) {
+		dir, clientDir := newPushed(t)
+		advanceMarker(t, clientDir)
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "change.md"), []byte("2"), 0o644))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "new.md"), []byte("1"), 0o644))
+		require.NoError(t, os.Remove(filepath.Join(dir, "drop.md")))
+		require.NoError(t, commitAndPush(ctx, dir))
+
+		state, err := processedState(ctx, dir)
+		require.NoError(t, err)
+		assert.True(t, state.known)
+		assert.Equal(t, map[string]bool{"change.md": true, "new.md": true, "drop.md": true}, state.pending)
+	})
+}

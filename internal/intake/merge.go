@@ -7,8 +7,8 @@ import (
 	"sort"
 
 	"claude-memory-sync/internal/domain"
+	"claude-memory-sync/internal/githook"
 	"claude-memory-sync/internal/gitutil"
-	"claude-memory-sync/internal/guardrails"
 )
 
 const skipReasonSecret = "secret"
@@ -107,27 +107,23 @@ func applyConfigWinner(ctx context.Context, reposDir, workDir string, winner con
 	head := heads[winner.ClientID]
 	repoDir := filepath.Join(reposDir, "clients", winner.ClientID+".git")
 
-	content, err := gitutil.RunOutput(ctx, repoDir, "show", head+":"+winner.Path)
+	content, err := gitutil.RunInput(ctx, repoDir, nil, "show", head+":"+winner.Path)
 	if err != nil {
 		return configApplyOutcome{}, domain.Error(err, "git show config content failed")
 	}
 
-	if containsSecret(content) {
+	if githook.ContainsSecret(content) {
 		return configApplyOutcome{Skip: &MergeSkip{Path: winner.Path, Reason: skipReasonSecret}}, nil
 	}
 
 	if err := os.MkdirAll(filepath.Dir(dest), 0o750); err != nil {
 		return configApplyOutcome{}, domain.Error(err, "create config directory failed")
 	}
-	if err := os.WriteFile(dest, []byte(content), 0o600); err != nil {
+	if err := os.WriteFile(dest, content, 0o600); err != nil {
 		return configApplyOutcome{}, domain.Error(err, "write config file failed")
 	}
 
 	return configApplyOutcome{Changed: true}, nil
-}
-
-func containsSecret(content string) bool {
-	return guardrails.ScanSecrets([]byte(content)) != nil
 }
 
 func removeConfigPath(dest string) (configApplyOutcome, error) {

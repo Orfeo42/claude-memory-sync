@@ -4,7 +4,6 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -52,6 +51,41 @@ func TestMergeConfig(t *testing.T) {
 		content, err := os.ReadFile(filepath.Join(workDir, "global/rules/foo.md"))
 		require.NoError(t, err)
 		assert.Equal(t, "from b", string(content))
+	})
+
+	t.Run("trailing newlines are preserved byte for byte", func(t *testing.T) {
+		reposDir := filepath.Join(t.TempDir(), "repos")
+		workDir := t.TempDir()
+
+		repoA := filepath.Join(reposDir, "clients", "client-a.git")
+		gittest.InitBareRepo(t, repoA)
+		headA := gittest.CommitFiles(t, repoA, map[string]string{
+			"global/rules/one.md": "line\n",
+			"global/rules/two.md": "line\n\n",
+		}, "seed", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+
+		scan := ScanResult{Clients: []ClientScan{
+			{
+				ID:   "client-a",
+				Head: headA,
+				Config: []ConfigCandidate{
+					{Path: "global/rules/one.md", Timestamp: 1000},
+					{Path: "global/rules/two.md", Timestamp: 1000},
+				},
+			},
+		}}
+
+		result, err := MergeConfig(context.Background(), reposDir, workDir, scan)
+		require.NoError(t, err)
+		assert.Equal(t, []string{"global/rules/one.md", "global/rules/two.md"}, result.Changed)
+
+		one, err := os.ReadFile(filepath.Join(workDir, "global/rules/one.md"))
+		require.NoError(t, err)
+		assert.Equal(t, "line\n", string(one))
+
+		two, err := os.ReadFile(filepath.Join(workDir, "global/rules/two.md"))
+		require.NoError(t, err)
+		assert.Equal(t, "line\n\n", string(two))
 	})
 
 	t.Run("deleted winner removes existing file", func(t *testing.T) {
@@ -146,6 +180,6 @@ func TestMergeConfig(t *testing.T) {
 
 		content, err := os.ReadFile(filepath.Join(workDir, "global", "skills", "x", "SKILL.md"))
 		require.NoError(t, err)
-		assert.Equal(t, strings.TrimSpace(body+"line seven"), string(content))
+		assert.Equal(t, body+"line seven\n", string(content))
 	})
 }

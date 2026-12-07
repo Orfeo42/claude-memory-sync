@@ -198,6 +198,41 @@ func pushIfAhead(ctx context.Context, dir string) error {
 	return nil
 }
 
+const intakeMarkerRef = "refs/intake/last-processed"
+
+type processed struct {
+	known   bool
+	pending map[string]bool
+}
+
+func processedState(ctx context.Context, dir string) (processed, error) {
+	if !remoteMarkerExists(ctx, dir) || !refExists(ctx, dir, "HEAD") {
+		return processed{}, nil
+	}
+
+	if err := gitutil.Run(ctx, dir, "fetch", "origin", "+"+intakeMarkerRef+":"+intakeMarkerRef); err != nil {
+		return processed{}, domain.Error(err, "fetch intake marker", slog.String("path", dir))
+	}
+
+	diff, err := gitutil.RunInput(ctx, dir, nil, "diff", "--name-only", "--no-renames", "-z", intakeMarkerRef, "HEAD")
+	if err != nil {
+		return processed{}, domain.Error(err, "diff intake marker", slog.String("path", dir))
+	}
+
+	pending := map[string]bool{}
+	for _, path := range strings.Split(string(diff), "\x00") {
+		if path != "" {
+			pending[path] = true
+		}
+	}
+	return processed{known: true, pending: pending}, nil
+}
+
+func remoteMarkerExists(ctx context.Context, dir string) bool {
+	refs, err := gitutil.RunOutput(ctx, dir, "ls-remote", "origin", intakeMarkerRef)
+	return err == nil && refs != ""
+}
+
 func remoteMainExists(ctx context.Context, dir string) bool {
 	heads, err := gitutil.RunOutput(ctx, dir, "ls-remote", "--heads", "origin", "main")
 	return err == nil && heads != ""

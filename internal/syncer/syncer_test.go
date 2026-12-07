@@ -4,10 +4,13 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"claude-memory-sync/internal/manifest"
 )
 
 func TestRunCycleUpSync(t *testing.T) {
@@ -129,5 +132,155 @@ func TestRunCycleEmptyCanonical(t *testing.T) {
 		require.NoError(t, err)
 		assert.Len(t, entries, 1)
 		assert.Equal(t, "CLAUDE.md", entries[0].Name())
+	})
+}
+
+func advanceMarker(t *testing.T, clientDir string) {
+	t.Helper()
+	sha := strings.TrimSpace(runGit(t, "", "--git-dir", clientDir, "rev-parse", "main"))
+	runGit(t, "", "--git-dir", clientDir, "update-ref", intakeMarkerRef, sha)
+}
+
+func writeRule(t *testing.T, claudeDir, content string) string {
+	t.Helper()
+	require.NoError(t, os.MkdirAll(filepath.Join(claudeDir, "rules"), 0o750))
+	path := filepath.Join(claudeDir, "rules", "example.md")
+	require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+	return path
+}
+
+func TestRunCycleCanonicalAuthority(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("processed local-only file absent from canonical is deleted", func(t *testing.T) {
+		cfg, base := newTestConfig(t, "host-a", "-home-alice")
+		localFile := writeRule(t, cfg.ClaudeDir, "mine")
+		agent := New(cfg)
+		require.NoError(t, agent.RunCycle(ctx))
+
+		seedBareFile(t, canonicalBareDir(base), "global/rules/other.md", "other")
+		advanceMarker(t, clientBareDir(base, "host-a"))
+		require.NoError(t, agent.RunCycle(ctx))
+
+		assert.NoFileExists(t, localFile)
+	})
+
+	t.Run("processed file takes the canonical content", func(t *testing.T) {
+		cfg, base := newTestConfig(t, "host-a", "-home-alice")
+		localFile := writeRule(t, cfg.ClaudeDir, "mine")
+		agent := New(cfg)
+		require.NoError(t, agent.RunCycle(ctx))
+
+		seedBareFile(t, canonicalBareDir(base), "global/rules/example.md", "merged")
+		advanceMarker(t, clientBareDir(base, "host-a"))
+		require.NoError(t, agent.RunCycle(ctx))
+
+		content, err := os.ReadFile(localFile)
+		require.NoError(t, err)
+		assert.Equal(t, "merged", string(content))
+	})
+
+	t.Run("file changed after the marker keeps local wins", func(t *testing.T) {
+		cfg, base := newTestConfig(t, "host-a", "-home-alice")
+		localFile := writeRule(t, cfg.ClaudeDir, "mine")
+		agent := New(cfg)
+		require.NoError(t, agent.RunCycle(ctx))
+		advanceMarker(t, clientBareDir(base, "host-a"))
+
+		writeRule(t, cfg.ClaudeDir, "edited after intake")
+		seedBareFile(t, canonicalBareDir(base), "global/rules/example.md", "merged")
+		require.NoError(t, agent.RunCycle(ctx))
+
+		content, err := os.ReadFile(localFile)
+		require.NoError(t, err)
+		assert.Equal(t, "edited after intake", string(content))
+	})
+
+	t.Run("without a marker ref local wins as before", func(t *testing.T) {
+		cfg, base := newTestConfig(t, "host-a", "-home-alice")
+		localFile := writeRule(t, cfg.ClaudeDir, "mine")
+		agent := New(cfg)
+		require.NoError(t, agent.RunCycle(ctx))
+
+		seedBareFile(t, canonicalBareDir(base), "global/rules/other.md", "other")
+		require.NoError(t, agent.RunCycle(ctx))
+
+		content, err := os.ReadFile(localFile)
+		require.NoError(t, err)
+		assert.Equal(t, "mine", string(content))
+	})
+
+	t.Run("file deleted locally is not re-created from canonical", func(t *testing.T) {
+		cfg, base := newTestConfig(t, "host-a", "-home-alice")
+		seedBareFile(t, canonicalBareDir(base), "global/rules/example.md", "canonical")
+		agent := New(cfg)
+		require.NoError(t, agent.RunCycle(ctx))
+		localFile := filepath.Join(cfg.ClaudeDir, "rules", "example.md")
+		require.FileExists(t, localFile)
+		require.NoError(t, agent.RunCycle(ctx))
+		advanceMarker(t, clientBareDir(base, "host-a"))
+
+		require.NoError(t, os.Remove(localFile))
+		require.NoError(t, agent.RunCycle(ctx))
+
+		assert.NoFileExists(t, localFile)
+	})
+
+	t.Run("processed file is kept when canonical has no commits", func(t *testing.T) {
+		cfg, base := newTestConfig(t, "host-a", "-home-alice")
+		localFile := writeRule(t, cfg.ClaudeDir, "mine")
+		agent := New(cfg)
+		require.NoError(t, agent.RunCycle(ctx))
+
+		advanceMarker(t, clientBareDir(base, "host-a"))
+		require.NoError(t, agent.RunCycle(ctx))
+
+		content, err := os.ReadFile(localFile)
+		require.NoError(t, err)
+		assert.Equal(t, "mine", string(content))
+	})
+}
+
+func TestSettleProcessed(t *testing.T) {
+	entry := func(path string) manifest.Entry { return manifest.Entry{Path: path, SHA256: path} }
+
+	t.Run("both changed, present locally, not pending, in canonical becomes remote only", func(t *testing.T) {
+		diff := map[string]manifest.ChangeType{"a": manifest.BothChanged}
+		settleProcessed(diff, manifest.Manifest{entry("a")}, manifest.Manifest{entry("a")}, map[string]bool{})
+		assert.Equal(t, manifest.RemoteOnlyChange, diff["a"])
+	})
+
+	t.Run("local only, not pending, absent from canonical becomes remote delete", func(t *testing.T) {
+		diff := map[string]manifest.ChangeType{"a": manifest.LocalOnlyChange}
+		settleProcessed(diff, manifest.Manifest{entry("a")}, manifest.Manifest{}, map[string]bool{})
+		assert.Equal(t, manifest.RemoteDelete, diff["a"])
+	})
+
+	t.Run("pending paths keep local wins", func(t *testing.T) {
+		diff := map[string]manifest.ChangeType{"a": manifest.BothChanged, "b": manifest.LocalOnlyChange}
+		local := manifest.Manifest{entry("a"), entry("b")}
+		settleProcessed(diff, local, manifest.Manifest{entry("a")}, map[string]bool{"a": true, "b": true})
+		assert.Equal(t, manifest.BothChanged, diff["a"])
+		assert.Equal(t, manifest.LocalOnlyChange, diff["b"])
+	})
+
+	t.Run("paths missing locally are untouched", func(t *testing.T) {
+		diff := map[string]manifest.ChangeType{"a": manifest.LocalDelete, "b": manifest.BothChanged}
+		settleProcessed(diff, manifest.Manifest{}, manifest.Manifest{entry("a"), entry("b")}, map[string]bool{})
+		assert.Equal(t, manifest.LocalDelete, diff["a"])
+		assert.Equal(t, manifest.BothChanged, diff["b"])
+	})
+
+	t.Run("remote and unchanged kinds are untouched", func(t *testing.T) {
+		diff := map[string]manifest.ChangeType{
+			"a": manifest.RemoteOnlyChange,
+			"b": manifest.RemoteDelete,
+			"c": manifest.Unchanged,
+		}
+		local := manifest.Manifest{entry("a"), entry("b"), entry("c")}
+		settleProcessed(diff, local, manifest.Manifest{entry("a"), entry("c")}, map[string]bool{})
+		assert.Equal(t, manifest.RemoteOnlyChange, diff["a"])
+		assert.Equal(t, manifest.RemoteDelete, diff["b"])
+		assert.Equal(t, manifest.Unchanged, diff["c"])
 	})
 }

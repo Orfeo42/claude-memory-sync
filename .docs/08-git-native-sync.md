@@ -80,6 +80,14 @@ staged, push → fetch canonical mirror →
 RemoteOnlyChange/RemoteDelete, `BothChanged` = local wins (skip + warn)
 → save new canonical base.
 
+Since agent 1.6.0, "local wins" holds only while the local change is
+pending. The agent reads `refs/intake/last-processed` of its client
+repo after the push; a local file that does not differ between that
+commit and the staging `HEAD` has been processed by intake, so
+canonical decides: the file takes the canonical content, or is deleted
+when canonical does not have it. Nothing is settled when the marker is
+missing or canonical has no commits.
+
 ## Intake pass (async, replaces dual-write)
 
 `build/synthesizer/intake.sh`, own compose service (`memory-intake`,

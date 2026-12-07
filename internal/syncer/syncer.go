@@ -2,7 +2,6 @@ package syncer
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -37,7 +36,12 @@ func (a *Agent) RunCycle(ctx context.Context) error {
 		return domain.Error(err, "up-sync")
 	}
 
-	if err := a.downSync(ctx, local); err != nil {
+	state, err := processedState(ctx, stagingDir(a.cfg))
+	if err != nil {
+		return domain.Error(err, "read intake marker")
+	}
+
+	if err := a.downSync(ctx, local, state); err != nil {
 		return domain.Error(err, "down-sync")
 	}
 
@@ -110,7 +114,7 @@ func (a *Agent) upSync(ctx context.Context, local manifest.Manifest, localPaths 
 	return commitAndPush(ctx, stagingDir(a.cfg))
 }
 
-func (a *Agent) downSync(ctx context.Context, local manifest.Manifest) error {
+func (a *Agent) downSync(ctx context.Context, local manifest.Manifest, state processed) error {
 	if err := ensureCanonicalMirror(ctx, a.cfg); err != nil {
 		return err
 	}
@@ -124,8 +128,13 @@ func (a *Agent) downSync(ctx context.Context, local manifest.Manifest) error {
 	}
 
 	diff := manifest.Diff(local, canonicalBase, canonicalCurrent)
+	if state.known && canonicalMainRefExists(ctx, mirrorDir(a.cfg)) {
+		settleProcessed(diff, local, canonicalCurrent, state.pending)
+	}
+
+	localMap := local.Map()
 	for path, change := range diff {
-		if err := a.applyCanonicalChange(ctx, path, change); err != nil {
+		if err := a.applyCanonicalChange(ctx, path, change, localMap); err != nil {
 			return err
 		}
 	}
@@ -136,12 +145,46 @@ func (a *Agent) downSync(ctx context.Context, local manifest.Manifest) error {
 	return nil
 }
 
-func (a *Agent) applyCanonicalChange(ctx context.Context, path string, change manifest.ChangeType) error {
+func settleProcessed(diff map[string]manifest.ChangeType, local, remote manifest.Manifest, pending map[string]bool) {
+	localMap := local.Map()
+	remoteMap := remote.Map()
+
+	for path, change := range diff {
+		if change != manifest.BothChanged && change != manifest.LocalOnlyChange {
+			continue
+		}
+		if _, inLocal := localMap[path]; !inLocal || pending[path] {
+			continue
+		}
+		if _, inRemote := remoteMap[path]; inRemote {
+			diff[path] = manifest.RemoteOnlyChange
+			continue
+		}
+		diff[path] = manifest.RemoteDelete
+	}
+}
+
+func localUnchanged(ctx context.Context, localMap map[string]manifest.Entry, path, target string) bool {
+	entry, scanned := localMap[path]
+	if !scanned {
+		return true
+	}
+
+	sum, err := manifest.HashFile(target)
+	if err == nil && sum == entry.SHA256 {
+		return true
+	}
+
+	slog.WarnContext(ctx, "local file changed during cycle, skipping canonical update", slog.String("path", path))
+	return false
+}
+
+func (a *Agent) applyCanonicalChange(ctx context.Context, path string, change manifest.ChangeType, localMap map[string]manifest.Entry) error {
 	switch change {
 	case manifest.RemoteOnlyChange:
-		return a.applyRemoteFile(ctx, path)
+		return a.applyRemoteFile(ctx, path, localMap)
 	case manifest.RemoteDelete:
-		return a.applyRemoteDelete(path)
+		return a.applyRemoteDelete(ctx, path, localMap)
 	case manifest.BothChanged:
 		slog.WarnContext(ctx, "local wins, skipping canonical update", slog.String("path", path))
 		return nil
@@ -150,13 +193,17 @@ func (a *Agent) applyCanonicalChange(ctx context.Context, path string, change ma
 	}
 }
 
-func (a *Agent) applyRemoteFile(ctx context.Context, path string) error {
+func (a *Agent) applyRemoteFile(ctx context.Context, path string, localMap map[string]manifest.Entry) error {
 	target, err := localPath(path, a.cfg.ClaudeDir, a.cfg.SlugPrefix)
 	if err != nil {
 		slog.WarnContext(ctx, "skipping canonical file with unmappable path",
 			slog.String("path", path),
 			slog.String("error", err.Error()),
 		)
+		return nil
+	}
+
+	if !localUnchanged(ctx, localMap, path, target) {
 		return nil
 	}
 
@@ -196,20 +243,24 @@ func writeUnderClaudeDir(claudeDir, target string, content []byte) error {
 	return nil
 }
 
-func (a *Agent) applyRemoteDelete(path string) error {
+func (a *Agent) applyRemoteDelete(ctx context.Context, path string, localMap map[string]manifest.Entry) error {
 	target, err := localPath(path, a.cfg.ClaudeDir, a.cfg.SlugPrefix)
 	if err != nil {
-		slog.Warn("skipping canonical delete with unmappable path",
+		slog.WarnContext(ctx, "skipping canonical delete with unmappable path",
 			slog.String("path", path),
 			slog.String("error", err.Error()),
 		)
 		return nil
 	}
 
-	if err := os.Remove(target); err != nil && !os.IsNotExist(err) {
-		return fmt.Errorf("delete local file %s: %w", target, err)
+	if !localUnchanged(ctx, localMap, path, target) {
+		return nil
 	}
 
-	slog.Info("down-synced deleted file", slog.String("path", path))
+	if err := os.Remove(target); err != nil && !os.IsNotExist(err) {
+		return domain.Error(err, "delete local file", slog.String("path", target))
+	}
+
+	slog.InfoContext(ctx, "down-synced deleted file", slog.String("path", path))
 	return nil
 }
