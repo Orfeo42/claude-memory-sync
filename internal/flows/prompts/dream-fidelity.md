@@ -4,17 +4,20 @@ Input sections, in this order:
 
 - `TODAY: <YYYY-MM-DD>`: the current date.
 - `RULES CITING THIS PROJECT:` global rules, each preceded by a `--- global/rules/<file> ---` header. May be empty.
+- `SAME NAME IN OTHER PROJECTS:` entries of other projects with the same file name as an entry of this project, each preceded by a `--- <project key>/<file> ---` header. May be empty.
 - `=== BEFORE ===` followed by every current entry of the project, each preceded by a `--- <file> ---` header.
 - `=== CHANGES ===` followed by the proposed changes:
   - `===MERGE: <keep>.md <= <other>.md, ...===`, the full new content of `<keep>.md`, `===END===`: the other files are deleted.
   - `===REWRITE: <file>.md===`, the full new content of the file, `===END===`: the entry is replaced by the new content.
   - `===MOVE: <file>.md => <project key>===`: the entry moves unchanged to another project. A move loses nothing; never block one.
+  - `===MERGE-INTO: <file>.md => <project key>===`, the full new content, `===END===`: the new content replaces the entry `<project key>/<file>` shown in `SAME NAME IN OTHER PROJECTS`, and the entry of this project is removed.
   - `===ARCHIVE: <file>.md <reason> [<reference>]===`: the entry is removed from the project. Reasons: `superseded <newer>.md`, `expired`, `lifted global/rules/<file>.md`, `unused`.
 
 Block a change when:
 
 - **Merge**: a concrete fact (rule, decision, value, name, path, command, gotcha, or the reason behind a rule) present in `<keep>.md` or in one of the absorbed files in BEFORE does not appear in the new content, not even reworded; or the new content states something none of them said.
 - **Rewrite**: a concrete fact present in the entry in BEFORE does not appear in the new content, not even reworded; or the new content states something the entry did not say; or the `metadata.type` changed.
+- **Merge into another project**: a concrete fact present in the entry of this project in BEFORE, or in the entry `<project key>/<file>` in `SAME NAME IN OTHER PROJECTS`, does not appear in the new content, not even reworded; or the new content states something neither of them said; or the two entries are not about the same knowledge.
 - **Archive `superseded`**: the newer entry does not contradict or replace the archived one, or a fact of the archived entry that is still true is missing from the newer entry.
 - **Archive `expired`**: the entry is not a dated status note, plan or reminder whose date has passed according to `TODAY`, or it holds knowledge that is still useful.
 - **Archive `lifted`**: the referenced rule is not among `RULES CITING THIS PROJECT`, or it does not state everything the entry says.

@@ -11,6 +11,7 @@ import (
 
 const (
 	mergeMarkerPrefix   = "===MERGE: "
+	mergeIntoPrefix     = "===MERGE-INTO: "
 	moveMarkerPrefix    = "===MOVE: "
 	archiveMarkerPrefix = "===ARCHIVE: "
 	rewriteMarkerPrefix = "===REWRITE: "
@@ -31,10 +32,11 @@ const (
 type Kind string
 
 const (
-	KindMerge   Kind = "merge"
-	KindMove    Kind = "move"
-	KindArchive Kind = "archive"
-	KindRewrite Kind = "rewrite"
+	KindMerge     Kind = "merge"
+	KindMergeInto Kind = "merge-into"
+	KindMove      Kind = "move"
+	KindArchive   Kind = "archive"
+	KindRewrite   Kind = "rewrite"
 )
 
 type Change struct {
@@ -95,7 +97,7 @@ func (p *parser) handle(line string) error {
 		return err
 	}
 	switch change.Kind {
-	case KindMerge, KindRewrite:
+	case KindMerge, KindMergeInto, KindRewrite:
 		p.open = &change
 	case KindMove, KindArchive:
 		p.plan.Changes = append(p.plan.Changes, change)
@@ -118,8 +120,10 @@ func parseMarker(line string) (Change, error) {
 	switch {
 	case strings.HasPrefix(line, mergeMarkerPrefix):
 		return parseMerge(line)
+	case strings.HasPrefix(line, mergeIntoPrefix):
+		return parseFileTarget(line, mergeIntoPrefix, KindMergeInto)
 	case strings.HasPrefix(line, moveMarkerPrefix):
-		return parseMove(line)
+		return parseFileTarget(line, moveMarkerPrefix, KindMove)
 	case strings.HasPrefix(line, archiveMarkerPrefix):
 		return parseArchive(line)
 	case strings.HasPrefix(line, rewriteMarkerPrefix):
@@ -169,8 +173,8 @@ func parseRewrite(line string) (Change, error) {
 	return Change{Kind: KindRewrite, File: body}, nil
 }
 
-func parseMove(line string) (Change, error) {
-	body, err := markerBody(line, moveMarkerPrefix)
+func parseFileTarget(line, prefix string, kind Kind) (Change, error) {
+	body, err := markerBody(line, prefix)
 	if err != nil {
 		return Change{}, err
 	}
@@ -180,7 +184,7 @@ func parseMove(line string) (Change, error) {
 	if !ok || file == "" || target == "" {
 		return Change{}, fmt.Errorf("dream: marker %q: %w", line, ErrMalformedMarker)
 	}
-	return Change{Kind: KindMove, File: file, Target: target}, nil
+	return Change{Kind: kind, File: file, Target: target}, nil
 }
 
 func parseArchive(line string) (Change, error) {
@@ -224,6 +228,10 @@ func Format(changes []Change) string {
 			out.WriteString(endMarker + "\n")
 		case KindRewrite:
 			out.WriteString(rewriteMarkerPrefix + change.File + markerSuffix + "\n")
+			out.WriteString(strings.TrimRight(string(change.Content), "\n") + "\n")
+			out.WriteString(endMarker + "\n")
+		case KindMergeInto:
+			out.WriteString(mergeIntoPrefix + change.File + " => " + change.Target + markerSuffix + "\n")
 			out.WriteString(strings.TrimRight(string(change.Content), "\n") + "\n")
 			out.WriteString(endMarker + "\n")
 		case KindMove:

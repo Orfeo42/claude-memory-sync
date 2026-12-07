@@ -42,6 +42,46 @@ func TestParse(t *testing.T) {
 		assert.Equal(t, []Change{{Kind: KindArchive, File: "y.md", Reason: archive.ReasonLifted, Ref: "global/rules/some-rule.md"}}, plan.Changes)
 	})
 
+	t.Run("merge into block", func(t *testing.T) {
+		plan, err := Parse(strings.NewReader("===MERGE-INTO: x.md => HOME-dev-lib===\nline one\n===END===\n"))
+		require.NoError(t, err)
+		assert.Equal(t, []Change{{Kind: KindMergeInto, File: "x.md", Target: "HOME-dev-lib", Content: []byte("line one\n")}}, plan.Changes)
+	})
+
+	t.Run("merge and merge into blocks in one plan", func(t *testing.T) {
+		plan, err := Parse(strings.NewReader("===MERGE: keep.md <= a.md===\none\n===END===\n===MERGE-INTO: x.md => HOME-dev-lib===\ntwo\n===END===\n"))
+		require.NoError(t, err)
+		assert.Equal(t, []Change{
+			{Kind: KindMerge, File: "keep.md", From: []string{"a.md"}, Content: []byte("one\n")},
+			{Kind: KindMergeInto, File: "x.md", Target: "HOME-dev-lib", Content: []byte("two\n")},
+		}, plan.Changes)
+	})
+
+	t.Run("merge into without arrow", func(t *testing.T) {
+		_, err := Parse(strings.NewReader("===MERGE-INTO: x.md HOME-dev-lib===\nbody\n===END===\n"))
+		require.ErrorIs(t, err, ErrMalformedMarker)
+	})
+
+	t.Run("merge into with empty file", func(t *testing.T) {
+		_, err := Parse(strings.NewReader("===MERGE-INTO:  => HOME-dev-lib===\nbody\n===END===\n"))
+		require.ErrorIs(t, err, ErrMalformedMarker)
+	})
+
+	t.Run("merge into with empty target", func(t *testing.T) {
+		_, err := Parse(strings.NewReader("===MERGE-INTO: x.md => ===\nbody\n===END===\n"))
+		require.ErrorIs(t, err, ErrMalformedMarker)
+	})
+
+	t.Run("merge into without suffix", func(t *testing.T) {
+		_, err := Parse(strings.NewReader("===MERGE-INTO: x.md => HOME-dev-lib\nbody\n===END===\n"))
+		require.ErrorIs(t, err, ErrMalformedMarker)
+	})
+
+	t.Run("merge into unterminated", func(t *testing.T) {
+		_, err := Parse(strings.NewReader("===MERGE-INTO: x.md => HOME-dev-lib===\nbody\n"))
+		require.ErrorIs(t, err, ErrUnterminatedBlock)
+	})
+
 	t.Run("nothing", func(t *testing.T) {
 		plan, err := Parse(strings.NewReader("thinking\nNOTHING\n"))
 		require.NoError(t, err)
@@ -150,6 +190,7 @@ func TestFormat(t *testing.T) {
 		changes := []Change{
 			{Kind: KindMerge, File: "keep.md", From: []string{"a.md", "b.md"}, Content: []byte("---\nname: keep\n---\nbody\n")},
 			{Kind: KindRewrite, File: "r.md", Content: []byte("---\nname: r\n---\nbody\n")},
+			{Kind: KindMergeInto, File: "m.md", Target: "HOME-dev-lib", Content: []byte("---\nname: m\n---\nbody\n")},
 			{Kind: KindMove, File: "x.md", Target: "HOME-dev-lib"},
 			{Kind: KindArchive, File: "y.md", Reason: archive.ReasonSuperseded, Ref: "z.md"},
 			{Kind: KindArchive, File: "y2.md", Reason: archive.ReasonExpired},

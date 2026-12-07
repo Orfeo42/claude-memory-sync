@@ -42,6 +42,8 @@ func Apply(opts ApplyOptions, change Change) (Applied, error) {
 	switch change.Kind {
 	case KindMerge:
 		applied, err = applyMerge(root, opts, change)
+	case KindMergeInto:
+		applied, err = applyMergeInto(root, opts, change)
 	case KindRewrite:
 		applied, err = applyRewrite(root, opts, change)
 	case KindMove:
@@ -184,6 +186,36 @@ func applyMerge(root *os.Root, opts ApplyOptions, change Change) (Applied, error
 		Reason:  string(archive.ReasonDuplicate),
 		Summary: "merged " + strings.Join(change.From, ", ") + " into " + change.File + " in " + opts.Project,
 		Paths:   append(paths, rewritten...),
+	}, nil
+}
+
+func applyMergeInto(root *os.Root, opts ApplyOptions, change Change) (Applied, error) {
+	sourceDir := memoryPath(opts.Project)
+	targetDir := memoryPath(change.Target)
+
+	if err := root.WriteFile(path.Join(targetDir, change.File), change.Content, 0o600); err != nil {
+		return Applied{}, domain.Error(err, "write merged entry failed", slog.String("target", change.Target))
+	}
+	if err := root.Remove(path.Join(sourceDir, change.File)); err != nil {
+		return Applied{}, domain.Error(err, "remove merged entry failed", slog.String("target", change.Target))
+	}
+	if err := rebuildIndex(opts.WorkDir, opts.Project); err != nil {
+		return Applied{}, err
+	}
+	if err := rebuildIndex(opts.WorkDir, change.Target); err != nil {
+		return Applied{}, err
+	}
+
+	return Applied{
+		Kind:    changes.KindMerged,
+		Reason:  string(archive.ReasonDuplicate),
+		Summary: "merged " + change.File + " from " + opts.Project + " into " + change.Target,
+		Paths: []string{
+			path.Join(sourceDir, change.File),
+			path.Join(targetDir, change.File),
+			path.Join(sourceDir, indexFile),
+			path.Join(targetDir, indexFile),
+		},
 	}, nil
 }
 

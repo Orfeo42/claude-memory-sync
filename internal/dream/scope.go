@@ -1,6 +1,7 @@
 package dream
 
 import (
+	"log/slog"
 	"maps"
 	"os"
 	"path/filepath"
@@ -138,6 +139,33 @@ func RulesCiting(workDir, project string) (string, error) {
 			continue
 		}
 		out.WriteString("--- global/rules/" + name + " ---\n" + strings.TrimRight(string(content), "\n") + "\n")
+	}
+	return out.String(), nil
+}
+
+func Namesakes(workDir, project string, projects []string) (string, error) {
+	entries, err := ReadEntries(workDir, project)
+	if err != nil {
+		return "", err
+	}
+
+	var out strings.Builder
+	for _, file := range slices.Sorted(maps.Keys(entries)) {
+		for _, other := range projects {
+			if other == project {
+				continue
+			}
+			namesake := filepath.Join(workDir, "projects", other, "memory", file)
+			info, err := os.Lstat(namesake)
+			if err != nil || !info.Mode().IsRegular() {
+				continue
+			}
+			content, err := os.ReadFile(namesake)
+			if err != nil {
+				return "", domain.Error(err, "read namesake entry failed", slog.String("project", other), slog.String("file", file))
+			}
+			out.WriteString("--- " + other + "/" + file + " ---\n" + strings.TrimRight(string(content), "\n") + "\n")
+		}
 	}
 	return out.String(), nil
 }

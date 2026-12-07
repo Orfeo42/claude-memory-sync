@@ -24,6 +24,7 @@ const (
 	reasonInvalidRewrite = "invalid rewrite"
 	reasonTypeChanged    = "rewrite changes the entry type"
 	reasonUnknownTarget  = "unknown target project"
+	reasonTargetMissing  = "target entry missing"
 	reasonTargetExists   = "target entry exists"
 	reasonFeedback       = "feedback entries are exempt"
 	reasonSupersededRef  = "superseded reference missing"
@@ -147,6 +148,8 @@ func (v *validator) check(change Change) string {
 		return checkMerge(change)
 	case KindRewrite:
 		return v.checkRewrite(change)
+	case KindMergeInto:
+		return v.checkMergeInto(change)
 	case KindMove:
 		return v.checkMove(change)
 	case KindArchive:
@@ -209,6 +212,21 @@ func (v *validator) checkRewrite(change Change) string {
 		return reasonTypeChanged
 	}
 	return ""
+}
+
+func (v *validator) checkMergeInto(change Change) string {
+	if len(change.From) > 0 || change.Reason != "" || change.Ref != "" {
+		return reasonInvalidMerge
+	}
+	if !slices.Contains(v.facts.Projects, change.Target) || change.Target == v.facts.Project {
+		return reasonUnknownTarget
+	}
+	destination := filepath.Join(v.facts.WorkDir, "projects", change.Target, "memory", change.File)
+	info, err := os.Lstat(destination)
+	if err != nil || !info.Mode().IsRegular() {
+		return reasonTargetMissing
+	}
+	return checkContent(change.Content)
 }
 
 func (v *validator) checkMove(change Change) string {

@@ -176,6 +176,78 @@ func TestValidate(t *testing.T) {
 		assert.Len(t, accepted, 1)
 	})
 
+	t.Run("merge into accepted", func(t *testing.T) {
+		facts := testFacts(t)
+		accepted, rejected := Validate([]Change{
+			{Kind: KindMergeInto, File: "taken.md", Target: "HOME-dev-lib", Content: validMergeContent()},
+		}, facts)
+
+		assert.Empty(t, rejected)
+		assert.Len(t, accepted, 1)
+	})
+
+	t.Run("merge into target must be a known other project", func(t *testing.T) {
+		facts := testFacts(t)
+		_, rejected := Validate([]Change{
+			{Kind: KindMergeInto, File: "taken.md", Target: "HOME-dev-unknown", Content: validMergeContent()},
+			{Kind: KindMergeInto, File: "a.md", Target: "HOME-dev-app", Content: validMergeContent()},
+		}, facts)
+
+		assert.Equal(t, []Rejected{
+			{File: "taken.md", Reason: "unknown target project"},
+			{File: "a.md", Reason: "unknown target project"},
+		}, rejected)
+	})
+
+	t.Run("merge into target entry must exist", func(t *testing.T) {
+		facts := testFacts(t)
+		_, rejected := Validate([]Change{
+			{Kind: KindMergeInto, File: "a.md", Target: "HOME-dev-lib", Content: validMergeContent()},
+		}, facts)
+
+		assert.Equal(t, []Rejected{{File: "a.md", Reason: "target entry missing"}}, rejected)
+	})
+
+	t.Run("merge into content must pass the guardrails", func(t *testing.T) {
+		facts := testFacts(t)
+		accepted, rejected := Validate([]Change{
+			{Kind: KindMergeInto, File: "taken.md", Target: "HOME-dev-lib", Content: []byte("no frontmatter\n")},
+		}, facts)
+
+		assert.Empty(t, accepted)
+		require.Len(t, rejected, 1)
+		assert.Equal(t, "taken.md", rejected[0].File)
+	})
+
+	t.Run("merge into takes no sources reason or ref", func(t *testing.T) {
+		facts := testFacts(t)
+		_, rejected := Validate([]Change{
+			{Kind: KindMergeInto, File: "taken.md", Target: "HOME-dev-lib", Content: validMergeContent(), From: []string{"a.md"}},
+		}, facts)
+
+		assert.Equal(t, []Rejected{{File: "taken.md", Reason: "invalid merge"}}, rejected)
+	})
+
+	t.Run("file consumed by a merge into cannot be reused", func(t *testing.T) {
+		facts := testFacts(t)
+		accepted, rejected := Validate([]Change{
+			{Kind: KindMergeInto, File: "taken.md", Target: "HOME-dev-lib", Content: validMergeContent()},
+			{Kind: KindArchive, File: "taken.md", Reason: archive.ReasonExpired},
+		}, facts)
+
+		assert.Len(t, accepted, 1)
+		assert.Equal(t, []Rejected{{File: "taken.md", Reason: "file already used by another change"}}, rejected)
+	})
+
+	t.Run("move to an existing destination is still rejected", func(t *testing.T) {
+		facts := testFacts(t)
+		_, rejected := Validate([]Change{
+			{Kind: KindMove, File: "taken.md", Target: "HOME-dev-lib"},
+		}, facts)
+
+		assert.Equal(t, []Rejected{{File: "taken.md", Reason: "target entry exists"}}, rejected)
+	})
+
 	t.Run("move destination must not exist", func(t *testing.T) {
 		facts := testFacts(t)
 		accepted, rejected := Validate([]Change{

@@ -114,3 +114,41 @@ func TestRulesCiting(t *testing.T) {
 		assert.Empty(t, out)
 	})
 }
+
+func TestNamesakes(t *testing.T) {
+	t.Run("none", func(t *testing.T) {
+		workDir := t.TempDir()
+		writeFile(t, workDir, "projects/HOME-dev-app/memory/a.md", entryContent("a", "project", "x"))
+		writeFile(t, workDir, "projects/HOME-dev-lib/memory/b.md", entryContent("b", "project", "y"))
+
+		out, err := Namesakes(workDir, "HOME-dev-app", []string{"HOME-dev-app", "HOME-dev-lib"})
+
+		require.NoError(t, err)
+		assert.Empty(t, out)
+	})
+
+	t.Run("one", func(t *testing.T) {
+		workDir := t.TempDir()
+		writeFile(t, workDir, "projects/HOME-dev-app/memory/a.md", "app\n")
+		writeFile(t, workDir, "projects/HOME-dev-lib/memory/a.md", "lib\n\n")
+
+		out, err := Namesakes(workDir, "HOME-dev-app", []string{"HOME-dev-app", "HOME-dev-lib"})
+
+		require.NoError(t, err)
+		assert.Equal(t, "--- HOME-dev-lib/a.md ---\nlib\n", out)
+	})
+
+	t.Run("ordered by file then project and own project excluded", func(t *testing.T) {
+		workDir := t.TempDir()
+		for _, file := range []string{"b.md", "a.md"} {
+			writeFile(t, workDir, "projects/HOME-dev-app/memory/"+file, "app\n")
+			writeFile(t, workDir, "projects/HOME-dev-lib/memory/"+file, "lib "+file+"\n")
+			writeFile(t, workDir, "projects/HOME-dev-api/memory/"+file, "api "+file+"\n")
+		}
+
+		out, err := Namesakes(workDir, "HOME-dev-app", []string{"HOME-dev-app", "HOME-dev-lib", "HOME-dev-api"})
+
+		require.NoError(t, err)
+		assert.Equal(t, "--- HOME-dev-lib/a.md ---\nlib a.md\n--- HOME-dev-api/a.md ---\napi a.md\n--- HOME-dev-lib/b.md ---\nlib b.md\n--- HOME-dev-api/b.md ---\napi b.md\n", out)
+	})
+}

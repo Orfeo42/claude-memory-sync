@@ -24,12 +24,13 @@ import (
 )
 
 const (
-	dreamApp      = "HOME-dev-app"
-	dreamLib      = "HOME-dev-lib"
-	dreamNoBlocks = `{"blocked": []}`
-	dreamMerge    = "===MERGE: a.md <= b.md===\n---\nname: a\ndescription: merged a\nmetadata:\n  type: project\n---\nmerged body\n===END===\n"
-	dreamMove     = "===MOVE: x.md => HOME-dev-lib===\n"
-	dreamExpire   = "===ARCHIVE: old.md expired===\n"
+	dreamApp       = "HOME-dev-app"
+	dreamLib       = "HOME-dev-lib"
+	dreamNoBlocks  = `{"blocked": []}`
+	dreamMerge     = "===MERGE: a.md <= b.md===\n---\nname: a\ndescription: merged a\nmetadata:\n  type: project\n---\nmerged body\n===END===\n"
+	dreamMove      = "===MOVE: x.md => HOME-dev-lib===\n"
+	dreamExpire    = "===ARCHIVE: old.md expired===\n"
+	dreamMergeInto = "===MERGE-INTO: s.md => HOME-dev-lib===\n---\nname: s\ndescription: merged s\nmetadata:\n  type: project\n---\nmerged into lib\n===END===\n"
 )
 
 var dreamProjectLine = regexp.MustCompile(`PROJECT: (\S+)`)
@@ -51,21 +52,23 @@ func dreamSeed() map[string]string {
 }
 
 type dreamFixture struct {
-	runner     *Runner
-	cfg        Config
-	bare       string
-	seedHead   string
-	rec        *recorded
-	notifier   *MockNotifier
-	plans      map[string]string
-	verdict    string
-	planCalls  []string
-	judgeCalls int
-	created    []client.CreateChangeRequest
-	createErr  error
-	candidates []knowgraph.Node
-	graph      knowgraph.Graph
-	params     map[string]string
+	runner      *Runner
+	cfg         Config
+	bare        string
+	seedHead    string
+	rec         *recorded
+	notifier    *MockNotifier
+	plans       map[string]string
+	verdict     string
+	planCalls   []string
+	planInputs  []string
+	judgeInputs []string
+	judgeCalls  int
+	created     []client.CreateChangeRequest
+	createErr   error
+	candidates  []knowgraph.Node
+	graph       knowgraph.Graph
+	params      map[string]string
 }
 
 func newDreamFixture(t *testing.T, seed map[string]string) *dreamFixture {
@@ -109,10 +112,12 @@ func newDreamFixture(t *testing.T, seed map[string]string) *dreamFixture {
 func (f *dreamFixture) llmRun(_ context.Context, req llm.Request) (string, error) {
 	if strings.HasPrefix(req.Prompt, "PROMPT:dream-fidelity") {
 		f.judgeCalls++
+		f.judgeInputs = append(f.judgeInputs, req.Prompt)
 		return f.verdict, nil
 	}
 	key := dreamProjectLine.FindStringSubmatch(req.Prompt)[1]
 	f.planCalls = append(f.planCalls, key)
+	f.planInputs = append(f.planInputs, req.Prompt)
 	if plan, ok := f.plans[key]; ok {
 		return plan, nil
 	}
@@ -209,6 +214,46 @@ func TestRunnerDream(t *testing.T) {
 		assert.Equal(t, 1, f.counts(t)["blocked"])
 		assert.Equal(t, 1, f.counts(t)["merged"])
 		assert.Zero(t, f.counts(t)["archived"])
+	})
+
+	t.Run("merge into another project replaces the namesake and removes the source", func(t *testing.T) {
+		seed := dreamSeed()
+		seed["projects/HOME-dev-app/memory/s.md"] = dreamEntry("s-app")
+		seed["projects/HOME-dev-lib/memory/s.md"] = dreamEntry("s-lib")
+		f := newDreamFixture(t, seed)
+		f.plans[dreamApp] = dreamMergeInto
+
+		f.run(t)
+
+		assert.Equal(t, runs.StatusSucceeded, f.rec.status)
+		require.NotEmpty(t, f.planInputs)
+		assert.Contains(t, f.planInputs[0], "SAME NAME IN OTHER PROJECTS:\n--- HOME-dev-lib/s.md ---\n")
+		assert.Contains(t, f.planInputs[0], "s-lib body")
+		require.Len(t, f.judgeInputs, 1)
+		assert.Contains(t, f.judgeInputs[0], "SAME NAME IN OTHER PROJECTS:\n--- HOME-dev-lib/s.md ---\n")
+		assert.Contains(t, f.read(t, "projects/HOME-dev-lib/memory/s.md"), "merged into lib")
+		assert.False(t, f.exists("projects/HOME-dev-app/memory/s.md"))
+		assert.Equal(t, 1, f.counts(t)["merged"])
+		require.Len(t, f.created, 1)
+		assert.Equal(t, changes.KindMerged, f.created[0].Kind)
+	})
+
+	t.Run("judge blocks a merge into another project", func(t *testing.T) {
+		seed := dreamSeed()
+		seed["projects/HOME-dev-app/memory/s.md"] = dreamEntry("s-app")
+		seed["projects/HOME-dev-lib/memory/s.md"] = dreamEntry("s-lib")
+		f := newDreamFixture(t, seed)
+		f.plans[dreamApp] = dreamMergeInto
+		f.verdict = `{"blocked": [{"file": "s.md", "why": "facts lost"}]}`
+
+		f.run(t)
+
+		assert.Equal(t, runs.StatusSucceeded, f.rec.status)
+		assert.Equal(t, dreamEntry("s-app"), f.read(t, "projects/HOME-dev-app/memory/s.md"))
+		assert.Equal(t, dreamEntry("s-lib"), f.read(t, "projects/HOME-dev-lib/memory/s.md"))
+		assert.Equal(t, 1, f.counts(t)["blocked"])
+		assert.Zero(t, f.counts(t)["merged"])
+		assert.Empty(t, f.created)
 	})
 
 	t.Run("rewrite replaces the entry and is recorded as rewritten", func(t *testing.T) {

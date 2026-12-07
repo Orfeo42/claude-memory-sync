@@ -230,7 +230,7 @@ func (r *Runner) dreamProjectRun(ctx context.Context, x *run, scope dreamScope, 
 	valid, rejected := dream.Validate(changes, dream.Facts{WorkDir: r.cfg.WorkDir, Project: key, Entries: entries, Projects: scope.all})
 	x.count("rejected", len(rejected))
 
-	judged, err := r.dreamJudge(ctx, x, key, valid)
+	judged, err := r.dreamJudge(ctx, x, scope, key, valid)
 	if err != nil {
 		return "", err
 	}
@@ -265,6 +265,10 @@ func (r *Runner) dreamPlan(ctx context.Context, x *run, scope dreamScope, key st
 	if err != nil {
 		return nil, err
 	}
+	namesakes, err := dream.Namesakes(r.cfg.WorkDir, key, scope.all)
+	if err != nil {
+		return nil, err
+	}
 	var input bytes.Buffer
 	input.WriteString("TODAY: " + time.Now().UTC().Format(dreamDateLayout) + "\nPROJECT: " + key + "\nOTHER PROJECTS:\n")
 	for _, other := range scope.all {
@@ -272,7 +276,7 @@ func (r *Runner) dreamPlan(ctx context.Context, x *run, scope dreamScope, key st
 			input.WriteString(other + "\n")
 		}
 	}
-	input.WriteString("RULES CITING THIS PROJECT:\n" + rules + "\n")
+	input.WriteString("RULES CITING THIS PROJECT:\n" + rules + "\nSAME NAME IN OTHER PROJECTS:\n" + namesakes + "\n")
 	if err := corpus.WriteContext(ctx, &input, r.cfg.ReposDir, r.cfg.WorkDir, key, intake.ScanResult{}); err != nil {
 		return nil, err
 	}
@@ -313,7 +317,7 @@ func dreamJudgeable(change dream.Change) bool {
 	return change.Kind != dream.KindArchive || change.Reason != archive.ReasonUnused
 }
 
-func (r *Runner) dreamJudge(ctx context.Context, x *run, key string, valid []dream.Change) (dreamJudged, error) {
+func (r *Runner) dreamJudge(ctx context.Context, x *run, scope dreamScope, key string, valid []dream.Change) (dreamJudged, error) {
 	judgeable := slices.DeleteFunc(slices.Clone(valid), func(change dream.Change) bool { return !dreamJudgeable(change) })
 	if len(judgeable) == 0 {
 		return dreamJudged{kept: valid, blocked: []dreamBlocked{}}, nil
@@ -323,11 +327,15 @@ func (r *Runner) dreamJudge(ctx context.Context, x *run, key string, valid []dre
 	if err != nil {
 		return dreamJudged{}, err
 	}
+	namesakes, err := dream.Namesakes(r.cfg.WorkDir, key, scope.all)
+	if err != nil {
+		return dreamJudged{}, err
+	}
 	before, err := dreamReadEntries(filepath.Join(r.cfg.WorkDir, "projects", key, "memory"))
 	if err != nil {
 		return dreamJudged{}, err
 	}
-	input := "TODAY: " + time.Now().UTC().Format(dreamDateLayout) + "\nRULES CITING THIS PROJECT:\n" + rules + "\n=== BEFORE ===\n" + before + "=== CHANGES ===\n" + dream.Format(judgeable)
+	input := "TODAY: " + time.Now().UTC().Format(dreamDateLayout) + "\nRULES CITING THIS PROJECT:\n" + rules + "\nSAME NAME IN OTHER PROJECTS:\n" + namesakes + "\n=== BEFORE ===\n" + before + "=== CHANGES ===\n" + dream.Format(judgeable)
 
 	answer, err := x.ask(ctx, dreamFidelityPrompt, ParamFidelityModel, input)
 	if err != nil {

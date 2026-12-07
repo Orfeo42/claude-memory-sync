@@ -58,6 +58,28 @@ func TestApply(t *testing.T) {
 		assert.NotContains(t, index, "(a.md)")
 	})
 
+	t.Run("merge into", func(t *testing.T) {
+		workDir := t.TempDir()
+		writeFile(t, workDir, memory+"x.md", entryContent("x", "project", "app side"))
+		writeFile(t, workDir, "projects/HOME-dev-lib/memory/x.md", entryContent("x", "project", "lib side"))
+		content := entryContent("x", "project", "both sides")
+
+		applied, err := Apply(opts(workDir), Change{Kind: KindMergeInto, File: "x.md", Target: "HOME-dev-lib", Content: []byte(content)})
+
+		require.NoError(t, err)
+		assert.Equal(t, changes.KindMerged, applied.Kind)
+		assert.Equal(t, "duplicate", applied.Reason)
+		assert.Equal(t, "merged x.md from HOME-dev-app into HOME-dev-lib", applied.Summary)
+		assert.Equal(t, []string{
+			memory + "MEMORY.md", memory + "x.md",
+			"projects/HOME-dev-lib/memory/MEMORY.md", "projects/HOME-dev-lib/memory/x.md",
+		}, applied.Paths)
+		assert.Equal(t, content, readFile(t, workDir, "projects/HOME-dev-lib/memory/x.md"))
+		assert.NoFileExists(t, filepath.Join(workDir, memory, "x.md"))
+		assert.Contains(t, readFile(t, workDir, "projects/HOME-dev-lib/memory/MEMORY.md"), "(x.md)")
+		assert.FileExists(t, filepath.Join(workDir, memory, "MEMORY.md"))
+	})
+
 	t.Run("merge falls back to the file stem", func(t *testing.T) {
 		workDir := t.TempDir()
 		writeFile(t, workDir, memory+"a.md", entryContent("a", "project", "a"))
