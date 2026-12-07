@@ -41,6 +41,24 @@ func ensureStagingRepo(ctx context.Context, cfg Config) error {
 		return domain.Error(err, "set staging auth header", slog.String("path", dir))
 	}
 
+	return adoptRemoteHistory(ctx, dir)
+}
+
+func adoptRemoteHistory(ctx context.Context, dir string) error {
+	if refExists(ctx, dir, "origin/main") {
+		return nil
+	}
+
+	if !remoteMainExists(ctx, dir) {
+		return nil
+	}
+
+	if err := gitutil.Run(ctx, dir, "fetch", "origin", "main"); err != nil {
+		return domain.Error(err, "fetch client history", slog.String("path", dir))
+	}
+	if err := gitutil.Run(ctx, dir, "reset", "--mixed", "origin/main"); err != nil {
+		return domain.Error(err, "adopt client history", slog.String("path", dir))
+	}
 	return nil
 }
 
@@ -178,6 +196,11 @@ func pushIfAhead(ctx context.Context, dir string) error {
 		return domain.Error(err, "push staging changes", slog.String("path", dir))
 	}
 	return nil
+}
+
+func remoteMainExists(ctx context.Context, dir string) bool {
+	heads, err := gitutil.RunOutput(ctx, dir, "ls-remote", "--heads", "origin", "main")
+	return err == nil && heads != ""
 }
 
 func refExists(ctx context.Context, dir, ref string) bool {

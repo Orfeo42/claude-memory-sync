@@ -41,6 +41,54 @@ func TestEnsureStagingRepo(t *testing.T) {
 	})
 }
 
+func TestEnsureStagingRepoAdoptsRemoteHistory(t *testing.T) {
+	t.Run("a staging repo recreated after state loss continues the client history", func(t *testing.T) {
+		cfg, base := newTestConfig(t, "host-lost", "-home-alice")
+		require.NoError(t, ensureStagingRepo(context.Background(), cfg))
+		dir := stagingDir(cfg)
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "CLAUDE.md"), []byte("one"), 0o644))
+		require.NoError(t, commitAndPush(context.Background(), dir))
+
+		require.NoError(t, os.RemoveAll(dir))
+		require.NoError(t, ensureStagingRepo(context.Background(), cfg))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "CLAUDE.md"), []byte("two"), 0o644))
+		require.NoError(t, commitAndPush(context.Background(), dir))
+
+		clientDir := clientBareDir(base, "host-lost")
+		assert.Equal(t, 2, bareCommitCount(t, clientDir))
+		assert.Equal(t, "two", runGit(t, "", "--git-dir", clientDir, "show", "main:CLAUDE.md"))
+	})
+
+	t.Run("a staging repo with an unrelated unpushed commit is moved onto the client history", func(t *testing.T) {
+		cfg, base := newTestConfig(t, "host-fork", "-home-alice")
+		clientDir := clientBareDir(base, "host-fork")
+		seedBareFile(t, clientDir, "CLAUDE.md", "server")
+
+		dir := stagingDir(cfg)
+		require.NoError(t, os.MkdirAll(dir, 0o750))
+		runGit(t, dir, "init", "-b", "main")
+		runGit(t, dir, "config", "user.name", "t")
+		runGit(t, dir, "config", "user.email", "t@t.local")
+		runGit(t, dir, "remote", "add", "origin", clientRemoteURL(cfg))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "CLAUDE.md"), []byte("local"), 0o644))
+		runGit(t, dir, "add", "-A")
+		runGit(t, dir, "commit", "-m", "unrelated")
+
+		require.NoError(t, ensureStagingRepo(context.Background(), cfg))
+		require.NoError(t, commitAndPush(context.Background(), dir))
+
+		assert.Equal(t, 2, bareCommitCount(t, clientDir))
+		assert.Equal(t, "local", runGit(t, "", "--git-dir", clientDir, "show", "main:CLAUDE.md"))
+	})
+
+	t.Run("an empty remote leaves a new staging repo unborn", func(t *testing.T) {
+		cfg, _ := newTestConfig(t, "host-new", "-home-alice")
+		require.NoError(t, ensureStagingRepo(context.Background(), cfg))
+
+		assert.False(t, refExists(context.Background(), stagingDir(cfg), "main"))
+	})
+}
+
 func TestSyncWorktree(t *testing.T) {
 	t.Run("writes local files into the staging directory", func(t *testing.T) {
 		dir := t.TempDir()
