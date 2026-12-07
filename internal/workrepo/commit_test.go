@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -99,5 +100,93 @@ func TestPush(t *testing.T) {
 		gittest.RunGit(t, workDir, nil, "remote", "set-url", "origin", filepath.Join(t.TempDir(), "missing.git"))
 
 		require.Error(t, Push(context.Background(), workDir, lock))
+	})
+}
+
+func TestHead(t *testing.T) {
+	t.Run("returns the HEAD sha", func(t *testing.T) {
+		workDir := newTestWorkDir(t)
+
+		head, err := Head(context.Background(), workDir)
+		require.NoError(t, err)
+		assert.Equal(t, strings.TrimSpace(gittest.RunGit(t, workDir, nil, "rev-parse", "HEAD")), head)
+	})
+
+	t.Run("fails outside a repo", func(t *testing.T) {
+		_, err := Head(context.Background(), t.TempDir())
+		require.Error(t, err)
+	})
+}
+
+func TestCommitPaths(t *testing.T) {
+	t.Run("commits a new and a modified file and returns HEAD", func(t *testing.T) {
+		workDir := newTestWorkDir(t)
+		require.NoError(t, os.WriteFile(filepath.Join(workDir, "README.md"), []byte("changed"), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(workDir, "new.md"), []byte("new"), 0o600))
+
+		sha, err := CommitPaths(context.Background(), workDir, "update", []string{"README.md", "new.md"})
+		require.NoError(t, err)
+		assert.Equal(t, strings.TrimSpace(gittest.RunGit(t, workDir, nil, "rev-parse", "HEAD")), sha)
+		assert.Empty(t, strings.TrimSpace(gittest.RunGit(t, workDir, nil, "status", "--porcelain")))
+		assert.Contains(t, gittest.RunGit(t, workDir, nil, "log", "-1", "--format=%s"), "update")
+	})
+
+	t.Run("commits the deletion of a tracked file", func(t *testing.T) {
+		workDir := newTestWorkDir(t)
+		require.NoError(t, os.Remove(filepath.Join(workDir, "README.md")))
+
+		sha, err := CommitPaths(context.Background(), workDir, "drop", []string{"README.md"})
+		require.NoError(t, err)
+		assert.NotEmpty(t, sha)
+		assert.Empty(t, strings.TrimSpace(gittest.RunGit(t, workDir, nil, "ls-files", "README.md")))
+		assert.Empty(t, strings.TrimSpace(gittest.RunGit(t, workDir, nil, "status", "--porcelain")))
+	})
+
+	t.Run("leaves an unrelated dirty file uncommitted", func(t *testing.T) {
+		workDir := newTestWorkDir(t)
+		require.NoError(t, os.WriteFile(filepath.Join(workDir, "new.md"), []byte("new"), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(workDir, "README.md"), []byte("dirty"), 0o600))
+
+		_, err := CommitPaths(context.Background(), workDir, "add", []string{"new.md"})
+		require.NoError(t, err)
+		assert.Equal(t, "M README.md", strings.TrimSpace(gittest.RunGit(t, workDir, nil, "status", "--porcelain")))
+	})
+
+	t.Run("returns empty when nothing changed", func(t *testing.T) {
+		workDir := newTestWorkDir(t)
+
+		sha, err := CommitPaths(context.Background(), workDir, "noop", []string{"README.md"})
+		require.NoError(t, err)
+		assert.Empty(t, sha)
+	})
+
+	t.Run("empty paths returns empty", func(t *testing.T) {
+		workDir := newTestWorkDir(t)
+		require.NoError(t, os.WriteFile(filepath.Join(workDir, "new.md"), []byte("new"), 0o600))
+
+		sha, err := CommitPaths(context.Background(), workDir, "noop", nil)
+		require.NoError(t, err)
+		assert.Empty(t, sha)
+	})
+}
+
+func TestChangedPaths(t *testing.T) {
+	t.Run("lists added, modified and deleted paths", func(t *testing.T) {
+		workDir := newTestWorkDir(t)
+		require.NoError(t, os.WriteFile(filepath.Join(workDir, "gone.md"), []byte("x"), 0o600))
+		gittest.RunGit(t, workDir, nil, "add", "-A")
+		gittest.RunGit(t, workDir, nil, "commit", "-m", "base")
+		from, err := Head(context.Background(), workDir)
+		require.NoError(t, err)
+
+		require.NoError(t, os.WriteFile(filepath.Join(workDir, "added.md"), []byte("a"), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(workDir, "README.md"), []byte("changed"), 0o600))
+		require.NoError(t, os.Remove(filepath.Join(workDir, "gone.md")))
+		to, err := CommitPaths(context.Background(), workDir, "change", []string{"added.md", "README.md", "gone.md"})
+		require.NoError(t, err)
+
+		paths, err := ChangedPaths(context.Background(), workDir, from, to)
+		require.NoError(t, err)
+		assert.ElementsMatch(t, []string{"added.md", "README.md", "gone.md"}, paths)
 	})
 }

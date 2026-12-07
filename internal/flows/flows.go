@@ -8,7 +8,9 @@ import (
 	"sync"
 	"time"
 
+	"claude-memory-sync/internal/changes"
 	"claude-memory-sync/internal/domain"
+	"claude-memory-sync/internal/knowgraph"
 	"claude-memory-sync/internal/llm"
 	"claude-memory-sync/internal/notify"
 	"claude-memory-sync/internal/pipeline"
@@ -24,6 +26,7 @@ const (
 	DailySynth    Name = "daily-synth"
 	Taskmine      Name = "taskmine"
 	ProposalApply Name = "proposal-apply"
+	Dream         Name = "dream"
 )
 
 const (
@@ -33,11 +36,13 @@ const (
 	ParamFidelityModel    = "fidelity_model"
 	ParamNotifyURL        = "notify_url"
 
+	ParamDreamArchiveMaxPercent = "dream_archive_max_percent"
+
 	maxOutputTail = 8000
 )
 
 func Names() []Name {
-	return []Name{Intake, DailySynth, Taskmine, ProposalApply}
+	return []Name{Intake, DailySynth, Dream, Taskmine, ProposalApply}
 }
 
 func ParseName(raw string) (Name, error) {
@@ -49,7 +54,7 @@ func ParseName(raw string) (Name, error) {
 	return "", domain.Error(domain.ErrValidation, "unknown flow", slog.String("flow", raw))
 }
 
-//go:generate go tool moq -out flows_mock.go . LLM:MockLLM Recorder:MockRecorder Settings:MockSettings Pipeline:MockPipeline Notifier:MockNotifier
+//go:generate go tool moq -out flows_mock.go . LLM:MockLLM Recorder:MockRecorder Settings:MockSettings Pipeline:MockPipeline Notifier:MockNotifier Graph:MockGraph
 
 type LLM interface {
 	Run(ctx context.Context, req llm.Request) (string, error)
@@ -79,6 +84,12 @@ type Pipeline interface {
 	proposalapply.Pipeline
 	List(ctx context.Context, params client.ListParams) ([]pipeline.Proposal, error)
 	Rejections(ctx context.Context, kind *pipeline.Kind) ([]pipeline.Rejection, error)
+	CreateChange(ctx context.Context, req client.CreateChangeRequest) (changes.Change, error)
+}
+
+type Graph interface {
+	View(ctx context.Context, filter knowgraph.Filter) (knowgraph.Graph, error)
+	ForgetCandidates(ctx context.Context) ([]knowgraph.Node, error)
 }
 
 type Notifier interface {
@@ -98,6 +109,7 @@ type Deps struct {
 	Settings Settings
 	Pipeline Pipeline
 	Notifier Notifier
+	Graph    Graph
 }
 
 type Runner struct {
@@ -150,6 +162,8 @@ func (r *Runner) body(flow Name) (func(context.Context, *run) error, error) {
 		return r.taskmine, nil
 	case ProposalApply:
 		return r.proposalApply, nil
+	case Dream:
+		return r.dream, nil
 	}
 	return nil, domain.Error(domain.ErrValidation, "unknown flow", slog.String("flow", string(flow)))
 }
@@ -157,11 +171,21 @@ func (r *Runner) body(flow Name) (func(context.Context, *run) error, error) {
 func (r *Runner) acquire(flow Name) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.running[flow] {
+	if r.running[flow] || r.running[conflictingFlow(flow)] {
 		return false
 	}
 	r.running[flow] = true
 	return true
+}
+
+func conflictingFlow(flow Name) Name {
+	if flow == Dream {
+		return DailySynth
+	}
+	if flow == DailySynth {
+		return Dream
+	}
+	return ""
 }
 
 func (r *Runner) release(flow Name) {
@@ -187,7 +211,7 @@ func (r *Runner) finish(ctx context.Context, x *run, flowErr error) error {
 		status = runs.StatusPartial
 	}
 
-	if status != runs.StatusSucceeded {
+	if status != runs.StatusSucceeded || x.flow == Dream {
 		x.notifyFinished(ctx, status, errText)
 	}
 

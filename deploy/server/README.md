@@ -65,8 +65,8 @@ environment: synth refuses to run any LLM step while it is present.
 
 Schedules: each flow's cron expression (5 fields, in `TZ`) is editable
 on the Runs page, with reset to default (intake `*/45 * * * *`,
-daily-synth `0 3 * * *`, taskmine `0 4 * * 0`, proposal-apply
-`*/10 * * * *`). The same page starts a flow on demand ("Run now") and
+daily-synth `0 3 * * *`, dream `0 1 * * *`, taskmine `0 4 * * 0`,
+proposal-apply `*/10 * * * *`). The same page starts a flow on demand ("Run now") and
 shows run history (kept 90 days) with per-step results.
 
 Prompts: each LLM prompt is editable on the Prompts page, with version

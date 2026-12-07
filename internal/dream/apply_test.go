@@ -1,0 +1,156 @@
+package dream
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"claude-memory-sync/internal/archive"
+	"claude-memory-sync/internal/changes"
+	"claude-memory-sync/internal/domain"
+)
+
+var applyTime = time.Date(2026, 12, 7, 3, 0, 0, 0, time.UTC)
+
+func readFile(t *testing.T, workDir, rel string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(workDir, filepath.FromSlash(rel)))
+	require.NoError(t, err)
+	return string(data)
+}
+
+func opts(workDir string) ApplyOptions {
+	return ApplyOptions{WorkDir: workDir, Project: "HOME-dev-app", RunID: "run-1", Now: applyTime}
+}
+
+func TestApply(t *testing.T) {
+	const memory = "projects/HOME-dev-app/memory/"
+
+	t.Run("merge", func(t *testing.T) {
+		workDir := t.TempDir()
+		writeFile(t, workDir, memory+"keep.md", entryContent("keep", "project", "old"))
+		writeFile(t, workDir, memory+"a.md", entryContent("alpha-name", "project", "a"))
+		writeFile(t, workDir, memory+"b.md", entryContent("b", "project", "b"))
+		writeFile(t, workDir, memory+"c.md", entryContent("c", "project", "see [[alpha-name]] and [[b]] and [[keep]] and [[other]]"))
+		writeFile(t, workDir, memory+"d.md", entryContent("d", "project", "see [[a]]"))
+		writeFile(t, workDir, memory+"e.md", entryContent("e", "project", "no links"))
+		content := entryContent("merged-name", "project", "merged")
+
+		applied, err := Apply(opts(workDir), Change{Kind: KindMerge, File: "keep.md", From: []string{"a.md", "b.md"}, Content: []byte(content)})
+
+		require.NoError(t, err)
+		assert.Equal(t, changes.KindMerged, applied.Kind)
+		assert.Equal(t, "duplicate", applied.Reason)
+		assert.Equal(t, "merged a.md, b.md into keep.md in HOME-dev-app", applied.Summary)
+		assert.Equal(t, []string{memory + "MEMORY.md", memory + "a.md", memory + "b.md", memory + "c.md", memory + "d.md", memory + "keep.md"}, applied.Paths)
+		assert.Equal(t, content, readFile(t, workDir, memory+"keep.md"))
+		assert.NoFileExists(t, filepath.Join(workDir, memory, "a.md"))
+		assert.NoFileExists(t, filepath.Join(workDir, memory, "b.md"))
+		assert.Contains(t, readFile(t, workDir, memory+"c.md"), "see [[merged-name]] and [[merged-name]] and [[merged-name]] and [[other]]")
+		assert.Contains(t, readFile(t, workDir, memory+"d.md"), "see [[merged-name]]")
+		assert.Equal(t, entryContent("e", "project", "no links"), readFile(t, workDir, memory+"e.md"))
+		index := readFile(t, workDir, memory+"MEMORY.md")
+		assert.Contains(t, index, "(keep.md)")
+		assert.NotContains(t, index, "(a.md)")
+	})
+
+	t.Run("merge falls back to the file stem", func(t *testing.T) {
+		workDir := t.TempDir()
+		writeFile(t, workDir, memory+"a.md", entryContent("a", "project", "a"))
+		writeFile(t, workDir, memory+"c.md", entryContent("c", "project", "see [[a]]"))
+		content := "---\ndescription: d\nmetadata:\n  type: project\n---\nbody\n"
+
+		_, err := Apply(opts(workDir), Change{Kind: KindMerge, File: "keep.md", From: []string{"a.md"}, Content: []byte(content)})
+
+		require.NoError(t, err)
+		assert.Contains(t, readFile(t, workDir, memory+"c.md"), "see [[keep]]")
+	})
+
+	t.Run("merge of a missing source fails", func(t *testing.T) {
+		workDir := t.TempDir()
+		writeFile(t, workDir, memory+"keep.md", entryContent("keep", "project", "old"))
+
+		_, err := Apply(opts(workDir), Change{Kind: KindMerge, File: "keep.md", From: []string{"ghost.md"}, Content: validMergeContent()})
+
+		require.Error(t, err)
+	})
+
+	t.Run("move", func(t *testing.T) {
+		workDir := t.TempDir()
+		writeFile(t, workDir, memory+"x.md", entryContent("x", "project", "x"))
+		writeFile(t, workDir, memory+"y.md", entryContent("y", "project", "y"))
+
+		applied, err := Apply(opts(workDir), Change{Kind: KindMove, File: "x.md", Target: "HOME-dev-lib"})
+
+		require.NoError(t, err)
+		lib := "projects/HOME-dev-lib/memory/"
+		assert.Equal(t, changes.KindMoved, applied.Kind)
+		assert.Equal(t, "misfiled", applied.Reason)
+		assert.Equal(t, "moved x.md from HOME-dev-app to HOME-dev-lib", applied.Summary)
+		assert.Equal(t, []string{memory + "MEMORY.md", memory + "x.md", lib + "MEMORY.md", lib + "x.md"}, applied.Paths)
+		assert.NoFileExists(t, filepath.Join(workDir, memory, "x.md"))
+		assert.Contains(t, readFile(t, workDir, lib+"MEMORY.md"), "(x.md)")
+		assert.NotContains(t, readFile(t, workDir, memory+"MEMORY.md"), "(x.md)")
+		assert.Contains(t, readFile(t, workDir, memory+"MEMORY.md"), "(y.md)")
+	})
+
+	t.Run("move of a missing entry fails", func(t *testing.T) {
+		_, err := Apply(opts(t.TempDir()), Change{Kind: KindMove, File: "x.md", Target: "HOME-dev-lib"})
+
+		require.Error(t, err)
+	})
+
+	t.Run("archive superseded", func(t *testing.T) {
+		workDir := t.TempDir()
+		old := entryContent("old-name", "project", "old")
+		writeFile(t, workDir, memory+"old.md", old)
+		writeFile(t, workDir, memory+"new.md", entryContent("new-name", "project", "new"))
+		writeFile(t, workDir, memory+"c.md", entryContent("c", "project", "see [[old-name]] and [[old]]"))
+
+		applied, err := Apply(opts(workDir), Change{Kind: KindArchive, File: "old.md", Reason: archive.ReasonSuperseded, Ref: "new.md"})
+
+		require.NoError(t, err)
+		assert.Equal(t, changes.KindArchived, applied.Kind)
+		assert.Equal(t, "superseded", applied.Reason)
+		assert.Equal(t, "archived old.md in HOME-dev-app: superseded (new.md)", applied.Summary)
+		assert.Equal(t, []string{"archive/projects/HOME-dev-app/memory/old.md", memory + "MEMORY.md", memory + "c.md", memory + "old.md"}, applied.Paths)
+		assert.Contains(t, readFile(t, workDir, memory+"c.md"), "see [[new-name]] and [[new-name]]")
+		assert.NoFileExists(t, filepath.Join(workDir, memory, "old.md"))
+		archived := readFile(t, workDir, "archive/projects/HOME-dev-app/memory/old.md")
+		assert.Contains(t, archived, "reason: superseded\ndetail: new.md\nrun: run-1\nat: 2026-12-07T03:00:00Z\n")
+		known, err := archive.Known(workDir, "HOME-dev-app", "old.md", []byte(old))
+		require.NoError(t, err)
+		assert.True(t, known)
+		assert.NotContains(t, readFile(t, workDir, memory+"MEMORY.md"), "(old.md)")
+	})
+
+	t.Run("archive unused", func(t *testing.T) {
+		workDir := t.TempDir()
+		writeFile(t, workDir, memory+"old.md", entryContent("old", "project", "old"))
+		writeFile(t, workDir, memory+"c.md", entryContent("c", "project", "see [[old]]"))
+
+		applied, err := Apply(opts(workDir), Change{Kind: KindArchive, File: "old.md", Reason: archive.ReasonUnused})
+
+		require.NoError(t, err)
+		assert.Equal(t, "unused", applied.Reason)
+		assert.Equal(t, "archived old.md in HOME-dev-app: unused", applied.Summary)
+		assert.Equal(t, []string{"archive/projects/HOME-dev-app/memory/old.md", memory + "MEMORY.md", memory + "old.md"}, applied.Paths)
+		assert.Contains(t, readFile(t, workDir, memory+"c.md"), "see [[old]]")
+	})
+
+	t.Run("archive of a missing entry is not found", func(t *testing.T) {
+		_, err := Apply(opts(t.TempDir()), Change{Kind: KindArchive, File: "old.md", Reason: archive.ReasonExpired})
+
+		require.ErrorIs(t, err, domain.ErrNotFound)
+	})
+
+	t.Run("unknown kind", func(t *testing.T) {
+		_, err := Apply(opts(t.TempDir()), Change{Kind: "explode", File: "a.md"})
+
+		require.ErrorIs(t, err, domain.ErrValidation)
+	})
+}

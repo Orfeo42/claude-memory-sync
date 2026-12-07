@@ -62,6 +62,7 @@ func defaultSchedules() map[flows.Name]string {
 	return map[flows.Name]string{
 		flows.Intake:        "*/45 * * * *",
 		flows.DailySynth:    "0 3 * * *",
+		flows.Dream:         "0 1 * * *",
 		flows.Taskmine:      "0 4 * * 0",
 		flows.ProposalApply: "*/10 * * * *",
 	}
@@ -101,13 +102,13 @@ func TestStart(t *testing.T) {
 		require.Len(t, runRepo.InterruptRunsCalls(), 1)
 		assert.Empty(t, runRepo.InterruptRunsCalls()[0].Flow)
 		jobs := s.scheduler.Jobs()
-		assert.Len(t, jobs, 5)
+		assert.Len(t, jobs, 6)
 		names := make([]string, 0, len(jobs))
 		for _, job := range jobs {
 			names = append(names, job.Name())
 			assert.Equal(t, []string{job.Name()}, job.Tags())
 		}
-		assert.ElementsMatch(t, []string{"intake", "daily-synth", "taskmine", "proposal-apply", pruneName}, names)
+		assert.ElementsMatch(t, []string{"intake", "daily-synth", "dream", "taskmine", "proposal-apply", pruneName}, names)
 		for flow, expr := range defaultSchedules() {
 			assertNextRun(t, s, string(flow), expr)
 		}
@@ -166,7 +167,7 @@ func TestReload(t *testing.T) {
 		schedules[flows.Intake] = "*/5 * * * *"
 		require.NoError(t, s.Reload(context.Background(), flows.Intake))
 
-		assert.Len(t, s.scheduler.Jobs(), 5)
+		assert.Len(t, s.scheduler.Jobs(), 6)
 		assertNextRun(t, s, "intake", "*/5 * * * *")
 		assert.NotEqual(t, previous, s.jobs[flows.Intake])
 		assert.Equal(t, other, s.jobs[flows.Taskmine])
@@ -176,7 +177,7 @@ func TestReload(t *testing.T) {
 		s := newStarted(t, newSettings(defaultSchedules()), &MockRunner{}, newRuns())
 
 		require.ErrorIs(t, s.Reload(context.Background(), flows.Name("nope")), domain.ErrValidation)
-		assert.Len(t, s.scheduler.Jobs(), 5)
+		assert.Len(t, s.scheduler.Jobs(), 6)
 	})
 
 	t.Run("keeps the old job on an invalid cron", func(t *testing.T) {
@@ -186,7 +187,7 @@ func TestReload(t *testing.T) {
 		schedules[flows.Intake] = "bad"
 		require.Error(t, s.Reload(context.Background(), flows.Intake))
 
-		assert.Len(t, s.scheduler.Jobs(), 5)
+		assert.Len(t, s.scheduler.Jobs(), 6)
 		assertNextRun(t, s, "intake", "*/45 * * * *")
 	})
 

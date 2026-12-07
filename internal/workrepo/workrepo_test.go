@@ -108,3 +108,25 @@ func TestEnsureWork(t *testing.T) {
 		assert.Equal(t, head, headOf(t, workDir))
 	})
 }
+
+func TestDiscard(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("restores tracked files and removes untracked files", func(t *testing.T) {
+		reposDir, _, workDir := newEnsureWorkFixture(t)
+		require.NoError(t, EnsureWork(ctx, reposDir, workDir))
+		require.NoError(t, os.WriteFile(filepath.Join(workDir, "README.md"), []byte("changed"), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(workDir, "extra.md"), []byte("extra"), 0o600))
+
+		require.NoError(t, Discard(ctx, workDir))
+
+		got, err := os.ReadFile(filepath.Join(workDir, "README.md"))
+		require.NoError(t, err)
+		assert.Equal(t, "seed", string(got))
+		assert.NoFileExists(t, filepath.Join(workDir, "extra.md"))
+	})
+
+	t.Run("fails outside a git repository", func(t *testing.T) {
+		require.Error(t, Discard(ctx, t.TempDir()))
+	})
+}

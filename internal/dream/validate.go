@@ -1,0 +1,229 @@
+package dream
+
+import (
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"claude-memory-sync/internal/archive"
+	"claude-memory-sync/internal/domain"
+	"claude-memory-sync/internal/frontmatter"
+	"claude-memory-sync/internal/guardrails"
+)
+
+const (
+	indexFile = "MEMORY.md"
+
+	reasonInvalidName   = "invalid file name"
+	reasonNoEntry       = "no such entry"
+	reasonUsed          = "file already used by another change"
+	reasonInvalidMerge  = "invalid merge"
+	reasonUnknownTarget = "unknown target project"
+	reasonTargetExists  = "target entry exists"
+	reasonFeedback      = "feedback entries are exempt"
+	reasonSupersededRef = "superseded reference missing"
+	reasonLiftedRef     = "lifted reference missing"
+	reasonArchiveReason = "invalid archive reason"
+	reasonUnknownKind   = "unknown change kind"
+)
+
+type Facts struct {
+	WorkDir  string
+	Project  string
+	Entries  map[string]string
+	Projects []string
+}
+
+type Rejected struct {
+	File   string `json:"file"`
+	Reason string `json:"reason"`
+}
+
+func ReadEntries(workDir, project string) (map[string]string, error) {
+	dir := filepath.Join(workDir, "projects", project, "memory")
+	dirEntries, err := os.ReadDir(dir)
+	if os.IsNotExist(err) {
+		return map[string]string{}, nil
+	}
+	if err != nil {
+		return nil, domain.Error(err, "read memory directory failed")
+	}
+
+	entries := make(map[string]string, len(dirEntries))
+	for _, dirEntry := range dirEntries {
+		if !isMemoryEntry(dirEntry) {
+			continue
+		}
+		name := dirEntry.Name()
+		content, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			return nil, domain.Error(err, "read memory entry failed")
+		}
+		doc, err := frontmatter.Parse(content)
+		if err != nil {
+			entries[name] = ""
+			continue
+		}
+		entries[name] = doc.Type
+	}
+	return entries, nil
+}
+
+func isMemoryEntry(dirEntry fs.DirEntry) bool {
+	name := dirEntry.Name()
+	return dirEntry.Type().IsRegular() && strings.HasSuffix(name, ".md") && name != indexFile
+}
+
+type validator struct {
+	facts Facts
+	used  map[string]bool
+	refs  map[string]bool
+}
+
+func Validate(changes []Change, facts Facts) ([]Change, []Rejected) {
+	v := &validator{facts: facts, used: map[string]bool{}, refs: map[string]bool{}}
+	accepted := []Change{}
+	rejected := []Rejected{}
+
+	for _, change := range changes {
+		reason := v.check(change)
+		if reason != "" {
+			rejected = append(rejected, Rejected{File: change.File, Reason: reason})
+			continue
+		}
+		accepted = append(accepted, change)
+		v.used[change.File] = true
+		for _, name := range change.From {
+			v.used[name] = true
+		}
+		if change.Kind == KindArchive && change.Reason == archive.ReasonSuperseded {
+			v.refs[change.Ref] = true
+		}
+	}
+	return accepted, rejected
+}
+
+func (v *validator) checkNames(change Change) string {
+	names := append([]string{change.File}, change.From...)
+	entryNames := slices.Clone(names)
+	if change.Kind == KindArchive && change.Reason == archive.ReasonSuperseded {
+		names = append(names, change.Ref)
+	}
+	for _, name := range names {
+		normalized, err := guardrails.NormalizeFilename(name)
+		if err != nil || normalized != name || name == indexFile {
+			return reasonInvalidName
+		}
+	}
+	for _, name := range entryNames {
+		if _, ok := v.facts.Entries[name]; !ok {
+			return reasonNoEntry
+		}
+	}
+	return ""
+}
+
+func (v *validator) check(change Change) string {
+	if reason := v.checkNames(change); reason != "" {
+		return reason
+	}
+	if reason := v.checkUsage(change); reason != "" {
+		return reason
+	}
+
+	switch change.Kind {
+	case KindMerge:
+		return checkMerge(change)
+	case KindMove:
+		return v.checkMove(change)
+	case KindArchive:
+		return v.checkArchive(change)
+	}
+	return reasonUnknownKind
+}
+
+func (v *validator) checkUsage(change Change) string {
+	if v.used[change.File] {
+		return reasonUsed
+	}
+	if change.Kind != KindMerge && v.refs[change.File] {
+		return reasonUsed
+	}
+	for _, name := range change.From {
+		if v.used[name] || v.refs[name] {
+			return reasonUsed
+		}
+	}
+	if change.Kind == KindArchive && change.Reason == archive.ReasonSuperseded && v.used[change.Ref] {
+		return reasonUsed
+	}
+	return ""
+}
+
+func checkMerge(change Change) string {
+	if len(change.From) == 0 || slices.Contains(change.From, change.File) {
+		return reasonInvalidMerge
+	}
+	if err := guardrails.ValidateFrontmatter(change.Content); err != nil {
+		return err.Error()
+	}
+	if err := guardrails.ScanSecrets(change.Content); err != nil {
+		return err.Error()
+	}
+	if err := guardrails.ScanHidden(change.Content); err != nil {
+		return err.Error()
+	}
+	return ""
+}
+
+func (v *validator) checkMove(change Change) string {
+	if !slices.Contains(v.facts.Projects, change.Target) || change.Target == v.facts.Project {
+		return reasonUnknownTarget
+	}
+	destination := filepath.Join(v.facts.WorkDir, "projects", change.Target, "memory", change.File)
+	if _, err := os.Lstat(destination); !os.IsNotExist(err) {
+		return reasonTargetExists
+	}
+	return ""
+}
+
+func (v *validator) checkArchive(change Change) string {
+	if v.facts.Entries[change.File] == "feedback" && change.Reason != archive.ReasonLifted {
+		return reasonFeedback
+	}
+	return v.checkArchiveRef(change)
+}
+
+func (v *validator) checkArchiveRef(change Change) string {
+	switch change.Reason {
+	case archive.ReasonSuperseded:
+		if _, ok := v.facts.Entries[change.Ref]; !ok || change.Ref == change.File {
+			return reasonSupersededRef
+		}
+	case archive.ReasonLifted:
+		if !v.liftedRefExists(change.Ref) {
+			return reasonLiftedRef
+		}
+	case archive.ReasonExpired, archive.ReasonUnused:
+		if change.Ref != "" {
+			return reasonArchiveReason
+		}
+	default:
+		return reasonArchiveReason
+	}
+	return ""
+}
+
+func (v *validator) liftedRefExists(ref string) bool {
+	if path.Clean(ref) != ref {
+		return false
+	}
+	if !strings.HasPrefix(ref, "global/rules/") && !strings.HasPrefix(ref, "global/skills/") {
+		return false
+	}
+	info, err := os.Lstat(filepath.Join(v.facts.WorkDir, filepath.FromSlash(ref)))
+	return err == nil && info.Mode().IsRegular()
+}

@@ -17,6 +17,8 @@ func TestNames(t *testing.T) {
 			"condense-fidelity",
 			"distill-scan",
 			"distill-write",
+			"dream-fidelity",
+			"dream-plan",
 			"hotcache-digest",
 			"intake-judge",
 			"proposal-chat",

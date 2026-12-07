@@ -33,7 +33,7 @@ func flowPipeline() *MockPipeline {
 }
 
 func TestListFlows(t *testing.T) {
-	t.Run("lists the four flows in order with last run", func(t *testing.T) {
+	t.Run("lists the five flows in order with last run", func(t *testing.T) {
 		pl := flowPipeline()
 		fl := &MockFlows{RunningFunc: func(f flows.Name) bool { return f == flows.Intake }}
 		rec := do(t, New(Deps{Pipeline: pl, Settings: flowSettings(), Flows: fl}), http.MethodGet, "/api/flows", "")
@@ -48,18 +48,19 @@ func TestListFlows(t *testing.T) {
 			} `json:"flows"`
 		}
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
-		require.Len(t, body.Flows, 4)
+		require.Len(t, body.Flows, 5)
 		assert.Equal(t, "intake", body.Flows[0].Name)
 		assert.Equal(t, "daily-synth", body.Flows[1].Name)
-		assert.Equal(t, "taskmine", body.Flows[2].Name)
-		assert.Equal(t, "proposal-apply", body.Flows[3].Name)
+		assert.Equal(t, "dream", body.Flows[2].Name)
+		assert.Equal(t, "taskmine", body.Flows[3].Name)
+		assert.Equal(t, "proposal-apply", body.Flows[4].Name)
 		assert.True(t, body.Flows[0].Running)
 		assert.False(t, body.Flows[1].Running)
 		assert.Nil(t, body.Flows[0].LastRun)
-		require.NotNil(t, body.Flows[2].LastRun)
-		assert.Equal(t, "r-taskmine", body.Flows[2].LastRun.ID)
+		require.NotNil(t, body.Flows[3].LastRun)
+		assert.Equal(t, "r-taskmine", body.Flows[3].LastRun.ID)
 		assert.Equal(t, "0 3 * * *", body.Flows[0].Schedule)
-		assert.Len(t, pl.ListRunsCalls(), 4)
+		assert.Len(t, pl.ListRunsCalls(), 5)
 		assert.Equal(t, 1, pl.ListRunsCalls()[0].Params.Limit)
 	})
 

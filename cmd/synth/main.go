@@ -56,9 +56,10 @@ func run(ctx context.Context) error {
 	pipe := client.New(client.Config{URL: cfg.pipeline, Token: cfg.token}, &http.Client{Timeout: pipelineTimeout})
 	settings := synthsettings.New(pipe, cfg.oauthToken)
 	runner := llm.New(settings)
+	graph := knowgraph.NewStore(cfg.workDir, cfg.graphFile, usage.Source{ReposDir: cfg.reposDir})
 	flowRunner := flows.New(
 		flows.Config{ReposDir: cfg.reposDir, WorkDir: cfg.workDir, Lock: cfg.lock, Worker: worker},
-		flows.Deps{LLM: runner, Recorder: recorder{store: pipe}, Settings: settings, Pipeline: pipe, Notifier: notify.NewSender()},
+		flows.Deps{LLM: runner, Recorder: recorder{store: pipe}, Settings: settings, Pipeline: pipe, Notifier: notify.NewSender(), Graph: graph},
 	)
 
 	sched, err := synthsched.New(settings, flowRunner, pipe)
@@ -68,7 +69,6 @@ func run(ctx context.Context) error {
 	if err := sched.Start(ctx); err != nil {
 		return err
 	}
-
 	undoer := changeundo.Service{Pipeline: pipe, Options: changeundo.Options{WorkDir: cfg.workDir, ReposDir: cfg.reposDir, Lock: cfg.lock}}
 
 	srv := &http.Server{
@@ -80,7 +80,7 @@ func run(ctx context.Context) error {
 			Scheduler:  sched,
 			LLM:        runner,
 			Footprint:  footprint.Build,
-			Graph:      knowgraph.NewStore(cfg.workDir, cfg.graphFile, usage.Source{ReposDir: cfg.reposDir}),
+			Graph:      graph,
 			Changes:    pipe,
 			ChangeUndo: undoer,
 			WorkDir:    cfg.workDir,

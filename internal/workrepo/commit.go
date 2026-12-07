@@ -1,6 +1,7 @@
 package workrepo
 
 import (
+	"bytes"
 	"context"
 	"log/slog"
 	"os"
@@ -55,22 +56,69 @@ func CommitPathspec(ctx context.Context, workDir, message, pathspec string) (boo
 		return false, nil
 	}
 
-	if err := commitWithRetry(ctx, workDir, message, pathspec); err != nil {
+	if err := commitWithRetry(ctx, workDir, message, []string{pathspec}); err != nil {
 		return false, err
 	}
 	return true, nil
 }
 
-func commitWithRetry(ctx context.Context, workDir, message, pathspec string) error {
+func commitWithRetry(ctx context.Context, workDir, message string, paths []string) error {
+	args := append([]string{"commit", "-m", message, "--"}, paths...)
 	var lastErr error
 	for range commitRetryAttempts {
-		lastErr = gitutil.Run(ctx, workDir, "commit", "-m", message, "--", pathspec)
+		lastErr = gitutil.Run(ctx, workDir, args...)
 		if lastErr == nil {
 			return nil
 		}
 		time.Sleep(commitRetryDelay)
 	}
 	return domain.Error(lastErr, "commit failed after retries")
+}
+
+func CommitPaths(ctx context.Context, workDir, message string, paths []string) (string, error) {
+	if len(paths) == 0 {
+		return "", nil
+	}
+
+	addArgs := append([]string{"add", "-A", "--"}, paths...)
+	if err := gitutil.Run(ctx, workDir, addArgs...); err != nil {
+		return "", domain.Error(err, "git add failed")
+	}
+
+	has, err := gitutil.HasStagedChanges(ctx, workDir)
+	if err != nil {
+		return "", domain.Error(err, "check staged changes failed")
+	}
+	if !has {
+		return "", nil
+	}
+
+	if err := commitWithRetry(ctx, workDir, message, paths); err != nil {
+		return "", err
+	}
+	return Head(ctx, workDir)
+}
+
+func Head(ctx context.Context, workDir string) (string, error) {
+	head, err := gitutil.RunOutput(ctx, workDir, "rev-parse", "HEAD")
+	if err != nil {
+		return "", domain.Error(err, "resolve HEAD failed")
+	}
+	return head, nil
+}
+
+func ChangedPaths(ctx context.Context, workDir, from, to string) ([]string, error) {
+	out, err := gitutil.RunInput(ctx, workDir, nil, "diff", "--name-status", "--no-renames", "-z", from, to)
+	if err != nil {
+		return nil, domain.WrapError(err, slog.String("work_dir", workDir))
+	}
+
+	tokens := bytes.Split(bytes.TrimRight(out, "\x00"), []byte{0})
+	var paths []string
+	for i := 1; i < len(tokens); i += 2 {
+		paths = append(paths, string(tokens[i]))
+	}
+	return paths, nil
 }
 
 func Push(ctx context.Context, workDir, lock string) error {

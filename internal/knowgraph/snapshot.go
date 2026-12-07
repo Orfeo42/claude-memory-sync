@@ -16,6 +16,7 @@ import (
 
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/gitutil"
+	"claude-memory-sync/internal/workrepo"
 )
 
 type snapshot struct {
@@ -185,20 +186,6 @@ func lastCommits(ctx context.Context, workDir, rev string) (map[string]int64, er
 	return times, nil
 }
 
-func changedPaths(ctx context.Context, workDir, from, to string) ([]string, error) {
-	out, err := gitutil.RunInput(ctx, workDir, nil, "diff", "--name-status", "--no-renames", "-z", from, to)
-	if err != nil {
-		return nil, domain.WrapError(err, slog.String("work_dir", workDir))
-	}
-
-	tokens := bytes.Split(bytes.TrimRight(out, "\x00"), []byte{0})
-	var paths []string
-	for i := 1; i < len(tokens); i += 2 {
-		paths = append(paths, string(tokens[i]))
-	}
-	return paths, nil
-}
-
 func skillSizes(entries map[string]treeEntry) map[string]int {
 	sizes := map[string]int{}
 	for filePath, entry := range entries {
@@ -213,7 +200,7 @@ func touchedLocations(ctx context.Context, workDir, head, from string, entries m
 	paths := slices.Collect(maps.Keys(entries))
 	if from != "" {
 		var err error
-		paths, err = changedPaths(ctx, workDir, from, head)
+		paths, err = workrepo.ChangedPaths(ctx, workDir, from, head)
 		if err != nil {
 			return nil, err
 		}

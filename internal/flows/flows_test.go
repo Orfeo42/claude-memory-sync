@@ -134,8 +134,8 @@ func newTestConfig(t *testing.T, seed map[string]string) Config {
 }
 
 func TestNames(t *testing.T) {
-	t.Run("lists the four flows in order", func(t *testing.T) {
-		assert.Equal(t, []Name{Intake, DailySynth, Taskmine, ProposalApply}, Names())
+	t.Run("lists the five flows in order", func(t *testing.T) {
+		assert.Equal(t, []Name{Intake, DailySynth, Dream, Taskmine, ProposalApply}, Names())
 	})
 }
 
@@ -187,6 +187,32 @@ func TestRunnerRun(t *testing.T) {
 		close(release)
 		require.NoError(t, <-done)
 		assert.False(t, r.Running(ProposalApply))
+	})
+
+	t.Run("dream is refused while daily-synth runs", func(t *testing.T) {
+		recorder, _ := newRecorder()
+		r := New(Config{}, Deps{Recorder: recorder})
+		require.True(t, r.acquire(DailySynth))
+
+		_, err := r.Run(t.Context(), Dream, runs.TriggerManual)
+		require.ErrorIs(t, err, domain.ErrConflict)
+		assert.Empty(t, recorder.StartCalls())
+	})
+
+	t.Run("daily-synth is refused while dream runs", func(t *testing.T) {
+		recorder, _ := newRecorder()
+		r := New(Config{}, Deps{Recorder: recorder})
+		require.True(t, r.acquire(Dream))
+
+		_, err := r.Run(t.Context(), DailySynth, runs.TriggerManual)
+		require.ErrorIs(t, err, domain.ErrConflict)
+		assert.Empty(t, recorder.StartCalls())
+	})
+
+	t.Run("other flows are not blocked by dream", func(t *testing.T) {
+		r := New(Config{}, Deps{})
+		require.True(t, r.acquire(Dream))
+		assert.True(t, r.acquire(Intake))
 	})
 
 	t.Run("recorder start error is returned and finish is not called", func(t *testing.T) {

@@ -1,6 +1,6 @@
 # Phase 15 — dream: automatic knowledge consolidation
 
-Status: draft (2026-12-06).
+Status: phases A to D implemented; phase E (global abstraction) pending.
 
 ## Goal
 
@@ -12,6 +12,11 @@ A nightly process that puts the knowledge base in order by itself, the way sleep
 2. Merging, moving and archiving project entries applies automatically.
 3. Changes to global rules and skills also apply automatically, with a report and a notification. synth only posts the event to a configurable endpoint; delivery (e-mail, Telegram) is out of scope for this software.
 4. `feedback` entries (how the user wants work done) are never forgotten automatically.
+
+Decisions of 2026-12-07:
+
+5. Thresholds: 90 days of disuse, 3 global changes per night, a 20% archive stop per project (not applied to the first run).
+6. `HOME` material: an entry about one repository moves to that repository's project (phase D); an entry about a topic becomes or extends a topic skill (phase E). The first dream run may exceed the cap of 3 global changes once, for that migration.
 
 ## Problem (canonical snapshot, 2026-12-06)
 
@@ -104,6 +109,17 @@ The dream commits directly to the work repo under the lock, as daily-synth's con
 - **D — dream in projects.** The `dream` flow: replay, consolidate, forget, index, report. The first run cleans the existing base.
 - **E — dream in global.** Abstraction into rules and skills with the caps.
 
+## Phase D as built
+
+- **Scope.** The marker is the ref `refs/dream/last-processed` in `canonical.git`, set after a pushed run to the commit the run started from. The run looks at the projects that own a path changed since the marker, plus the projects reached from those paths by a cross-project link or a same-name entry, plus the projects cited as evidence by a changed rule. No marker means the first run: every project, and the archive stop is off. The dream's own commits count as changes, so a project the dream touched is looked at once more the next night.
+- **Plan.** One model call per project (`dream-plan` prompt) returns a text plan: `===MERGE: keep.md <= a.md, b.md===` with the new content, `===MOVE: x.md => <project>===`, `===ARCHIVE: y.md superseded z.md|expired|lifted global/rules/r.md===`. The model sees the project's entries, the other project keys and the rules that cite the project. The "unused" rule never comes from the model: it is the graph's forget candidates, applied by code.
+- **Checks before anything is written** (`internal/dream`): a file takes part in one change only; names, frontmatter, secrets and hidden characters as in every other write; a move target must be an existing project without an entry of that name; a `feedback` entry can be archived only as `lifted`; a `superseded` or `lifted` reference must exist. Then one judge call per project (`dream-fidelity` prompt) blocks single changes, not the whole project.
+- **Apply.** Each change is written and committed under the lock as one commit limited to its own paths, then recorded in pipeline-api; a change whose record cannot be written is reverted. A merge or a `superseded` archive rewrites the `[[links]]` of the same project to the surviving entry.
+- **Stop.** A project where the run would archive more than `dream_archive_max_percent` of the entries (default 20, at least one entry is always allowed) is skipped and its step fails, so the run ends `partial`.
+- **Index.** `MEMORY.md` is rebuilt with every change. The run then measures each project's index against 150 lines and 18,000 bytes and reports the ones over budget (`index_over_budget` in the summary, a `skipped` step per project); it does not cut the index, because the next intake would rebuild it in full.
+- **Report.** Summary counts plus the change records of the run. A dream run sends the notification whatever its outcome.
+- The dream and daily-synth never run at the same time: starting one while the other runs is refused as already running. Default schedule `0 1 * * *`.
+
 ## Open decisions
 
-1. Where the dream moves `HOME` material: topic skills, or the repository it is about when there is one.
+None.

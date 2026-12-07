@@ -1,0 +1,466 @@
+package flows
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"maps"
+	"math"
+	"path"
+	"path/filepath"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"claude-memory-sync/internal/archive"
+	"claude-memory-sync/internal/corpus"
+	"claude-memory-sync/internal/domain"
+	"claude-memory-sync/internal/dream"
+	"claude-memory-sync/internal/gitutil"
+	"claude-memory-sync/internal/intake"
+	"claude-memory-sync/internal/knowgraph"
+	"claude-memory-sync/internal/pipeline/client"
+	"claude-memory-sync/internal/runs"
+	"claude-memory-sync/internal/workrepo"
+)
+
+const (
+	dreamPlanPrompt     = "dream-plan"
+	dreamFidelityPrompt = "dream-fidelity"
+	dreamDateLayout     = "2006-01-02"
+)
+
+type dreamScope struct {
+	first   bool
+	head    string
+	marker  string
+	all     []string
+	planned map[string]bool
+	unused  map[string][]string
+	visit   []string
+	unusedN int
+}
+
+type dreamReplayReport struct {
+	First    bool     `json:"first"`
+	Head     string   `json:"head"`
+	Marker   string   `json:"marker"`
+	Projects []string `json:"projects"`
+	Unused   int      `json:"unused"`
+}
+
+type dreamBlocked struct {
+	File string `json:"file"`
+	Why  string `json:"why"`
+}
+
+type dreamVerdict struct {
+	Blocked []dreamBlocked `json:"blocked"`
+}
+
+type dreamResult struct {
+	Applied  []dream.Applied  `json:"applied"`
+	Rejected []dream.Rejected `json:"rejected"`
+	Blocked  []dreamBlocked   `json:"blocked"`
+}
+
+type dreamJudged struct {
+	kept    []dream.Change
+	blocked []dreamBlocked
+}
+
+type dreamCommitted struct {
+	applied dream.Applied
+	sha     string
+}
+
+func (r *Runner) dream(ctx context.Context, x *run) error {
+	err := x.step(ctx, "ensure_work", func(ctx context.Context) (string, error) {
+		return "", gitutil.WithFileLock(r.cfg.Lock, func() error {
+			return workrepo.EnsureWork(ctx, r.cfg.ReposDir, r.cfg.WorkDir)
+		})
+	})
+	if err != nil {
+		return err
+	}
+
+	var scope dreamScope
+	err = x.step(ctx, "replay", func(ctx context.Context) (string, error) {
+		computed, err := r.dreamReplay(ctx)
+		if err != nil {
+			return "", err
+		}
+		scope = computed
+		out, err := json.Marshal(dreamReplayReport{First: scope.first, Head: scope.head, Marker: scope.marker, Projects: scope.visit, Unused: scope.unusedN})
+		if err != nil {
+			return "", domain.Error(err, "encode dream replay failed")
+		}
+		return string(out), nil
+	})
+	if err != nil {
+		return err
+	}
+	x.count("projects", len(scope.visit))
+
+	if err := r.dreamProjects(ctx, x, scope); err != nil {
+		return err
+	}
+	if err := r.dreamIndexCheck(ctx, x); err != nil {
+		return err
+	}
+
+	err = x.step(ctx, "push", func(ctx context.Context) (string, error) {
+		return "", workrepo.Push(ctx, r.cfg.WorkDir, r.cfg.Lock)
+	})
+	if err != nil {
+		return err
+	}
+
+	if x.failed > 0 {
+		return x.mark(ctx, "advance_marker", runs.StepSkipped, "a project failed; the same changes are looked at again next run")
+	}
+	return x.step(ctx, "advance_marker", func(ctx context.Context) (string, error) {
+		return "", dream.AdvanceMarker(ctx, r.cfg.ReposDir, scope.head)
+	})
+}
+
+func (r *Runner) dreamProjects(ctx context.Context, x *run, scope dreamScope) error {
+	for _, key := range scope.visit {
+		if err := r.dreamProject(ctx, x, scope, key); err != nil {
+			if ctx.Err() != nil {
+				return domain.Error(ctx.Err(), "dream cancelled")
+			}
+			continue
+		}
+	}
+	return nil
+}
+
+func (r *Runner) dreamReplay(ctx context.Context) (dreamScope, error) {
+	head, err := workrepo.Head(ctx, r.cfg.WorkDir)
+	if err != nil {
+		return dreamScope{}, err
+	}
+	marker, err := dream.Marker(ctx, r.cfg.ReposDir)
+	if err != nil {
+		return dreamScope{}, err
+	}
+	projects, err := corpus.ListProjects(ctx, r.cfg.WorkDir)
+	if err != nil {
+		return dreamScope{}, err
+	}
+
+	all := make([]string, 0, len(projects))
+	for _, p := range projects {
+		all = append(all, p.Key)
+	}
+	sort.Strings(all)
+
+	planned, err := r.dreamPlanned(ctx, marker, head, projects)
+	if err != nil {
+		return dreamScope{}, err
+	}
+	candidates, err := r.deps.Graph.ForgetCandidates(ctx)
+	if err != nil {
+		return dreamScope{}, domain.WrapError(err, slog.String("operation", "forget_candidates"))
+	}
+
+	scope := dreamScope{first: marker == "", head: head, marker: marker, all: all, planned: map[string]bool{}, unused: map[string][]string{}, unusedN: len(candidates)}
+	visit := map[string]bool{}
+	for _, key := range planned {
+		scope.planned[key] = true
+		visit[key] = true
+	}
+	for _, node := range candidates {
+		scope.unused[node.Project] = append(scope.unused[node.Project], path.Base(node.ID))
+		visit[node.Project] = true
+	}
+	scope.visit = slices.Sorted(maps.Keys(visit))
+	if scope.visit == nil {
+		scope.visit = []string{}
+	}
+	return scope, nil
+}
+
+func (r *Runner) dreamPlanned(ctx context.Context, marker, head string, projects []corpus.ProjectSummary) ([]string, error) {
+	if marker == "" {
+		return synthKeysInRange(projects, 1, math.MaxInt), nil
+	}
+	changed, err := workrepo.ChangedPaths(ctx, r.cfg.WorkDir, marker, head)
+	if err != nil {
+		return nil, err
+	}
+	graph, err := r.deps.Graph.View(ctx, knowgraph.Filter{})
+	if err != nil {
+		return nil, domain.WrapError(err, slog.String("operation", "graph_view"))
+	}
+	return dream.Scope(r.cfg.WorkDir, changed, graph)
+}
+
+func (r *Runner) dreamProject(ctx context.Context, x *run, scope dreamScope, key string) error {
+	entries, err := dream.ReadEntries(r.cfg.WorkDir, key)
+	if err != nil {
+		return x.step(ctx, "dream:"+key, func(context.Context) (string, error) { return "", err })
+	}
+	if len(entries) == 0 {
+		return nil
+	}
+	return x.step(ctx, "dream:"+key, func(ctx context.Context) (string, error) {
+		return r.dreamProjectRun(ctx, x, scope, key, entries)
+	})
+}
+
+func (r *Runner) dreamProjectRun(ctx context.Context, x *run, scope dreamScope, key string, entries map[string]string) (string, error) {
+	planned, err := r.dreamPlan(ctx, x, scope, key)
+	if err != nil {
+		return "", err
+	}
+	changes := slices.Concat(planned, dreamUnusedChanges(scope.unused[key], planned))
+
+	valid, rejected := dream.Validate(changes, dream.Facts{WorkDir: r.cfg.WorkDir, Project: key, Entries: entries, Projects: scope.all})
+	x.count("rejected", len(rejected))
+
+	judged, err := r.dreamJudge(ctx, x, key, valid)
+	if err != nil {
+		return "", err
+	}
+	x.count("blocked", len(judged.blocked))
+
+	if err := r.dreamArchiveStop(ctx, x, scope.first, key, judged.kept, len(entries)); err != nil {
+		return "", err
+	}
+
+	applied, err := r.dreamApplyAll(ctx, x, key, judged.kept)
+	if err != nil {
+		return "", err
+	}
+
+	result := dreamResult{Applied: applied, Rejected: rejected, Blocked: judged.blocked}
+	if result.Rejected == nil {
+		result.Rejected = []dream.Rejected{}
+	}
+	out, err := json.Marshal(result)
+	if err != nil {
+		return "", domain.Error(err, "encode dream result failed", slog.String("project", key))
+	}
+	return string(out), nil
+}
+
+func (r *Runner) dreamPlan(ctx context.Context, x *run, scope dreamScope, key string) ([]dream.Change, error) {
+	if !scope.planned[key] {
+		return nil, nil
+	}
+
+	rules, err := dream.RulesCiting(r.cfg.WorkDir, key)
+	if err != nil {
+		return nil, err
+	}
+	var input bytes.Buffer
+	input.WriteString("TODAY: " + time.Now().UTC().Format(dreamDateLayout) + "\nPROJECT: " + key + "\nOTHER PROJECTS:\n")
+	for _, other := range scope.all {
+		if other != key {
+			input.WriteString(other + "\n")
+		}
+	}
+	input.WriteString("RULES CITING THIS PROJECT:\n" + rules + "\n")
+	if err := corpus.WriteContext(ctx, &input, r.cfg.ReposDir, r.cfg.WorkDir, key, intake.ScanResult{}); err != nil {
+		return nil, err
+	}
+
+	text, err := x.ask(ctx, dreamPlanPrompt, ParamSynthModel, input.String())
+	if err != nil {
+		return nil, err
+	}
+	plan, err := dream.Parse(strings.NewReader(text))
+	if err != nil {
+		return nil, domain.Error(err, "parse dream plan failed", slog.String("project", key))
+	}
+	return plan.Changes, nil
+}
+
+func dreamUnusedChanges(files []string, planned []dream.Change) []dream.Change {
+	taken := map[string]bool{}
+	for _, change := range planned {
+		taken[change.File] = true
+		for _, from := range change.From {
+			taken[from] = true
+		}
+	}
+
+	var out []dream.Change
+	for _, file := range files {
+		if !taken[file] {
+			out = append(out, dream.Change{Kind: dream.KindArchive, File: file, Reason: archive.ReasonUnused})
+		}
+	}
+	return out
+}
+
+func dreamJudgeable(change dream.Change) bool {
+	if change.Kind == dream.KindMove {
+		return false
+	}
+	return change.Kind != dream.KindArchive || change.Reason != archive.ReasonUnused
+}
+
+func (r *Runner) dreamJudge(ctx context.Context, x *run, key string, valid []dream.Change) (dreamJudged, error) {
+	judgeable := slices.DeleteFunc(slices.Clone(valid), func(change dream.Change) bool { return !dreamJudgeable(change) })
+	if len(judgeable) == 0 {
+		return dreamJudged{kept: valid, blocked: []dreamBlocked{}}, nil
+	}
+
+	rules, err := dream.RulesCiting(r.cfg.WorkDir, key)
+	if err != nil {
+		return dreamJudged{}, err
+	}
+	before, err := synthReadEntries(filepath.Join(r.cfg.WorkDir, "projects", key, "memory"))
+	if err != nil {
+		return dreamJudged{}, err
+	}
+	input := "TODAY: " + time.Now().UTC().Format(dreamDateLayout) + "\nRULES CITING THIS PROJECT:\n" + rules + "\n=== BEFORE ===\n" + before + "=== CHANGES ===\n" + dream.Format(judgeable)
+
+	answer, err := x.ask(ctx, dreamFidelityPrompt, ParamFidelityModel, input)
+	if err != nil {
+		return dreamJudged{}, err
+	}
+	verdict, err := synthDecodeVerdict[dreamVerdict](answer)
+	if err != nil {
+		return dreamJudged{}, domain.WrapError(err, slog.String("project", key))
+	}
+	if verdict.Blocked == nil {
+		return dreamJudged{}, domain.Error(errSynthJudgeFormat, "dream verdict has no blocked list", slog.String("project", key))
+	}
+
+	blockedFiles := map[string]bool{}
+	for _, b := range verdict.Blocked {
+		blockedFiles[b.File] = true
+	}
+	kept := slices.DeleteFunc(slices.Clone(valid), func(change dream.Change) bool {
+		return dreamJudgeable(change) && blockedFiles[change.File]
+	})
+	return dreamJudged{kept: kept, blocked: verdict.Blocked}, nil
+}
+
+func (r *Runner) dreamArchiveStop(ctx context.Context, x *run, first bool, key string, valid []dream.Change, entries int) error {
+	if first {
+		return nil
+	}
+	raw, err := r.deps.Settings.Param(ctx, ParamDreamArchiveMaxPercent)
+	if err != nil {
+		return domain.WrapError(err, slog.String("param", ParamDreamArchiveMaxPercent))
+	}
+	percent, err := strconv.Atoi(raw)
+	if err != nil {
+		return domain.Error(domain.ErrValidation, "dream_archive_max_percent is not an integer", slog.String("value", raw))
+	}
+
+	archives := 0
+	for _, change := range valid {
+		if change.Kind == dream.KindArchive {
+			archives++
+		}
+	}
+	if archives <= dream.ArchiveCap(entries, percent) {
+		return nil
+	}
+	x.count("stopped", 1)
+	return domain.Error(domain.ErrConflict, "dream would archive too large a share of the project",
+		slog.String("project", key), slog.Int("archives", archives), slog.Int("entries", entries))
+}
+
+func (r *Runner) dreamApplyAll(ctx context.Context, x *run, key string, valid []dream.Change) ([]dream.Applied, error) {
+	applied := []dream.Applied{}
+	for _, change := range valid {
+		committed, err := r.dreamCommit(ctx, x.id, key, change)
+		if err != nil {
+			return nil, err
+		}
+		if committed.sha == "" {
+			continue
+		}
+		if err := r.dreamRecord(ctx, x, committed); err != nil {
+			return nil, err
+		}
+		x.count(string(committed.applied.Kind), 1)
+		applied = append(applied, committed.applied)
+	}
+	return applied, nil
+}
+
+func (r *Runner) dreamCommit(ctx context.Context, runID, key string, change dream.Change) (dreamCommitted, error) {
+	var committed dreamCommitted
+	err := gitutil.WithFileLock(r.cfg.Lock, func() error {
+		applied, err := dream.Apply(dream.ApplyOptions{WorkDir: r.cfg.WorkDir, Project: key, RunID: runID, Now: time.Now()}, change)
+		if err == nil {
+			committed.applied = applied
+			committed.sha, err = workrepo.CommitPaths(ctx, r.cfg.WorkDir, "dream: "+applied.Summary, applied.Paths)
+		}
+		if err == nil {
+			return nil
+		}
+		if discardErr := workrepo.Discard(ctx, r.cfg.WorkDir); discardErr != nil {
+			return errors.Join(err, discardErr)
+		}
+		return err
+	})
+	if err != nil {
+		return dreamCommitted{}, domain.WrapError(err, slog.String("project", key), slog.String("file", change.File))
+	}
+	return committed, nil
+}
+
+func (r *Runner) dreamRecord(ctx context.Context, x *run, committed dreamCommitted) error {
+	applied := committed.applied
+	_, err := r.deps.Pipeline.CreateChange(ctx, client.CreateChangeRequest{
+		RunID:     x.id,
+		Flow:      string(Dream),
+		Kind:      applied.Kind,
+		Reason:    applied.Reason,
+		Summary:   applied.Summary,
+		Paths:     applied.Paths,
+		CommitSHA: committed.sha,
+	})
+	if err == nil {
+		return nil
+	}
+
+	revertErr := gitutil.WithFileLock(r.cfg.Lock, func() error {
+		_, err := workrepo.Revert(ctx, r.cfg.WorkDir, committed.sha)
+		return err
+	})
+	if revertErr != nil {
+		return errors.Join(domain.WrapError(err, slog.String("sha", committed.sha)), revertErr)
+	}
+	return domain.WrapError(err, slog.String("sha", committed.sha))
+}
+
+func (r *Runner) dreamIndexCheck(ctx context.Context, x *run) error {
+	projects, err := corpus.ListProjects(ctx, r.cfg.WorkDir)
+	if err != nil {
+		return x.step(ctx, "index_check", func(context.Context) (string, error) { return "", err })
+	}
+
+	for _, p := range projects {
+		budget, err := dream.CheckIndex(filepath.Join(r.cfg.WorkDir, "projects", p.Key, "memory"))
+		if err != nil {
+			if stepErr := x.step(ctx, "index:"+p.Key, func(context.Context) (string, error) { return "", err }); stepErr != nil && ctx.Err() != nil {
+				return domain.Error(ctx.Err(), "dream cancelled")
+			}
+			continue
+		}
+		if !budget.Over {
+			continue
+		}
+		x.count("index_over_budget", 1)
+		reason := fmt.Sprintf("index over budget: %d lines, %d bytes", budget.Lines, budget.Bytes)
+		if err := x.mark(ctx, "index:"+p.Key, runs.StepSkipped, reason); err != nil {
+			return err
+		}
+	}
+	return nil
+}

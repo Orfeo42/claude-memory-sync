@@ -26,9 +26,5 @@ func Revert(ctx context.Context, workDir, sha string) (string, error) {
 		return "", conflict
 	}
 
-	head, err := gitutil.RunOutput(ctx, workDir, "rev-parse", "HEAD")
-	if err != nil {
-		return "", domain.Error(err, "resolve revert commit failed")
-	}
-	return head, nil
+	return Head(ctx, workDir)
 }

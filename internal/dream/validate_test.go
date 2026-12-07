@@ -1,0 +1,267 @@
+package dream
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"claude-memory-sync/internal/archive"
+)
+
+func writeFile(t *testing.T, workDir, rel, content string) {
+	t.Helper()
+	full := filepath.Join(workDir, filepath.FromSlash(rel))
+	require.NoError(t, os.MkdirAll(filepath.Dir(full), 0o750))
+	require.NoError(t, os.WriteFile(full, []byte(content), 0o600))
+}
+
+func entryContent(name, kind, body string) string {
+	return "---\nname: " + name + "\ndescription: about " + name + "\nmetadata:\n  type: " + kind + "\n---\n" + body + "\n"
+}
+
+func testFacts(t *testing.T) Facts {
+	t.Helper()
+	workDir := t.TempDir()
+	writeFile(t, workDir, "global/rules/some-rule.md", "rule\n")
+	writeFile(t, workDir, "projects/HOME-dev-lib/memory/taken.md", entryContent("taken", "project", "x"))
+	return Facts{
+		WorkDir: workDir,
+		Project: "HOME-dev-app",
+		Entries: map[string]string{
+			"a.md": "project", "b.md": "project", "c.md": "project", "keep.md": "project", "fb.md": "feedback", "taken.md": "project",
+		},
+		Projects: []string{"HOME-dev-app", "HOME-dev-lib"},
+	}
+}
+
+func validMergeContent() []byte {
+	return []byte(entryContent("keep", "project", "merged"))
+}
+
+func TestReadEntries(t *testing.T) {
+	t.Run("reads types and skips the index", func(t *testing.T) {
+		workDir := t.TempDir()
+		writeFile(t, workDir, "projects/HOME-dev-app/memory/a.md", entryContent("a", "feedback", "x"))
+		writeFile(t, workDir, "projects/HOME-dev-app/memory/b.md", "no frontmatter\n")
+		writeFile(t, workDir, "projects/HOME-dev-app/memory/MEMORY.md", "# Memory index\n")
+		writeFile(t, workDir, "projects/HOME-dev-app/memory/notes.txt", "x")
+
+		entries, err := ReadEntries(workDir, "HOME-dev-app")
+		require.NoError(t, err)
+		assert.Equal(t, map[string]string{"a.md": "feedback", "b.md": ""}, entries)
+	})
+
+	t.Run("missing dir", func(t *testing.T) {
+		entries, err := ReadEntries(t.TempDir(), "HOME-dev-app")
+		require.NoError(t, err)
+		assert.Empty(t, entries)
+	})
+}
+
+func TestValidate(t *testing.T) {
+	t.Run("file names must be normalised", func(t *testing.T) {
+		facts := testFacts(t)
+		facts.Entries["Bad_Name.md"] = "project"
+		accepted, rejected := Validate([]Change{
+			{Kind: KindMove, File: "Bad_Name.md", Target: "HOME-dev-lib"},
+			{Kind: KindArchive, File: "MEMORY.md", Reason: archive.ReasonExpired},
+			{Kind: KindArchive, File: "a.md", Reason: archive.ReasonSuperseded, Ref: "Bad_Name.md"},
+			{Kind: KindMove, File: "a.md", Target: "HOME-dev-lib"},
+		}, facts)
+
+		assert.Equal(t, []Rejected{
+			{File: "Bad_Name.md", Reason: "invalid file name"},
+			{File: "MEMORY.md", Reason: "invalid file name"},
+			{File: "a.md", Reason: "invalid file name"},
+		}, rejected)
+		assert.Len(t, accepted, 1)
+	})
+
+	t.Run("entries must exist", func(t *testing.T) {
+		facts := testFacts(t)
+		accepted, rejected := Validate([]Change{
+			{Kind: KindArchive, File: "ghost.md", Reason: archive.ReasonExpired},
+			{Kind: KindMerge, File: "keep.md", From: []string{"ghost.md"}, Content: validMergeContent()},
+			{Kind: KindArchive, File: "a.md", Reason: archive.ReasonExpired},
+		}, facts)
+
+		assert.Equal(t, []Rejected{{File: "ghost.md", Reason: "no such entry"}, {File: "keep.md", Reason: "no such entry"}}, rejected)
+		assert.Len(t, accepted, 1)
+	})
+
+	t.Run("a file takes part in one change only", func(t *testing.T) {
+		facts := testFacts(t)
+		accepted, rejected := Validate([]Change{
+			{Kind: KindMerge, File: "keep.md", From: []string{"a.md", "b.md"}, Content: validMergeContent()},
+			{Kind: KindArchive, File: "a.md", Reason: archive.ReasonExpired},
+			{Kind: KindMove, File: "keep.md", Target: "HOME-dev-lib"},
+			{Kind: KindMerge, File: "c.md", From: []string{"b.md"}, Content: validMergeContent()},
+		}, facts)
+
+		assert.Len(t, accepted, 1)
+		assert.Equal(t, []Rejected{
+			{File: "a.md", Reason: "file already used by another change"},
+			{File: "keep.md", Reason: "file already used by another change"},
+			{File: "c.md", Reason: "file already used by another change"},
+		}, rejected)
+	})
+
+	t.Run("a superseded ref consumed earlier is rejected", func(t *testing.T) {
+		facts := testFacts(t)
+		accepted, rejected := Validate([]Change{
+			{Kind: KindArchive, File: "b.md", Reason: archive.ReasonExpired},
+			{Kind: KindArchive, File: "a.md", Reason: archive.ReasonSuperseded, Ref: "b.md"},
+		}, facts)
+
+		assert.Len(t, accepted, 1)
+		assert.Equal(t, []Rejected{{File: "a.md", Reason: "file already used by another change"}}, rejected)
+	})
+
+	t.Run("a used ref may be the file of a merge but not moved archived or absorbed", func(t *testing.T) {
+		facts := testFacts(t)
+		accepted, rejected := Validate([]Change{
+			{Kind: KindArchive, File: "a.md", Reason: archive.ReasonSuperseded, Ref: "keep.md"},
+			{Kind: KindArchive, File: "keep.md", Reason: archive.ReasonExpired},
+			{Kind: KindMove, File: "keep.md", Target: "HOME-dev-lib"},
+			{Kind: KindMerge, File: "c.md", From: []string{"keep.md"}, Content: validMergeContent()},
+			{Kind: KindMerge, File: "keep.md", From: []string{"b.md"}, Content: validMergeContent()},
+		}, facts)
+
+		assert.Len(t, accepted, 2)
+		assert.Equal(t, []Rejected{
+			{File: "keep.md", Reason: "file already used by another change"},
+			{File: "keep.md", Reason: "file already used by another change"},
+			{File: "c.md", Reason: "file already used by another change"},
+		}, rejected)
+	})
+
+	t.Run("merge needs sources not containing the target", func(t *testing.T) {
+		facts := testFacts(t)
+		_, rejected := Validate([]Change{
+			{Kind: KindMerge, File: "keep.md", Content: validMergeContent()},
+			{Kind: KindMerge, File: "keep.md", From: []string{"keep.md"}, Content: validMergeContent()},
+		}, facts)
+
+		assert.Equal(t, []Rejected{{File: "keep.md", Reason: "invalid merge"}, {File: "keep.md", Reason: "invalid merge"}}, rejected)
+	})
+
+	t.Run("merge content is checked", func(t *testing.T) {
+		facts := testFacts(t)
+		accepted, rejected := Validate([]Change{
+			{Kind: KindMerge, File: "keep.md", From: []string{"a.md"}, Content: []byte("no frontmatter\n")},
+			{Kind: KindMerge, File: "b.md", From: []string{"c.md"}, Content: []byte(entryContent("b", "project", "key AKIAABCDEFGHIJKLMNOP"))},
+			{Kind: KindMerge, File: "taken.md", From: []string{"fb.md"}, Content: []byte(entryContent("taken", "project", "zero"+string(rune(0x200b))+"width"))},
+			{Kind: KindMerge, File: "keep.md", From: []string{"a.md"}, Content: validMergeContent()},
+		}, facts)
+
+		require.Len(t, rejected, 3)
+		assert.Equal(t, "entry is missing YAML frontmatter", rejected[0].Reason)
+		assert.Equal(t, "secret pattern detected in content", rejected[1].Reason)
+		assert.Contains(t, rejected[2].Reason, "hidden character")
+		assert.Len(t, accepted, 1)
+	})
+
+	t.Run("move target must be a known other project", func(t *testing.T) {
+		facts := testFacts(t)
+		accepted, rejected := Validate([]Change{
+			{Kind: KindMove, File: "a.md", Target: "HOME-dev-unknown"},
+			{Kind: KindMove, File: "b.md", Target: "HOME-dev-app"},
+			{Kind: KindMove, File: "c.md", Target: "HOME-dev-lib"},
+		}, facts)
+
+		assert.Equal(t, []Rejected{{File: "a.md", Reason: "unknown target project"}, {File: "b.md", Reason: "unknown target project"}}, rejected)
+		assert.Len(t, accepted, 1)
+	})
+
+	t.Run("move destination must not exist", func(t *testing.T) {
+		facts := testFacts(t)
+		accepted, rejected := Validate([]Change{
+			{Kind: KindMove, File: "taken.md", Target: "HOME-dev-lib"},
+		}, facts)
+
+		assert.Empty(t, accepted)
+		assert.Equal(t, []Rejected{{File: "taken.md", Reason: "target entry exists"}}, rejected)
+	})
+
+	t.Run("feedback entries are exempt unless lifted", func(t *testing.T) {
+		facts := testFacts(t)
+		accepted, rejected := Validate([]Change{
+			{Kind: KindArchive, File: "fb.md", Reason: archive.ReasonExpired},
+			{Kind: KindArchive, File: "fb.md", Reason: archive.ReasonLifted, Ref: "global/rules/some-rule.md"},
+		}, facts)
+
+		assert.Equal(t, []Rejected{{File: "fb.md", Reason: "feedback entries are exempt"}}, rejected)
+		assert.Len(t, accepted, 1)
+	})
+
+	t.Run("superseded ref must be another entry", func(t *testing.T) {
+		facts := testFacts(t)
+		accepted, rejected := Validate([]Change{
+			{Kind: KindArchive, File: "a.md", Reason: archive.ReasonSuperseded, Ref: "ghost.md"},
+			{Kind: KindArchive, File: "b.md", Reason: archive.ReasonSuperseded, Ref: "b.md"},
+			{Kind: KindArchive, File: "c.md", Reason: archive.ReasonSuperseded, Ref: "keep.md"},
+		}, facts)
+
+		assert.Equal(t, []Rejected{{File: "a.md", Reason: "superseded reference missing"}, {File: "b.md", Reason: "superseded reference missing"}}, rejected)
+		assert.Len(t, accepted, 1)
+	})
+
+	t.Run("lifted ref must be an existing rule or skill file", func(t *testing.T) {
+		facts := testFacts(t)
+		writeFile(t, facts.WorkDir, "global/skills/tool/SKILL.md", "skill\n")
+		accepted, rejected := Validate([]Change{
+			{Kind: KindArchive, File: "a.md", Reason: archive.ReasonLifted, Ref: "global/rules/missing.md"},
+			{Kind: KindArchive, File: "b.md", Reason: archive.ReasonLifted, Ref: "global/rules/../rules/some-rule.md"},
+			{Kind: KindArchive, File: "c.md", Reason: archive.ReasonLifted, Ref: "projects/HOME-dev-lib/memory/taken.md"},
+			{Kind: KindArchive, File: "keep.md", Reason: archive.ReasonLifted, Ref: "global/rules/some-rule.md"},
+			{Kind: KindArchive, File: "taken.md", Reason: archive.ReasonLifted, Ref: "global/skills/tool/SKILL.md"},
+		}, facts)
+
+		assert.Len(t, rejected, 3)
+		for _, r := range rejected {
+			assert.Equal(t, "lifted reference missing", r.Reason)
+		}
+		assert.Len(t, accepted, 2)
+	})
+
+	t.Run("expired and unused take no ref", func(t *testing.T) {
+		facts := testFacts(t)
+		accepted, rejected := Validate([]Change{
+			{Kind: KindArchive, File: "a.md", Reason: archive.ReasonExpired, Ref: "b.md"},
+			{Kind: KindArchive, File: "b.md", Reason: archive.ReasonUnused, Ref: "a.md"},
+			{Kind: KindArchive, File: "c.md", Reason: archive.ReasonUnused},
+		}, facts)
+
+		assert.Equal(t, []Rejected{{File: "a.md", Reason: "invalid archive reason"}, {File: "b.md", Reason: "invalid archive reason"}}, rejected)
+		assert.Len(t, accepted, 1)
+	})
+
+	t.Run("other archive reasons are invalid", func(t *testing.T) {
+		facts := testFacts(t)
+		_, rejected := Validate([]Change{
+			{Kind: KindArchive, File: "a.md", Reason: archive.ReasonDuplicate},
+			{Kind: KindArchive, File: "b.md", Reason: "whatever"},
+		}, facts)
+
+		assert.Equal(t, []Rejected{{File: "a.md", Reason: "invalid archive reason"}, {File: "b.md", Reason: "invalid archive reason"}}, rejected)
+	})
+
+	t.Run("unknown kind", func(t *testing.T) {
+		facts := testFacts(t)
+		_, rejected := Validate([]Change{{Kind: "explode", File: "a.md"}}, facts)
+
+		assert.Equal(t, []Rejected{{File: "a.md", Reason: "unknown change kind"}}, rejected)
+	})
+
+	t.Run("empty input yields empty non-nil slices", func(t *testing.T) {
+		accepted, rejected := Validate(nil, testFacts(t))
+
+		assert.NotNil(t, accepted)
+		assert.NotNil(t, rejected)
+		assert.Empty(t, accepted)
+		assert.Empty(t, rejected)
+	})
+}

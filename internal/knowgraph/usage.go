@@ -40,6 +40,17 @@ func (s *Store) overlayUsage(ctx context.Context, b *built, now time.Time) usage
 	return totals
 }
 
+func (s *Store) ForgetCandidates(ctx context.Context) ([]Node, error) {
+	snap, err := s.current(ctx)
+	if err != nil {
+		return nil, err
+	}
+	now := s.now()
+	b := buildGraph(snap.Files)
+	totals := s.overlayUsage(ctx, &b, now)
+	return append([]Node{}, forgetCandidates(b.nodes, totals, now)...), nil
+}
+
 func forgetCandidates(nodes []Node, totals usage.Totals, now time.Time) []Node {
 	complete := totals.Since != "" && totals.Since <= now.UTC().AddDate(0, 0, -UsageWindowDays).Format(usage.DayLayout)
 	if !complete {

@@ -86,6 +86,10 @@ func keepUnpushed(ctx context.Context, workDir string) error {
 	}
 	slog.WarnContext(ctx, "work dir ahead of origin, keeping unpushed commits", slog.Int("unpushed_commits", unpushed))
 
+	return Discard(ctx, workDir)
+}
+
+func Discard(ctx context.Context, workDir string) error {
 	if err := gitutil.Run(ctx, workDir, "reset", "--hard", "HEAD"); err != nil {
 		return domain.Error(err, "reset to HEAD failed")
 	}

@@ -300,6 +300,18 @@ func synthReadEntries(memoryDir string) (string, error) {
 }
 
 func synthParseLost(answer string) ([]string, error) {
+	verdict, err := synthDecodeVerdict[synthFidelity](answer)
+	if err != nil {
+		return nil, err
+	}
+	if verdict.Lost == nil {
+		return nil, domain.Error(errSynthJudgeFormat, "fidelity verdict has no lost list")
+	}
+	return verdict.Lost, nil
+}
+
+func synthDecodeVerdict[T any](answer string) (T, error) {
+	var verdict T
 	body := strings.TrimSpace(answer)
 	if strings.HasPrefix(body, synthFenceOpen) && strings.HasSuffix(body, synthFenceClose) {
 		body = strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(body, synthFenceOpen), synthFenceClose))
@@ -307,14 +319,13 @@ func synthParseLost(answer string) ([]string, error) {
 
 	dec := json.NewDecoder(strings.NewReader(body))
 	dec.DisallowUnknownFields()
-	var verdict synthFidelity
 	if err := dec.Decode(&verdict); err != nil {
-		return nil, domain.Error(errSynthJudgeFormat, "parse fidelity verdict failed", slog.String("cause", err.Error()))
+		return verdict, domain.Error(errSynthJudgeFormat, "parse judge verdict failed", slog.String("cause", err.Error()))
 	}
-	if dec.More() || verdict.Lost == nil {
-		return nil, domain.Error(errSynthJudgeFormat, "fidelity verdict has trailing data or no lost list")
+	if dec.More() {
+		return verdict, domain.Error(errSynthJudgeFormat, "judge verdict has trailing data")
 	}
-	return verdict.Lost, nil
+	return verdict, nil
 }
 
 func (r *Runner) synthDistillScan(ctx context.Context, x *run) (string, error) {

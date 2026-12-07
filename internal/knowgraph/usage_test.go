@@ -216,3 +216,40 @@ func TestStoreReportForget(t *testing.T) {
 		assert.Equal(t, "projects/p/memory/m00.md", report.ForgetCandidates[0].ID)
 	})
 }
+
+func TestStoreForgetCandidates(t *testing.T) {
+	ctx := t.Context()
+
+	t.Run("returns candidates when usage covers the window", func(t *testing.T) {
+		dir := writeFixture(ctx, t)
+		store := futureStore(t, dir, usageSource(usage.Totals{Since: "2020-01-01", Paths: map[string]usage.PathUsage{}}, nil))
+
+		got, err := store.ForgetCandidates(ctx)
+		require.NoError(t, err)
+		require.Len(t, got, 1)
+		assert.Equal(t, fixtureD, got[0].ID)
+	})
+
+	t.Run("returns empty when usage does not cover the window", func(t *testing.T) {
+		dir := writeFixture(ctx, t)
+		since := time.Now().AddDate(0, 0, 200-10).Format(usage.DayLayout)
+		store := futureStore(t, dir, usageSource(usage.Totals{Since: since, Paths: map[string]usage.PathUsage{}}, nil))
+
+		got, err := store.ForgetCandidates(ctx)
+		require.NoError(t, err)
+		assert.NotNil(t, got)
+		assert.Empty(t, got)
+	})
+
+	t.Run("excludes feedback entries", func(t *testing.T) {
+		dir := writeFixture(ctx, t)
+		store := futureStore(t, dir, usageSource(usage.Totals{Since: "2020-01-01", Paths: map[string]usage.PathUsage{}}, nil))
+
+		got, err := store.ForgetCandidates(ctx)
+		require.NoError(t, err)
+		for _, node := range got {
+			assert.NotEqual(t, fixtureA, node.ID)
+			assert.NotEqual(t, feedbackType, node.Type)
+		}
+	})
+}
