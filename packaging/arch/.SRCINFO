@@ -1,7 +1,7 @@
 pkgbase = claude-memory-agent
 	pkgdesc = Per-machine agent that syncs Claude Code memory files with a claude-memory-sync hub server
 	pkgver = 1.12.0
-	pkgrel = 1
+	pkgrel = 2
 	url = https://github.com/Orfeo42/claude-memory-sync
 	install = claude-memory-agent.install
 	arch = x86_64

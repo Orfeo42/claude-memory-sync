@@ -1,7 +1,7 @@
 # Maintainer: Orfeo42 <Orfeo42@users.noreply.github.com>
 pkgname=claude-memory-agent
 pkgver=1.12.0
-pkgrel=1
+pkgrel=2
 pkgdesc='Per-machine agent that syncs Claude Code memory files with a claude-memory-sync hub server'
 arch=('x86_64' 'aarch64')
 url='https://github.com/Orfeo42/claude-memory-sync'
@@ -21,7 +21,7 @@ sha256sums=('e1e23fc483f0100b7cef009e6b167a0fa6050395aaf6b044d18f70b0c30dd725'
 prepare() {
   cd "claude-memory-sync-$pkgver"
   export GOPATH="$srcdir"
-  go mod download -modcacherw
+  GOFLAGS=-modcacherw go list -deps -test ./cmd/agent/... ./internal/syncer/... > /dev/null
 }
 
 build() {
