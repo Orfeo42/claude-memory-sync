@@ -115,7 +115,8 @@ func (r *Runner) dream(ctx context.Context, x *run) error {
 	if err := r.dreamProjects(ctx, x, scope); err != nil {
 		return err
 	}
-	if err := r.dreamTopics(ctx, x, scope); err != nil {
+	factsFailed, err := r.dreamTopics(ctx, x, scope)
+	if err != nil {
 		return err
 	}
 	if err := r.dreamIndexCheck(ctx, x); err != nil {
@@ -129,11 +130,29 @@ func (r *Runner) dream(ctx context.Context, x *run) error {
 		return err
 	}
 
-	if x.failed > 0 {
-		return x.mark(ctx, "advance_marker", runs.StepSkipped, "a project failed; the same changes are looked at again next run")
+	return r.dreamAdvanceMarkers(ctx, x, scope.head, factsFailed)
+}
+
+func (r *Runner) dreamAdvanceMarkers(ctx context.Context, x *run, head string, factsFailed int) error {
+	if x.failed > factsFailed {
+		err := x.mark(ctx, "advance_marker", runs.StepSkipped, "a project failed; the same changes are looked at again next run")
+		if err != nil {
+			return err
+		}
+	} else {
+		err := x.step(ctx, "advance_marker", func(ctx context.Context) (string, error) {
+			return "", dream.AdvanceMarker(ctx, r.cfg.ReposDir, head)
+		})
+		if err != nil {
+			return err
+		}
 	}
-	return x.step(ctx, "advance_marker", func(ctx context.Context) (string, error) {
-		return "", dream.AdvanceMarker(ctx, r.cfg.ReposDir, scope.head)
+
+	if factsFailed > 0 {
+		return x.mark(ctx, "advance_facts_marker", runs.StepSkipped, "a facts step failed; the same notes are looked at again next run")
+	}
+	return x.step(ctx, "advance_facts_marker", func(ctx context.Context) (string, error) {
+		return "", dream.AdvanceFactsMarker(ctx, r.cfg.ReposDir, head)
 	})
 }
 

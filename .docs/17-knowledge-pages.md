@@ -1,6 +1,6 @@
 # Phase 17 — knowledge pages: a harness an LLM can navigate
 
-Status: design, under review. Nothing here is built. Builds on phase 16 (`.docs/16-topics.md`), whose topic files and hierarchy stay.
+Status: built (steps 1 to 3). The design below is kept as written; differences are listed under "As built". Builds on phase 16 (`.docs/16-topics.md`), whose topic files and hierarchy stay.
 
 ## Why
 
@@ -115,6 +115,19 @@ Each step is run locally and shown before anything is released.
 1. Page shape and index: `Related`, `Facts` (empty), generated `Sub-topics` and `Notes`, `INDEX.md`, validation. Reader view in the UI. Cross links created by the curate step.
 2. Harness on the machine: agent download of pages, index and protocol; the `CLAUDE.md` block. New agent package; server first.
 3. Facts: extract, place, generalise upward, sources, judge. First run over the whole base, then by difference.
+
+## As built
+
+- Steps 1 and 2 follow the design. The folder on a machine is `~/.claude/knowledge/`.
+- Step 3, facts, runs inside the dream after the topics are sorted and curated and before the pages are rebuilt.
+  - Extract and place are one model call per topic, not two passes: step `facts:<slug>` gets the topic's stated facts, the facts of its ancestors, and the member notes that are new or changed since the facts marker (`refs/dream/facts-processed`), in chunks of 20 notes. Topics are processed deepest first.
+  - A new fact can be written only on the topic of the step, and only with sources among the notes read in that step. The input also lists what earlier steps already took from the same notes, so a note filed under several topics does not put the same fact on several pages.
+  - Moving a fact up is a separate step, `facts:lift:<slug>`, for a parent with at least two sub-topics that hold facts. The lifted fact keeps all sources and is removed below.
+  - Every plan is judged before it is written (a fact must be supported by its sources; a replaced fact must really be contradicted). A blocked change is dropped and counted; an answer the judge contract does not allow fails the step.
+  - One commit and one change record of kind `facts` per step, with an undo like every dream change. The run reports `facts_added`, `facts_sourced`, `facts_replaced`, `facts_dropped`, `facts_lifted`, `facts_blocked` and `facts_rejected`.
+  - The facts marker advances separately from the dream marker: a failed facts step holds back only the facts marker, so the same notes are read again the next night while the dream marker still advances.
+- Not built: **Connect** from facts. Cross links are written only by the curate step.
+- Known limits after the first local run: a fact about one system sits on the general topic its note is filed under, and two pages can still state overlapping facts in different words.
 
 ## Open points
 

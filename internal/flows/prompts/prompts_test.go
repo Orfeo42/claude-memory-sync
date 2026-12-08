@@ -16,6 +16,9 @@ func TestNames(t *testing.T) {
 		assert.Equal(t, []string{
 			"distill-scan",
 			"distill-write",
+			"dream-facts",
+			"dream-facts-judge",
+			"dream-facts-lift",
 			"dream-fidelity",
 			"dream-plan",
 			"dream-topics",

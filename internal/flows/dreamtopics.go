@@ -48,22 +48,26 @@ type dreamTopicsApplied struct {
 	sha    string
 }
 
-func (r *Runner) dreamTopics(ctx context.Context, x *run, scope dreamScope) error {
+func (r *Runner) dreamTopics(ctx context.Context, x *run, scope dreamScope) (int, error) {
 	committed := false
 	for _, key := range slices.Compact(slices.Sorted(slices.Values(slices.Concat(scope.visit, scope.all)))) {
 		done, err := r.dreamTopicsProject(ctx, x, key, slices.Contains(scope.visit, key))
 		if err != nil {
 			if ctx.Err() != nil {
-				return domain.Error(ctx.Err(), "dream cancelled")
+				return 0, domain.Error(ctx.Err(), "dream cancelled")
 			}
 			continue
 		}
 		committed = committed || done
 	}
 	if err := r.dreamTopicsCurate(ctx, x, scope, committed); err != nil {
-		return err
+		return 0, err
 	}
-	return r.dreamTopicsRebuild(ctx, x)
+	factsFailed, err := r.dreamFacts(ctx, x, scope.head)
+	if err != nil {
+		return 0, err
+	}
+	return factsFailed, r.dreamTopicsRebuild(ctx, x)
 }
 
 func (r *Runner) dreamTopicsProject(ctx context.Context, x *run, key string, forced bool) (bool, error) {

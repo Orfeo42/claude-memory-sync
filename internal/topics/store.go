@@ -155,7 +155,7 @@ func settle(topics map[string]Topic) []string {
 		}
 		removed := false
 		for slug, topic := range topics {
-			if len(topic.Entries) > 0 || hasChild[slug] {
+			if len(topic.Entries) > 0 || len(topic.Facts) > 0 || hasChild[slug] {
 				continue
 			}
 			delete(topics, slug)

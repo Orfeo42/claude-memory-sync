@@ -348,6 +348,7 @@ button.danger {
 }
 
 .kind-topics,
+.kind-facts,
 .status-succeeded {
   border-color: var(--success);
   color: var(--success);

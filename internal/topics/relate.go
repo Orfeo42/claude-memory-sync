@@ -24,7 +24,7 @@ func (a *applier) applyRelate(op Op) string {
 	if reason != "" {
 		return reason
 	}
-	if !validText(op.Reason) {
+	if !validText(op.Reason, maxDescriptionLen) {
 		return reasonRelation
 	}
 	if first.Parent == second.Slug || second.Parent == first.Slug {

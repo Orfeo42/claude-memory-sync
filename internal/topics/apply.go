@@ -142,9 +142,9 @@ func (a *applier) apply(op Op) string {
 	return reasonUnknownOp
 }
 
-func validText(text string) bool {
+func validText(text string, limit int) bool {
 	content := []byte(text)
-	return text != "" && utf8.RuneCountInString(text) <= maxDescriptionLen && !strings.ContainsAny(text, "\r\n") &&
+	return text != "" && utf8.RuneCountInString(text) <= limit && !strings.ContainsAny(text, "\r\n") &&
 		guardrails.ScanSecrets(content) == nil && guardrails.ScanHidden(content) == nil
 }
 
@@ -152,7 +152,7 @@ func (a *applier) applyTopic(op Op) string {
 	if !ValidSlug(op.Slug) {
 		return reasonSlug
 	}
-	if !validText(op.Description) {
+	if !validText(op.Description, maxDescriptionLen) {
 		return reasonDescription
 	}
 

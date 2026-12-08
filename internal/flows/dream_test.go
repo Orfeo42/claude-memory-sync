@@ -70,6 +70,13 @@ type dreamFixture struct {
 	topicInputs  []string
 	curatePlan   string
 	curateInputs []string
+	factPlans    map[string][]string
+	factTopics   []string
+	factInputs   []string
+	liftPlans    map[string]string
+	liftInputs   []string
+	factsVerdict string
+	factsJudged  []string
 	created      []client.CreateChangeRequest
 	createErr    error
 	candidates   []knowgraph.Node
@@ -81,10 +88,13 @@ func newDreamFixture(t *testing.T, seed map[string]string) *dreamFixture {
 	t.Helper()
 
 	f := &dreamFixture{
-		plans:      map[string]string{},
-		topicPlans: map[string]string{},
-		verdict:    dreamNoBlocks,
-		params:     map[string]string{ParamDreamArchiveMaxPercent: "20", ParamDreamIndexMaxBytes: "18000", ParamNotifyURL: "https://hook.example/x"},
+		plans:        map[string]string{},
+		topicPlans:   map[string]string{},
+		factPlans:    map[string][]string{},
+		liftPlans:    map[string]string{},
+		verdict:      dreamNoBlocks,
+		factsVerdict: dreamFactsOK,
+		params:       map[string]string{ParamDreamArchiveMaxPercent: "20", ParamDreamIndexMaxBytes: "18000", ParamNotifyURL: "https://hook.example/x"},
 	}
 	f.cfg = newTestConfig(t, seed)
 	f.bare = filepath.Join(f.cfg.ReposDir, "canonical.git")
@@ -117,6 +127,9 @@ func newDreamFixture(t *testing.T, seed map[string]string) *dreamFixture {
 }
 
 func (f *dreamFixture) llmRun(_ context.Context, req llm.Request) (string, error) {
+	if out, ok := f.factsRun(req.Prompt); ok {
+		return out, nil
+	}
 	if strings.HasPrefix(req.Prompt, "PROMPT:dream-fidelity") {
 		f.judgeCalls++
 		f.judgeInputs = append(f.judgeInputs, req.Prompt)

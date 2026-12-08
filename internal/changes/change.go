@@ -15,11 +15,12 @@ const (
 	KindArchived  Kind = "archived"
 	KindRewritten Kind = "rewritten"
 	KindTopics    Kind = "topics"
+	KindFacts     Kind = "facts"
 )
 
 func ParseKind(s string) (Kind, error) {
 	switch kind := Kind(s); kind {
-	case KindMerged, KindMoved, KindLifted, KindArchived, KindRewritten, KindTopics:
+	case KindMerged, KindMoved, KindLifted, KindArchived, KindRewritten, KindTopics, KindFacts:
 		return kind, nil
 	default:
 		return "", domain.Error(domain.ErrValidation, "unknown change kind")
