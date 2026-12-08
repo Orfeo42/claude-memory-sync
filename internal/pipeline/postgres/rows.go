@@ -27,9 +27,10 @@ type proposalRow struct {
 }
 
 type fileRow struct {
-	ProposalID string `db:"proposal_id" json:"-"`
-	TargetPath string `db:"target_path" json:"target_path"`
-	Content    string `db:"content" json:"content"`
+	ProposalID string  `db:"proposal_id" json:"-"`
+	TargetPath string  `db:"target_path" json:"target_path"`
+	Content    string  `db:"content" json:"content"`
+	BaseSHA256 *string `db:"base_sha256" json:"base_sha256"`
 }
 
 type eventRow struct {
@@ -142,7 +143,7 @@ func (r proposalRow) toProposal() (pipeline.Proposal, error) {
 func filesFromRows(rows []fileRow) []pipeline.File {
 	files := make([]pipeline.File, 0, len(rows))
 	for _, row := range rows {
-		files = append(files, pipeline.File{TargetPath: row.TargetPath, Content: row.Content})
+		files = append(files, pipeline.File{TargetPath: row.TargetPath, Content: row.Content, BaseSHA256: row.BaseSHA256})
 	}
 	return files
 }
@@ -150,7 +151,7 @@ func filesFromRows(rows []fileRow) []pipeline.File {
 func filesToRows(proposalID string, files []pipeline.File) []fileRow {
 	rows := make([]fileRow, 0, len(files))
 	for _, file := range files {
-		rows = append(rows, fileRow{ProposalID: proposalID, TargetPath: file.TargetPath, Content: file.Content})
+		rows = append(rows, fileRow{ProposalID: proposalID, TargetPath: file.TargetPath, Content: file.Content, BaseSHA256: file.BaseSHA256})
 	}
 	return rows
 }

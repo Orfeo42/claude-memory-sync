@@ -49,8 +49,9 @@ type dreamTopicsApplied struct {
 }
 
 type dreamTopicsFailed struct {
-	facts int
-	rules int
+	facts     int
+	rules     int
+	rulesHold bool
 }
 
 func (r *Runner) dreamTopics(ctx context.Context, x *run, scope dreamScope) (dreamTopicsFailed, error) {
@@ -72,11 +73,11 @@ func (r *Runner) dreamTopics(ctx context.Context, x *run, scope dreamScope) (dre
 	if err != nil {
 		return dreamTopicsFailed{}, err
 	}
-	rulesFailed, err := r.dreamRules(ctx, x, scope.head)
+	rulesFailed, rulesHold, err := r.dreamRules(ctx, x, scope.head)
 	if err != nil {
 		return dreamTopicsFailed{}, err
 	}
-	return dreamTopicsFailed{facts: factsFailed, rules: rulesFailed}, r.dreamTopicsRebuild(ctx, x)
+	return dreamTopicsFailed{facts: factsFailed, rules: rulesFailed, rulesHold: rulesHold}, r.dreamTopicsRebuild(ctx, x)
 }
 
 func (r *Runner) dreamTopicsProject(ctx context.Context, x *run, key string, forced bool) (bool, error) {

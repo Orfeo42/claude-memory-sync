@@ -149,12 +149,10 @@ func TestDecideExisting(t *testing.T) {
 		reason   string
 	}{
 		{"unchanged", base, base, DecisionApply, "unchanged"},
-		{"one line replaced is 20 percent", base, strings.Replace(base, "line 3\n", "changed\n", 1), DecisionApply, "small change (20%)"},
-		{"threshold boundary", base, strings.Replace(strings.Replace(base, "line 3\n", "c3\n", 1), "line 4\n", "c4\n", 1), DecisionReview, "large change (40%)"},
-		{"exactly at threshold", base, strings.Replace(base, "line 3\n", "", 1) + "extra\n" + "extra2\n", DecisionApply, "small change (30%)"},
-		{"just above threshold", base, strings.Replace(base, "line 3\n", "", 1) + "e1\ne2\ne3\n", DecisionReview, "large change (40%)"},
-		{"lost paths small change", scoped + base, scoped[:0] + "---\nname: x\n---\n" + base, DecisionReview, "rule lost its paths"},
-		{"kept paths", scoped + base, scoped + base + "more\n", DecisionApply, "small change (7%)"},
+		{"one line replaced", base, strings.Replace(base, "line 3\n", "changed\n", 1), DecisionApply, "changed"},
+		{"large change", base, numberedLines(30, "other "), DecisionApply, "changed"},
+		{"lost paths small change", scoped + base, "---\nname: x\n---\n" + base, DecisionReview, "rule lost its paths"},
+		{"kept paths", scoped + base, scoped + base + "more\n", DecisionApply, "changed"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -174,23 +172,8 @@ func TestDecideExistingSkill(t *testing.T) {
 	op := skillOp("deploy-app", noteApp)
 	op.Content = append(op.Content, []byte("one more line\nand another\n")...)
 	got := Decide([]Op{op}, facts(dir))
-	if got[0].Decision != DecisionReview || !strings.HasPrefix(got[0].Reason, "large change") {
+	if got[0].Decision != DecisionApply || got[0].Reason != "changed" {
 		t.Errorf("got %+v", got[0])
-	}
-	f := facts(dir)
-	f.MaxChangePercent = 50
-	got = Decide([]Op{op}, f)
-	if got[0].Decision != DecisionApply || got[0].Reason != "small change (40%)" {
-		t.Errorf("got %+v", got[0])
-	}
-}
-
-func TestChangePercent(t *testing.T) {
-	if got := changePercent("", "a\nb\n"); got != 200 {
-		t.Errorf("empty old = %d", got)
-	}
-	if got := changePercent("a\nb\nc\n", "a\nc\n"); got != 33 {
-		t.Errorf("removed line = %d", got)
 	}
 }
 

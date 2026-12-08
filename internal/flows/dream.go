@@ -205,8 +205,8 @@ func (r *Runner) dreamAdvanceMarkers(ctx context.Context, x *run, head string, f
 		}
 	}
 
-	if failed.rules > 0 {
-		return x.mark(ctx, "advance_rules_marker", runs.StepSkipped, "a rules step failed; the same notes are looked at again next run")
+	if failed.rulesHold {
+		return x.mark(ctx, "advance_rules_marker", runs.StepSkipped, "the rules scan or the retry list failed; the same notes are looked at again next run")
 	}
 	return x.step(ctx, "advance_rules_marker", func(ctx context.Context) (string, error) {
 		return "", dream.AdvanceRulesMarker(ctx, r.cfg.ReposDir, head)

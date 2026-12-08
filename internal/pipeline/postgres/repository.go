@@ -21,7 +21,7 @@ SELECT CAST(p.id AS text) AS id, p.source_flow, p.source_run, p.kind, p.name, p.
     p.created_at, p.updated_at, p.decided_at, p.decided_by, p.claimed_by, p.claimed_until,
     p.applied_sha, p.error,
     COALESCE((
-        SELECT json_agg(json_build_object('target_path', f.target_path, 'content', f.content) ORDER BY f.target_path)
+        SELECT json_agg(json_build_object('target_path', f.target_path, 'content', f.content, 'base_sha256', f.base_sha256) ORDER BY f.target_path)
         FROM proposal_file f
         WHERE f.proposal_id = p.id
     ), '[]') AS files
@@ -56,8 +56,8 @@ VALUES (:source_flow, :source_run, :kind, :name, 'pending')
 RETURNING CAST(id AS text) AS id`
 
 const insertFilesQuery = `
-INSERT INTO proposal_file (proposal_id, target_path, content)
-VALUES (:proposal_id, :target_path, :content)`
+INSERT INTO proposal_file (proposal_id, target_path, content, base_sha256)
+VALUES (:proposal_id, :target_path, :content, :base_sha256)`
 
 const insertEventQuery = `
 INSERT INTO proposal_event (proposal_id, from_status, to_status, actor, note)

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"log/slog"
 	"slices"
+	"strings"
 
 	"go.yaml.in/yaml/v4"
 
@@ -80,4 +81,17 @@ func Parse(content []byte) (Document, error) {
 
 func isDelimiter(line []byte) bool {
 	return string(bytes.TrimRight(line, "\r\n")) == "---"
+}
+
+func (d Document) Summary() string {
+	description := d.Description
+	if description == "" {
+		for line := range strings.Lines(d.Body) {
+			if strings.HasPrefix(line, "#") {
+				description = strings.TrimLeft(line, "#")
+				break
+			}
+		}
+	}
+	return strings.Join(strings.Fields(description), " ")
 }

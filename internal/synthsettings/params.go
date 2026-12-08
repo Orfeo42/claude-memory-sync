@@ -26,7 +26,6 @@ func paramCatalog() []paramDef {
 		{flows.ParamSynthModel, "sonnet", KindModel, "Model used for synthesis and drafting steps."},
 		{flows.ParamFidelityModel, "haiku", KindModel, "Model used for cheap fidelity and judgment checks."},
 		{flows.ParamDreamArchiveMaxPercent, "20", KindInt, "Largest share of a project's entries, in percent, that one dream run may archive. A project over it is skipped and reported."},
-		{flows.ParamDreamRuleChangeMaxPercent, "30", KindInt, "Largest change to an existing rule or skill, in percent of its lines, that a dream run applies on its own. A larger change is sent to review."},
 		{flows.ParamNotifyURL, "", KindURL, "URL that receives a JSON POST when a run fails or ends partially, and after every dream run. Empty turns notifications off."},
 	}
 }

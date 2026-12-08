@@ -5,7 +5,9 @@ import (
 	"net/http"
 
 	"claude-memory-sync/internal/changes"
+	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/pipeline/client"
+	"claude-memory-sync/internal/workrepo"
 
 	"github.com/danielgtaylor/huma/v2"
 )
@@ -29,6 +31,13 @@ type changeIDInput struct {
 
 type changeOutput struct {
 	Body changes.Change
+}
+
+type changeDetailOutput struct {
+	Body struct {
+		changes.Change
+		Diff string `json:"diff"`
+	}
 }
 
 func (s *server) registerChanges(api huma.API) {
@@ -56,12 +65,20 @@ func (s *server) listChanges(ctx context.Context, in *changesListInput) (*change
 	return out, nil
 }
 
-func (s *server) getChange(ctx context.Context, in *changeIDInput) (*changeOutput, error) {
+func (s *server) getChange(ctx context.Context, in *changeIDInput) (*changeDetailOutput, error) {
 	change, err := s.Changes.GetChange(ctx, in.ID)
 	if err != nil {
 		return nil, toHumaError(ctx, err)
 	}
-	return &changeOutput{Body: change}, nil
+
+	out := &changeDetailOutput{}
+	out.Body.Change = change
+	out.Body.Diff, err = workrepo.ShowPaths(ctx, s.WorkDir, change.CommitSHA, change.Paths)
+	if err != nil {
+		domain.LogWarn(ctx, "change diff unavailable", err)
+		out.Body.Diff = ""
+	}
+	return out, nil
 }
 
 func (s *server) undoChange(ctx context.Context, in *changeIDInput) (*changeOutput, error) {

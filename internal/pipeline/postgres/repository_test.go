@@ -43,6 +43,36 @@ func TestCreate(t *testing.T) {
 		assert.Equal(t, "daily-synth", events[0].Actor)
 	})
 
+	t.Run("persists base_sha256 for create, get, list and claim", func(t *testing.T) {
+		repo := setup(ctx, t)
+		base := pipeline.ContentSHA256([]byte("old"))
+		absent := pipeline.BaseAbsent
+		p := skillProposal("alpha")
+		p.Files = []pipeline.File{
+			{TargetPath: "global/skills/alpha/SKILL.md", Content: "body", BaseSHA256: &base},
+			{TargetPath: "global/skills/alpha/extra.md", Content: "extra", BaseSHA256: &absent},
+			{TargetPath: "global/skills/alpha/none.md", Content: "none"},
+		}
+		created, err := repo.Create(ctx, p)
+		require.NoError(t, err)
+		assert.Equal(t, p.Files, created.Files)
+
+		got, err := repo.Get(ctx, created.ID)
+		require.NoError(t, err)
+		assert.Equal(t, p.Files, got.Files)
+
+		listed, err := repo.List(ctx, pipeline.ListFilter{Limit: 10})
+		require.NoError(t, err)
+		require.Len(t, listed, 1)
+		assert.Equal(t, p.Files, listed[0].Files)
+
+		_, err = repo.Transition(ctx, pipeline.Transition{ID: created.ID, From: pipeline.StatusPending, To: pipeline.StatusApproved, Actor: "marco"})
+		require.NoError(t, err)
+		claimed, err := repo.Claim(ctx, "worker", time.Minute)
+		require.NoError(t, err)
+		assert.Equal(t, p.Files, claimed.Files)
+	})
+
 	t.Run("rejects empty files", func(t *testing.T) {
 		repo := setup(ctx, t)
 		p := skillProposal("alpha")
@@ -421,6 +451,17 @@ func TestReplaceFiles(t *testing.T) {
 		assert.Equal(t, "marco", events[1].Actor)
 		require.NotNil(t, events[1].Note)
 		assert.Equal(t, "revised", *events[1].Note)
+	})
+
+	t.Run("persists base_sha256 of revised files", func(t *testing.T) {
+		repo := setup(ctx, t)
+		created := mustCreate(ctx, t, repo, skillProposal("alpha"))
+		base := pipeline.ContentSHA256([]byte("old"))
+		files := []pipeline.File{{TargetPath: "global/skills/alpha/SKILL.md", Content: "revised", BaseSHA256: &base}}
+
+		replaced, err := repo.ReplaceFiles(ctx, created.ID, "marco", files)
+		require.NoError(t, err)
+		assert.Equal(t, files, replaced.Files)
 	})
 
 	t.Run("keeping the same target is not a conflict with itself", func(t *testing.T) {

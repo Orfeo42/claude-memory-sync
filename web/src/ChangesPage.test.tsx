@@ -7,6 +7,7 @@ import { makeChange } from "./testData";
 
 vi.mock("./api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./api")>()),
+  getChange: vi.fn(),
   listChanges: vi.fn(),
   undoChange: vi.fn(),
 }));
@@ -142,5 +143,30 @@ describe("ChangesPage", () => {
       "revert conflicts with later edits",
     );
     expect(screen.getByRole("button", { name: "Confirm undo" })).toBeEnabled();
+  });
+
+  it("loads the diff once on first open", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.getChange).mockResolvedValue({
+      ...makeChange(),
+      diff: "-old\n+new",
+    });
+    render(<ChangesPage />);
+    await user.click(await screen.findByRole("button", { name: "Show diff" }));
+    expect(await screen.findByText(/\+new/)).toBeInTheDocument();
+    expect(api.getChange).toHaveBeenCalledWith("c1");
+    await user.click(screen.getByRole("button", { name: "Show diff" }));
+    expect(screen.queryByText(/\+new/)).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Show diff" }));
+    expect(await screen.findByText(/\+new/)).toBeInTheDocument();
+    expect(api.getChange).toHaveBeenCalledTimes(1);
+  });
+
+  it("says when there is no diff", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.getChange).mockResolvedValue({ ...makeChange(), diff: "" });
+    render(<ChangesPage />);
+    await user.click(await screen.findByRole("button", { name: "Show diff" }));
+    expect(await screen.findByText("No diff available")).toBeInTheDocument();
   });
 });

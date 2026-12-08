@@ -2,11 +2,16 @@ package synthapi
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"claude-memory-sync/internal/changes"
 	"claude-memory-sync/internal/domain"
+	"claude-memory-sync/internal/gitutil/gittest"
 	"claude-memory-sync/internal/pipeline/client"
 
 	"github.com/stretchr/testify/assert"
@@ -72,6 +77,42 @@ func TestGetChange(t *testing.T) {
 
 		require.Equal(t, http.StatusOK, rec.Code)
 		assert.Contains(t, rec.Body.String(), `"summary":"merged two"`)
+	})
+
+	t.Run("includes the diff of the commit limited to the change paths", func(t *testing.T) {
+		workDir := t.TempDir()
+		gittest.RunGit(t, workDir, nil, "init", "--initial-branch=main")
+		gittest.RunGit(t, workDir, nil, "config", "user.name", "alice")
+		gittest.RunGit(t, workDir, nil, "config", "user.email", "alice@local")
+		require.NoError(t, os.WriteFile(filepath.Join(workDir, "a.md"), []byte("alpha\n"), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(workDir, "b.md"), []byte("beta\n"), 0o600))
+		gittest.RunGit(t, workDir, nil, "add", "-A")
+		gittest.RunGit(t, workDir, nil, "commit", "-m", "both")
+		sha := strings.TrimSpace(gittest.RunGit(t, workDir, nil, "rev-parse", "HEAD"))
+		c := &MockChanges{GetChangeFunc: func(_ context.Context, id string) (changes.Change, error) {
+			return changes.Change{ID: id, CommitSHA: sha, Paths: []string{"a.md"}}, nil
+		}}
+		rec := do(t, New(Deps{Changes: c, WorkDir: workDir}), http.MethodGet, "/api/changes/c1", "")
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		var body struct {
+			ID   string `json:"id"`
+			Diff string `json:"diff"`
+		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+		assert.Equal(t, "c1", body.ID)
+		assert.Contains(t, body.Diff, "+alpha")
+		assert.NotContains(t, body.Diff, "beta")
+	})
+
+	t.Run("an unknown commit gives an empty diff, not an error", func(t *testing.T) {
+		c := &MockChanges{GetChangeFunc: func(_ context.Context, id string) (changes.Change, error) {
+			return changes.Change{ID: id, CommitSHA: "0123456789abcdef0123456789abcdef01234567", Paths: []string{"a.md"}}, nil
+		}}
+		rec := do(t, New(Deps{Changes: c, WorkDir: t.TempDir()}), http.MethodGet, "/api/changes/c1", "")
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Contains(t, rec.Body.String(), `"diff":""`)
 	})
 
 	t.Run("not found is 404", func(t *testing.T) {

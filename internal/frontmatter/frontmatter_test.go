@@ -81,3 +81,19 @@ func TestParse(t *testing.T) {
 		assert.Equal(t, body, doc.Body)
 	})
 }
+
+func TestSummary(t *testing.T) {
+	t.Run("frontmatter description wins over the heading", func(t *testing.T) {
+		doc, err := Parse([]byte("---\ndescription: Use when  committing\n---\n# Heading\n"))
+		require.NoError(t, err)
+		assert.Equal(t, "Use when committing", doc.Summary())
+	})
+
+	t.Run("first heading when there is no description", func(t *testing.T) {
+		assert.Equal(t, "Go style", Document{Body: "intro\n## Go style\nbody\n"}.Summary())
+	})
+
+	t.Run("empty when nothing describes the document", func(t *testing.T) {
+		assert.Empty(t, Document{Body: "just text\n"}.Summary())
+	})
+}

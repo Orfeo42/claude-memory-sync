@@ -97,7 +97,7 @@ func newDreamFixture(t *testing.T, seed map[string]string) *dreamFixture {
 		verdict:      dreamNoBlocks,
 		factsVerdict: dreamFactsOK,
 		rules:        newDreamRulesFake(),
-		params:       map[string]string{ParamDreamArchiveMaxPercent: "20", ParamDreamRuleChangeMaxPercent: "30", ParamNotifyURL: "https://hook.example/x"},
+		params:       map[string]string{ParamDreamArchiveMaxPercent: "20", ParamNotifyURL: "https://hook.example/x"},
 	}
 	f.cfg = newTestConfig(t, seed)
 	f.bare = filepath.Join(f.cfg.ReposDir, "canonical.git")
@@ -113,7 +113,7 @@ func newDreamFixture(t *testing.T, seed map[string]string) *dreamFixture {
 			PromptFunc: func(_ context.Context, name string) (string, error) { return "PROMPT:" + name, nil },
 			ParamFunc:  func(_ context.Context, key string) (string, error) { return f.params[key], nil },
 		},
-		Pipeline: &MockPipeline{CreateFunc: f.rules.create, CreateChangeFunc: func(_ context.Context, req client.CreateChangeRequest) (changes.Change, error) {
+		Pipeline: &MockPipeline{CreateFunc: f.rules.create, ListFunc: f.rules.list, CreateChangeFunc: func(_ context.Context, req client.CreateChangeRequest) (changes.Change, error) {
 			if f.createErr != nil {
 				return changes.Change{}, f.createErr
 			}

@@ -46,13 +46,13 @@ describe("App", () => {
       window.location.hash = "#/proposals";
       window.dispatchEvent(new HashChangeEvent("hashchange"));
     });
-    expect(await screen.findByText("No proposals waiting.")).toBeInTheDocument();
+    expect(await screen.findByText("Nothing needs your decision.")).toBeInTheDocument();
   });
 
   it("switches page when the hash changes", async () => {
     window.location.hash = "#/proposals";
     render(<App />);
-    await screen.findByText("No proposals waiting.");
+    await screen.findByText("Nothing needs your decision.");
     act(() => {
       window.location.hash = "#/settings";
       window.dispatchEvent(new HashChangeEvent("hashchange"));
@@ -69,7 +69,7 @@ describe("App", () => {
     vi.mocked(api.getGraphReport).mockResolvedValue(makeReport());
     window.location.hash = "#/proposals";
     render(<App />);
-    await screen.findByText("No proposals waiting.");
+    await screen.findByText("Nothing needs your decision.");
     act(() => {
       window.location.hash = "#/graph";
       window.dispatchEvent(new HashChangeEvent("hashchange"));

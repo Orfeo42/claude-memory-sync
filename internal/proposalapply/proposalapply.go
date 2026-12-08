@@ -11,6 +11,8 @@ type proposalError string
 
 func (e proposalError) Error() string { return string(e) }
 
+const targetChangedPrefix = "target changed since the proposal was written: "
+
 const (
 	ErrProposalsFailed       proposalError = "some proposals failed to apply"
 	errProposalPathTraversal proposalError = "proposal path is unsafe"

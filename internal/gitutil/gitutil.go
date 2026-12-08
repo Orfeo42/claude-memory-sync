@@ -66,6 +66,25 @@ func HasStagedChanges(ctx context.Context, dir string) (bool, error) {
 	return false, fmt.Errorf("git diff --cached: %w", err)
 }
 
+func DiffDirs(ctx context.Context, dir, oldDir, newDir string) (string, error) {
+	cmd := exec.CommandContext(ctx, "git", "-C", dir, "diff", "--no-index", "--no-color", "--", oldDir, newDir)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+
+	err := cmd.Run()
+	if err == nil {
+		return stdout.String(), nil
+	}
+
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 && stderr.Len() == 0 {
+		return stdout.String(), nil
+	}
+
+	return "", fmt.Errorf("git diff --no-index: %w: %s", err, stderr.String())
+}
+
 func IsAncestor(ctx context.Context, dir, ancestor, descendant string) (bool, error) {
 	cmd := exec.CommandContext(ctx, "git", "-C", dir, "merge-base", "--is-ancestor", ancestor, descendant)
 	err := cmd.Run()

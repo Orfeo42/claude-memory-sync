@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 
 export const TABS = [
   "knowledge",
+  "library",
   "proposals",
   "runs",
   "changes",

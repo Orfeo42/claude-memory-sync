@@ -15,6 +15,7 @@ import (
 	"claude-memory-sync/internal/flows"
 	"claude-memory-sync/internal/footprint"
 	"claude-memory-sync/internal/knowgraph"
+	"claude-memory-sync/internal/library"
 	"claude-memory-sync/internal/llm"
 	"claude-memory-sync/internal/notify"
 	"claude-memory-sync/internal/pipeline/client"
@@ -70,6 +71,11 @@ func run(ctx context.Context) error {
 		return err
 	}
 	undoer := changeundo.Service{Pipeline: pipe, Options: changeundo.Options{WorkDir: cfg.workDir, ReposDir: cfg.reposDir, Lock: cfg.lock}}
+	lib := library.Service{
+		Pipeline: pipe,
+		Usage:    usage.Source{ReposDir: cfg.reposDir},
+		Options:  library.Options{WorkDir: cfg.workDir, ReposDir: cfg.reposDir, Lock: cfg.lock},
+	}
 	srv := &http.Server{
 		Addr: cfg.addr,
 		Handler: synthapi.New(synthapi.Deps{
@@ -83,15 +89,20 @@ func run(ctx context.Context) error {
 			Usage:      usage.Source{ReposDir: cfg.reposDir},
 			Changes:    pipe,
 			ChangeUndo: undoer,
+			Library:    lib,
 			WorkDir:    cfg.workDir,
 			WebDir:     cfg.webDir,
 		}),
 		ReadHeaderTimeout: readHeaderTimeout,
 	}
 
+	return serveUntilDone(ctx, srv, sched)
+}
+
+func serveUntilDone(ctx context.Context, srv *http.Server, sched *synthsched.Scheduler) error {
 	serveErr := make(chan error, 1)
 	go func() {
-		slog.InfoContext(ctx, "starting synth", slog.String("addr", cfg.addr))
+		slog.InfoContext(ctx, "starting synth", slog.String("addr", srv.Addr))
 		serveErr <- srv.ListenAndServe()
 	}()
 

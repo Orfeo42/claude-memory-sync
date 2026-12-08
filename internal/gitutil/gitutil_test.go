@@ -151,3 +151,35 @@ func TestClientRepoDirs(t *testing.T) {
 		assert.Equal(t, []string{"a.git", "b.git"}, names)
 	})
 }
+
+func TestDiffDirs(t *testing.T) {
+	t.Run("returns the unified diff of two directories", func(t *testing.T) {
+		root := t.TempDir()
+		require.NoError(t, os.MkdirAll(filepath.Join(root, "old"), 0o750))
+		require.NoError(t, os.MkdirAll(filepath.Join(root, "new"), 0o750))
+		require.NoError(t, os.WriteFile(filepath.Join(root, "old", "a.md"), []byte("x\ny\n"), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(root, "new", "a.md"), []byte("x\nz\n"), 0o600))
+
+		got, err := DiffDirs(context.Background(), root, "old", "new")
+
+		require.NoError(t, err)
+		assert.Contains(t, got, "-y")
+		assert.Contains(t, got, "+z")
+	})
+
+	t.Run("identical directories give an empty diff", func(t *testing.T) {
+		root := t.TempDir()
+		require.NoError(t, os.MkdirAll(filepath.Join(root, "old"), 0o750))
+		require.NoError(t, os.MkdirAll(filepath.Join(root, "new"), 0o750))
+
+		got, err := DiffDirs(context.Background(), root, "old", "new")
+
+		require.NoError(t, err)
+		assert.Empty(t, got)
+	})
+
+	t.Run("a missing directory is an error", func(t *testing.T) {
+		_, err := DiffDirs(context.Background(), t.TempDir(), "old", "new")
+		require.Error(t, err)
+	})
+}

@@ -1,0 +1,103 @@
+package workrepo
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"claude-memory-sync/internal/domain"
+	"claude-memory-sync/internal/gitutil/gittest"
+)
+
+func commitFile(t *testing.T, workDir, name, content string) string {
+	t.Helper()
+	full := filepath.Join(workDir, name)
+	require.NoError(t, os.MkdirAll(filepath.Dir(full), 0o750))
+	require.NoError(t, os.WriteFile(full, []byte(content), 0o600))
+	gittest.RunGit(t, workDir, nil, "add", "-A")
+	gittest.RunGit(t, workDir, nil, "commit", "-m", "change "+name)
+	return strings.TrimSpace(gittest.RunGit(t, workDir, nil, "rev-parse", "HEAD"))
+}
+
+func TestListHead(t *testing.T) {
+	t.Run("lists committed files under the prefix only", func(t *testing.T) {
+		workDir := newTestWorkDir(t)
+		commitFile(t, workDir, "global/rules/a.md", "a")
+		commitFile(t, workDir, "projects/HOME-dev-app/memory/n.md", "n")
+		require.NoError(t, os.WriteFile(filepath.Join(workDir, "global", "rules", "dirty.md"), []byte("d"), 0o600))
+
+		got, err := ListHead(context.Background(), workDir, "global/")
+
+		require.NoError(t, err)
+		assert.Equal(t, []string{"global/rules/a.md"}, got)
+	})
+
+	t.Run("no match gives no paths", func(t *testing.T) {
+		got, err := ListHead(context.Background(), newTestWorkDir(t), "global/")
+
+		require.NoError(t, err)
+		assert.Empty(t, got)
+	})
+}
+
+func TestReadHead(t *testing.T) {
+	t.Run("returns the committed content, not the working tree", func(t *testing.T) {
+		workDir := newTestWorkDir(t)
+		commitFile(t, workDir, "global/rules/a.md", "committed")
+		require.NoError(t, os.WriteFile(filepath.Join(workDir, "global", "rules", "a.md"), []byte("edited"), 0o600))
+
+		got, err := ReadHead(context.Background(), workDir, "global/rules/a.md")
+
+		require.NoError(t, err)
+		assert.Equal(t, "committed", string(got))
+	})
+
+	t.Run("unknown file is not found", func(t *testing.T) {
+		_, err := ReadHead(context.Background(), newTestWorkDir(t), "global/rules/none.md")
+		require.ErrorIs(t, err, domain.ErrNotFound)
+	})
+
+	t.Run("a directory is not found", func(t *testing.T) {
+		workDir := newTestWorkDir(t)
+		commitFile(t, workDir, "global/rules/a.md", "a")
+
+		_, err := ReadHead(context.Background(), workDir, "global/rules")
+		require.ErrorIs(t, err, domain.ErrNotFound)
+	})
+}
+
+func TestShowPaths(t *testing.T) {
+	t.Run("shows the commit limited to the given paths", func(t *testing.T) {
+		workDir := newTestWorkDir(t)
+		require.NoError(t, os.MkdirAll(filepath.Join(workDir, "global", "rules"), 0o750))
+		require.NoError(t, os.WriteFile(filepath.Join(workDir, "other.md"), []byte("other"), 0o600))
+		sha := commitFile(t, workDir, "global/rules/a.md", "line one\n")
+
+		got, err := ShowPaths(context.Background(), workDir, sha, []string{"global/rules/a.md"})
+
+		require.NoError(t, err)
+		assert.Contains(t, got, "+line one")
+		assert.NotContains(t, got, "other")
+	})
+
+	t.Run("a long diff is cut with a final truncation line", func(t *testing.T) {
+		workDir := newTestWorkDir(t)
+		sha := commitFile(t, workDir, "global/rules/big.md", strings.Repeat("é line\n", ShowMaxBytes))
+
+		got, err := ShowPaths(context.Background(), workDir, sha, []string{"global/rules/big.md"})
+
+		require.NoError(t, err)
+		assert.LessOrEqual(t, len(got), ShowMaxBytes+len(showTruncated))
+		assert.True(t, strings.HasSuffix(got, "… diff truncated\n"))
+	})
+
+	t.Run("unknown commit is an error", func(t *testing.T) {
+		_, err := ShowPaths(context.Background(), newTestWorkDir(t), "0123456789abcdef0123456789abcdef01234567", []string{"a.md"})
+		require.Error(t, err)
+	})
+}

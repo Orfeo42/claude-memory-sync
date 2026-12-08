@@ -30,6 +30,7 @@ const (
 	dreamRulesSelectPrompt = "dream-rules-select"
 	dreamRulesPrompt       = "dream-rules"
 	dreamRulesJudgePrompt  = "dream-rules-judge"
+	dreamRulesFixPrompt    = "dream-rules-fix"
 	dreamRulesScanStep     = "rules:scan"
 	dreamRulesChunkSize    = 20
 	dreamRulesSelectMax    = 5
@@ -37,11 +38,23 @@ const (
 	dreamRulesSkillsDir    = "global/skills"
 	dreamRulesSkillFile    = "SKILL.md"
 	dreamRulesSourceFlow   = "dream"
+	dreamRulesRetryStep    = "rules:save_retry"
+	dreamRulesProposalMax  = 500
+	dreamRulesWaitingText  = "a proposal for this file is waiting for a decision"
+	dreamRulesRetryNote    = "PREVIOUS ANSWER REJECTED:\n"
+	dreamRulesRetryTail    = "\nOutput only operations in the required format, or NOTHING."
 )
 
 type dreamRulesWork struct {
 	order []string
 	notes map[string][]string
+}
+
+type dreamRulesChunkOps struct {
+	verdicts []lift.Verdict
+	skip     map[int]bool
+	blocked  map[int]string
+	facts    lift.Facts
 }
 
 type dreamRulesCatalogue struct {
@@ -63,32 +76,49 @@ type dreamRulesOutcome struct {
 	Written  []string           `json:"written"`
 	Covered  []string           `json:"covered"`
 	Review   []string           `json:"review"`
+	Waiting  []dreamRulesReason `json:"waiting"`
 	Blocked  []dreamRulesReason `json:"blocked"`
 	Rejected []dreamRulesReason `json:"rejected"`
 	archived int
 }
 
-func (r *Runner) dreamRules(ctx context.Context, x *run, head string) (int, error) {
+func (r *Runner) dreamRules(ctx context.Context, x *run, head string) (int, bool, error) {
 	before := x.failed
-	work, err := r.dreamRulesScan(ctx, head)
+	retryPath := filepath.Join(filepath.Dir(r.cfg.Lock), dream.RulesRetryFile)
+	work, err := r.dreamRulesScan(ctx, head, retryPath)
 	if err != nil {
 		if stepErr := r.dreamStepFailed(ctx, x, dreamRulesScanStep, err); stepErr != nil {
-			return 0, stepErr
+			return 0, true, stepErr
 		}
-		return x.failed - before, nil
+		return x.failed - before, true, nil
 	}
+
+	retry := []string{}
 	for _, slug := range work.order {
+		var waiting bool
 		err := x.step(ctx, "rules:"+slug, func(ctx context.Context) (string, error) {
-			return r.dreamRulesTopic(ctx, x, slug, work.notes[slug])
+			out, topicWaiting, err := r.dreamRulesTopic(ctx, x, slug, work.notes[slug])
+			waiting = topicWaiting
+			return out, err
 		})
 		if err != nil && ctx.Err() != nil {
-			return 0, domain.Error(ctx.Err(), "dream cancelled")
+			return 0, true, domain.Error(ctx.Err(), "dream cancelled")
+		}
+		if err != nil || waiting {
+			retry = append(retry, slug)
 		}
 	}
-	return x.failed - before, nil
+
+	if err := dream.SaveRulesRetry(retryPath, retry); err != nil {
+		if stepErr := r.dreamStepFailed(ctx, x, dreamRulesRetryStep, err); stepErr != nil {
+			return 0, true, stepErr
+		}
+		return x.failed - before, true, nil
+	}
+	return x.failed - before, false, nil
 }
 
-func (r *Runner) dreamRulesScan(ctx context.Context, head string) (dreamRulesWork, error) {
+func (r *Runner) dreamRulesScan(ctx context.Context, head, retryPath string) (dreamRulesWork, error) {
 	marker, err := dream.RulesMarker(ctx, r.cfg.ReposDir)
 	if err != nil {
 		return dreamRulesWork{}, err
@@ -101,11 +131,15 @@ func (r *Runner) dreamRulesScan(ctx context.Context, head string) (dreamRulesWor
 	if err != nil {
 		return dreamRulesWork{}, err
 	}
+	retry, err := dream.LoadRulesRetry(retryPath)
+	if err != nil {
+		return dreamRulesWork{}, err
+	}
 
 	work := dreamRulesWork{notes: map[string][]string{}}
 	taken := map[string]bool{}
 	for _, slug := range slices.Sorted(maps.Keys(known)) {
-		due, err := r.dreamDueNotes(known[slug], changed, marker == "")
+		due, err := r.dreamDueNotes(known[slug], changed, marker == "" || slices.Contains(retry, slug))
 		if err != nil {
 			return dreamRulesWork{}, err
 		}
@@ -122,8 +156,8 @@ func (r *Runner) dreamRulesScan(ctx context.Context, head string) (dreamRulesWor
 	return work, nil
 }
 
-func (r *Runner) dreamRulesTopic(ctx context.Context, x *run, slug string, notes []string) (string, error) {
-	out := dreamRulesOutcome{Written: []string{}, Covered: []string{}, Review: []string{}, Blocked: []dreamRulesReason{}, Rejected: []dreamRulesReason{}}
+func (r *Runner) dreamRulesTopic(ctx context.Context, x *run, slug string, notes []string) (string, bool, error) {
+	out := dreamRulesOutcome{Written: []string{}, Covered: []string{}, Review: []string{}, Waiting: []dreamRulesReason{}, Blocked: []dreamRulesReason{}, Rejected: []dreamRulesReason{}}
 	var runErr error
 	for chunk := range slices.Chunk(notes, dreamRulesChunkSize) {
 		runErr = r.dreamRulesChunk(ctx, x, slug, chunk, &out)
@@ -136,14 +170,15 @@ func (r *Runner) dreamRulesTopic(ctx context.Context, x *run, slug string, notes
 	x.count("rules_covered", len(out.Covered))
 	x.count("rules_notes_archived", out.archived)
 	x.count("rules_review", len(out.Review))
+	x.count("rules_waiting", len(out.Waiting))
 	x.count("rules_blocked", len(out.Blocked))
 	x.count("rules_rejected", len(out.Rejected))
 
 	encoded, err := json.Marshal(out)
 	if err != nil {
-		return "", errors.Join(runErr, domain.Error(err, "encode dream rules result failed"))
+		return "", len(out.Waiting) > 0, errors.Join(runErr, domain.Error(err, "encode dream rules result failed"))
 	}
-	return string(encoded), runErr
+	return string(encoded), len(out.Waiting) > 0, runErr
 }
 
 func (r *Runner) dreamRulesChunk(ctx context.Context, x *run, slug string, chunk []string, out *dreamRulesOutcome) error {
@@ -155,15 +190,56 @@ func (r *Runner) dreamRulesChunk(ctx context.Context, x *run, slug string, chunk
 	if err != nil || len(ops) == 0 {
 		return err
 	}
-	verdicts, err := r.dreamRulesDecide(ctx, ops, batch)
+	chunkOps, err := r.dreamRulesDecide(ctx, ops, batch, out)
 	if err != nil {
 		return err
 	}
-	blocked, err := r.dreamRulesJudge(ctx, x, verdicts)
+	chunkOps.blocked, err = r.dreamRulesJudge(ctx, x, chunkOps.verdicts, chunkOps.skip)
 	if err != nil {
 		return err
 	}
-	return r.dreamRulesSettle(ctx, x, verdicts, blocked, out)
+	if err := r.dreamRulesFix(ctx, x, chunkOps); err != nil {
+		return err
+	}
+	return r.dreamRulesSettle(ctx, x, chunkOps, out)
+}
+
+func (r *Runner) dreamRulesDecide(ctx context.Context, ops []lift.Op, batch dreamRulesBatch, out *dreamRulesOutcome) (dreamRulesChunkOps, error) {
+	waitingTargets, err := r.dreamRulesWaitingTargets(ctx)
+	if err != nil {
+		return dreamRulesChunkOps{}, err
+	}
+
+	notes := map[string]bool{}
+	for _, note := range batch.paths {
+		notes[note] = true
+	}
+	facts := lift.Facts{WorkDir: r.cfg.WorkDir, Notes: notes}
+	verdicts := lift.Decide(ops, facts)
+	skip := map[int]bool{}
+	for i, verdict := range verdicts {
+		if verdict.Decision != lift.DecisionReject && waitingTargets[verdict.Op.Target] {
+			skip[i] = true
+			out.Waiting = append(out.Waiting, dreamRulesReason{Target: verdict.Op.Target, Reason: dreamRulesWaitingText})
+		}
+	}
+	return dreamRulesChunkOps{verdicts: verdicts, skip: skip, facts: facts}, nil
+}
+
+func (r *Runner) dreamRulesWaitingTargets(ctx context.Context) (map[string]bool, error) {
+	targets := map[string]bool{}
+	for _, status := range []pipeline.Status{pipeline.StatusPending, pipeline.StatusApproved} {
+		found, err := r.deps.Pipeline.List(ctx, client.ListParams{Status: &status, Limit: dreamRulesProposalMax})
+		if err != nil {
+			return nil, domain.WrapError(err, slog.String("status", string(status)))
+		}
+		for _, proposal := range found {
+			for _, file := range proposal.Files {
+				targets[file.TargetPath] = true
+			}
+		}
+	}
+	return targets, nil
 }
 
 func (r *Runner) dreamRulesPlan(ctx context.Context, x *run, slug string, batch dreamRulesBatch) ([]lift.Op, error) {
@@ -196,27 +272,22 @@ func (r *Runner) dreamRulesPlan(ctx context.Context, x *run, slug string, batch 
 	if err != nil {
 		return nil, err
 	}
-	ops, err := lift.Parse(strings.NewReader(text))
+	ops, parseErr := lift.Parse(strings.NewReader(text))
+	if parseErr == nil {
+		return ops, nil
+	}
+
+	x.count("rules_plan_retries", 1)
+	input.WriteString(dreamRulesRetryNote + parseErr.Error() + dreamRulesRetryTail)
+	text, err = x.ask(ctx, dreamRulesPrompt, ParamSynthModel, input.String())
+	if err != nil {
+		return nil, err
+	}
+	ops, err = lift.Parse(strings.NewReader(text))
 	if err != nil {
 		return nil, domain.Error(err, "parse dream rules plan failed", slog.String("topic", slug))
 	}
 	return ops, nil
-}
-
-func (r *Runner) dreamRulesDecide(ctx context.Context, ops []lift.Op, batch dreamRulesBatch) ([]lift.Verdict, error) {
-	raw, err := r.deps.Settings.Param(ctx, ParamDreamRuleChangeMaxPercent)
-	if err != nil {
-		return nil, domain.WrapError(err, slog.String("param", ParamDreamRuleChangeMaxPercent))
-	}
-	percent, err := strconv.Atoi(raw)
-	if err != nil {
-		return nil, domain.Error(domain.ErrValidation, "dream_rule_change_max_percent is not an integer", slog.String("value", raw))
-	}
-	notes := map[string]bool{}
-	for _, note := range batch.paths {
-		notes[note] = true
-	}
-	return lift.Decide(ops, lift.Facts{WorkDir: r.cfg.WorkDir, Notes: notes, MaxChangePercent: percent}), nil
 }
 
 func (r *Runner) dreamRulesBatch(chunk []string) (dreamRulesBatch, error) {
@@ -299,16 +370,7 @@ func dreamRulesDescribe(content string, rule bool) string {
 	if err != nil {
 		doc = frontmatter.Document{Body: content}
 	}
-	description := doc.Description
-	if description == "" {
-		for line := range strings.Lines(doc.Body) {
-			if strings.HasPrefix(line, "#") {
-				description = strings.TrimLeft(line, "#")
-				break
-			}
-		}
-	}
-	description = strings.Join(strings.Fields(description), " ")
+	description := doc.Summary()
 	if rule && len(doc.Paths) > 0 {
 		description += " [paths: " + strings.Join(doc.Paths, ", ") + "]"
 	}
@@ -334,12 +396,12 @@ func (r *Runner) dreamRulesSelect(ctx context.Context, x *run, header string, ca
 	return chosen[:min(len(chosen), dreamRulesSelectMax)], nil
 }
 
-func (r *Runner) dreamRulesJudge(ctx context.Context, x *run, verdicts []lift.Verdict) (map[int]string, error) {
+func (r *Runner) dreamRulesJudge(ctx context.Context, x *run, verdicts []lift.Verdict, skip map[int]bool) (map[int]string, error) {
 	var input strings.Builder
 	judged := map[int]bool{}
 	numbers := map[int]int{}
 	for i, verdict := range verdicts {
-		if verdict.Decision == lift.DecisionReject {
+		if verdict.Decision == lift.DecisionReject || skip[i] {
 			continue
 		}
 		number := len(judged) + 1
@@ -407,14 +469,16 @@ func (r *Runner) dreamRulesJudgeOp(number int, op lift.Op) (string, error) {
 	return section.String(), nil
 }
 
-func (r *Runner) dreamRulesSettle(ctx context.Context, x *run, verdicts []lift.Verdict, blocked map[int]string, out *dreamRulesOutcome) error {
-	for i, verdict := range verdicts {
+func (r *Runner) dreamRulesSettle(ctx context.Context, x *run, chunkOps dreamRulesChunkOps, out *dreamRulesOutcome) error {
+	for i, verdict := range chunkOps.verdicts {
 		op := verdict.Op
 		switch {
 		case verdict.Decision == lift.DecisionReject:
 			out.Rejected = append(out.Rejected, dreamRulesReason{Target: op.Target, Reason: verdict.Reason})
-		case blocked[i] != "":
-			out.Blocked = append(out.Blocked, dreamRulesReason{Target: op.Target, Reason: blocked[i]})
+		case chunkOps.skip[i]:
+			continue
+		case chunkOps.blocked[i] != "":
+			out.Blocked = append(out.Blocked, dreamRulesReason{Target: op.Target, Reason: chunkOps.blocked[i]})
 		case verdict.Decision == lift.DecisionReview:
 			if err := r.dreamRulesReview(ctx, x, op, out); err != nil {
 				return err
@@ -428,11 +492,115 @@ func (r *Runner) dreamRulesSettle(ctx context.Context, x *run, verdicts []lift.V
 	return nil
 }
 
+func (r *Runner) dreamRulesFix(ctx context.Context, x *run, chunkOps dreamRulesChunkOps) error {
+	used := map[string]bool{}
+	for i, verdict := range chunkOps.verdicts {
+		if verdict.Decision == lift.DecisionReject || chunkOps.skip[i] || chunkOps.blocked[i] != "" {
+			continue
+		}
+		for _, cover := range verdict.Op.Covers {
+			used[cover] = true
+		}
+	}
+
+	for _, i := range slices.Sorted(maps.Keys(chunkOps.blocked)) {
+		fixed, err := r.dreamRulesFixOne(ctx, x, chunkOps, i, used)
+		if err != nil {
+			return err
+		}
+		if fixed {
+			x.count("rules_fixed", 1)
+		}
+	}
+	return nil
+}
+
+func (r *Runner) dreamRulesFixOne(ctx context.Context, x *run, chunkOps dreamRulesChunkOps, i int, used map[string]bool) (bool, error) {
+	corrected, ok, err := r.dreamRulesFixOp(ctx, x, chunkOps.verdicts[i].Op, chunkOps.blocked[i])
+	if err != nil || !ok {
+		return false, err
+	}
+	verdict := lift.Decide([]lift.Op{corrected}, chunkOps.facts)[0]
+	if verdict.Decision == lift.DecisionReject || slices.ContainsFunc(corrected.Covers, func(cover string) bool { return used[cover] }) {
+		return false, nil
+	}
+
+	again, err := r.dreamRulesJudge(ctx, x, []lift.Verdict{verdict}, nil)
+	if err != nil {
+		return false, err
+	}
+	if line, isBlocked := again[0]; isBlocked {
+		chunkOps.blocked[i] = line
+		return false, nil
+	}
+	chunkOps.verdicts[i] = verdict
+	delete(chunkOps.blocked, i)
+	for _, cover := range corrected.Covers {
+		used[cover] = true
+	}
+	return true, nil
+}
+
+func (r *Runner) dreamRulesFixOp(ctx context.Context, x *run, op lift.Op, objection string) (lift.Op, bool, error) {
+	input, err := r.dreamRulesFixInput(op, objection)
+	if err != nil {
+		return lift.Op{}, false, err
+	}
+	answer, err := x.ask(ctx, dreamRulesFixPrompt, ParamSynthModel, input)
+	if err != nil {
+		return lift.Op{}, false, err
+	}
+	ops, parseErr := lift.Parse(strings.NewReader(answer))
+	if parseErr == nil && len(ops) == 1 && ops[0].Target == op.Target {
+		return ops[0], true, nil
+	}
+	return lift.Op{}, false, nil
+}
+
+func (r *Runner) dreamRulesFixInput(op lift.Op, objection string) (string, error) {
+	old, err := r.dreamReadNote(op.Target)
+	if errors.Is(err, os.ErrNotExist) {
+		old, err = "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+
+	var input strings.Builder
+	input.WriteString("OPERATION:\n" + lift.Format(op) + "OBJECTION:\n" + objection + "\nOLD:\n" + old)
+	if old != "" && !strings.HasSuffix(old, "\n") {
+		input.WriteString("\n")
+	}
+	input.WriteString("NOTES:\n")
+	var shown []string
+	for _, note := range slices.Concat(op.Sources, op.Covers) {
+		if slices.Contains(shown, note) {
+			continue
+		}
+		shown = append(shown, note)
+		content, err := r.dreamReadNote(note)
+		if err != nil {
+			return "", err
+		}
+		input.WriteString(dreamFileSection(note, content))
+	}
+	return input.String(), nil
+}
+
 func (r *Runner) dreamRulesReview(ctx context.Context, x *run, op lift.Op, out *dreamRulesOutcome) error {
-	_, err := r.deps.Pipeline.Create(ctx, client.CreateRequest{
+	base := pipeline.BaseAbsent
+	current, err := r.dreamReadNote(op.Target)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err == nil {
+		base = pipeline.ContentSHA256([]byte(current))
+	}
+
+	_, err = r.deps.Pipeline.Create(ctx, client.CreateRequest{
 		SourceFlow: dreamRulesSourceFlow,
 		SourceRun:  x.id,
-		Files:      []pipeline.File{{TargetPath: op.Target, Content: string(op.Content)}},
+		Files:      []pipeline.File{{TargetPath: op.Target, Content: string(op.Content), BaseSHA256: &base}},
 	})
 	if err == nil {
 		out.Review = append(out.Review, op.Target)

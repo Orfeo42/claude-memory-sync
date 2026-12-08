@@ -20,6 +20,14 @@ describe("parseRoute", () => {
     expect(parseRoute(knowledgeHref(id))).toEqual({ tab: "knowledge", id });
   });
 
+  it("parses a library file path", () => {
+    const path = "global/rules/go.md";
+    expect(parseRoute(`#/library/${encodeURIComponent(path)}`)).toEqual({
+      tab: "library",
+      id: path,
+    });
+  });
+
   it("parses a tab", () => {
     expect(parseRoute("#/settings")).toEqual({ tab: "settings", id: null });
   });

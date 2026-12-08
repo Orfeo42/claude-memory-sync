@@ -17,6 +17,7 @@ type Loaded =
 
 export const KnowledgeDetail = ({ id, topics }: KnowledgeDetailProps): JSX.Element => {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const [reloads, setReloads] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -39,7 +40,7 @@ export const KnowledgeDetail = ({ id, topics }: KnowledgeDetailProps): JSX.Eleme
     return () => {
       controller.abort();
     };
-  }, [id]);
+  }, [id, reloads]);
 
   if (loaded === null || loaded.id !== id) {
     return <p className="hint">Loading…</p>;
@@ -59,5 +60,12 @@ export const KnowledgeDetail = ({ id, topics }: KnowledgeDetailProps): JSX.Eleme
       <TopicView node={loaded.detail.node} page={loaded.detail.page} topics={topics} />
     );
   }
-  return <NoteView detail={loaded.detail} />;
+  return (
+    <NoteView
+      detail={loaded.detail}
+      onReload={() => {
+        setReloads((count) => count + 1);
+      }}
+    />
+  );
 };

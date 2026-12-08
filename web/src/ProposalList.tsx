@@ -85,7 +85,7 @@ export const ProposalList = ({
     {loading && <p className="hint">Loading…</p>}
     {!loading &&
       pending.length + failed.length + inProgress.length === 0 && (
-        <p className="hint">No proposals waiting.</p>
+        <p className="hint">Nothing needs your decision.</p>
       )}
     <Section
       title="Pending"

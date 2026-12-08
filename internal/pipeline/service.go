@@ -35,6 +35,9 @@ func validateFiles(files []File) (string, error) {
 		if err := ValidateTarget(f.TargetPath); err != nil {
 			return "", domain.WrapError(err, slog.String("target_path", f.TargetPath))
 		}
+		if err := validateBase(f); err != nil {
+			return "", err
+		}
 		if seen[f.TargetPath] {
 			return "", domain.Error(domain.ErrValidation, "duplicate target path in proposal", slog.String("target_path", f.TargetPath))
 		}
@@ -147,7 +150,7 @@ func (s *Service) Revise(ctx context.Context, id, actor string, files []File) (P
 		return Proposal{}, domain.Error(domain.ErrValidation, "revised files must keep the proposal group", slog.String("proposal_id", id))
 	}
 
-	p, err := s.repo.ReplaceFiles(ctx, id, actor, files)
+	p, err := s.repo.ReplaceFiles(ctx, id, actor, keepStoredBases(files, current.Files))
 	if err != nil {
 		return Proposal{}, domain.WrapError(err, slog.String("proposal_id", id))
 	}

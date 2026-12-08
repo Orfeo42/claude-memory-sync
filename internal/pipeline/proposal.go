@@ -3,8 +3,9 @@ package pipeline
 import "time"
 
 type File struct {
-	TargetPath string `json:"target_path"`
-	Content    string `json:"content"`
+	TargetPath string  `json:"target_path"`
+	Content    string  `json:"content"`
+	BaseSHA256 *string `json:"base_sha256,omitempty"`
 }
 
 type Proposal struct {

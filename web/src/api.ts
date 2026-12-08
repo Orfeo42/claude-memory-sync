@@ -1,5 +1,6 @@
 import {
   isChange,
+  isChangeDetail,
   isChangeList,
   isChatReply,
   isDecideResult,
@@ -9,6 +10,10 @@ import {
   isFootprint,
   isGraph,
   isGraphReport,
+  isLibrary,
+  isLibraryContent,
+  isLibraryRevision,
+  isLibrarySaveResult,
   isNodeDetail,
   isParam,
   isProblem,
@@ -25,12 +30,16 @@ import {
 } from "./types";
 import type {
   Change,
+  ChangeDetail,
   ChatTurn,
   DecideResult,
   Flow,
   Footprint,
   Graph,
   GraphReport,
+  Library,
+  LibraryContent,
+  LibraryRevision,
   Model,
   NodeDetail,
   NodeKind,
@@ -470,4 +479,90 @@ export const undoChange = async (id: string): Promise<Change> => {
     throw malformed("undo");
   }
   return data;
+};
+
+export const getChange = async (
+  id: string,
+  signal?: AbortSignal,
+): Promise<ChangeDetail> => {
+  const data = await request("GET", `/changes/${enc(id)}`, undefined, signal);
+  if (!isChangeDetail(data)) {
+    throw malformed("change");
+  }
+  return data;
+};
+
+export const getLibrary = async (signal?: AbortSignal): Promise<Library> => {
+  const data = await request("GET", "/library", undefined, signal);
+  if (!isLibrary(data)) {
+    throw malformed("library");
+  }
+  return data;
+};
+
+export const getLibraryFile = async (
+  path: string,
+  signal?: AbortSignal,
+): Promise<LibraryContent> => {
+  const data = await request(
+    "GET",
+    `/library/file?path=${enc(path)}`,
+    undefined,
+    signal,
+  );
+  if (!isLibraryContent(data)) {
+    throw malformed("library file");
+  }
+  return data;
+};
+
+export const chatLibraryFile = async (
+  path: string,
+  message: string,
+  model: Model,
+  history: readonly ChatTurn[],
+): Promise<string> => {
+  const data = await request("POST", "/library/chat", {
+    path,
+    message,
+    model,
+    history,
+  });
+  if (!isChatReply(data)) {
+    throw malformed("chat");
+  }
+  return data.reply;
+};
+
+export const reviseLibraryFile = async (
+  path: string,
+  model: Model,
+  history: readonly ChatTurn[],
+): Promise<LibraryRevision> => {
+  const data = await request("POST", "/library/revision", {
+    path,
+    model,
+    history,
+  });
+  if (!isLibraryRevision(data)) {
+    throw malformed("revision");
+  }
+  return data;
+};
+
+export const saveLibraryFile = async (
+  path: string,
+  content: string,
+  baseSha256: string,
+  reason?: string,
+): Promise<Change> => {
+  const body =
+    reason === undefined
+      ? { path, content, base_sha256: baseSha256 }
+      : { path, content, base_sha256: baseSha256, reason };
+  const data = await request("PUT", "/library/file", body);
+  if (!isLibrarySaveResult(data)) {
+    throw malformed("save");
+  }
+  return data.change;
 };

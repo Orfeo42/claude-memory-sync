@@ -66,6 +66,22 @@ func TestCreate(t *testing.T) {
 		assert.Equal(t, "r", rec.body["source_run"])
 	})
 
+	t.Run("sends base_sha256 of a file", func(t *testing.T) {
+		c, rec := fakeServer(t, http.StatusCreated, proposalJSON)
+		base := pipeline.BaseAbsent
+
+		_, err := c.Create(t.Context(), CreateRequest{
+			SourceFlow: "f",
+			SourceRun:  "r",
+			Files:      []pipeline.File{{TargetPath: "global/rules/x.md", Content: "c", BaseSHA256: &base}},
+		})
+		require.NoError(t, err)
+		files, ok := rec.body["files"].([]any)
+		require.True(t, ok)
+		require.Len(t, files, 1)
+		assert.Equal(t, map[string]any{"target_path": "global/rules/x.md", "content": "c", "base_sha256": "absent"}, files[0])
+	})
+
 	t.Run("409 maps to conflict with problem detail", func(t *testing.T) {
 		c, _ := fakeServer(t, http.StatusConflict, `{"detail":"open proposal exists"}`)
 

@@ -146,13 +146,8 @@ func applyClaimed(ctx context.Context, workDir, lock string, proposal pipeline.P
 	sha := ""
 
 	err = gitutil.WithFileLock(lock, func() error {
-		for i, f := range proposal.Files {
-			if err := os.MkdirAll(filepath.Dir(dests[i]), 0o750); err != nil {
-				return domain.Error(err, "create proposal target directory failed")
-			}
-			if err := writeProposalContent(dests[i], []byte(f.Content)); err != nil {
-				return domain.Error(err, "write proposal file failed")
-			}
+		if err := writeProposalFiles(proposal.Files, dests); err != nil {
+			return err
 		}
 
 		if _, err := workrepo.CommitPathspec(ctx, workDir, message, pathspec); err != nil {
@@ -170,4 +165,46 @@ func applyClaimed(ctx context.Context, workDir, lock string, proposal pipeline.P
 		return "", err
 	}
 	return sha, nil
+}
+
+func checkBases(files []pipeline.File, dests []string) error {
+	for i, f := range files {
+		if f.BaseSHA256 == nil {
+			continue
+		}
+		current, err := currentBase(dests[i])
+		if err != nil {
+			return domain.Error(err, "read proposal target failed")
+		}
+		if current != *f.BaseSHA256 {
+			return proposalError(targetChangedPrefix + f.TargetPath)
+		}
+	}
+	return nil
+}
+
+func currentBase(dest string) (string, error) {
+	content, err := os.ReadFile(dest)
+	if errors.Is(err, os.ErrNotExist) {
+		return pipeline.BaseAbsent, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return pipeline.ContentSHA256(content), nil
+}
+
+func writeProposalFiles(files []pipeline.File, dests []string) error {
+	if err := checkBases(files, dests); err != nil {
+		return err
+	}
+	for i, f := range files {
+		if err := os.MkdirAll(filepath.Dir(dests[i]), 0o750); err != nil {
+			return domain.Error(err, "create proposal target directory failed")
+		}
+		if err := writeProposalContent(dests[i], []byte(f.Content)); err != nil {
+			return domain.Error(err, "write proposal file failed")
+		}
+	}
+	return nil
 }

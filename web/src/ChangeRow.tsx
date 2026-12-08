@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { JSX } from "react";
-import { errorMessage, undoChange } from "./api";
+import { errorMessage, getChange, undoChange } from "./api";
 import { formatTime } from "./format";
 import type { Change } from "./types";
 
@@ -20,6 +20,23 @@ export const ChangeRow = ({
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [diffOpen, setDiffOpen] = useState(false);
+  const [diff, setDiff] = useState<string | null>(null);
+  const [diffError, setDiffError] = useState<string | null>(null);
+
+  const toggleDiff = async (): Promise<void> => {
+    const opening = !diffOpen;
+    setDiffOpen(opening);
+    if (!opening || diff !== null) {
+      return;
+    }
+    setDiffError(null);
+    try {
+      setDiff((await getChange(change.id)).diff);
+    } catch (loadError: unknown) {
+      setDiffError(errorMessage(loadError));
+    }
+  };
 
   const undo = async (): Promise<void> => {
     setBusy(true);
@@ -59,6 +76,28 @@ export const ChangeRow = ({
           </>
         )}
       </small>
+      <div>
+        <button
+          type="button"
+          aria-expanded={diffOpen}
+          onClick={() => {
+            void toggleDiff();
+          }}
+        >
+          Show diff
+        </button>
+      </div>
+      {diffOpen && diff === null && diffError === null && (
+        <p className="hint">Loading…</p>
+      )}
+      {diffOpen && diff !== null && (
+        <pre>{diff === "" ? "No diff available" : diff}</pre>
+      )}
+      {diffOpen && diffError !== null && (
+        <p className="error-text" role="alert">
+          {diffError}
+        </p>
+      )}
       {undone && (
         <p className="hint">undone {formatTime(change.undone_at)}</p>
       )}

@@ -1,14 +1,26 @@
 import type { JSX } from "react";
 import Markdown from "react-markdown";
+import { ImprovePanel } from "./ImprovePanel";
 import { stripFrontmatter } from "./format";
 import { knowledgeHref, nodeHref, projectLabel, topicId } from "./graphStyle";
 import type { NodeDetail } from "./types";
 
-type NoteViewProps = {
-  detail: NodeDetail;
+type NoteBodyProps = {
+  content: string;
 };
 
-export const NoteView = ({ detail }: NoteViewProps): JSX.Element => {
+export const NoteBody = ({ content }: NoteBodyProps): JSX.Element => (
+  <div className="markdown note-body">
+    <Markdown>{stripFrontmatter(content)}</Markdown>
+  </div>
+);
+
+type NoteViewProps = {
+  detail: NodeDetail;
+  onReload: () => void;
+};
+
+export const NoteView = ({ detail, onReload }: NoteViewProps): JSX.Element => {
   const { node, content } = detail;
 
   return (
@@ -32,9 +44,8 @@ export const NoteView = ({ detail }: NoteViewProps): JSX.Element => {
               </span>
             ))}
       </p>
-      <div className="markdown note-body">
-        <Markdown>{stripFrontmatter(content)}</Markdown>
-      </div>
+      <NoteBody content={content} />
+      <ImprovePanel key={node.id} path={node.id} onReload={onReload} />
     </article>
   );
 };

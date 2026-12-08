@@ -19,9 +19,8 @@ const (
 )
 
 type Facts struct {
-	WorkDir          string
-	Notes            map[string]bool
-	MaxChangePercent int
+	WorkDir string
+	Notes   map[string]bool
 }
 
 type Verdict struct {
@@ -72,7 +71,7 @@ func decideOne(op Op, facts Facts, usedCovers, usedTargets map[string]bool) Verd
 	if op.Kind == KindCovered {
 		return decideCovered(op, exists)
 	}
-	return decideContent(op, name, facts, existing, exists)
+	return decideContent(op, name, existing, exists)
 }
 
 func decideCovered(op Op, exists bool) Verdict {
@@ -82,7 +81,7 @@ func decideCovered(op Op, exists bool) Verdict {
 	return Verdict{Op: op, Decision: DecisionApply, Reason: "already covered"}
 }
 
-func decideContent(op Op, name string, facts Facts, existing []byte, exists bool) Verdict {
+func decideContent(op Op, name string, existing []byte, exists bool) Verdict {
 	doc, reason := checkContent(op, name)
 	if reason != "" {
 		return reject(op, reason)
@@ -90,7 +89,7 @@ func decideContent(op Op, name string, facts Facts, existing []byte, exists bool
 	if !exists {
 		return decideNew(op, doc, projectCount(op.Sources, op.Covers))
 	}
-	return decideExisting(op, doc, existing, facts.MaxChangePercent)
+	return decideExisting(op, doc, existing)
 }
 
 func checkNotes(notes []string, facts Facts, used map[string]bool, label string) string {
@@ -162,7 +161,7 @@ func decideNew(op Op, doc frontmatter.Document, projects int) Verdict {
 	return Verdict{Op: op, Decision: DecisionApply, Reason: "new " + string(op.Kind)}
 }
 
-func decideExisting(op Op, doc frontmatter.Document, existing []byte, maxPercent int) Verdict {
+func decideExisting(op Op, doc frontmatter.Document, existing []byte) Verdict {
 	if string(existing) == string(op.Content) {
 		return Verdict{Op: op, Decision: DecisionApply, Reason: "unchanged"}
 	}
@@ -172,5 +171,5 @@ func decideExisting(op Op, doc frontmatter.Document, existing []byte, maxPercent
 			return Verdict{Op: op, Decision: DecisionReview, Reason: "rule lost its paths"}
 		}
 	}
-	return decideSize(op, existing, maxPercent)
+	return Verdict{Op: op, Decision: DecisionApply, Reason: "changed"}
 }

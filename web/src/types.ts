@@ -68,6 +68,50 @@ export type ChatTurn = {
   content: string;
 };
 
+export type LibraryKind =
+  | "claude-md"
+  | "rule"
+  | "skill"
+  | "skill-file"
+  | "agent"
+  | "other";
+
+export type LibraryScope = "always" | "paths" | "on-demand";
+
+export type LibraryFile = {
+  path: string;
+  kind: LibraryKind;
+  name: string;
+  description: string;
+  bytes: number;
+  lines: number;
+  scope: LibraryScope;
+  paths: string[];
+  uses: number;
+  pending_proposal: boolean;
+};
+
+export type Library = {
+  always_loaded_bytes: number;
+  files: LibraryFile[];
+};
+
+export type LibraryContent = {
+  path: string;
+  content: string;
+  sha256: string;
+};
+
+export type LibraryRevision = {
+  content: string;
+  base_sha256: string;
+  diff: string;
+};
+
+export type ChangeDetail = Change & {
+  diff: string;
+};
+
 export const MODELS = ["sonnet", "opus", "haiku"] as const;
 export type Model = (typeof MODELS)[number];
 
@@ -781,3 +825,51 @@ export const isProblem = (
   isRecord(value) &&
   (value.title === undefined || typeof value.title === "string") &&
   (value.detail === undefined || typeof value.detail === "string");
+
+const isLibraryKind = (value: unknown): value is LibraryKind =>
+  value === "claude-md" ||
+  value === "rule" ||
+  value === "skill" ||
+  value === "skill-file" ||
+  value === "agent" ||
+  value === "other";
+
+const isLibraryScope = (value: unknown): value is LibraryScope =>
+  value === "always" || value === "paths" || value === "on-demand";
+
+const isLibraryFile = (value: unknown): value is LibraryFile =>
+  isRecord(value) &&
+  typeof value.path === "string" &&
+  isLibraryKind(value.kind) &&
+  typeof value.name === "string" &&
+  typeof value.description === "string" &&
+  typeof value.bytes === "number" &&
+  typeof value.lines === "number" &&
+  isLibraryScope(value.scope) &&
+  isStringArray(value.paths) &&
+  typeof value.uses === "number" &&
+  typeof value.pending_proposal === "boolean";
+
+export const isLibrary = (value: unknown): value is Library =>
+  isRecord(value) &&
+  typeof value.always_loaded_bytes === "number" &&
+  isArrayOf(value.files, isLibraryFile);
+
+export const isLibraryContent = (value: unknown): value is LibraryContent =>
+  isRecord(value) &&
+  typeof value.path === "string" &&
+  typeof value.content === "string" &&
+  typeof value.sha256 === "string";
+
+export const isLibraryRevision = (value: unknown): value is LibraryRevision =>
+  isRecord(value) &&
+  typeof value.content === "string" &&
+  typeof value.base_sha256 === "string" &&
+  typeof value.diff === "string";
+
+export const isLibrarySaveResult = (
+  value: unknown,
+): value is { change: Change } => isRecord(value) && isChange(value.change);
+
+export const isChangeDetail = (value: unknown): value is ChangeDetail =>
+  isChange(value) && "diff" in value && typeof value.diff === "string";

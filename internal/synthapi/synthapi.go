@@ -11,6 +11,7 @@ import (
 	"claude-memory-sync/internal/flows"
 	"claude-memory-sync/internal/footprint"
 	"claude-memory-sync/internal/knowgraph"
+	"claude-memory-sync/internal/library"
 	"claude-memory-sync/internal/llm"
 	"claude-memory-sync/internal/pipeline"
 	"claude-memory-sync/internal/pipeline/client"
@@ -27,7 +28,7 @@ const (
 	apiPrefix  = "/api/"
 )
 
-//go:generate go tool moq -out synthapi_mock.go . Pipeline:MockPipeline Settings:MockSettings Flows:MockFlows Scheduler:MockScheduler LLM:MockLLM Graph:MockGraph Changes:MockChanges ChangeUndo:MockChangeUndo
+//go:generate go tool moq -out synthapi_mock.go . Pipeline:MockPipeline Settings:MockSettings Flows:MockFlows Scheduler:MockScheduler LLM:MockLLM Graph:MockGraph Changes:MockChanges ChangeUndo:MockChangeUndo Library:MockLibrary
 
 type Pipeline interface {
 	List(ctx context.Context, params client.ListParams) ([]pipeline.Proposal, error)
@@ -101,6 +102,13 @@ type ChangeUndo interface {
 	Undo(ctx context.Context, id string) (changes.Change, error)
 }
 
+type Library interface {
+	List(ctx context.Context) (library.Listing, error)
+	Read(ctx context.Context, path string) (library.Document, error)
+	Diff(ctx context.Context, path, oldContent, newContent string) (string, error)
+	Save(ctx context.Context, req library.SaveRequest) (changes.Change, error)
+}
+
 type FootprintFunc func(workDir string, now time.Time) (footprint.Report, error)
 
 type Deps struct {
@@ -114,6 +122,7 @@ type Deps struct {
 	Usage      knowgraph.UsageSource
 	Changes    Changes
 	ChangeUndo ChangeUndo
+	Library    Library
 	WorkDir    string
 	WebDir     string
 }
@@ -143,6 +152,7 @@ func New(deps Deps) http.Handler {
 	s.registerReport(humaAPI)
 	s.registerGraph(humaAPI)
 	s.registerChanges(humaAPI)
+	s.registerLibrary(humaAPI)
 
 	mux.Handle(apiPrefix, http.NotFoundHandler())
 	mux.Handle("/", spaHandler(deps.WebDir))

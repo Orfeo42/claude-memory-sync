@@ -1,8 +1,8 @@
 import { useState } from "react";
 import type { JSX } from "react";
 import ReactMarkdown from "react-markdown";
+import { ChatPanel } from "./ChatPanel";
 import { formatTime } from "./format";
-import { MODELS } from "./types";
 import type { ChatMessage, Model, ProposalDetail as Detail } from "./types";
 
 type Props = {
@@ -19,9 +19,6 @@ type Props = {
   onApplyRevision: () => void;
 };
 
-const isModel = (value: string): value is Model =>
-  MODELS.some((model) => model === value);
-
 export const ProposalDetail = ({
   detail,
   busy,
@@ -35,7 +32,6 @@ export const ProposalDetail = ({
   onSend,
   onApplyRevision,
 }: Props): JSX.Element => {
-  const [draft, setDraft] = useState("");
   const [reason, setReason] = useState("");
 
   if (detail === null) {
@@ -55,15 +51,6 @@ export const ProposalDetail = ({
     !chatBusy &&
     lastAssistant !== undefined &&
     lastAssistant.content.includes("===FILE:");
-
-  const send = (): void => {
-    const message = draft.trim();
-    if (message === "" || chatBusy) {
-      return;
-    }
-    setDraft("");
-    onSend(message);
-  };
 
   return (
     <div className="detail-pane">
@@ -162,74 +149,26 @@ export const ProposalDetail = ({
         </div>
       )}
       {isPending && (
-        <div className="chat">
-          <div className="chat-messages">
-            {chat.length === 0 && (
-              <p className="hint">
-                Discuss this proposal with the model — ask for changes, then
-                apply its revision to the proposal files before approving.
-              </p>
-            )}
-            {chat.map((message) => (
-              <div
-                key={message.id}
-                className={`chat-message chat-${message.role}`}
-              >
-                <ReactMarkdown>{message.content}</ReactMarkdown>
-              </div>
-            ))}
-            {chatBusy && <p className="hint">Thinking…</p>}
-          </div>
-          <div className="chat-input">
-            <select
-              aria-label="Model"
-              value={model}
-              onChange={(event) => {
-                if (isModel(event.target.value)) {
-                  onModelChange(event.target.value);
-                }
-              }}
-              disabled={chatBusy}
-            >
-              {MODELS.map((m) => (
-                <option key={m} value={m}>
-                  {m}
-                </option>
-              ))}
-            </select>
-            <input
-              aria-label="Message"
-              value={draft}
-              onChange={(event) => {
-                setDraft(event.target.value);
-              }}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") {
-                  send();
-                }
-              }}
-              placeholder="Ask for changes or clarifications…"
-              disabled={chatBusy}
-            />
+        <ChatPanel
+          chat={chat}
+          busy={chatBusy}
+          model={model}
+          emptyHint="Discuss this proposal with the model — ask for changes, then apply its revision to the proposal files before approving."
+          placeholder="Ask for changes or clarifications…"
+          onModelChange={onModelChange}
+          onSend={onSend}
+        >
+          {canApply && (
             <button
               type="button"
-              onClick={send}
-              disabled={chatBusy || draft.trim() === ""}
+              className="primary"
+              onClick={onApplyRevision}
+              disabled={busy}
             >
-              Send
+              Apply revision
             </button>
-            {canApply && (
-              <button
-                type="button"
-                className="primary"
-                onClick={onApplyRevision}
-                disabled={busy}
-              >
-                Apply revision
-              </button>
-            )}
-          </div>
-        </div>
+          )}
+        </ChatPanel>
       )}
     </div>
   );

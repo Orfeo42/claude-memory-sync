@@ -178,4 +178,88 @@ func TestApplyApproved(t *testing.T) {
 		require.ErrorIs(t, err, ErrProposalsFailed)
 		assert.Equal(t, []string{"empty"}, result.Failed)
 	})
+
+	t.Run("base checks against the current target", func(t *testing.T) {
+		const target = "global/rules/one.md"
+		absent := pipeline.BaseAbsent
+		unchanged := pipeline.ContentSHA256([]byte("old\n"))
+		stale := pipeline.ContentSHA256([]byte("older\n"))
+		cases := []struct {
+			name     string
+			existing *string
+			base     *string
+			applied  bool
+		}{
+			{"unchanged target applies", strPtr("old\n"), &unchanged, true},
+			{"changed target fails", strPtr("old\n"), &stale, false},
+			{"absent base with existing file fails", strPtr("old\n"), &absent, false},
+			{"absent base without file applies", nil, &absent, true},
+			{"hash base without file fails", nil, &unchanged, false},
+			{"nil base applies", strPtr("old\n"), nil, true},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				fake, c := newFakePipeline(t)
+				_, workDir, lock := newWorkRepo(t)
+				dest := filepath.Join(workDir, filepath.FromSlash(target))
+				if tc.existing != nil {
+					require.NoError(t, os.MkdirAll(filepath.Dir(dest), 0o750))
+					require.NoError(t, os.WriteFile(dest, []byte(*tc.existing), 0o600))
+				}
+				proposal := ruleProposal("p1", "one.md", "new\n")
+				proposal.Files[0].BaseSHA256 = tc.base
+				fake.claims = []pipeline.Proposal{proposal}
+
+				result, err := ApplyApproved(t.Context(), c, ApplyApprovedOptions{WorkDir: workDir, Lock: lock, Worker: "w1"})
+				if tc.applied {
+					require.NoError(t, err)
+					assert.Equal(t, []string{"p1"}, result.Applied)
+					got, readErr := os.ReadFile(dest)
+					require.NoError(t, readErr)
+					assert.Equal(t, "new\n", string(got))
+					return
+				}
+				require.ErrorIs(t, err, ErrProposalsFailed)
+				assert.Equal(t, []string{"p1"}, result.Failed)
+				assert.Equal(t, "target changed since the proposal was written: "+target, fake.failed["p1"])
+				got, readErr := os.ReadFile(dest)
+				if tc.existing == nil {
+					assert.True(t, os.IsNotExist(readErr))
+					return
+				}
+				require.NoError(t, readErr)
+				assert.Equal(t, *tc.existing, string(got))
+			})
+		}
+	})
+
+	t.Run("changed target writes no file of the proposal and the next proposal applies", func(t *testing.T) {
+		fake, c := newFakePipeline(t)
+		_, workDir, lock := newWorkRepo(t)
+		changed := pipeline.ContentSHA256([]byte("was\n"))
+		require.NoError(t, os.MkdirAll(filepath.Join(workDir, "global", "rules"), 0o750))
+		require.NoError(t, os.WriteFile(filepath.Join(workDir, "global", "rules", "b.md"), []byte("now\n"), 0o600))
+		multi := pipeline.Proposal{
+			ID:   "multi",
+			Kind: pipeline.KindRule,
+			Name: "a.md",
+			Files: []pipeline.File{
+				{TargetPath: "global/rules/a.md", Content: "a\n"},
+				{TargetPath: "global/rules/b.md", Content: "b\n", BaseSHA256: &changed},
+			},
+		}
+		fake.claims = []pipeline.Proposal{multi, ruleProposal("good", "good.md", "ok\n")}
+
+		result, err := ApplyApproved(t.Context(), c, ApplyApprovedOptions{WorkDir: workDir, Lock: lock, Worker: "w1"})
+		require.ErrorIs(t, err, ErrProposalsFailed)
+		assert.Equal(t, []string{"good"}, result.Applied)
+		assert.Equal(t, []string{"multi"}, result.Failed)
+		assert.Equal(t, "target changed since the proposal was written: global/rules/b.md", fake.failed["multi"])
+		_, statErr := os.Stat(filepath.Join(workDir, "global", "rules", "a.md"))
+		assert.True(t, os.IsNotExist(statErr))
+	})
+}
+
+func strPtr(v string) *string {
+	return &v
 }

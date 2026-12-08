@@ -13,6 +13,7 @@ import (
 	"claude-memory-sync/internal/knowgraph"
 	"claude-memory-sync/internal/llm"
 	"claude-memory-sync/internal/notify"
+	"claude-memory-sync/internal/pipeline"
 	"claude-memory-sync/internal/pipeline/client"
 	"claude-memory-sync/internal/proposalapply"
 	"claude-memory-sync/internal/runs"
@@ -31,8 +32,7 @@ const (
 	ParamFidelityModel = "fidelity_model"
 	ParamNotifyURL     = "notify_url"
 
-	ParamDreamArchiveMaxPercent    = "dream_archive_max_percent"
-	ParamDreamRuleChangeMaxPercent = "dream_rule_change_max_percent"
+	ParamDreamArchiveMaxPercent = "dream_archive_max_percent"
 
 	maxOutputTail = 8000
 )
@@ -79,6 +79,7 @@ type Settings interface {
 type Pipeline interface {
 	proposalapply.Pipeline
 	CreateChange(ctx context.Context, req client.CreateChangeRequest) (changes.Change, error)
+	List(ctx context.Context, params client.ListParams) ([]pipeline.Proposal, error)
 }
 
 type Graph interface {

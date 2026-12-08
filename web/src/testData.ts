@@ -1,6 +1,7 @@
 import type {
   Change,
   Flow,
+  LibraryFile,
   Param,
   Prompt,
   Proposal,
@@ -109,5 +110,21 @@ export const makeChange = (overrides: Partial<Change> = {}): Change => ({
   created_at: "2026-11-02T09:00:00Z",
   undone_at: null,
   undo_sha: null,
+  ...overrides,
+});
+
+export const makeLibraryFile = (
+  overrides: Partial<LibraryFile> = {},
+): LibraryFile => ({
+  path: "global/rules/go.md",
+  kind: "rule",
+  name: "go.md",
+  description: "Go style",
+  bytes: 512,
+  lines: 20,
+  scope: "always",
+  paths: [],
+  uses: 0,
+  pending_proposal: false,
   ...overrides,
 });

@@ -183,11 +183,8 @@ func (s *server) chatProposal(ctx context.Context, in *chatInput) (*chatOutput, 
 	for _, file := range detail.Proposal.Files {
 		parts = append(parts, "--- "+file.TargetPath+" ---", file.Content)
 	}
-	parts = append(parts, "\n=== conversation ===")
-	for _, turn := range in.Body.History {
-		parts = append(parts, "["+turn.Role+"]\n"+turn.Content)
-	}
-	parts = append(parts, "[user]\n"+in.Body.Message, "\n[assistant]")
+	parts = append(parts, conversation(in.Body.History)...)
+	parts = append(parts, "[user]\n"+in.Body.Message, assistantTurn)
 
 	reply, err := s.LLM.Run(ctx, llm.Request{Model: in.Body.Model, Prompt: strings.Join(parts, "\n")})
 	if err != nil {

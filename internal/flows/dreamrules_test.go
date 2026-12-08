@@ -2,6 +2,8 @@ package flows
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -35,12 +37,17 @@ type dreamRulesFake struct {
 	planInputs   []string
 	planSlugs    []string
 	judgeInputs  []string
+	fixInputs    []string
+	verdicts     []string
+	fixes        []string
+	waiting      map[pipeline.Status][]string
+	listed       []pipeline.Status
 	proposals    []client.CreateRequest
 	createErr    error
 }
 
 func newDreamRulesFake() dreamRulesFake {
-	return dreamRulesFake{selectAnswer: "NONE", plans: map[string][]string{}, verdict: dreamFactsOK}
+	return dreamRulesFake{selectAnswer: "NONE", plans: map[string][]string{}, verdict: dreamFactsOK, waiting: map[pipeline.Status][]string{}}
 }
 
 func (g *dreamRulesFake) run(prompt string) (string, bool) {
@@ -50,7 +57,20 @@ func (g *dreamRulesFake) run(prompt string) (string, bool) {
 		return g.selectAnswer, true
 	case strings.HasPrefix(prompt, "PROMPT:dream-rules-judge"):
 		g.judgeInputs = append(g.judgeInputs, prompt)
-		return g.verdict, true
+		if len(g.verdicts) == 0 {
+			return g.verdict, true
+		}
+		answer := g.verdicts[0]
+		g.verdicts = g.verdicts[1:]
+		return answer, true
+	case strings.HasPrefix(prompt, "PROMPT:dream-rules-fix"):
+		g.fixInputs = append(g.fixInputs, prompt)
+		if len(g.fixes) == 0 {
+			return "NOTHING", true
+		}
+		answer := g.fixes[0]
+		g.fixes = g.fixes[1:]
+		return answer, true
 	case strings.HasPrefix(prompt, "PROMPT:dream-rules"):
 		slug := dreamRulesSlugLine.FindStringSubmatch(prompt)[1]
 		g.planSlugs = append(g.planSlugs, slug)
@@ -63,6 +83,16 @@ func (g *dreamRulesFake) run(prompt string) (string, bool) {
 		return plans[0], true
 	}
 	return "", false
+}
+
+func (g *dreamRulesFake) list(_ context.Context, params client.ListParams) ([]pipeline.Proposal, error) {
+	g.listed = append(g.listed, *params.Status)
+	targets := g.waiting[*params.Status]
+	found := make([]pipeline.Proposal, 0, len(targets))
+	for _, target := range targets {
+		found = append(found, pipeline.Proposal{Files: []pipeline.File{{TargetPath: target}}})
+	}
+	return found, nil
 }
 
 func (g *dreamRulesFake) create(_ context.Context, req client.CreateRequest) (pipeline.Proposal, error) {
@@ -90,9 +120,9 @@ func (f *dreamFixture) liftedRecords() []client.CreateChangeRequest {
 	return out
 }
 
-func (f *dreamFixture) stepOutput(t *testing.T, name string) string {
+func (f *dreamFixture) toolingOutput(t *testing.T) string {
 	t.Helper()
-	tail := f.rec.stepNamed(name).OutputTail
+	tail := f.rec.stepNamed("rules:tooling").OutputTail
 	require.NotNil(t, tail)
 	return *tail
 }
@@ -119,6 +149,14 @@ func skillSourcesOp(sources []string, covers ...string) string {
 		return plan
 	}
 	return plan + "covers: " + strings.Join(covers, ", ") + "\n"
+}
+
+func unscopedRuleOp(name, body string, covers ...string) string {
+	return "===RULE: " + name + "===\n" + body + "===END===\nsources: " + strings.Join(covers, ", ") + "\ncovers: " + strings.Join(covers, ", ") + "\n"
+}
+
+func (f *dreamFixture) retryPath() string {
+	return filepath.Join(filepath.Dir(f.cfg.Lock), dream.RulesRetryFile)
 }
 
 func ruleOp(name, body string, covers ...string) string {
@@ -179,14 +217,31 @@ func TestRunnerDreamRules(t *testing.T) {
 		assert.NotContains(t, f.rules.judgeInputs[0], "NEW:")
 	})
 
-	t.Run("a large change to an existing rule becomes a proposal and nothing is written", func(t *testing.T) {
+	t.Run("a large change to an existing rule is applied without a proposal", func(t *testing.T) {
 		f := newDreamFixture(t, rulesSeed(t, map[string]string{ruleTarget: ruleExisting}))
 		f.rules.plans["tooling"] = []string{ruleOp("go-style.md", "# Other\nA.\nB.\nC.\nD.\nE.\n", noteA, noteL)}
 
 		f.run(t)
 
 		assert.Equal(t, runs.StatusSucceeded, f.rec.status)
-		assert.Equal(t, ruleExisting, f.read(t, ruleTarget))
+		assert.Contains(t, f.read(t, ruleTarget), "# Other")
+		assert.False(t, f.exists(noteA))
+		assert.Empty(t, f.rules.proposals)
+		records := f.liftedRecords()
+		require.Len(t, records, 1)
+		assert.Equal(t, "changed", records[0].Reason)
+		assert.Equal(t, 1, f.counts(t)["rules_written"])
+		assert.Zero(t, f.counts(t)["rules_review"])
+	})
+
+	t.Run("a new rule without paths becomes a proposal based on an absent file", func(t *testing.T) {
+		f := newDreamFixture(t, rulesSeed(t, nil))
+		f.rules.plans["tooling"] = []string{unscopedRuleOp("loose.md", "# Loose\nUse it.\n", noteA, noteL)}
+
+		f.run(t)
+
+		assert.Equal(t, runs.StatusSucceeded, f.rec.status)
+		assert.False(t, f.exists("global/rules/loose.md"))
 		assert.True(t, f.exists(noteA))
 		assert.Empty(t, f.liftedRecords())
 		require.Len(t, f.rules.proposals, 1)
@@ -194,12 +249,51 @@ func TestRunnerDreamRules(t *testing.T) {
 		assert.Equal(t, "dream", proposal.SourceFlow)
 		assert.Equal(t, "run-1", proposal.SourceRun)
 		require.Len(t, proposal.Files, 1)
-		assert.Equal(t, ruleTarget, proposal.Files[0].TargetPath)
-		assert.Contains(t, proposal.Files[0].Content, "# Other")
+		assert.Equal(t, "global/rules/loose.md", proposal.Files[0].TargetPath)
+		assert.Contains(t, proposal.Files[0].Content, "# Loose")
+		require.NotNil(t, proposal.Files[0].BaseSHA256)
+		assert.Equal(t, pipeline.BaseAbsent, *proposal.Files[0].BaseSHA256)
 		assert.Equal(t, 1, f.counts(t)["rules_review"])
 		assert.Zero(t, f.counts(t)["rules_notes_archived"])
 		assert.NotContains(t, f.log(t), "dream: rule")
 	})
+
+	t.Run("a rule that loses its paths becomes a proposal based on the current content", func(t *testing.T) {
+		f := newDreamFixture(t, rulesSeed(t, map[string]string{ruleTarget: ruleExisting}))
+		f.rules.plans["tooling"] = []string{unscopedRuleOp("go-style.md", "# Go style\nUse gofmt.\n", noteA, noteL)}
+
+		f.run(t)
+
+		assert.Equal(t, ruleExisting, f.read(t, ruleTarget))
+		require.Len(t, f.rules.proposals, 1)
+		require.NotNil(t, f.rules.proposals[0].Files[0].BaseSHA256)
+		assert.Equal(t, pipeline.ContentSHA256([]byte(ruleExisting)), *f.rules.proposals[0].Files[0].BaseSHA256)
+	})
+
+	for _, status := range []pipeline.Status{pipeline.StatusPending, pipeline.StatusApproved} {
+		t.Run("a target with a "+string(status)+" proposal is reported as waiting and nothing is written", func(t *testing.T) {
+			f := newDreamFixture(t, rulesSeed(t, map[string]string{ruleTarget: ruleExisting}))
+			f.rules.waiting[status] = []string{ruleTarget}
+			f.rules.plans["tooling"] = []string{ruleOp("go-style.md", "# Other\nA.\n", noteA, noteL)}
+
+			f.run(t)
+
+			assert.Equal(t, runs.StatusSucceeded, f.rec.status)
+			assert.Equal(t, ruleExisting, f.read(t, ruleTarget))
+			assert.True(t, f.exists(noteA))
+			assert.Empty(t, f.rules.proposals)
+			assert.Empty(t, f.rules.judgeInputs)
+			assert.Empty(t, f.liftedRecords())
+			assert.Equal(t, []pipeline.Status{pipeline.StatusPending, pipeline.StatusApproved}, f.rules.listed)
+			assert.Equal(t, 1, f.counts(t)["rules_waiting"])
+			out := f.toolingOutput(t)
+			assert.Contains(t, out, `"waiting":[{"target":"`+ruleTarget+`","reason":"a proposal for this file is waiting for a decision"}]`)
+			retry, err := dream.LoadRulesRetry(f.retryPath())
+			require.NoError(t, err)
+			assert.Equal(t, []string{"tooling"}, retry)
+			assert.Equal(t, f.seedHead, f.rulesMarker(t))
+		})
+	}
 
 	t.Run("a new skill with sources from two projects and one cover archives one note", func(t *testing.T) {
 		f := newDreamFixture(t, rulesSeed(t, nil))
@@ -230,7 +324,7 @@ func TestRunnerDreamRules(t *testing.T) {
 		assert.True(t, f.exists(noteA))
 		assert.Empty(t, f.liftedRecords())
 		assert.Equal(t, 1, f.counts(t)["rules_blocked"])
-		out := f.stepOutput(t, "rules:tooling")
+		out := f.toolingOutput(t)
 		assert.Contains(t, out, skillTarget)
 		assert.Contains(t, out, "BLOCK 1: invents steps")
 	})
@@ -245,14 +339,14 @@ func TestRunnerDreamRules(t *testing.T) {
 		assert.False(t, f.exists(skillTarget))
 		assert.Empty(t, f.rules.judgeInputs)
 		assert.Equal(t, 1, f.counts(t)["rules_rejected"])
-		out := f.stepOutput(t, "rules:tooling")
+		out := f.toolingOutput(t)
 		assert.Contains(t, out, skillTarget)
 		assert.Contains(t, out, "fewer than two projects")
 	})
 
 	t.Run("a refused proposal is rejected, not a failure", func(t *testing.T) {
-		f := newDreamFixture(t, rulesSeed(t, map[string]string{ruleTarget: ruleExisting}))
-		f.rules.plans["tooling"] = []string{ruleOp("go-style.md", "# Other\nA.\nB.\nC.\nD.\nE.\n", noteA, noteL)}
+		f := newDreamFixture(t, rulesSeed(t, nil))
+		f.rules.plans["tooling"] = []string{unscopedRuleOp("loose.md", "# Loose\n", noteA, noteL)}
 		f.rules.createErr = &domain.UpstreamError{API: "pipeline", StatusCode: 409, Body: "a pending proposal exists\nmore"}
 
 		f.run(t)
@@ -260,13 +354,13 @@ func TestRunnerDreamRules(t *testing.T) {
 		assert.Equal(t, runs.StatusSucceeded, f.rec.status)
 		assert.Equal(t, 1, f.counts(t)["rules_rejected"])
 		assert.Zero(t, f.counts(t)["rules_review"])
-		assert.Contains(t, f.stepOutput(t, "rules:tooling"), "review refused: a pending proposal exists")
+		assert.Contains(t, f.toolingOutput(t), "review refused: a pending proposal exists")
 		assert.Equal(t, f.seedHead, f.rulesMarker(t))
 	})
 
 	t.Run("another proposal error fails the step", func(t *testing.T) {
 		f := newDreamFixture(t, rulesSeed(t, map[string]string{ruleTarget: ruleExisting}))
-		f.rules.plans["tooling"] = []string{ruleOp("go-style.md", "# Other\nA.\nB.\nC.\nD.\nE.\n", noteA, noteL)}
+		f.rules.plans["tooling"] = []string{unscopedRuleOp("loose.md", "# Loose\n", noteA, noteL)}
 		f.rules.createErr = domain.Error(domain.ErrUpstream, "pipeline down")
 
 		f.run(t)
@@ -275,19 +369,138 @@ func TestRunnerDreamRules(t *testing.T) {
 		assert.Equal(t, runs.StepFailed, f.rec.stepNamed("rules:tooling").Status)
 	})
 
-	t.Run("a parse error fails the step and holds back only the rules marker", func(t *testing.T) {
+	t.Run("an unparsable plan is asked again with the parse error", func(t *testing.T) {
 		f := newDreamFixture(t, rulesSeed(t, nil))
-		f.rules.plans["tooling"] = []string{"===SKILL: git-tips\n"}
+		f.rules.plans["tooling"] = []string{"===SKILL: git-tips\n", skillOp(noteA, noteL)}
+
+		f.run(t)
+
+		assert.Equal(t, runs.StatusSucceeded, f.rec.status)
+		assert.Contains(t, f.read(t, skillTarget), "Do the thing.")
+		assert.Equal(t, 1, f.counts(t)["rules_plan_retries"])
+		require.Len(t, f.rules.planInputs, 2)
+		assert.NotContains(t, f.rules.planInputs[0], "PREVIOUS ANSWER REJECTED")
+		assert.Contains(t, f.rules.planInputs[1], "PREVIOUS ANSWER REJECTED:\nmalformed marker or empty name at line 1")
+		assert.True(t, strings.HasSuffix(f.rules.planInputs[1], "\nOutput only operations in the required format, or NOTHING."))
+		assert.True(t, strings.HasPrefix(f.rules.planInputs[1], f.rules.planInputs[0]))
+		retry, err := dream.LoadRulesRetry(f.retryPath())
+		require.NoError(t, err)
+		assert.Empty(t, retry)
+	})
+
+	t.Run("two unparsable plans fail the step, the marker advances and the topic is retried with all its notes", func(t *testing.T) {
+		f := newDreamFixture(t, factsSeed(t, map[string]string{
+			"topics/other.md":   topicSeedFacts("other", "", []string{"projects/HOME-dev-app/memory/b.md"}, ""),
+			"topics/tooling.md": topicSeedFacts("tooling", "", []string{noteA, noteL}, ""),
+		}))
+		f.rules.plans["tooling"] = []string{"===SKILL: git-tips\n", "===SKILL: git-tips\n"}
 
 		f.run(t)
 
 		assert.Equal(t, runs.StatusPartial, f.rec.status)
 		assert.Equal(t, runs.StepFailed, f.rec.stepNamed("rules:tooling").Status)
+		assert.Equal(t, runs.StepSucceeded, f.rec.stepNamed("rules:other").Status)
 		assert.Equal(t, runs.StepSucceeded, f.rec.stepNamed("advance_marker").Status)
-		assert.Equal(t, runs.StepSucceeded, f.rec.stepNamed("advance_facts_marker").Status)
+		assert.Equal(t, runs.StepSucceeded, f.rec.stepNamed("advance_rules_marker").Status)
+		assert.Equal(t, f.seedHead, f.rulesMarker(t))
+		assert.Equal(t, 1, f.counts(t)["rules_plan_retries"])
+		retry, err := dream.LoadRulesRetry(f.retryPath())
+		require.NoError(t, err)
+		assert.Equal(t, []string{"tooling"}, retry)
+
+		f.rules.planSlugs = nil
+		f.rules.planInputs = nil
+		f.rules.plans["tooling"] = []string{skillOp(noteA, noteL)}
+		f.run(t)
+
+		assert.Equal(t, []string{"tooling"}, f.rules.planSlugs)
+		assert.Contains(t, f.rules.planInputs[0], "--- "+noteA+" ---")
+		assert.Contains(t, f.rules.planInputs[0], "--- "+noteL+" ---")
+		assert.Contains(t, f.read(t, skillTarget), "Do the thing.")
+		retry, err = dream.LoadRulesRetry(f.retryPath())
+		require.NoError(t, err)
+		assert.Empty(t, retry)
+	})
+
+	t.Run("a corrupt retry file fails the scan and holds back the rules marker", func(t *testing.T) {
+		f := newDreamFixture(t, rulesSeed(t, nil))
+		require.NoError(t, os.WriteFile(f.retryPath(), []byte("{nope"), 0o600))
+
+		f.run(t)
+
+		assert.Equal(t, runs.StatusPartial, f.rec.status)
+		assert.Equal(t, runs.StepFailed, f.rec.stepNamed("rules:scan").Status)
 		assert.Equal(t, runs.StepSkipped, f.rec.stepNamed("advance_rules_marker").Status)
-		assert.Equal(t, f.seedHead, f.marker(t))
 		assert.Empty(t, f.rulesMarker(t))
+		assert.Empty(t, f.rules.planInputs)
+	})
+
+	t.Run("a blocked operation is corrected, judged again and applied", func(t *testing.T) {
+		f := newDreamFixture(t, rulesSeed(t, nil))
+		f.rules.plans["tooling"] = []string{skillOp(noteA, noteL)}
+		f.rules.verdicts = []string{"BLOCK 1: invents steps", dreamFactsOK}
+		f.rules.fixes = []string{strings.Replace(skillOp(noteA, noteL), "Do the thing.", "Do the other thing.", 1)}
+
+		f.run(t)
+
+		assert.Equal(t, runs.StatusSucceeded, f.rec.status)
+		assert.Contains(t, f.read(t, skillTarget), "Do the other thing.")
+		assert.False(t, f.exists(noteA))
+		counts := f.counts(t)
+		assert.Equal(t, 1, counts["rules_fixed"])
+		assert.Zero(t, counts["rules_blocked"])
+		assert.Equal(t, 1, counts["rules_written"])
+		require.Len(t, f.rules.fixInputs, 1)
+		assert.Contains(t, f.rules.fixInputs[0], "OPERATION:\n===SKILL: git-tips===\n")
+		assert.Contains(t, f.rules.fixInputs[0], "OBJECTION:\nBLOCK 1: invents steps\nOLD:\nNOTES:\n--- "+noteA+" ---")
+		assert.Len(t, f.rules.judgeInputs, 2)
+		assert.Contains(t, f.rules.judgeInputs[1], "Do the other thing.")
+	})
+
+	t.Run("a correction that is blocked again is dropped with the second objection", func(t *testing.T) {
+		f := newDreamFixture(t, rulesSeed(t, nil))
+		f.rules.plans["tooling"] = []string{skillOp(noteA, noteL)}
+		f.rules.verdicts = []string{"BLOCK 1: invents steps", "BLOCK 1: still invents steps"}
+		f.rules.fixes = []string{strings.Replace(skillOp(noteA, noteL), "Do the thing.", "Do the other thing.", 1)}
+
+		f.run(t)
+
+		assert.False(t, f.exists(skillTarget))
+		assert.True(t, f.exists(noteA))
+		counts := f.counts(t)
+		assert.Equal(t, 1, counts["rules_blocked"])
+		assert.Zero(t, counts["rules_fixed"])
+		assert.Contains(t, f.toolingOutput(t), "BLOCK 1: still invents steps")
+		assert.Len(t, f.rules.fixInputs, 1)
+		assert.Len(t, f.rules.judgeInputs, 2)
+	})
+
+	t.Run("a fix that answers NOTHING leaves the operation blocked with the first objection", func(t *testing.T) {
+		f := newDreamFixture(t, rulesSeed(t, nil))
+		f.rules.plans["tooling"] = []string{skillOp(noteA, noteL)}
+		f.rules.verdicts = []string{"BLOCK 1: invents steps"}
+		f.rules.fixes = []string{"NOTHING"}
+
+		f.run(t)
+
+		assert.False(t, f.exists(skillTarget))
+		assert.Equal(t, 1, f.counts(t)["rules_blocked"])
+		assert.Contains(t, f.toolingOutput(t), "BLOCK 1: invents steps")
+		assert.Len(t, f.rules.judgeInputs, 1)
+	})
+
+	t.Run("a fix for another target stays blocked", func(t *testing.T) {
+		f := newDreamFixture(t, rulesSeed(t, nil))
+		f.rules.plans["tooling"] = []string{skillOp(noteA, noteL)}
+		f.rules.verdicts = []string{"BLOCK 1: invents steps"}
+		f.rules.fixes = []string{strings.ReplaceAll(skillOp(noteA, noteL), "git-tips", "other-tips")}
+
+		f.run(t)
+
+		assert.False(t, f.exists(skillTarget))
+		assert.False(t, f.exists("global/skills/other-tips/SKILL.md"))
+		assert.Equal(t, 1, f.counts(t)["rules_blocked"])
+		assert.Len(t, f.rules.judgeInputs, 1)
 	})
 
 	t.Run("a second run without new notes asks the model nothing", func(t *testing.T) {

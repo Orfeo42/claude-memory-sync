@@ -54,7 +54,7 @@ describe("ProposalsPage", () => {
   it("shows an empty state", async () => {
     vi.mocked(api.listProposals).mockResolvedValue([]);
     render(<ProposalsPage />);
-    expect(await screen.findByText("No proposals waiting.")).toBeInTheDocument();
+    expect(await screen.findByText("Nothing needs your decision.")).toBeInTheDocument();
   });
 
   it("shows a load error", async () => {

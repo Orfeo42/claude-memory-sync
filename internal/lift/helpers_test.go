@@ -34,9 +34,8 @@ func newWorkDir(t *testing.T) string {
 
 func facts(dir string) Facts {
 	return Facts{
-		WorkDir:          dir,
-		Notes:            map[string]bool{noteApp: true, noteLib: true, noteApp2: true},
-		MaxChangePercent: 30,
+		WorkDir: dir,
+		Notes:   map[string]bool{noteApp: true, noteLib: true, noteApp2: true},
 	}
 }
 
