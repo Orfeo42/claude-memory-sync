@@ -48,6 +48,13 @@ func usageJSON(t *testing.T, since string, counts map[string]map[string]int) map
 	return map[string]string{usage.FileName: string(data)}
 }
 
+func tokensJSON(t *testing.T, since string, tokens map[string]map[string]usage.Tokens) map[string]string {
+	t.Helper()
+	data, err := usage.File{Version: usage.FormatVersion, Since: since, Tokens: tokens}.Marshal()
+	require.NoError(t, err)
+	return map[string]string{usage.FileName: string(data)}
+}
+
 func TestLoad(t *testing.T) {
 	now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
 
@@ -56,6 +63,8 @@ func TestLoad(t *testing.T) {
 		require.NoError(t, err)
 		assert.Empty(t, totals.Since)
 		assert.Empty(t, totals.Paths)
+		assert.NotNil(t, totals.Projects)
+		assert.Empty(t, totals.Projects)
 	})
 
 	t.Run("two clients summed", func(t *testing.T) {
@@ -118,6 +127,48 @@ func TestLoad(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "2026-01-01", totals.Since)
 		assert.Equal(t, 1, totals.Paths[pathA].Uses)
+	})
+}
+
+func TestLoadTokens(t *testing.T) {
+	now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+
+	t.Run("two clients summed per project", func(t *testing.T) {
+		reposDir := t.TempDir()
+		newClientRepo(t, reposDir, "one", tokensJSON(t, "2026-01-01", map[string]map[string]usage.Tokens{
+			"HOME-dev-app": {"2026-05-01": {Sessions: 1, Requests: 2, Input: 10, Output: 5}, "2026-05-02": {Requests: 1, Input: 1}},
+			"HOME-dev-lib": {"2026-05-03": {Requests: 4, CacheRead: 9}},
+		}))
+		newClientRepo(t, reposDir, "two", tokensJSON(t, "2026-01-01", map[string]map[string]usage.Tokens{
+			"HOME-dev-app": {"2026-05-04": {Sessions: 2, Requests: 3, CacheWrite: 7, StartContext: 8}},
+		}))
+
+		totals, err := usage.Load(t.Context(), reposDir, now, 90)
+		require.NoError(t, err)
+		assert.Equal(t, usage.Tokens{Sessions: 3, Requests: 6, Input: 11, CacheWrite: 7, Output: 5, StartContext: 8}, totals.Projects["HOME-dev-app"])
+		assert.Equal(t, usage.Tokens{Requests: 4, CacheRead: 9}, totals.Projects["HOME-dev-lib"])
+	})
+
+	t.Run("days at or before the cutoff ignored", func(t *testing.T) {
+		reposDir := t.TempDir()
+		newClientRepo(t, reposDir, "one", tokensJSON(t, "2026-01-01", map[string]map[string]usage.Tokens{
+			"HOME-dev-app": {"2026-03-04": {Requests: 5}, "2026-03-03": {Requests: 3}},
+			"HOME-dev-lib": {"2026-03-03": {Requests: 2}},
+		}))
+
+		totals, err := usage.Load(t.Context(), reposDir, now, 90)
+		require.NoError(t, err)
+		assert.Equal(t, usage.Tokens{Requests: 5}, totals.Projects["HOME-dev-app"])
+		assert.NotContains(t, totals.Projects, "HOME-dev-lib")
+	})
+
+	t.Run("client without tokens leaves projects empty", func(t *testing.T) {
+		reposDir := t.TempDir()
+		newClientRepo(t, reposDir, "one", usageJSON(t, "2026-01-01", map[string]map[string]int{pathA: {"2026-05-01": 1}}))
+
+		totals, err := usage.Load(t.Context(), reposDir, now, 90)
+		require.NoError(t, err)
+		assert.Empty(t, totals.Projects)
 	})
 }
 

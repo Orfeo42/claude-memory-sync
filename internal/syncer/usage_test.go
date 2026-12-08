@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"claude-memory-sync/internal/usage"
+	"claude-memory-sync/internal/usagescan"
 )
 
 const usageTestSlug = "-home-alice-proj"
@@ -121,5 +122,45 @@ func TestRunCycleUsage(t *testing.T) {
 		tree := bareLsTree(t, clientBareDir(base, "host-a"))
 		assert.Contains(t, tree, "global/CLAUDE.md")
 		assert.NotContains(t, tree, usage.FileName)
+	})
+}
+
+func TestUsageFile(t *testing.T) {
+	cfg, _ := newTestConfig(t, "host-a", "-home-alice")
+	agent := New(cfg)
+	day := "2026-12-05"
+
+	t.Run("maps a slug to its canonical key", func(t *testing.T) {
+		state := usagescan.State{Tokens: map[string]map[string]usage.Tokens{
+			"-home-alice-dev-app": {day: {Requests: 2, Input: 5}},
+		}}
+
+		got := agent.usageFile(state)
+		assert.Equal(t, map[string]map[string]usage.Tokens{"HOME-dev-app": {day: {Requests: 2, Input: 5}}}, got.Tokens)
+	})
+
+	t.Run("skips an unmappable slug", func(t *testing.T) {
+		state := usagescan.State{Tokens: map[string]map[string]usage.Tokens{
+			"-home-bob-dev-app": {day: {Requests: 1}},
+		}}
+
+		assert.Nil(t, agent.usageFile(state).Tokens)
+	})
+
+	t.Run("keeps the days of several projects apart", func(t *testing.T) {
+		state := usagescan.State{Tokens: map[string]map[string]usage.Tokens{
+			"-home-alice-dev-app": {day: {Requests: 1}},
+			"-home-alice-dev-lib": {day: {Requests: 3}},
+			"-home-alice":         {day: {Requests: 4}},
+		}}
+
+		got := agent.usageFile(state)
+		assert.Equal(t, 1, got.Tokens["HOME-dev-app"][day].Requests)
+		assert.Equal(t, 3, got.Tokens["HOME-dev-lib"][day].Requests)
+		assert.Equal(t, 4, got.Tokens["HOME"][day].Requests)
+	})
+
+	t.Run("empty tokens give nil", func(t *testing.T) {
+		assert.Nil(t, agent.usageFile(usagescan.State{}).Tokens)
 	})
 }

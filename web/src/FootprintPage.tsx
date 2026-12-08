@@ -95,6 +95,9 @@ export const FootprintPage = (): JSX.Element => {
                 <th scope="col">Bytes</th>
                 <th scope="col">Entries</th>
                 <th scope="col">Usage</th>
+                <th scope="col">Sessions</th>
+                <th scope="col">Start context</th>
+                <th scope="col">Tokens / session</th>
               </tr>
             </thead>
             <tbody>
@@ -125,10 +128,21 @@ export const FootprintPage = (): JSX.Element => {
                       >
                         <div
                           className="bar-fill"
-                          style={{ width: `${String(Math.min(project.pct_of_limit, 100))}%` }}
+                          style={{
+                            width: `${String(Math.min(project.pct_of_limit, 100))}%`,
+                          }}
                         />
                       </div>
                       <small>{project.pct_of_limit}%</small>
+                    </td>
+                    <td>{project.sessions === 0 ? "–" : project.sessions}</td>
+                    <td>
+                      {project.sessions === 0 ? "–" : project.start_context_avg}
+                    </td>
+                    <td>
+                      {project.sessions === 0
+                        ? "–"
+                        : project.tokens_per_session}
                     </td>
                   </tr>
                 );
@@ -137,6 +151,11 @@ export const FootprintPage = (): JSX.Element => {
           </table>
         </div>
       )}
+      <p className="hint">
+        {footprint.usage_since === ""
+          ? "Session figures: no usage data yet"
+          : `Session figures: last ${String(footprint.usage_window_days)} days, data since ${footprint.usage_since}`}
+      </p>
     </div>
   );
 };

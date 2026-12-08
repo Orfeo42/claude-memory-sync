@@ -2,12 +2,15 @@ package footprint
 
 import (
 	"time"
+
+	"claude-memory-sync/internal/usage"
 )
 
 const (
 	MemoryLinesLimit = 200
 	MemoryBytesLimit = 25600
 	WarnPct          = 80
+	UsageWindowDays  = 30
 )
 
 type Limits struct {
@@ -22,6 +25,10 @@ type Project struct {
 	MemoryBytes int    `json:"memory_bytes"`
 	Entries     int    `json:"entries"`
 	PctOfLimit  int    `json:"pct_of_limit"`
+
+	Sessions         int `json:"sessions"`
+	StartContextAvg  int `json:"start_context_avg"`
+	TokensPerSession int `json:"tokens_per_session"`
 }
 
 type Global struct {
@@ -38,4 +45,21 @@ type Report struct {
 	Limits      Limits    `json:"limits"`
 	Projects    []Project `json:"projects"`
 	Global      Global    `json:"global"`
+
+	UsageWindowDays int    `json:"usage_window_days"`
+	UsageSince      string `json:"usage_since"`
+}
+
+func (r *Report) AddUsage(totals usage.Totals) {
+	r.UsageWindowDays = UsageWindowDays
+	r.UsageSince = totals.Since
+	for i := range r.Projects {
+		tokens, ok := totals.Projects[r.Projects[i].Key]
+		if !ok || tokens.Sessions == 0 {
+			continue
+		}
+		r.Projects[i].Sessions = tokens.Sessions
+		r.Projects[i].StartContextAvg = tokens.StartContext / tokens.Sessions
+		r.Projects[i].TokensPerSession = (tokens.Input + tokens.CacheWrite + tokens.CacheRead + tokens.Output) / tokens.Sessions
+	}
 }

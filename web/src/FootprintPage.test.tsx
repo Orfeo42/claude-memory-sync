@@ -13,8 +13,26 @@ const footprint: Footprint = {
   generated_at: "2026-11-06T10:00:00Z",
   limits: { memory_lines: 200, memory_bytes: 25600, warn_pct: 80 },
   projects: [
-    { key: "alpha", memory_lines: 50, memory_bytes: 5000, entries: 4, pct_of_limit: 25 },
-    { key: "beta", memory_lines: 190, memory_bytes: 20000, entries: 30, pct_of_limit: 95 },
+    {
+      key: "alpha",
+      memory_lines: 50,
+      memory_bytes: 5000,
+      entries: 4,
+      pct_of_limit: 25,
+      sessions: 12,
+      start_context_avg: 31000,
+      tokens_per_session: 540000,
+    },
+    {
+      key: "beta",
+      memory_lines: 190,
+      memory_bytes: 20000,
+      entries: 30,
+      pct_of_limit: 95,
+      sessions: 0,
+      start_context_avg: 0,
+      tokens_per_session: 0,
+    },
   ],
   global: {
     claude_md_bytes: 2048,
@@ -24,6 +42,8 @@ const footprint: Footprint = {
     rules_scoped: ["helm.md", "ts.md"],
     skills: 7,
   },
+  usage_window_days: 30,
+  usage_since: "2026-11-08",
 };
 
 describe("FootprintPage", () => {
@@ -39,19 +59,51 @@ describe("FootprintPage", () => {
     expect(screen.getByText("helm.md")).toBeInTheDocument();
     expect(screen.getByText(/: 7/)).toBeInTheDocument();
     const beta = screen.getByRole("rowheader", { name: "beta" }).closest("tr");
-    const alpha = screen.getByRole("rowheader", { name: "alpha" }).closest("tr");
+    const alpha = screen
+      .getByRole("rowheader", { name: "alpha" })
+      .closest("tr");
     expect(beta).toHaveAttribute("data-warn", "true");
     expect(beta).toHaveClass("warn");
     expect(alpha).toHaveAttribute("data-warn", "false");
     expect(screen.getByText("190 / 200")).toBeInTheDocument();
-    expect(screen.getByRole("progressbar", { name: "beta usage" })).toHaveAttribute(
-      "aria-valuenow",
-      "95",
-    );
+    expect(
+      screen.getByRole("progressbar", { name: "beta usage" }),
+    ).toHaveAttribute("aria-valuenow", "95");
+  });
+
+  it("renders session figures for a project with sessions and dashes for zero sessions", async () => {
+    vi.mocked(api.getFootprint).mockResolvedValue(footprint);
+    render(<FootprintPage />);
+    const alpha = (
+      await screen.findByRole("rowheader", { name: "alpha" })
+    ).closest("tr");
+    const beta = screen.getByRole("rowheader", { name: "beta" }).closest("tr");
+    expect(alpha).toHaveTextContent("12");
+    expect(alpha).toHaveTextContent("31000");
+    expect(alpha).toHaveTextContent("540000");
+    expect(beta).not.toHaveTextContent("31000");
+    expect(screen.getAllByText("–")).toHaveLength(3);
+    expect(
+      screen.getByText("Session figures: last 30 days, data since 2026-11-08"),
+    ).toBeInTheDocument();
+  });
+
+  it("shows no usage data yet when usage_since is empty", async () => {
+    vi.mocked(api.getFootprint).mockResolvedValue({
+      ...footprint,
+      usage_since: "",
+    });
+    render(<FootprintPage />);
+    expect(
+      await screen.findByText("Session figures: no usage data yet"),
+    ).toBeInTheDocument();
   });
 
   it("shows an empty projects state", async () => {
-    vi.mocked(api.getFootprint).mockResolvedValue({ ...footprint, projects: [] });
+    vi.mocked(api.getFootprint).mockResolvedValue({
+      ...footprint,
+      projects: [],
+    });
     render(<FootprintPage />);
     expect(await screen.findByText("No projects.")).toBeInTheDocument();
   });

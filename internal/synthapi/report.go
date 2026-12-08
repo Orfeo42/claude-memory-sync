@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"time"
 
+	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/footprint"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -19,7 +20,8 @@ func (s *server) registerReport(api huma.API) {
 }
 
 func (s *server) getFootprint(ctx context.Context, _ *emptyInput) (*footprintOutput, error) {
-	report, err := s.Footprint(s.WorkDir, time.Now())
+	now := time.Now()
+	report, err := s.Footprint(s.WorkDir, now)
 	if err != nil {
 		return nil, toHumaError(ctx, err)
 	}
@@ -31,6 +33,14 @@ func (s *server) getFootprint(ctx context.Context, _ *emptyInput) (*footprintOut
 	}
 	if report.Global.RulesScoped == nil {
 		report.Global.RulesScoped = []string{}
+	}
+	if s.Usage != nil {
+		totals, err := s.Usage.Load(ctx, now, footprint.UsageWindowDays)
+		if err != nil {
+			domain.LogWarn(ctx, "footprint usage unavailable", err)
+		} else {
+			report.AddUsage(totals)
+		}
 	}
 	return &footprintOutput{Body: report}, nil
 }

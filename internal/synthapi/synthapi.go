@@ -111,6 +111,7 @@ type Deps struct {
 	LLM        LLM
 	Footprint  FootprintFunc
 	Graph      Graph
+	Usage      knowgraph.UsageSource
 	Changes    Changes
 	ChangeUndo ChangeUndo
 	WorkDir    string

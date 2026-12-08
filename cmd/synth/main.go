@@ -70,7 +70,6 @@ func run(ctx context.Context) error {
 		return err
 	}
 	undoer := changeundo.Service{Pipeline: pipe, Options: changeundo.Options{WorkDir: cfg.workDir, ReposDir: cfg.reposDir, Lock: cfg.lock}}
-
 	srv := &http.Server{
 		Addr: cfg.addr,
 		Handler: synthapi.New(synthapi.Deps{
@@ -81,6 +80,7 @@ func run(ctx context.Context) error {
 			LLM:        runner,
 			Footprint:  footprint.Build,
 			Graph:      graph,
+			Usage:      usage.Source{ReposDir: cfg.reposDir},
 			Changes:    pipe,
 			ChangeUndo: undoer,
 			WorkDir:    cfg.workDir,

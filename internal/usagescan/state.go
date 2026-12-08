@@ -7,21 +7,26 @@ import (
 	"path/filepath"
 
 	"claude-memory-sync/internal/domain"
+	"claude-memory-sync/internal/usage"
 )
 
 const StateVersion = 1
 
 type FileState struct {
-	Size   int64 `json:"size"`
-	Offset int64 `json:"offset"`
+	Size        int64  `json:"size"`
+	Offset      int64  `json:"offset"`
+	TokenOffset int64  `json:"token_offset,omitempty"`
+	LastMessage string `json:"last_message,omitempty"`
+	Started     bool   `json:"started,omitempty"`
 }
 
 type State struct {
-	Version int                       `json:"version"`
-	Since   string                    `json:"since"`
-	Files   map[string]FileState      `json:"files"`
-	Counts  map[string]map[string]int `json:"counts"`
-	Recent  []string                  `json:"recent"`
+	Version int                                `json:"version"`
+	Since   string                             `json:"since"`
+	Files   map[string]FileState               `json:"files"`
+	Counts  map[string]map[string]int          `json:"counts"`
+	Recent  []string                           `json:"recent"`
+	Tokens  map[string]map[string]usage.Tokens `json:"tokens,omitempty"`
 }
 
 func LoadState(path string) (State, error) {

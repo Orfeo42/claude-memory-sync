@@ -22,6 +22,7 @@ const (
 	memoryDir     = "memory"
 	logSuffix     = ".jsonl"
 	toolUseMarker = `"tool_use"`
+	usageMarker   = `"usage"`
 	hostMarker    = "/.claude/projects/"
 	skillsDir     = "skills"
 	skillFile     = "SKILL.md"
@@ -46,6 +47,14 @@ type scanner struct {
 	today     string
 	state     State
 	seen      map[string]struct{}
+	file      *fileScan
+}
+
+type fileScan struct {
+	slug     string
+	topLevel bool
+	prev     FileState
+	state    FileState
 }
 
 func Scan(claudeDir string, state State, now time.Time) (State, error) {
@@ -76,6 +85,9 @@ func Scan(claudeDir string, state State, now time.Time) (State, error) {
 func newScanner(claudeDir string, state State, now time.Time) *scanner {
 	if state.Files == nil {
 		state.Files = map[string]FileState{}
+	}
+	if state.Tokens == nil {
+		state.Tokens = map[string]map[string]usage.Tokens{}
 	}
 	if state.Counts == nil {
 		state.Counts = map[string]map[string]int{}
@@ -131,28 +143,39 @@ func (s *scanner) scanFile(rel string) (FileState, error) {
 		return prev, domain.Error(domain.ErrInternal, "stat session log failed", name)
 	}
 
-	offset := prev.Offset
-	if info.Size() < prev.Size || info.Size() < offset {
-		offset = 0
+	if info.Size() < prev.Size || info.Size() < prev.Offset || info.Size() < prev.TokenOffset {
+		prev = FileState{}
 	}
-	if info.Size() == offset {
-		return FileState{Size: info.Size(), Offset: offset}, nil
+	prev.Size = info.Size()
+	if prev.Offset == prev.Size && prev.TokenOffset == prev.Size {
+		return prev, nil
 	}
 
+	from := min(prev.Offset, prev.TokenOffset)
 	f, err := os.Open(path)
 	if err != nil {
 		return prev, domain.Error(domain.ErrInternal, "open session log failed", name)
 	}
 	defer f.Close()
-	if _, err := f.Seek(offset, io.SeekStart); err != nil {
-		return prev, domain.Error(domain.ErrInternal, "seek session log failed", name, slog.Int64("offset", offset))
+	if _, err := f.Seek(from, io.SeekStart); err != nil {
+		return prev, domain.Error(domain.ErrInternal, "seek session log failed", name, slog.Int64("offset", from))
 	}
 
-	end, err := s.consume(newLineReader(f), offset)
-	if err != nil {
-		return FileState{Size: info.Size(), Offset: end}, domain.Error(domain.ErrInternal, "read session log failed", name, slog.Int64("offset", end))
+	slug, _, _ := strings.Cut(rel, "/")
+	s.file = &fileScan{
+		slug:     slug,
+		topLevel: strings.Count(rel, "/") == 1,
+		prev:     prev,
+		state:    prev,
 	}
-	return FileState{Size: info.Size(), Offset: end}, nil
+	end, err := s.consume(newLineReader(f), from)
+	result := s.file.state
+	result.Offset = end
+	result.TokenOffset = end
+	if err != nil {
+		return result, domain.Error(domain.ErrInternal, "read session log failed", name, slog.Int64("offset", end))
+	}
+	return result, nil
 }
 
 func (s *scanner) consume(reader *lineReader, offset int64) (int64, error) {
@@ -164,9 +187,10 @@ func (s *scanner) consume(reader *lineReader, offset int64) (int64, error) {
 		if err != nil {
 			return offset, err
 		}
+		start := offset
 		offset += reader.consumed
 		if !reader.oversize {
-			s.handleLine(reader.line)
+			s.handleLine(reader.line, start)
 		}
 	}
 }
@@ -192,15 +216,20 @@ func (s *scanner) lineDay(line []byte) (string, bool) {
 	return day, true
 }
 
-func (s *scanner) handleLine(line []byte) {
+func (s *scanner) handleLine(line []byte, start int64) {
 	day, ok := s.lineDay(line)
 	if !ok {
 		return
 	}
-	if !bytes.Contains(line, []byte(toolUseMarker)) {
-		return
+	if start >= s.file.prev.Offset && bytes.Contains(line, []byte(toolUseMarker)) {
+		s.handleTools(line, day)
 	}
+	if start >= s.file.prev.TokenOffset && bytes.Contains(line, []byte(usageMarker)) {
+		s.handleTokens(line, day)
+	}
+}
 
+func (s *scanner) handleTools(line []byte, day string) {
 	var msg struct {
 		Message struct {
 			Content json.RawMessage `json:"content"`
@@ -216,6 +245,44 @@ func (s *scanner) handleLine(line []byte) {
 	for _, item := range items {
 		s.handleItem(item, day)
 	}
+}
+
+func (s *scanner) handleTokens(line []byte, day string) {
+	var msg struct {
+		Type        string `json:"type"`
+		IsSidechain bool   `json:"isSidechain"`
+		Message     struct {
+			ID    string `json:"id"`
+			Usage *struct {
+				Input      int `json:"input_tokens"`
+				CacheWrite int `json:"cache_creation_input_tokens"`
+				CacheRead  int `json:"cache_read_input_tokens"`
+				Output     int `json:"output_tokens"`
+			} `json:"usage"`
+		} `json:"message"`
+	}
+	if err := json.Unmarshal(line, &msg); err != nil {
+		return
+	}
+	id := msg.Message.ID
+	if msg.Type != "assistant" || id == "" || msg.Message.Usage == nil || id == s.file.state.LastMessage {
+		return
+	}
+	s.file.state.LastMessage = id
+
+	u := msg.Message.Usage
+	add := usage.Tokens{Requests: 1, Input: u.Input, CacheWrite: u.CacheWrite, CacheRead: u.CacheRead, Output: u.Output}
+	if s.file.topLevel && !msg.IsSidechain && !s.file.state.Started {
+		s.file.state.Started = true
+		add.Sessions = 1
+		add.StartContext = u.Input + u.CacheWrite + u.CacheRead
+	}
+	days := s.state.Tokens[s.file.slug]
+	if days == nil {
+		days = map[string]usage.Tokens{}
+		s.state.Tokens[s.file.slug] = days
+	}
+	days[day] = days[day].Add(add)
 }
 
 func (s *scanner) handleItem(item toolItem, day string) {
@@ -284,6 +351,11 @@ func (s *scanner) skillPath(name string) (string, bool) {
 }
 
 func (s *scanner) prune() {
+	s.pruneCounts()
+	s.pruneTokens()
+}
+
+func (s *scanner) pruneCounts() {
 	for path, days := range s.state.Counts {
 		for day := range days {
 			if day < s.cutoff {
@@ -292,6 +364,19 @@ func (s *scanner) prune() {
 		}
 		if len(days) == 0 {
 			delete(s.state.Counts, path)
+		}
+	}
+}
+
+func (s *scanner) pruneTokens() {
+	for slug, days := range s.state.Tokens {
+		for day := range days {
+			if day < s.cutoff {
+				delete(days, day)
+			}
+		}
+		if len(days) == 0 {
+			delete(s.state.Tokens, slug)
 		}
 	}
 }

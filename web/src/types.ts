@@ -72,11 +72,7 @@ export const MODELS = ["sonnet", "opus", "haiku"] as const;
 export type Model = (typeof MODELS)[number];
 
 export type RunStatus =
-  | "running"
-  | "succeeded"
-  | "failed"
-  | "partial"
-  | "interrupted";
+  "running" | "succeeded" | "failed" | "partial" | "interrupted";
 
 export type StepStatus = "succeeded" | "failed" | "skipped" | "lossy";
 
@@ -157,7 +153,8 @@ export type Settings = {
   token: TokenStatus;
 };
 
-export type ChangeKind = "merged" | "moved" | "lifted" | "archived" | "rewritten" | "topics" | "facts";
+export type ChangeKind =
+  "merged" | "moved" | "lifted" | "archived" | "rewritten" | "topics" | "facts";
 
 export type Change = {
   id: string;
@@ -179,6 +176,9 @@ export type FootprintProject = {
   memory_bytes: number;
   entries: number;
   pct_of_limit: number;
+  sessions: number;
+  start_context_avg: number;
+  tokens_per_session: number;
 };
 
 export type FootprintGlobal = {
@@ -201,6 +201,8 @@ export type Footprint = {
   limits: FootprintLimits;
   projects: FootprintProject[];
   global: FootprintGlobal;
+  usage_window_days: number;
+  usage_since: string;
 };
 
 export const NODE_KINDS = [
@@ -242,7 +244,8 @@ export type GraphNode = {
   children: number;
 };
 
-export type EdgeKind = "link" | "index" | "topic" | "parent" | "project" | "related";
+export type EdgeKind =
+  "link" | "index" | "topic" | "parent" | "project" | "related";
 export type Provenance = "extracted" | "inferred";
 
 export type GraphEdge = {
@@ -452,9 +455,7 @@ export const isChatReply = (value: unknown): value is { reply: string } =>
   isRecord(value) && typeof value.reply === "string";
 
 export const isRevisionResult = (value: unknown): value is RevisionResult =>
-  isRecord(value) &&
-  isProposal(value.proposal) &&
-  isStringArray(value.applied);
+  isRecord(value) && isProposal(value.proposal) && isStringArray(value.applied);
 
 const isRunStatus = (value: unknown): value is RunStatus =>
   value === "running" ||
@@ -600,7 +601,10 @@ const isFootprintProject = (value: unknown): value is FootprintProject =>
   typeof value.memory_lines === "number" &&
   typeof value.memory_bytes === "number" &&
   typeof value.entries === "number" &&
-  typeof value.pct_of_limit === "number";
+  typeof value.pct_of_limit === "number" &&
+  typeof value.sessions === "number" &&
+  typeof value.start_context_avg === "number" &&
+  typeof value.tokens_per_session === "number";
 
 const isFootprintGlobal = (value: unknown): value is FootprintGlobal =>
   isRecord(value) &&
@@ -622,7 +626,9 @@ export const isFootprint = (value: unknown): value is Footprint =>
   typeof value.generated_at === "string" &&
   isFootprintLimits(value.limits) &&
   isArrayOf(value.projects, isFootprintProject) &&
-  isFootprintGlobal(value.global);
+  isFootprintGlobal(value.global) &&
+  typeof value.usage_window_days === "number" &&
+  typeof value.usage_since === "string";
 
 export const isNodeKind = (value: unknown): value is NodeKind =>
   NODE_KINDS.some((kind) => kind === value);

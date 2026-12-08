@@ -75,7 +75,27 @@ func (a *Agent) usageFile(state usagescan.State) usage.File {
 			counts[canonical] = days
 		}
 	}
-	return usage.File{Version: usage.FormatVersion, Since: state.Since, Counts: counts}
+	return usage.File{Version: usage.FormatVersion, Since: state.Since, Counts: counts, Tokens: a.canonicalTokens(state.Tokens)}
+}
+
+func (a *Agent) canonicalTokens(local map[string]map[string]usage.Tokens) map[string]map[string]usage.Tokens {
+	var tokens map[string]map[string]usage.Tokens
+	for slug, days := range local {
+		key, ok := canonicalKey(slug, a.cfg.SlugPrefix)
+		if !ok || !usage.ValidProject(key) {
+			continue
+		}
+		if tokens == nil {
+			tokens = map[string]map[string]usage.Tokens{}
+		}
+		if tokens[key] == nil {
+			tokens[key] = map[string]usage.Tokens{}
+		}
+		for day, t := range days {
+			tokens[key][day] = tokens[key][day].Add(t)
+		}
+	}
+	return tokens
 }
 
 func (a *Agent) canonicalUsagePath(path string) (string, bool) {

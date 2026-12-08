@@ -14,8 +14,9 @@ import (
 const mainBlob = "refs/heads/main:" + FileName
 
 type Totals struct {
-	Since string
-	Paths map[string]PathUsage
+	Since    string
+	Paths    map[string]PathUsage
+	Projects map[string]Tokens
 }
 
 type PathUsage struct {
@@ -38,7 +39,7 @@ func Load(ctx context.Context, reposDir string, now time.Time, windowDays int) (
 	}
 
 	cutoff := now.UTC().AddDate(0, 0, -windowDays).Format(DayLayout)
-	totals := Totals{Paths: map[string]PathUsage{}}
+	totals := Totals{Paths: map[string]PathUsage{}, Projects: map[string]Tokens{}}
 	for _, dir := range dirs {
 		repoDir := filepath.Join(reposDir, "clients", dir)
 		file, found, err := readClientFile(ctx, repoDir)
@@ -90,5 +91,16 @@ func (t *Totals) add(file File, cutoff string) {
 			}
 		}
 		t.Paths[path] = current
+	}
+	t.addTokens(file.Tokens, cutoff)
+}
+
+func (t *Totals) addTokens(tokens map[string]map[string]Tokens, cutoff string) {
+	for project, days := range tokens {
+		for day, dayTokens := range days {
+			if day > cutoff {
+				t.Projects[project] = t.Projects[project].Add(dayTokens)
+			}
+		}
 	}
 }
