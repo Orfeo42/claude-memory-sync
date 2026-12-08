@@ -77,3 +77,42 @@ jobs:
           helm package deploy/chart --version "$VERSION" --app-version "$VERSION"
           echo "$REGISTRY_TOKEN" | helm registry login ghcr.io --username "$REGISTRY_USER" --password-stdin
           helm push "claude-memory-sync-$VERSION.tgz" oci://ghcr.io/orfeo42/charts
+
+  package:
+    needs: [version, images]
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    permissions:
+      contents: write
+    steps:
+      - name: Install tools
+        run: pacman -Syu --noconfirm git pacman-contrib
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+      - name: Bump the agent package
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          useradd --create-home builder
+          work=/home/builder/pkg
+          cp -R packaging/arch "$work"
+          sed -i "s/^pkgver=.*/pkgver=$VERSION/; s/^pkgrel=.*/pkgrel=1/" "$work/PKGBUILD"
+          chown -R builder "$work"
+          su builder -c "cd $work && updpkgsums && makepkg --printsrcinfo > .SRCINFO"
+          cp "$work/PKGBUILD" "$work/.SRCINFO" packaging/arch/
+      - name: Commit and push
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          if git diff --quiet -- packaging/arch; then
+            echo "package already at $VERSION"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add packaging/arch/PKGBUILD packaging/arch/.SRCINFO
+          git commit -m "chore(packaging): claude-memory-agent $VERSION"
+          git push origin "HEAD:$BRANCH"

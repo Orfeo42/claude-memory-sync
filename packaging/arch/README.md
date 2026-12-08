@@ -16,10 +16,9 @@ The agent keeps its state in `/var/lib/claude-memory-agent/<user>` (set by `Stat
 
 ## Release
 
-1. Publish the GitHub release `vX.Y.Z` (this also builds the server-side images and chart).
-2. Bump `pkgver` in the PKGBUILD and reset `pkgrel=1`.
-3. Set the real sha256 of the tag tarball: `updpkgsums`.
-4. Regenerate `.SRCINFO`: `makepkg --printsrcinfo > .SRCINFO`.
+Publishing the GitHub release `vX.Y.Z` is the only manual step. The `package` job of `.github/workflows/publish.yml` then sets `pkgver` to the release version, resets `pkgrel=1`, updates the checksum of the tag tarball (`updpkgsums`), regenerates `.SRCINFO` (`makepkg --printsrcinfo`) and pushes both files to the default branch. paru reads `.SRCINFO`, so a machine that has this repository as a paru PKGBUILD repository (`Url` = the repository, `Path = packaging/arch` in `paru.conf`) gets the new agent with `paru -Syu`.
+
+To do the same by hand: bump `pkgver`, reset `pkgrel=1`, run `updpkgsums`, then `makepkg --printsrcinfo > .SRCINFO`.
 
 ## Publish to the AUR
 
