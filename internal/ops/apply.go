@@ -89,8 +89,8 @@ func Apply(ctx context.Context, opts ApplyOptions, in io.Reader) (ApplyResult, e
 	}
 
 	if len(result.Applied) > 0 || len(result.Deleted) > 0 {
-		if err := guardrails.RebuildIndex(opts.MemoryDir); err != nil {
-			return ApplyResult{}, domain.Error(err, "rebuild memory index failed")
+		if err := guardrails.WriteIndexStub(opts.MemoryDir); err != nil {
+			return ApplyResult{}, domain.Error(err, "write memory index stub failed")
 		}
 	}
 

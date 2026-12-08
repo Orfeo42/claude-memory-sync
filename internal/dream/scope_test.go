@@ -27,6 +27,13 @@ func scopeGraph() knowgraph.Graph {
 }
 
 func TestScope(t *testing.T) {
+	t.Run("changed index files do not pull a project in", func(t *testing.T) {
+		scope, err := Scope(t.TempDir(), []string{"projects/HOME-dev-api/memory/MEMORY.md", "projects/HOME-dev-rule/memory/MEMORY.md"}, scopeGraph())
+
+		require.NoError(t, err)
+		assert.Empty(t, scope)
+	})
+
 	t.Run("projects of changed memory paths", func(t *testing.T) {
 		scope, err := Scope(t.TempDir(), []string{"projects/HOME-dev-web/memory/c.md", "projects/HOME-dev-web/memory/new.md"}, knowgraph.Graph{
 			Nodes: scopeGraph().Nodes,

@@ -43,7 +43,6 @@ export const makeGraph = (overrides: Partial<Graph> = {}): Graph => ({
     },
   ],
   broken_links: [],
-  index_gaps: [],
   ...overrides,
 });
 
@@ -55,8 +54,6 @@ export const makeReport = (): GraphReport => ({
     edges: 12,
     broken_links: 1,
     orphans: 2,
-    unindexed: 1,
-    dangling: 1,
     promotion: 3,
     forget_candidates: 1,
     topics: 2,
@@ -72,10 +69,6 @@ export const makeReport = (): GraphReport => ({
   forget_candidates: [{ id: "projects/beta/memory/f.md", name: "f.md", project: "beta", kind: "memory" }],
   usage_since: "2026-09-07",
   broken_links: [{ source: "projects/alpha/memory/a.md", target: "missing.md" }],
-  index_gaps: [
-    { project: "alpha", kind: "unindexed", path: "projects/alpha/memory/u.md" },
-    { project: "alpha", kind: "dangling", path: "projects/alpha/memory/gone.md" },
-  ],
   topics: [
     { slug: "testing", description: "How we test", parent: "", members: 5, depth: 0, total: 7, children: 1 },
     { slug: "unit-tests", description: "Unit test style", parent: "testing", members: 2, depth: 1, total: 2, children: 0 },

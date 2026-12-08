@@ -48,26 +48,35 @@ type dreamTopicsApplied struct {
 	sha    string
 }
 
-func (r *Runner) dreamTopics(ctx context.Context, x *run, scope dreamScope) (int, error) {
+type dreamTopicsFailed struct {
+	facts int
+	rules int
+}
+
+func (r *Runner) dreamTopics(ctx context.Context, x *run, scope dreamScope) (dreamTopicsFailed, error) {
 	committed := false
 	for _, key := range slices.Compact(slices.Sorted(slices.Values(slices.Concat(scope.visit, scope.all)))) {
 		done, err := r.dreamTopicsProject(ctx, x, key, slices.Contains(scope.visit, key))
 		if err != nil {
 			if ctx.Err() != nil {
-				return 0, domain.Error(ctx.Err(), "dream cancelled")
+				return dreamTopicsFailed{}, domain.Error(ctx.Err(), "dream cancelled")
 			}
 			continue
 		}
 		committed = committed || done
 	}
 	if err := r.dreamTopicsCurate(ctx, x, scope, committed); err != nil {
-		return 0, err
+		return dreamTopicsFailed{}, err
 	}
 	factsFailed, err := r.dreamFacts(ctx, x, scope.head)
 	if err != nil {
-		return 0, err
+		return dreamTopicsFailed{}, err
 	}
-	return factsFailed, r.dreamTopicsRebuild(ctx, x)
+	rulesFailed, err := r.dreamRules(ctx, x, scope.head)
+	if err != nil {
+		return dreamTopicsFailed{}, err
+	}
+	return dreamTopicsFailed{facts: factsFailed, rules: rulesFailed}, r.dreamTopicsRebuild(ctx, x)
 }
 
 func (r *Runner) dreamTopicsProject(ctx context.Context, x *run, key string, forced bool) (bool, error) {

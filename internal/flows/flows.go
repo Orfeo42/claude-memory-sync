@@ -13,7 +13,6 @@ import (
 	"claude-memory-sync/internal/knowgraph"
 	"claude-memory-sync/internal/llm"
 	"claude-memory-sync/internal/notify"
-	"claude-memory-sync/internal/pipeline"
 	"claude-memory-sync/internal/pipeline/client"
 	"claude-memory-sync/internal/proposalapply"
 	"claude-memory-sync/internal/runs"
@@ -23,26 +22,23 @@ type Name string
 
 const (
 	Intake        Name = "intake"
-	DailySynth    Name = "daily-synth"
-	Taskmine      Name = "taskmine"
 	ProposalApply Name = "proposal-apply"
 	Dream         Name = "dream"
 )
 
 const (
-	ParamSynthModel       = "synth_model"
-	ParamHotcacheMaxBytes = "hotcache_max_bytes"
-	ParamFidelityModel    = "fidelity_model"
-	ParamNotifyURL        = "notify_url"
+	ParamSynthModel    = "synth_model"
+	ParamFidelityModel = "fidelity_model"
+	ParamNotifyURL     = "notify_url"
 
-	ParamDreamArchiveMaxPercent = "dream_archive_max_percent"
-	ParamDreamIndexMaxBytes     = "dream_index_max_bytes"
+	ParamDreamArchiveMaxPercent    = "dream_archive_max_percent"
+	ParamDreamRuleChangeMaxPercent = "dream_rule_change_max_percent"
 
 	maxOutputTail = 8000
 )
 
 func Names() []Name {
-	return []Name{Intake, DailySynth, Dream, Taskmine, ProposalApply}
+	return []Name{Intake, Dream, ProposalApply}
 }
 
 func ParseName(raw string) (Name, error) {
@@ -82,8 +78,6 @@ type Settings interface {
 
 type Pipeline interface {
 	proposalapply.Pipeline
-	List(ctx context.Context, params client.ListParams) ([]pipeline.Proposal, error)
-	Rejections(ctx context.Context, kind *pipeline.Kind) ([]pipeline.Rejection, error)
 	CreateChange(ctx context.Context, req client.CreateChangeRequest) (changes.Change, error)
 }
 
@@ -156,10 +150,6 @@ func (r *Runner) body(flow Name) (func(context.Context, *run) error, error) {
 	switch flow {
 	case Intake:
 		return r.intake, nil
-	case DailySynth:
-		return r.dailySynth, nil
-	case Taskmine:
-		return r.taskmine, nil
 	case ProposalApply:
 		return r.proposalApply, nil
 	case Dream:
@@ -171,21 +161,11 @@ func (r *Runner) body(flow Name) (func(context.Context, *run) error, error) {
 func (r *Runner) acquire(flow Name) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.running[flow] || r.running[conflictingFlow(flow)] {
+	if r.running[flow] {
 		return false
 	}
 	r.running[flow] = true
 	return true
-}
-
-func conflictingFlow(flow Name) Name {
-	if flow == Dream {
-		return DailySynth
-	}
-	if flow == DailySynth {
-		return Dream
-	}
-	return ""
 }
 
 func (r *Runner) release(flow Name) {

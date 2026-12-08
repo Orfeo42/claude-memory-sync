@@ -66,9 +66,7 @@ func failingStore() *MockStore {
 func TestDefaultSchedule(t *testing.T) {
 	t.Run("each flow has its default", func(t *testing.T) {
 		assert.Equal(t, "*/45 * * * *", DefaultSchedule(flows.Intake))
-		assert.Equal(t, "0 3 * * *", DefaultSchedule(flows.DailySynth))
 		assert.Equal(t, "0 1 * * *", DefaultSchedule(flows.Dream))
-		assert.Equal(t, "0 4 * * 0", DefaultSchedule(flows.Taskmine))
 		assert.Equal(t, "*/10 * * * *", DefaultSchedule(flows.ProposalApply))
 	})
 
@@ -276,9 +274,9 @@ func TestServiceParam(t *testing.T) {
 	})
 
 	t.Run("default when not found", func(t *testing.T) {
-		got, err := New(notFoundStore(), "").Param(context.Background(), flows.ParamHotcacheMaxBytes)
+		got, err := New(notFoundStore(), "").Param(context.Background(), flows.ParamDreamArchiveMaxPercent)
 		require.NoError(t, err)
-		assert.Equal(t, "4000", got)
+		assert.Equal(t, "20", got)
 	})
 
 	t.Run("unknown key is validation", func(t *testing.T) {
@@ -302,25 +300,23 @@ func TestServiceParams(t *testing.T) {
 		require.NoError(t, err)
 		assert.Len(t, store.ListSettingsCalls(), 1)
 		assert.Empty(t, store.GetSettingCalls())
-		require.Len(t, got, 6)
+		require.Len(t, got, 5)
 		assert.Equal(t, flows.ParamSynthModel, got[0].Key)
 		assert.Equal(t, flows.ParamFidelityModel, got[1].Key)
-		assert.Equal(t, flows.ParamHotcacheMaxBytes, got[2].Key)
-		assert.Equal(t, flows.ParamDreamArchiveMaxPercent, got[3].Key)
+		assert.Equal(t, flows.ParamDreamArchiveMaxPercent, got[2].Key)
+		assert.Equal(t, KindInt, got[2].Kind)
+		assert.Equal(t, "20", got[2].Default)
+		assert.Equal(t, flows.ParamDreamRuleChangeMaxPercent, got[3].Key)
 		assert.Equal(t, KindInt, got[3].Kind)
-		assert.Equal(t, "20", got[3].Default)
-		assert.Equal(t, flows.ParamDreamIndexMaxBytes, got[4].Key)
-		assert.Equal(t, KindInt, got[4].Kind)
-		assert.Equal(t, "18000", got[4].Default)
-		assert.Equal(t, flows.ParamNotifyURL, got[5].Key)
-		assert.Equal(t, KindURL, got[5].Kind)
-		assert.Empty(t, got[5].Default)
+		assert.Equal(t, "30", got[3].Default)
+		assert.Equal(t, flows.ParamNotifyURL, got[4].Key)
+		assert.Equal(t, KindURL, got[4].Kind)
+		assert.Empty(t, got[4].Default)
 		assert.Equal(t, "opus", got[1].Value)
 		assert.Equal(t, "haiku", got[1].Default)
 		assert.True(t, got[1].Overridden)
 		assert.Equal(t, "sonnet", got[0].Value)
 		assert.False(t, got[0].Overridden)
-		assert.Equal(t, KindInt, got[2].Kind)
 	})
 
 	t.Run("store error propagates", func(t *testing.T) {
@@ -357,53 +353,53 @@ func TestServiceSetParam(t *testing.T) {
 	})
 
 	t.Run("int minimum accepted", func(t *testing.T) {
-		got, err := New(notFoundStore(), "").SetParam(context.Background(), flows.ParamHotcacheMaxBytes, "1")
+		got, err := New(notFoundStore(), "").SetParam(context.Background(), flows.ParamDreamArchiveMaxPercent, "1")
 		require.NoError(t, err)
 		assert.Equal(t, "1", got.Value)
 		assert.True(t, got.Overridden)
 	})
 
 	t.Run("int typical accepted", func(t *testing.T) {
-		got, err := New(notFoundStore(), "").SetParam(context.Background(), flows.ParamHotcacheMaxBytes, "4000")
+		got, err := New(notFoundStore(), "").SetParam(context.Background(), flows.ParamDreamArchiveMaxPercent, "4000")
 		require.NoError(t, err)
 		assert.Equal(t, "4000", got.Value)
 		assert.True(t, got.Overridden)
 	})
 
 	t.Run("int maximum accepted", func(t *testing.T) {
-		got, err := New(notFoundStore(), "").SetParam(context.Background(), flows.ParamHotcacheMaxBytes, "1000000")
+		got, err := New(notFoundStore(), "").SetParam(context.Background(), flows.ParamDreamArchiveMaxPercent, "1000000")
 		require.NoError(t, err)
 		assert.Equal(t, "1000000", got.Value)
 		assert.True(t, got.Overridden)
 	})
 
 	t.Run("int zero rejected", func(t *testing.T) {
-		_, err := New(notFoundStore(), "").SetParam(context.Background(), flows.ParamHotcacheMaxBytes, "0")
+		_, err := New(notFoundStore(), "").SetParam(context.Background(), flows.ParamDreamArchiveMaxPercent, "0")
 		require.ErrorIs(t, err, domain.ErrValidation)
 	})
 
 	t.Run("int negative rejected", func(t *testing.T) {
-		_, err := New(notFoundStore(), "").SetParam(context.Background(), flows.ParamHotcacheMaxBytes, "-1")
+		_, err := New(notFoundStore(), "").SetParam(context.Background(), flows.ParamDreamArchiveMaxPercent, "-1")
 		require.ErrorIs(t, err, domain.ErrValidation)
 	})
 
 	t.Run("int plus sign rejected", func(t *testing.T) {
-		_, err := New(notFoundStore(), "").SetParam(context.Background(), flows.ParamHotcacheMaxBytes, "+5")
+		_, err := New(notFoundStore(), "").SetParam(context.Background(), flows.ParamDreamArchiveMaxPercent, "+5")
 		require.ErrorIs(t, err, domain.ErrValidation)
 	})
 
 	t.Run("int above maximum rejected", func(t *testing.T) {
-		_, err := New(notFoundStore(), "").SetParam(context.Background(), flows.ParamHotcacheMaxBytes, "1000001")
+		_, err := New(notFoundStore(), "").SetParam(context.Background(), flows.ParamDreamArchiveMaxPercent, "1000001")
 		require.ErrorIs(t, err, domain.ErrValidation)
 	})
 
 	t.Run("int non numeric rejected", func(t *testing.T) {
-		_, err := New(notFoundStore(), "").SetParam(context.Background(), flows.ParamHotcacheMaxBytes, "abc")
+		_, err := New(notFoundStore(), "").SetParam(context.Background(), flows.ParamDreamArchiveMaxPercent, "abc")
 		require.ErrorIs(t, err, domain.ErrValidation)
 	})
 
 	t.Run("int empty rejected", func(t *testing.T) {
-		_, err := New(notFoundStore(), "").SetParam(context.Background(), flows.ParamHotcacheMaxBytes, "")
+		_, err := New(notFoundStore(), "").SetParam(context.Background(), flows.ParamDreamArchiveMaxPercent, "")
 		require.ErrorIs(t, err, domain.ErrValidation)
 	})
 
@@ -432,7 +428,7 @@ func TestServiceSetParam(t *testing.T) {
 	})
 
 	t.Run("int decimal rejected", func(t *testing.T) {
-		_, err := New(notFoundStore(), "").SetParam(context.Background(), flows.ParamHotcacheMaxBytes, "1.5")
+		_, err := New(notFoundStore(), "").SetParam(context.Background(), flows.ParamDreamArchiveMaxPercent, "1.5")
 		require.ErrorIs(t, err, domain.ErrValidation)
 	})
 
@@ -483,9 +479,9 @@ func TestServiceSchedule(t *testing.T) {
 	})
 
 	t.Run("default when not found", func(t *testing.T) {
-		got, err := New(notFoundStore(), "").Schedule(context.Background(), flows.DailySynth)
+		got, err := New(notFoundStore(), "").Schedule(context.Background(), flows.ProposalApply)
 		require.NoError(t, err)
-		assert.Equal(t, "0 3 * * *", got)
+		assert.Equal(t, "*/10 * * * *", got)
 	})
 
 	t.Run("unknown flow is validation", func(t *testing.T) {
@@ -502,15 +498,15 @@ func TestServiceSchedule(t *testing.T) {
 func TestServiceSetSchedule(t *testing.T) {
 	t.Run("valid cron stored and returned", func(t *testing.T) {
 		store := notFoundStore()
-		got, err := New(store, "").SetSchedule(context.Background(), flows.Taskmine, "30 2 * * 1")
+		got, err := New(store, "").SetSchedule(context.Background(), flows.Dream, "30 2 * * 1")
 		require.NoError(t, err)
 		assert.Equal(t, "30 2 * * 1", got)
-		assert.Equal(t, "schedule.taskmine", store.PutSettingCalls()[0].Key)
+		assert.Equal(t, "schedule.dream", store.PutSettingCalls()[0].Key)
 	})
 
 	t.Run("invalid cron is validation", func(t *testing.T) {
 		store := notFoundStore()
-		_, err := New(store, "").SetSchedule(context.Background(), flows.Taskmine, "not cron")
+		_, err := New(store, "").SetSchedule(context.Background(), flows.Dream, "not cron")
 		require.ErrorIs(t, err, domain.ErrValidation)
 		assert.Empty(t, store.PutSettingCalls())
 	})

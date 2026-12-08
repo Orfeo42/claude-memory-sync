@@ -148,9 +148,9 @@ func repathTopics(workDir, oldPath, newPath string) ([]string, error) {
 	return changed, nil
 }
 
-func rebuildIndex(workDir, project string) error {
-	if err := guardrails.RebuildIndex(filepath.Join(workDir, filepath.FromSlash(memoryPath(project)))); err != nil {
-		return domain.Error(err, "rebuild memory index failed", slog.String("project", project))
+func writeIndexStub(workDir, project string) error {
+	if err := guardrails.WriteIndexStub(filepath.Join(workDir, filepath.FromSlash(memoryPath(project)))); err != nil {
+		return domain.Error(err, "write memory index stub failed", slog.String("project", project))
 	}
 	return nil
 }
@@ -191,7 +191,7 @@ func applyMerge(root *os.Root, opts ApplyOptions, change Change) (Applied, error
 	if err != nil {
 		return Applied{}, err
 	}
-	if err := rebuildIndex(opts.WorkDir, opts.Project); err != nil {
+	if err := writeIndexStub(opts.WorkDir, opts.Project); err != nil {
 		return Applied{}, err
 	}
 
@@ -213,10 +213,10 @@ func applyMergeInto(root *os.Root, opts ApplyOptions, change Change) (Applied, e
 	if err := root.Remove(path.Join(sourceDir, change.File)); err != nil {
 		return Applied{}, domain.Error(err, "remove merged entry failed", slog.String("target", change.Target))
 	}
-	if err := rebuildIndex(opts.WorkDir, opts.Project); err != nil {
+	if err := writeIndexStub(opts.WorkDir, opts.Project); err != nil {
 		return Applied{}, err
 	}
-	if err := rebuildIndex(opts.WorkDir, change.Target); err != nil {
+	if err := writeIndexStub(opts.WorkDir, change.Target); err != nil {
 		return Applied{}, err
 	}
 	topicPaths, err := repathTopics(opts.WorkDir, path.Join(sourceDir, change.File), path.Join(targetDir, change.File))
@@ -253,7 +253,7 @@ func applyRewrite(root *os.Root, opts ApplyOptions, change Change) (Applied, err
 	if err != nil {
 		return Applied{}, err
 	}
-	if err := rebuildIndex(opts.WorkDir, opts.Project); err != nil {
+	if err := writeIndexStub(opts.WorkDir, opts.Project); err != nil {
 		return Applied{}, err
 	}
 
@@ -275,10 +275,10 @@ func applyMove(root *os.Root, opts ApplyOptions, change Change) (Applied, error)
 	if err := root.Rename(path.Join(sourceDir, change.File), path.Join(targetDir, change.File)); err != nil {
 		return Applied{}, domain.Error(err, "move memory entry failed", slog.String("target", change.Target))
 	}
-	if err := rebuildIndex(opts.WorkDir, opts.Project); err != nil {
+	if err := writeIndexStub(opts.WorkDir, opts.Project); err != nil {
 		return Applied{}, err
 	}
-	if err := rebuildIndex(opts.WorkDir, change.Target); err != nil {
+	if err := writeIndexStub(opts.WorkDir, change.Target); err != nil {
 		return Applied{}, err
 	}
 	topicPaths, err := repathTopics(opts.WorkDir, path.Join(sourceDir, change.File), path.Join(targetDir, change.File))
@@ -316,7 +316,7 @@ func applyArchive(root *os.Root, opts ApplyOptions, change Change) (Applied, err
 	if err := archive.Move(opts.WorkDir, record); err != nil {
 		return Applied{}, err
 	}
-	if err := rebuildIndex(opts.WorkDir, opts.Project); err != nil {
+	if err := writeIndexStub(opts.WorkDir, opts.Project); err != nil {
 		return Applied{}, err
 	}
 

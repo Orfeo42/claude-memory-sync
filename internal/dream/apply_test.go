@@ -12,6 +12,7 @@ import (
 	"claude-memory-sync/internal/archive"
 	"claude-memory-sync/internal/changes"
 	"claude-memory-sync/internal/domain"
+	"claude-memory-sync/internal/guardrails"
 	"claude-memory-sync/internal/topics"
 )
 
@@ -54,9 +55,7 @@ func TestApply(t *testing.T) {
 		assert.Contains(t, readFile(t, workDir, memory+"c.md"), "see [[merged-name]] and [[merged-name]] and [[merged-name]] and [[other]]")
 		assert.Contains(t, readFile(t, workDir, memory+"d.md"), "see [[merged-name]]")
 		assert.Equal(t, entryContent("e", "project", "no links"), readFile(t, workDir, memory+"e.md"))
-		index := readFile(t, workDir, memory+"MEMORY.md")
-		assert.Contains(t, index, "(keep.md)")
-		assert.NotContains(t, index, "(a.md)")
+		assert.Equal(t, guardrails.IndexStub, readFile(t, workDir, memory+"MEMORY.md"))
 	})
 
 	t.Run("merge into", func(t *testing.T) {
@@ -77,7 +76,7 @@ func TestApply(t *testing.T) {
 		}, applied.Paths)
 		assert.Equal(t, content, readFile(t, workDir, "projects/HOME-dev-lib/memory/x.md"))
 		assert.NoFileExists(t, filepath.Join(workDir, memory, "x.md"))
-		assert.Contains(t, readFile(t, workDir, "projects/HOME-dev-lib/memory/MEMORY.md"), "(x.md)")
+		assert.Equal(t, guardrails.IndexStub, readFile(t, workDir, "projects/HOME-dev-lib/memory/MEMORY.md"))
 		assert.FileExists(t, filepath.Join(workDir, memory, "MEMORY.md"))
 	})
 
@@ -116,9 +115,8 @@ func TestApply(t *testing.T) {
 		assert.Equal(t, "moved x.md from HOME-dev-app to HOME-dev-lib", applied.Summary)
 		assert.Equal(t, []string{memory + "MEMORY.md", memory + "x.md", lib + "MEMORY.md", lib + "x.md"}, applied.Paths)
 		assert.NoFileExists(t, filepath.Join(workDir, memory, "x.md"))
-		assert.Contains(t, readFile(t, workDir, lib+"MEMORY.md"), "(x.md)")
-		assert.NotContains(t, readFile(t, workDir, memory+"MEMORY.md"), "(x.md)")
-		assert.Contains(t, readFile(t, workDir, memory+"MEMORY.md"), "(y.md)")
+		assert.Equal(t, guardrails.IndexStub, readFile(t, workDir, lib+"MEMORY.md"))
+		assert.Equal(t, guardrails.IndexStub, readFile(t, workDir, memory+"MEMORY.md"))
 	})
 
 	t.Run("move of a missing entry fails", func(t *testing.T) {
@@ -148,7 +146,7 @@ func TestApply(t *testing.T) {
 		known, err := archive.Known(workDir, "HOME-dev-app", "old.md", []byte(old))
 		require.NoError(t, err)
 		assert.True(t, known)
-		assert.NotContains(t, readFile(t, workDir, memory+"MEMORY.md"), "(old.md)")
+		assert.Equal(t, guardrails.IndexStub, readFile(t, workDir, memory+"MEMORY.md"))
 	})
 
 	t.Run("archive unused", func(t *testing.T) {
@@ -294,7 +292,7 @@ func TestApplyTopics(t *testing.T) {
 func TestApplyRewrite(t *testing.T) {
 	const memory = "projects/HOME-dev-app/memory/"
 
-	t.Run("content replaced and index rebuilt", func(t *testing.T) {
+	t.Run("content replaced and index stubbed", func(t *testing.T) {
 		workDir := t.TempDir()
 		writeFile(t, workDir, memory+"a.md", entryContent("a", "project", "old"))
 		writeFile(t, workDir, memory+"b.md", entryContent("b", "project", "see [[a]]"))
@@ -308,7 +306,7 @@ func TestApplyRewrite(t *testing.T) {
 		assert.Equal(t, "rewrote a.md in HOME-dev-app", applied.Summary)
 		assert.Equal(t, []string{memory + "MEMORY.md", memory + "a.md"}, applied.Paths)
 		assert.Equal(t, content, readFile(t, workDir, memory+"a.md"))
-		assert.Contains(t, readFile(t, workDir, memory+"MEMORY.md"), "(a.md)")
+		assert.Equal(t, guardrails.IndexStub, readFile(t, workDir, memory+"MEMORY.md"))
 		assert.Equal(t, entryContent("b", "project", "see [[a]]"), readFile(t, workDir, memory+"b.md"))
 	})
 

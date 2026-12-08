@@ -263,21 +263,12 @@ export type BrokenLink = {
   target: string;
 };
 
-export type IndexGapKind = "unindexed" | "dangling";
-
-export type IndexGap = {
-  project: string;
-  kind: IndexGapKind;
-  path: string;
-};
-
 export type Graph = {
   built_from: string;
   generated_at: string;
   nodes: GraphNode[];
   edges: GraphEdge[];
   broken_links: BrokenLink[];
-  index_gaps: IndexGap[];
 };
 
 export type NodeRef = {
@@ -298,8 +289,6 @@ export type GraphCounts = {
   edges: number;
   broken_links: number;
   orphans: number;
-  unindexed: number;
-  dangling: number;
   promotion: number;
   forget_candidates: number;
   topics: number;
@@ -332,7 +321,6 @@ export type GraphReport = {
   forget_candidates: NodeRef[];
   usage_since?: string;
   broken_links: BrokenLink[];
-  index_gaps: IndexGap[];
   topics: TopicSummary[];
   untopiced: UntopicedCount[];
 };
@@ -686,20 +674,13 @@ const isBrokenLink = (value: unknown): value is BrokenLink =>
   typeof value.source === "string" &&
   typeof value.target === "string";
 
-const isIndexGap = (value: unknown): value is IndexGap =>
-  isRecord(value) &&
-  typeof value.project === "string" &&
-  (value.kind === "unindexed" || value.kind === "dangling") &&
-  typeof value.path === "string";
-
 export const isGraph = (value: unknown): value is Graph =>
   isRecord(value) &&
   typeof value.built_from === "string" &&
   typeof value.generated_at === "string" &&
   isArrayOf(value.nodes, isGraphNode) &&
   isArrayOf(value.edges, isGraphEdge) &&
-  isArrayOf(value.broken_links, isBrokenLink) &&
-  isArrayOf(value.index_gaps, isIndexGap);
+  isArrayOf(value.broken_links, isBrokenLink);
 
 const isNodeRef = (value: unknown): value is NodeRef =>
   isRecord(value) &&
@@ -727,8 +708,6 @@ const isGraphCounts = (value: unknown): value is GraphCounts =>
   typeof value.edges === "number" &&
   typeof value.broken_links === "number" &&
   typeof value.orphans === "number" &&
-  typeof value.unindexed === "number" &&
-  typeof value.dangling === "number" &&
   typeof value.promotion === "number" &&
   typeof value.forget_candidates === "number" &&
   typeof value.topics === "number" &&
@@ -761,7 +740,6 @@ export const isGraphReport = (value: unknown): value is GraphReport =>
   isArrayOf(value.forget_candidates, isNodeRef) &&
   (value.usage_since === undefined || typeof value.usage_since === "string") &&
   isArrayOf(value.broken_links, isBrokenLink) &&
-  isArrayOf(value.index_gaps, isIndexGap) &&
   isArrayOf(value.topics, isTopicSummary) &&
   isArrayOf(value.untopiced, isUntopicedCount);
 

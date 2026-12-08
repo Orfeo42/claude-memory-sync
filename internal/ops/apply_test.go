@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"claude-memory-sync/internal/guardrails"
 	"claude-memory-sync/internal/pipeline"
 )
 
@@ -22,7 +23,7 @@ const validEntry = "---\n" +
 	"body\n"
 
 func TestApply(t *testing.T) {
-	t.Run("valid file op is applied and index rebuilt", func(t *testing.T) {
+	t.Run("valid file op is applied and index stubbed", func(t *testing.T) {
 		memoryDir := t.TempDir()
 
 		input := "===FILE: foo.md===\n" + validEntry + "===END===\n"
@@ -38,7 +39,7 @@ func TestApply(t *testing.T) {
 
 		index, err := os.ReadFile(filepath.Join(memoryDir, "MEMORY.md"))
 		require.NoError(t, err)
-		assert.Contains(t, string(index), "foo.md")
+		assert.Equal(t, guardrails.IndexStub, string(index))
 	})
 
 	t.Run("missing memory dir is created", func(t *testing.T) {
@@ -55,7 +56,7 @@ func TestApply(t *testing.T) {
 
 		index, err := os.ReadFile(filepath.Join(memoryDir, "MEMORY.md"))
 		require.NoError(t, err)
-		assert.Contains(t, string(index), "foo.md")
+		assert.Equal(t, guardrails.IndexStub, string(index))
 	})
 
 	t.Run("missing frontmatter is rejected", func(t *testing.T) {

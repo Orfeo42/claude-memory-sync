@@ -25,7 +25,7 @@ func flowSettings() *MockSettings {
 
 func flowPipeline() *MockPipeline {
 	return &MockPipeline{ListRunsFunc: func(_ context.Context, p client.ListRunsParams) ([]runs.Run, error) {
-		if p.Flow == "taskmine" {
+		if p.Flow == "proposal-apply" {
 			return []runs.Run{{ID: "r-" + p.Flow, Flow: p.Flow}}, nil
 		}
 		return nil, nil
@@ -33,7 +33,7 @@ func flowPipeline() *MockPipeline {
 }
 
 func TestListFlows(t *testing.T) {
-	t.Run("lists the five flows in order with last run", func(t *testing.T) {
+	t.Run("lists the three flows in order with last run", func(t *testing.T) {
 		pl := flowPipeline()
 		fl := &MockFlows{RunningFunc: func(f flows.Name) bool { return f == flows.Intake }}
 		rec := do(t, New(Deps{Pipeline: pl, Settings: flowSettings(), Flows: fl}), http.MethodGet, "/api/flows", "")
@@ -48,19 +48,17 @@ func TestListFlows(t *testing.T) {
 			} `json:"flows"`
 		}
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
-		require.Len(t, body.Flows, 5)
+		require.Len(t, body.Flows, 3)
 		assert.Equal(t, "intake", body.Flows[0].Name)
-		assert.Equal(t, "daily-synth", body.Flows[1].Name)
-		assert.Equal(t, "dream", body.Flows[2].Name)
-		assert.Equal(t, "taskmine", body.Flows[3].Name)
-		assert.Equal(t, "proposal-apply", body.Flows[4].Name)
+		assert.Equal(t, "dream", body.Flows[1].Name)
+		assert.Equal(t, "proposal-apply", body.Flows[2].Name)
 		assert.True(t, body.Flows[0].Running)
 		assert.False(t, body.Flows[1].Running)
 		assert.Nil(t, body.Flows[0].LastRun)
-		require.NotNil(t, body.Flows[3].LastRun)
-		assert.Equal(t, "r-taskmine", body.Flows[3].LastRun.ID)
+		require.NotNil(t, body.Flows[2].LastRun)
+		assert.Equal(t, "r-proposal-apply", body.Flows[2].LastRun.ID)
 		assert.Equal(t, "0 3 * * *", body.Flows[0].Schedule)
-		assert.Len(t, pl.ListRunsCalls(), 5)
+		assert.Len(t, pl.ListRunsCalls(), 3)
 		assert.Equal(t, 1, pl.ListRunsCalls()[0].Params.Limit)
 	})
 
@@ -83,12 +81,12 @@ func TestRunFlow(t *testing.T) {
 				return "r1", nil
 			},
 		}
-		rec := do(t, New(Deps{Flows: fl}), http.MethodPost, "/api/flows/taskmine/run", "")
+		rec := do(t, New(Deps{Flows: fl}), http.MethodPost, "/api/flows/dream/run", "")
 
 		require.Equal(t, http.StatusAccepted, rec.Code)
-		assert.JSONEq(t, `{"flow":"taskmine"}`, rec.Body.String())
+		assert.JSONEq(t, `{"flow":"dream"}`, rec.Body.String())
 		<-started
-		assert.Equal(t, flows.Taskmine, fl.RunCalls()[0].Flow)
+		assert.Equal(t, flows.Dream, fl.RunCalls()[0].Flow)
 		assert.Equal(t, runs.TriggerManual, fl.RunCalls()[0].Trigger)
 	})
 
@@ -170,11 +168,11 @@ func TestResetSchedule(t *testing.T) {
 		sc := &MockScheduler{ReloadFunc: func(_ context.Context, _ flows.Name) error { return nil }}
 		st := flowSettings()
 		deps := Deps{Pipeline: flowPipeline(), Settings: st, Flows: &MockFlows{RunningFunc: func(flows.Name) bool { return false }}, Scheduler: sc}
-		rec := do(t, New(deps), http.MethodDelete, "/api/flows/taskmine/schedule", "")
+		rec := do(t, New(deps), http.MethodDelete, "/api/flows/dream/schedule", "")
 
 		require.Equal(t, http.StatusOK, rec.Code)
 		assert.Len(t, st.ResetScheduleCalls(), 1)
-		assert.Equal(t, flows.Taskmine, sc.ReloadCalls()[0].Flow)
+		assert.Equal(t, flows.Dream, sc.ReloadCalls()[0].Flow)
 	})
 
 	t.Run("unknown flow is 404", func(t *testing.T) {

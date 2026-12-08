@@ -134,16 +134,16 @@ func newTestConfig(t *testing.T, seed map[string]string) Config {
 }
 
 func TestNames(t *testing.T) {
-	t.Run("lists the five flows in order", func(t *testing.T) {
-		assert.Equal(t, []Name{Intake, DailySynth, Dream, Taskmine, ProposalApply}, Names())
+	t.Run("lists the three flows in order", func(t *testing.T) {
+		assert.Equal(t, []Name{Intake, Dream, ProposalApply}, Names())
 	})
 }
 
 func TestParseName(t *testing.T) {
 	t.Run("known flow", func(t *testing.T) {
-		name, err := ParseName("daily-synth")
+		name, err := ParseName("dream")
 		require.NoError(t, err)
-		assert.Equal(t, DailySynth, name)
+		assert.Equal(t, Dream, name)
 	})
 
 	t.Run("unknown flow is a validation error", func(t *testing.T) {
@@ -187,26 +187,6 @@ func TestRunnerRun(t *testing.T) {
 		close(release)
 		require.NoError(t, <-done)
 		assert.False(t, r.Running(ProposalApply))
-	})
-
-	t.Run("dream is refused while daily-synth runs", func(t *testing.T) {
-		recorder, _ := newRecorder()
-		r := New(Config{}, Deps{Recorder: recorder})
-		require.True(t, r.acquire(DailySynth))
-
-		_, err := r.Run(t.Context(), Dream, runs.TriggerManual)
-		require.ErrorIs(t, err, domain.ErrConflict)
-		assert.Empty(t, recorder.StartCalls())
-	})
-
-	t.Run("daily-synth is refused while dream runs", func(t *testing.T) {
-		recorder, _ := newRecorder()
-		r := New(Config{}, Deps{Recorder: recorder})
-		require.True(t, r.acquire(Dream))
-
-		_, err := r.Run(t.Context(), DailySynth, runs.TriggerManual)
-		require.ErrorIs(t, err, domain.ErrConflict)
-		assert.Empty(t, recorder.StartCalls())
 	})
 
 	t.Run("other flows are not blocked by dream", func(t *testing.T) {
@@ -425,7 +405,7 @@ func TestRunnerRunning(t *testing.T) {
 		r := New(Config{}, Deps{})
 		require.True(t, r.acquire(Intake))
 		assert.True(t, r.Running(Intake))
-		assert.False(t, r.Running(Taskmine))
+		assert.False(t, r.Running(Dream))
 		r.release(Intake)
 		assert.False(t, r.Running(Intake))
 	})

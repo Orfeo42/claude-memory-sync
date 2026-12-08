@@ -11,7 +11,7 @@ import type {
 
 export const makeProposal = (overrides: Partial<Proposal> = {}): Proposal => ({
   id: "p1",
-  source_flow: "taskmine",
+  source_flow: "dream",
   source_run: "r1",
   kind: "skill",
   name: "Deploy skill",
@@ -38,7 +38,7 @@ export const makeDetail = (
       proposal_id: overrides.id ?? "p1",
       from_status: null,
       to_status: "pending",
-      actor: "taskmine",
+      actor: "dream",
       note: null,
       at: "2026-11-01T10:00:00Z",
     },
@@ -100,7 +100,7 @@ export const makeParam = (overrides: Partial<Param> = {}): Param => ({
 export const makeChange = (overrides: Partial<Change> = {}): Change => ({
   id: "c1",
   run_id: "run-1",
-  flow: "daily-synth",
+  flow: "dream",
   kind: "merged",
   reason: "near-duplicate entries",
   summary: "Merged two deploy notes",

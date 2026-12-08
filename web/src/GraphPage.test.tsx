@@ -114,9 +114,6 @@ describe("GraphPage", () => {
     expect(screen.getByText("Usage data since 2026-09-07")).toBeInTheDocument();
     expect(screen.getByText("Forget candidates", { selector: "dt" }).nextElementSibling).toHaveTextContent("1");
     expect(screen.getByText("missing.md")).toBeInTheDocument();
-    expect(screen.getByText("projects/alpha/memory/gone.md")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "projects/alpha/memory/u.md" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "projects/alpha/memory/gone.md" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "o.md" }));
     expect(window.location.hash).toBe("#/graph/projects%2Fbeta%2Fmemory%2Fo.md");
     expect(await screen.findByTestId("canvas")).toBeInTheDocument();

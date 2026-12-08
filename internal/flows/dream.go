@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"claude-memory-sync/internal/archive"
+	"claude-memory-sync/internal/changes"
 	"claude-memory-sync/internal/corpus"
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/dream"
@@ -36,6 +37,7 @@ const (
 	dreamDateLayout     = "2006-01-02"
 	dreamFenceOpen      = "```json"
 	dreamFenceClose     = "```"
+	synthIndexFile      = "MEMORY.md"
 )
 
 const errDreamJudgeFormat = flowError("dream judge answer is not the expected JSON object")
@@ -112,14 +114,15 @@ func (r *Runner) dream(ctx context.Context, x *run) error {
 	}
 	x.count("projects", len(scope.visit))
 
+	if err := r.dreamIndexStub(ctx, x); err != nil {
+		return err
+	}
+
 	if err := r.dreamProjects(ctx, x, scope); err != nil {
 		return err
 	}
-	factsFailed, err := r.dreamTopics(ctx, x, scope)
+	failed, err := r.dreamTopics(ctx, x, scope)
 	if err != nil {
-		return err
-	}
-	if err := r.dreamIndexCheck(ctx, x); err != nil {
 		return err
 	}
 
@@ -130,11 +133,51 @@ func (r *Runner) dream(ctx context.Context, x *run) error {
 		return err
 	}
 
-	return r.dreamAdvanceMarkers(ctx, x, scope.head, factsFailed)
+	return r.dreamAdvanceMarkers(ctx, x, scope.head, failed)
 }
 
-func (r *Runner) dreamAdvanceMarkers(ctx context.Context, x *run, head string, factsFailed int) error {
-	if x.failed > factsFailed {
+func (r *Runner) dreamIndexStub(ctx context.Context, x *run) error {
+	var sha string
+	var paths []string
+	err := x.step(ctx, "index_stub", func(ctx context.Context) (string, error) {
+		err := gitutil.WithFileLock(r.cfg.Lock, func() error {
+			var err error
+			paths, err = dream.StubIndexes(r.cfg.WorkDir)
+			if err == nil && len(paths) > 0 {
+				sha, err = workrepo.CommitPaths(ctx, r.cfg.WorkDir, "dream: index replaced by stub", paths)
+			}
+			if err == nil {
+				return nil
+			}
+			return r.dreamAbort(ctx, err)
+		})
+		if err != nil {
+			return "", err
+		}
+		return "", r.dreamRecordIndexStub(ctx, x, sha, paths)
+	})
+	if err != nil {
+		return err
+	}
+	x.count("index_stubbed", len(paths))
+	return nil
+}
+
+func (r *Runner) dreamRecordIndexStub(ctx context.Context, x *run, sha string, paths []string) error {
+	if sha == "" {
+		return nil
+	}
+	return r.dreamRecord(ctx, x, client.CreateChangeRequest{
+		Kind:      changes.KindRewritten,
+		Reason:    "index replaced by stub",
+		Summary:   fmt.Sprintf("%d MEMORY.md files replaced by the stub", len(paths)),
+		Paths:     paths,
+		CommitSHA: sha,
+	})
+}
+
+func (r *Runner) dreamAdvanceMarkers(ctx context.Context, x *run, head string, failed dreamTopicsFailed) error {
+	if x.failed > failed.facts+failed.rules {
 		err := x.mark(ctx, "advance_marker", runs.StepSkipped, "a project failed; the same changes are looked at again next run")
 		if err != nil {
 			return err
@@ -148,11 +191,25 @@ func (r *Runner) dreamAdvanceMarkers(ctx context.Context, x *run, head string, f
 		}
 	}
 
-	if factsFailed > 0 {
-		return x.mark(ctx, "advance_facts_marker", runs.StepSkipped, "a facts step failed; the same notes are looked at again next run")
+	if failed.facts > 0 {
+		err := x.mark(ctx, "advance_facts_marker", runs.StepSkipped, "a facts step failed; the same notes are looked at again next run")
+		if err != nil {
+			return err
+		}
+	} else {
+		err := x.step(ctx, "advance_facts_marker", func(ctx context.Context) (string, error) {
+			return "", dream.AdvanceFactsMarker(ctx, r.cfg.ReposDir, head)
+		})
+		if err != nil {
+			return err
+		}
 	}
-	return x.step(ctx, "advance_facts_marker", func(ctx context.Context) (string, error) {
-		return "", dream.AdvanceFactsMarker(ctx, r.cfg.ReposDir, head)
+
+	if failed.rules > 0 {
+		return x.mark(ctx, "advance_rules_marker", runs.StepSkipped, "a rules step failed; the same notes are looked at again next run")
+	}
+	return x.step(ctx, "advance_rules_marker", func(ctx context.Context) (string, error) {
+		return "", dream.AdvanceRulesMarker(ctx, r.cfg.ReposDir, head)
 	})
 }
 
@@ -212,6 +269,17 @@ func (r *Runner) dreamReplay(ctx context.Context) (dreamScope, error) {
 		scope.visit = []string{}
 	}
 	return scope, nil
+}
+
+func synthKeysInRange(projects []corpus.ProjectSummary, minEntries, maxEntries int) []string {
+	keys := make([]string, 0, len(projects))
+	for _, p := range projects {
+		if p.Entries >= minEntries && p.Entries < maxEntries {
+			keys = append(keys, p.Key)
+		}
+	}
+	sort.Strings(keys)
+	return keys
 }
 
 func (r *Runner) dreamPlanned(ctx context.Context, marker, head string, projects []corpus.ProjectSummary, all []string) ([]string, error) {
@@ -479,43 +547,6 @@ func (r *Runner) dreamRecord(ctx context.Context, x *run, req client.CreateChang
 		return errors.Join(domain.WrapError(err, slog.String("sha", req.CommitSHA)), revertErr)
 	}
 	return domain.WrapError(err, slog.String("sha", req.CommitSHA))
-}
-
-func (r *Runner) dreamIndexCheck(ctx context.Context, x *run) error {
-	projects, err := corpus.ListProjects(ctx, r.cfg.WorkDir)
-	if err != nil {
-		return x.step(ctx, "index_check", func(context.Context) (string, error) { return "", err })
-	}
-
-	raw, err := r.deps.Settings.Param(ctx, ParamDreamIndexMaxBytes)
-	if err != nil {
-		err = domain.WrapError(err, slog.String("param", ParamDreamIndexMaxBytes))
-		return x.step(ctx, "index_check", func(context.Context) (string, error) { return "", err })
-	}
-	maxBytes, err := strconv.Atoi(raw)
-	if err != nil {
-		err = domain.Error(domain.ErrValidation, "dream_index_max_bytes is not an integer", slog.String("value", raw))
-		return x.step(ctx, "index_check", func(context.Context) (string, error) { return "", err })
-	}
-
-	for _, p := range projects {
-		budget, err := dream.CheckIndex(filepath.Join(r.cfg.WorkDir, "projects", p.Key, "memory"), maxBytes)
-		if err != nil {
-			if stepErr := x.step(ctx, "index:"+p.Key, func(context.Context) (string, error) { return "", err }); stepErr != nil && ctx.Err() != nil {
-				return domain.Error(ctx.Err(), "dream cancelled")
-			}
-			continue
-		}
-		if !budget.Over {
-			continue
-		}
-		x.count("index_over_budget", 1)
-		reason := fmt.Sprintf("index over budget: %d lines, %d bytes", budget.Lines, budget.Bytes)
-		if err := x.mark(ctx, "index:"+p.Key, runs.StepSkipped, reason); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 func dreamReadEntries(memoryDir string) (string, error) {

@@ -13,7 +13,6 @@ type built struct {
 	nodes   []Node
 	edges   []Edge
 	broken  []BrokenLink
-	gaps    []IndexGap
 	linking map[string]int
 }
 
@@ -172,7 +171,6 @@ func (b *builder) addIndex(id string, facts fileFacts) {
 	b.indexed[facts.Project] = map[string]bool{}
 	for _, target := range facts.IndexTargets {
 		if targetFacts, ok := b.files[target]; !ok || targetFacts.Kind != KindMemory {
-			b.result.gaps = append(b.result.gaps, IndexGap{Project: facts.Project, Kind: GapDangling, Path: target})
 			continue
 		}
 		b.indexed[facts.Project][target] = true
@@ -225,9 +223,6 @@ func (b *builder) addNodes(ids []string) {
 			node.Orphan = in[id] == 0 && out[id] == 0
 			node.PromotionCandidate = b.result.linking[id] >= 2
 			node.Indexed = b.indexed[facts.Project][id]
-			if !node.Indexed {
-				b.result.gaps = append(b.result.gaps, IndexGap{Project: facts.Project, Kind: GapUnindexed, Path: id})
-			}
 		}
 		b.result.nodes = append(b.result.nodes, node)
 	}
@@ -323,7 +318,6 @@ func buildGraph(files map[string]fileFacts) built {
 			nodes:   []Node{},
 			edges:   []Edge{},
 			broken:  []BrokenLink{},
-			gaps:    []IndexGap{},
 			linking: map[string]int{},
 		},
 		edgeSeen: map[Edge]bool{},
@@ -344,9 +338,6 @@ func buildGraph(files map[string]fileFacts) built {
 	slices.SortFunc(b.result.edges, compareEdges)
 	slices.SortFunc(b.result.broken, func(x, y BrokenLink) int {
 		return cmp.Or(strings.Compare(x.Source, y.Source), strings.Compare(x.Target, y.Target))
-	})
-	slices.SortFunc(b.result.gaps, func(x, y IndexGap) int {
-		return cmp.Or(strings.Compare(x.Project, y.Project), strings.Compare(string(x.Kind), string(y.Kind)), strings.Compare(x.Path, y.Path))
 	})
 	return b.result
 }

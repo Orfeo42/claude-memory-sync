@@ -3,7 +3,6 @@ package corpus
 import (
 	"bufio"
 	"context"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -12,7 +11,6 @@ import (
 
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/gitutil"
-	"claude-memory-sync/internal/hotcache"
 )
 
 const memoryIndexFile = "MEMORY.md"
@@ -185,26 +183,4 @@ func searchCorpusFile(path, project, name, lowerQuery string) ([]SearchHit, erro
 	}
 
 	return hits, nil
-}
-
-func WriteDigest(out io.Writer, workDir, project string) error {
-	path := filepath.Join(workDir, "projects", project, "memory", "MEMORY.md")
-
-	content, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
-		return nil
-	}
-	if err != nil {
-		return domain.Error(err, "read corpus index failed")
-	}
-
-	digest := hotcache.ExtractDigest(string(content))
-	if digest == "" {
-		return nil
-	}
-
-	if _, err := fmt.Fprintln(out, digest); err != nil {
-		return domain.Error(err, "write corpus digest output failed")
-	}
-	return nil
 }

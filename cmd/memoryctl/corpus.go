@@ -25,8 +25,6 @@ func cmdCorpus(ctx context.Context, args []string) error {
 		return cmdCorpusRead(args[1:])
 	case "search":
 		return cmdCorpusSearch(args[1:])
-	case "digest":
-		return cmdCorpusDigest(args[1:])
 	default:
 		return domain.Error(errUnknownCorpusSubcommand, "unrecognized corpus subcommand")
 	}
@@ -79,17 +77,6 @@ func cmdCorpusSearch(args []string) error {
 		return domain.Error(err, "encode corpus search result failed")
 	}
 	return nil
-}
-
-func cmdCorpusDigest(args []string) error {
-	fs := flag.NewFlagSet("corpus digest", flag.ExitOnError)
-	workDir := fs.String("work-dir", "", "work directory")
-	project := fs.String("project", "", "project key")
-	if err := fs.Parse(args); err != nil {
-		return domain.Error(err, "parse corpus digest flags failed")
-	}
-
-	return corpus.WriteDigest(os.Stdout, *workDir, *project)
 }
 
 func cmdContext(ctx context.Context, args []string) error {

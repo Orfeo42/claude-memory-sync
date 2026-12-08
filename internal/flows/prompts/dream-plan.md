@@ -7,7 +7,6 @@ Input sections, in this order:
 - `OTHER PROJECTS:` one project key per line. These are the only valid move targets.
 - `RULES CITING THIS PROJECT:` global rules that already cite entries of this project as evidence, each preceded by a `--- global/rules/<file> ---` header. May be empty.
 - `SAME NAME IN OTHER PROJECTS:` entries of other projects that have the same file name as an entry of this project, each preceded by a `--- <project key>/<file> ---` header. May be empty.
-- `INDEX:` the project's `MEMORY.md`.
 - `ENTRIES:` every memory entry of the project, each preceded by a `--- <file> ---` header. Each entry has frontmatter with `name`, `description` and `metadata.type`.
 
 Decide which of these changes are clearly right. When in doubt, change nothing: every change is applied automatically.

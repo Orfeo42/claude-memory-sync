@@ -27,10 +27,10 @@ describe("SettingsPage", () => {
           default: "false",
         }),
         makeParam({
-          key: "hotcache_max_bytes",
+          key: "dream_archive_max_percent",
           kind: "int",
-          value: "4000",
-          default: "4000",
+          value: "20",
+          default: "20",
         }),
         makeParam({
           key: "notify_url",
@@ -70,15 +70,15 @@ describe("SettingsPage", () => {
   it("shows an inline validation error for an int param", async () => {
     const user = userEvent.setup();
     vi.mocked(api.saveParam).mockRejectedValue(
-      new api.ApiError("hotcache_max_bytes must be at least 1000", 422),
+      new api.ApiError("dream_archive_max_percent must be at least 1", 422),
     );
     render(<SettingsPage />);
-    const input = await screen.findByLabelText("hotcache_max_bytes");
+    const input = await screen.findByLabelText("dream_archive_max_percent");
     await user.clear(input);
     await user.type(input, "5");
-    await user.click(screen.getByRole("button", { name: "Save hotcache_max_bytes" }));
+    await user.click(screen.getByRole("button", { name: "Save dream_archive_max_percent" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "hotcache_max_bytes must be at least 1000",
+      "dream_archive_max_percent must be at least 1",
     );
   });
 

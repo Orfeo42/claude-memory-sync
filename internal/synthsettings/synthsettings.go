@@ -88,12 +88,8 @@ func DefaultSchedule(flow flows.Name) string {
 	switch flow {
 	case flows.Intake:
 		return "*/45 * * * *"
-	case flows.DailySynth:
-		return "0 3 * * *"
 	case flows.Dream:
 		return "0 1 * * *"
-	case flows.Taskmine:
-		return "0 4 * * 0"
 	case flows.ProposalApply:
 		return "*/10 * * * *"
 	}

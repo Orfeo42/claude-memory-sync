@@ -140,16 +140,6 @@ func TestStoreView(t *testing.T) {
 		assert.False(t, nodeByID(t, full, fixtureD).Indexed)
 	})
 
-	t.Run("index gaps dangling and unindexed incl project without index", func(t *testing.T) {
-		assert.Equal(t, []IndexGap{
-			{Project: "alpha", Kind: GapDangling, Path: "projects/alpha/memory/gone.md"},
-			{Project: "alpha", Kind: GapUnindexed, Path: fixtureD},
-			{Project: "beta", Kind: GapUnindexed, Path: "projects/beta/memory/beta-only.md"},
-			{Project: "beta", Kind: GapUnindexed, Path: "projects/beta/memory/dup.md"},
-			{Project: "gamma", Kind: GapUnindexed, Path: "projects/gamma/memory/dup.md"},
-		}, full.IndexGaps)
-	})
-
 	t.Run("orphan only memory without link edges", func(t *testing.T) {
 		assert.True(t, nodeByID(t, full, fixtureD).Orphan)
 		assert.False(t, nodeByID(t, full, fixtureA).Orphan)
@@ -189,39 +179,34 @@ func TestStoreView(t *testing.T) {
 		require.NoError(t, err)
 		assert.Len(t, got.Nodes, 2)
 		assert.Empty(t, got.Edges)
-		assert.Len(t, got.IndexGaps, 2)
 	})
 
-	t.Run("filter kind rule drops gaps", func(t *testing.T) {
+	t.Run("filter kind rule", func(t *testing.T) {
 		got, err := store.View(ctx, Filter{Kind: KindRule})
 		require.NoError(t, err)
 		assert.Len(t, got.Nodes, 2)
-		assert.Empty(t, got.IndexGaps)
 		assert.Empty(t, got.Edges)
 	})
 
-	t.Run("filter kind memory in project keeps internal edges and gaps", func(t *testing.T) {
+	t.Run("filter kind memory in project keeps internal edges", func(t *testing.T) {
 		got, err := store.View(ctx, Filter{Kind: KindMemory, Project: "alpha"})
 		require.NoError(t, err)
 		assert.Len(t, got.Nodes, 4)
 		assert.Len(t, got.Edges, 3)
-		assert.Len(t, got.IndexGaps, 2)
 		assert.Len(t, got.BrokenLinks, 1)
 	})
 
-	t.Run("filter kind index keeps all gaps", func(t *testing.T) {
+	t.Run("filter kind index", func(t *testing.T) {
 		got, err := store.View(ctx, Filter{Kind: KindIndex})
 		require.NoError(t, err)
 		assert.Len(t, got.Nodes, 1)
-		assert.Len(t, got.IndexGaps, 5)
 	})
 
-	t.Run("filter type drops gaps", func(t *testing.T) {
+	t.Run("filter type", func(t *testing.T) {
 		got, err := store.View(ctx, Filter{Type: "feedback"})
 		require.NoError(t, err)
 		require.Len(t, got.Nodes, 1)
 		assert.Equal(t, fixtureA, got.Nodes[0].ID)
-		assert.Empty(t, got.IndexGaps)
 		assert.Len(t, got.BrokenLinks, 1)
 	})
 
@@ -230,7 +215,6 @@ func TestStoreView(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, got.Nodes, 1)
 		assert.Equal(t, fixtureD, got.Nodes[0].ID)
-		assert.Empty(t, got.IndexGaps)
 		assert.Empty(t, got.BrokenLinks)
 	})
 
@@ -239,7 +223,6 @@ func TestStoreView(t *testing.T) {
 		require.NoError(t, err)
 		assert.Len(t, got.Nodes, 2)
 		assert.Len(t, got.BrokenLinks, 2)
-		assert.Empty(t, got.IndexGaps)
 	})
 
 	t.Run("filters combine", func(t *testing.T) {
@@ -261,7 +244,6 @@ func TestStoreViewEmptyRepo(t *testing.T) {
 		assert.NotNil(t, graph.Nodes)
 		assert.NotNil(t, graph.Edges)
 		assert.NotNil(t, graph.BrokenLinks)
-		assert.NotNil(t, graph.IndexGaps)
 		raw, err := json.Marshal(graph)
 		require.NoError(t, err)
 		assert.NotContains(t, string(raw), "null")
@@ -273,7 +255,6 @@ func TestStoreViewEmptyRepo(t *testing.T) {
 		assert.NotNil(t, report.Hubs)
 		assert.NotNil(t, report.Orphans)
 		assert.NotNil(t, report.BrokenLinks)
-		assert.NotNil(t, report.IndexGaps)
 		assert.NotNil(t, report.ForgetCandidates)
 		assert.Equal(t, Counts{}, report.Counts)
 	})
@@ -305,7 +286,7 @@ func TestStoreReport(t *testing.T) {
 	require.NoError(t, err)
 
 	t.Run("counts", func(t *testing.T) {
-		assert.Equal(t, Counts{Nodes: 13, Edges: 15, BrokenLinks: 2, Orphans: 1, Unindexed: 4, Dangling: 1, Promotion: 1, Untopiced: 7}, report.Counts)
+		assert.Equal(t, Counts{Nodes: 13, Edges: 15, BrokenLinks: 2, Orphans: 1, Promotion: 1, Untopiced: 7}, report.Counts)
 	})
 
 	t.Run("hubs ordered by in degree then id with linking projects", func(t *testing.T) {
@@ -326,9 +307,8 @@ func TestStoreReport(t *testing.T) {
 		assert.Equal(t, []NodeRef{{ID: fixtureD, Name: "d", Project: "alpha", Kind: KindMemory}}, report.Orphans)
 	})
 
-	t.Run("broken links and gaps listed", func(t *testing.T) {
+	t.Run("broken links listed", func(t *testing.T) {
 		assert.Len(t, report.BrokenLinks, 2)
-		assert.Len(t, report.IndexGaps, 5)
 	})
 
 	t.Run("hubs capped at twenty", func(t *testing.T) {

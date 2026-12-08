@@ -18,6 +18,7 @@ import (
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/dream"
 	"claude-memory-sync/internal/gitutil/gittest"
+	"claude-memory-sync/internal/guardrails"
 	"claude-memory-sync/internal/knowgraph"
 	"claude-memory-sync/internal/llm"
 	"claude-memory-sync/internal/pipeline/client"
@@ -82,6 +83,7 @@ type dreamFixture struct {
 	candidates   []knowgraph.Node
 	graph        knowgraph.Graph
 	params       map[string]string
+	rules        dreamRulesFake
 }
 
 func newDreamFixture(t *testing.T, seed map[string]string) *dreamFixture {
@@ -94,7 +96,8 @@ func newDreamFixture(t *testing.T, seed map[string]string) *dreamFixture {
 		liftPlans:    map[string]string{},
 		verdict:      dreamNoBlocks,
 		factsVerdict: dreamFactsOK,
-		params:       map[string]string{ParamDreamArchiveMaxPercent: "20", ParamDreamIndexMaxBytes: "18000", ParamNotifyURL: "https://hook.example/x"},
+		rules:        newDreamRulesFake(),
+		params:       map[string]string{ParamDreamArchiveMaxPercent: "20", ParamDreamRuleChangeMaxPercent: "30", ParamNotifyURL: "https://hook.example/x"},
 	}
 	f.cfg = newTestConfig(t, seed)
 	f.bare = filepath.Join(f.cfg.ReposDir, "canonical.git")
@@ -110,7 +113,7 @@ func newDreamFixture(t *testing.T, seed map[string]string) *dreamFixture {
 			PromptFunc: func(_ context.Context, name string) (string, error) { return "PROMPT:" + name, nil },
 			ParamFunc:  func(_ context.Context, key string) (string, error) { return f.params[key], nil },
 		},
-		Pipeline: &MockPipeline{CreateChangeFunc: func(_ context.Context, req client.CreateChangeRequest) (changes.Change, error) {
+		Pipeline: &MockPipeline{CreateFunc: f.rules.create, CreateChangeFunc: func(_ context.Context, req client.CreateChangeRequest) (changes.Change, error) {
 			if f.createErr != nil {
 				return changes.Change{}, f.createErr
 			}
@@ -128,6 +131,9 @@ func newDreamFixture(t *testing.T, seed map[string]string) *dreamFixture {
 
 func (f *dreamFixture) llmRun(_ context.Context, req llm.Request) (string, error) {
 	if out, ok := f.factsRun(req.Prompt); ok {
+		return out, nil
+	}
+	if out, ok := f.rules.run(req.Prompt); ok {
 		return out, nil
 	}
 	if strings.HasPrefix(req.Prompt, "PROMPT:dream-fidelity") {
@@ -208,7 +214,7 @@ func TestRunnerDream(t *testing.T) {
 		assert.True(t, f.exists("projects/HOME-dev-lib/memory/x.md"))
 		assert.False(t, f.exists("projects/HOME-dev-app/memory/x.md"))
 		assert.True(t, f.exists("archive/projects/HOME-dev-app/memory/old.md"))
-		assert.Equal(t, map[string]int{"projects": 2, "rejected": 0, "blocked": 0, "merged": 1, "moved": 1, "archived": 1, "topics_created": 0, "topics_linked": 0, "topics_rejected": 0}, f.counts(t))
+		assert.Equal(t, map[string]int{"projects": 2, "index_stubbed": 0, "rejected": 0, "blocked": 0, "merged": 1, "moved": 1, "archived": 1, "topics_created": 0, "topics_linked": 0, "topics_rejected": 0}, f.counts(t))
 
 		require.Len(t, f.created, 3)
 		assert.Equal(t, []changes.Kind{changes.KindMerged, changes.KindMoved, changes.KindArchived}, []changes.Kind{f.created[0].Kind, f.created[1].Kind, f.created[2].Kind})
@@ -219,7 +225,7 @@ func TestRunnerDream(t *testing.T) {
 			assert.Equal(t, "run-1", req.RunID)
 			assert.Contains(t, subjects, req.CommitSHA)
 			touched := strings.Fields(gittest.RunGit(t, f.cfg.WorkDir, nil, "show", "--name-only", "--no-renames", "--format=", req.CommitSHA))
-			assert.ElementsMatch(t, req.Paths, touched)
+			assert.Subset(t, req.Paths, touched)
 		}
 
 		assert.Contains(t, gittest.RunGit(t, f.bare, nil, "log", "--format=%s", "main"), "dream: ")
@@ -228,6 +234,43 @@ func TestRunnerDream(t *testing.T) {
 		assert.Equal(t, "dream", f.notifier.SendCalls()[0].Ev.Flow)
 		assert.Equal(t, string(runs.StatusSucceeded), f.notifier.SendCalls()[0].Ev.Status)
 		assert.Equal(t, 1, f.judgeCalls)
+	})
+
+	t.Run("index stub step commits once and the second run commits nothing", func(t *testing.T) {
+		seed := dreamSeed()
+		seed["projects/HOME-dev-app/memory/MEMORY.md"] = "# Memory index\n\n<!-- digest -->\nx\n<!-- end -->\n\n- [a](a.md) — about a\n"
+		f := newDreamFixture(t, seed)
+
+		f.run(t)
+
+		assert.Equal(t, runs.StatusSucceeded, f.rec.status)
+		assert.Equal(t, runs.StepSucceeded, f.rec.stepNamed("index_stub").Status)
+		assert.Equal(t, guardrails.IndexStub, f.read(t, "projects/HOME-dev-app/memory/MEMORY.md"))
+		assert.Equal(t, 1, f.counts(t)["index_stubbed"])
+		require.Len(t, f.created, 1)
+		assert.Equal(t, changes.KindRewritten, f.created[0].Kind)
+		assert.Equal(t, "index replaced by stub", f.created[0].Reason)
+		assert.Equal(t, []string{"projects/HOME-dev-app/memory/MEMORY.md"}, f.created[0].Paths)
+		assert.Len(t, strings.Fields(gittest.RunGit(t, f.cfg.WorkDir, nil, "log", "--format=%H", f.seedHead+"..HEAD")), 1)
+
+		f.run(t)
+
+		assert.Equal(t, 0, f.counts(t)["index_stubbed"])
+		assert.Len(t, f.created, 1)
+		assert.Len(t, strings.Fields(gittest.RunGit(t, f.cfg.WorkDir, nil, "log", "--format=%H", f.seedHead+"..HEAD")), 1)
+	})
+
+	t.Run("failed index stub record fails the run and reverts the commit", func(t *testing.T) {
+		seed := dreamSeed()
+		seed["projects/HOME-dev-app/memory/MEMORY.md"] = "old index\n"
+		f := newDreamFixture(t, seed)
+		f.createErr = domain.Error(domain.ErrUpstream, "pipeline down")
+
+		_, err := f.runner.Run(t.Context(), Dream, runs.TriggerManual)
+
+		require.Error(t, err)
+		assert.Equal(t, runs.StepFailed, f.rec.stepNamed("index_stub").Status)
+		assert.Contains(t, gittest.RunGit(t, f.cfg.WorkDir, nil, "log", "--format=%s", f.seedHead+"..HEAD"), "Revert")
 	})
 
 	t.Run("judge blocks one change and the others are applied", func(t *testing.T) {
@@ -401,38 +444,6 @@ func TestRunnerDream(t *testing.T) {
 
 		assert.Equal(t, runs.StatusSucceeded, f.rec.status)
 		assert.ElementsMatch(t, []string{dreamApp, dreamLib}, f.planCalls)
-	})
-
-	t.Run("index over the byte budget is reported as a skipped step", func(t *testing.T) {
-		f := newDreamFixture(t, dreamSeed())
-		f.params[ParamDreamIndexMaxBytes] = "5"
-
-		f.run(t)
-
-		assert.Equal(t, runs.StepSkipped, f.rec.stepNamed("index:HOME-dev-app").Status)
-		assert.Equal(t, 2, f.counts(t)["index_over_budget"])
-	})
-
-	t.Run("invalid index byte param fails the index check", func(t *testing.T) {
-		f := newDreamFixture(t, dreamSeed())
-		f.params[ParamDreamIndexMaxBytes] = "many"
-
-		_, err := f.runner.Run(t.Context(), Dream, runs.TriggerManual)
-
-		require.ErrorIs(t, err, domain.ErrValidation)
-		assert.Equal(t, runs.StepFailed, f.rec.stepNamed("index_check").Status)
-	})
-
-	t.Run("index over budget is reported as a skipped step", func(t *testing.T) {
-		seed := dreamSeed()
-		seed["projects/HOME-dev-app/memory/MEMORY.md"] = strings.Repeat("- [x](x.md) - hook\n", dream.IndexMaxLines+10)
-		f := newDreamFixture(t, seed)
-
-		f.run(t)
-
-		assert.Equal(t, runs.StatusSucceeded, f.rec.status)
-		assert.Equal(t, runs.StepSkipped, f.rec.stepNamed("index:HOME-dev-app").Status)
-		assert.Equal(t, 1, f.counts(t)["index_over_budget"])
 	})
 }
 

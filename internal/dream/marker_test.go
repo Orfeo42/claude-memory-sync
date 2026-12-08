@@ -112,3 +112,55 @@ func TestAdvanceFactsMarker(t *testing.T) {
 		require.Error(t, err)
 	})
 }
+
+func TestRulesMarker(t *testing.T) {
+	t.Run("missing ref yields empty", func(t *testing.T) {
+		reposDir := filepath.Join(t.TempDir(), "repos")
+		gittest.InitBareRepo(t, filepath.Join(reposDir, "canonical.git"))
+
+		sha, err := RulesMarker(context.Background(), reposDir)
+		require.NoError(t, err)
+		assert.Empty(t, sha)
+	})
+
+	t.Run("returns the sha after advance and leaves the other markers alone", func(t *testing.T) {
+		reposDir := filepath.Join(t.TempDir(), "repos")
+		repo := filepath.Join(reposDir, "canonical.git")
+		gittest.InitBareRepo(t, repo)
+		head := gittest.CommitFiles(t, repo, map[string]string{"global/CLAUDE.md": "v1"}, "seed", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+		require.NoError(t, AdvanceRulesMarker(context.Background(), reposDir, head))
+
+		sha, err := RulesMarker(context.Background(), reposDir)
+		require.NoError(t, err)
+		assert.Equal(t, head, sha)
+		other, err := Marker(context.Background(), reposDir)
+		require.NoError(t, err)
+		assert.Empty(t, other)
+	})
+
+	t.Run("missing repo fails", func(t *testing.T) {
+		_, err := RulesMarker(context.Background(), t.TempDir())
+		require.Error(t, err)
+	})
+}
+
+func TestAdvanceRulesMarker(t *testing.T) {
+	t.Run("sets the rules ref", func(t *testing.T) {
+		reposDir := filepath.Join(t.TempDir(), "repos")
+		repo := filepath.Join(reposDir, "canonical.git")
+		gittest.InitBareRepo(t, repo)
+		head := gittest.CommitFiles(t, repo, map[string]string{"global/CLAUDE.md": "v1"}, "seed", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+
+		require.NoError(t, AdvanceRulesMarker(context.Background(), reposDir, head))
+
+		assert.Contains(t, gittest.RunGit(t, "", nil, "-C", repo, "rev-parse", "refs/dream/rules-processed"), head)
+	})
+
+	t.Run("unknown sha fails", func(t *testing.T) {
+		reposDir := filepath.Join(t.TempDir(), "repos")
+		gittest.InitBareRepo(t, filepath.Join(reposDir, "canonical.git"))
+
+		err := AdvanceRulesMarker(context.Background(), reposDir, "0123456789012345678901234567890123456789")
+		require.Error(t, err)
+	})
+}

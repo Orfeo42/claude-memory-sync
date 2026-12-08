@@ -42,17 +42,11 @@ func matchesFields(filter Filter, node Node) bool {
 		(!filter.Broken || node.BrokenLinks > 0)
 }
 
-func showsGaps(filter Filter) bool {
-	return filter.Type == "" && !filter.Orphans && !filter.Broken &&
-		(filter.Kind == "" || filter.Kind == KindMemory || filter.Kind == KindIndex)
-}
-
 func filterBuilt(b built, filter Filter) Graph {
 	graph := Graph{
 		Nodes:       []Node{},
 		Edges:       []Edge{},
 		BrokenLinks: []BrokenLink{},
-		IndexGaps:   []IndexGap{},
 	}
 	kept := map[string]bool{}
 	for _, node := range b.nodes {
@@ -70,11 +64,6 @@ func filterBuilt(b built, filter Filter) Graph {
 		if kept[link.Source] {
 			graph.BrokenLinks = append(graph.BrokenLinks, link)
 		}
-	}
-	if showsGaps(filter) {
-		graph.IndexGaps = slices.DeleteFunc(slices.Clone(b.gaps), func(gap IndexGap) bool {
-			return filter.Project != "" && gap.Project != filter.Project
-		})
 	}
 	return graph
 }
@@ -114,7 +103,6 @@ func (s *Store) Report(ctx context.Context) (Overview, error) {
 		Hubs:        []Hub{},
 		Orphans:     []NodeRef{},
 		BrokenLinks: b.broken,
-		IndexGaps:   b.gaps,
 
 		UsageSince:       totals.Since,
 		ForgetCandidates: []NodeRef{},
@@ -133,14 +121,6 @@ func (s *Store) Report(ctx context.Context) (Overview, error) {
 		}
 	}
 	report.Counts.Orphans = len(report.Orphans)
-	for _, gap := range b.gaps {
-		if gap.Kind == GapUnindexed {
-			report.Counts.Unindexed++
-		}
-		if gap.Kind == GapDangling {
-			report.Counts.Dangling++
-		}
-	}
 
 	slices.SortStableFunc(report.Hubs, func(x, y Hub) int {
 		return cmp.Or(cmp.Compare(y.InDegree, x.InDegree), strings.Compare(x.ID, y.ID))

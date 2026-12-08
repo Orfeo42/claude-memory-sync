@@ -13,27 +13,13 @@ import (
 )
 
 func WriteContext(ctx context.Context, out io.Writer, reposDir, workDir, project string, scan intake.ScanResult) error {
-	if err := writeContextIndex(out, workDir, project); err != nil {
-		return err
+	if _, err := fmt.Fprint(out, "ENTRIES:\n"); err != nil {
+		return domain.Error(err, "write context header failed")
 	}
 	if err := writeContextEntries(out, workDir, project); err != nil {
 		return err
 	}
 	return writeContextCandidates(ctx, out, reposDir, project, scan)
-}
-
-func writeContextIndex(out io.Writer, workDir, project string) error {
-	indexPath := filepath.Join(workDir, "projects", project, "memory", "MEMORY.md")
-
-	content, err := os.ReadFile(indexPath)
-	if err != nil && !os.IsNotExist(err) {
-		return domain.Error(err, "read project index failed")
-	}
-
-	if _, err := fmt.Fprintf(out, "INDEX:\n%s\n\nENTRIES:\n", strings.TrimRight(string(content), "\n")); err != nil {
-		return domain.Error(err, "write context index failed")
-	}
-	return nil
 }
 
 func writeContextEntries(out io.Writer, workDir, project string) error {

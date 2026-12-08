@@ -21,9 +21,8 @@ Deploy or update with:
 ## Synthesis service (synth)
 
 The LLM synthesis passes (intake judgment, the `dream` flow that
-merges, rewrites and forgets entries inside a project, daily-synth
-cross-project distillation + hot-cache, weekly task mining, proposal
-apply) run in the `synth` service: an in-process scheduler plus flow runner, the `claude` CLI,
+merges, rewrites and forgets entries inside a project and turns notes
+into global skills and rules, proposal apply) run in the `synth` service: an in-process scheduler plus flow runner, the `claude` CLI,
 and a web UI for approving proposals. It talks to `pipeline-api`
 (proposals, run history, settings and prompt overrides live there) and
 reads/writes the memory repos on the shared `memory-data` volume. The
@@ -66,7 +65,7 @@ environment: synth refuses to run any LLM step while it is present.
 
 Schedules: each flow's cron expression (5 fields, in `TZ`) is editable
 on the Runs page, with reset to default (intake `*/45 * * * *`,
-daily-synth `0 3 * * *`, dream `0 1 * * *`, taskmine `0 4 * * 0`,
+dream `0 1 * * *`,
 proposal-apply `*/10 * * * *`). The same page starts a flow on demand ("Run now") and
 shows run history (kept 90 days) with per-step results.
 

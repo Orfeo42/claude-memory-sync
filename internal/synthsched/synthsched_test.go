@@ -61,9 +61,7 @@ func newSettings(schedules map[flows.Name]string) *MockSettings {
 func defaultSchedules() map[flows.Name]string {
 	return map[flows.Name]string{
 		flows.Intake:        "*/45 * * * *",
-		flows.DailySynth:    "0 3 * * *",
 		flows.Dream:         "0 1 * * *",
-		flows.Taskmine:      "0 4 * * 0",
 		flows.ProposalApply: "*/10 * * * *",
 	}
 }
@@ -102,13 +100,13 @@ func TestStart(t *testing.T) {
 		require.Len(t, runRepo.InterruptRunsCalls(), 1)
 		assert.Empty(t, runRepo.InterruptRunsCalls()[0].Flow)
 		jobs := s.scheduler.Jobs()
-		assert.Len(t, jobs, 6)
+		assert.Len(t, jobs, 4)
 		names := make([]string, 0, len(jobs))
 		for _, job := range jobs {
 			names = append(names, job.Name())
 			assert.Equal(t, []string{job.Name()}, job.Tags())
 		}
-		assert.ElementsMatch(t, []string{"intake", "daily-synth", "dream", "taskmine", "proposal-apply", pruneName}, names)
+		assert.ElementsMatch(t, []string{"intake", "dream", "proposal-apply", pruneName}, names)
 		for flow, expr := range defaultSchedules() {
 			assertNextRun(t, s, string(flow), expr)
 		}
@@ -148,7 +146,7 @@ func TestStart(t *testing.T) {
 
 	t.Run("returns an error for an invalid cron", func(t *testing.T) {
 		schedules := defaultSchedules()
-		schedules[flows.Taskmine] = "not a cron"
+		schedules[flows.ProposalApply] = "not a cron"
 		s, err := New(newSettings(schedules), &MockRunner{}, newRuns())
 		require.NoError(t, err)
 		t.Cleanup(func() { assert.NoError(t, s.Shutdown()) })
@@ -162,22 +160,22 @@ func TestReload(t *testing.T) {
 		schedules := defaultSchedules()
 		s := newStarted(t, newSettings(schedules), &MockRunner{}, newRuns())
 		previous := s.jobs[flows.Intake]
-		other := s.jobs[flows.Taskmine]
+		other := s.jobs[flows.ProposalApply]
 
 		schedules[flows.Intake] = "*/5 * * * *"
 		require.NoError(t, s.Reload(context.Background(), flows.Intake))
 
-		assert.Len(t, s.scheduler.Jobs(), 6)
+		assert.Len(t, s.scheduler.Jobs(), 4)
 		assertNextRun(t, s, "intake", "*/5 * * * *")
 		assert.NotEqual(t, previous, s.jobs[flows.Intake])
-		assert.Equal(t, other, s.jobs[flows.Taskmine])
+		assert.Equal(t, other, s.jobs[flows.ProposalApply])
 	})
 
 	t.Run("rejects an unknown flow", func(t *testing.T) {
 		s := newStarted(t, newSettings(defaultSchedules()), &MockRunner{}, newRuns())
 
 		require.ErrorIs(t, s.Reload(context.Background(), flows.Name("nope")), domain.ErrValidation)
-		assert.Len(t, s.scheduler.Jobs(), 6)
+		assert.Len(t, s.scheduler.Jobs(), 4)
 	})
 
 	t.Run("keeps the old job on an invalid cron", func(t *testing.T) {
@@ -187,7 +185,7 @@ func TestReload(t *testing.T) {
 		schedules[flows.Intake] = "bad"
 		require.Error(t, s.Reload(context.Background(), flows.Intake))
 
-		assert.Len(t, s.scheduler.Jobs(), 6)
+		assert.Len(t, s.scheduler.Jobs(), 4)
 		assertNextRun(t, s, "intake", "*/45 * * * *")
 	})
 
@@ -233,7 +231,7 @@ func TestRunFlow(t *testing.T) {
 		}}
 		s := newStarted(t, newSettings(defaultSchedules()), runner, newRuns())
 
-		s.runFlow(context.Background(), flows.Taskmine)
+		s.runFlow(context.Background(), flows.Dream)
 
 		assert.Contains(t, buf.String(), "level=INFO")
 		assert.Contains(t, buf.String(), "scheduled flow skipped: already running")
@@ -247,7 +245,7 @@ func TestRunFlow(t *testing.T) {
 		}}
 		s := newStarted(t, newSettings(defaultSchedules()), runner, newRuns())
 
-		s.runFlow(context.Background(), flows.Taskmine)
+		s.runFlow(context.Background(), flows.Dream)
 
 		assert.Contains(t, buf.String(), "level=WARN")
 		assert.NotContains(t, buf.String(), "level=ERROR")
@@ -260,7 +258,7 @@ func TestRunFlow(t *testing.T) {
 		}}
 		s := newStarted(t, newSettings(defaultSchedules()), runner, newRuns())
 
-		s.runFlow(context.Background(), flows.Taskmine)
+		s.runFlow(context.Background(), flows.Dream)
 
 		assert.Contains(t, buf.String(), "level=ERROR")
 	})

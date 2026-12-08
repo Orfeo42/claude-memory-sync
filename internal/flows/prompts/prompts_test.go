@@ -14,20 +14,19 @@ import (
 func TestNames(t *testing.T) {
 	t.Run("returns all prompts sorted", func(t *testing.T) {
 		assert.Equal(t, []string{
-			"distill-scan",
-			"distill-write",
 			"dream-facts",
 			"dream-facts-judge",
 			"dream-facts-lift",
 			"dream-fidelity",
 			"dream-plan",
+			"dream-rules",
+			"dream-rules-judge",
+			"dream-rules-select",
 			"dream-topics",
 			"dream-topics-curate",
-			"hotcache-digest",
 			"intake-judge",
 			"proposal-chat",
 			"taskmine-cleanup",
-			"taskmine-draft",
 		}, prompts.Names())
 	})
 }

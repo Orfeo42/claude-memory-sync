@@ -20,10 +20,10 @@ describe("RunsPage", () => {
     vi.resetAllMocks();
     vi.mocked(api.listFlows).mockResolvedValue([
       makeFlow(),
-      makeFlow({ name: "taskmine", running: true, last_run: null }),
+      makeFlow({ name: "dream", running: true, last_run: null }),
     ]);
     vi.mocked(api.listRuns).mockResolvedValue([
-      makeRun({ id: "run-2", flow: "taskmine", status: "failed" }),
+      makeRun({ id: "run-2", flow: "dream", status: "failed" }),
       makeRun({ id: "run-1" }),
     ]);
   });
@@ -34,14 +34,14 @@ describe("RunsPage", () => {
 
   it("renders flows with running badge and last run", async () => {
     render(<RunsPage id={null} />);
-    const header = await screen.findByRole("rowheader", { name: "taskmine" });
+    const header = await screen.findByRole("rowheader", { name: "dream" });
     const row = header.closest("tr");
     if (row === null) {
       throw new Error("flow row not found");
     }
     expect(within(row).getByText("running")).toBeInTheDocument();
     expect(within(row).getByText("never")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Run taskmine now" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Run dream now" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Run intake now" })).toBeEnabled();
   });
 

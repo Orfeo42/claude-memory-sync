@@ -31,7 +31,7 @@ const (
 	dreamFactsScanStep      = "facts:scan"
 	dreamFactsLiftStep      = "facts:lift:"
 	dreamFactsChunkSize     = 20
-	dreamFactsJudgeOK       = "OK"
+	dreamJudgeOK            = "OK"
 	dreamFactsMissingNote   = "(not found)"
 	dreamFactsMissingFact   = "(no such fact)"
 	dreamFactsLiftMessage   = "dream: lift facts to "
@@ -39,9 +39,9 @@ const (
 	dreamFactsMessagePrefix = "dream: facts "
 )
 
-const errDreamFactsJudgeFormat = flowError("dream facts judge answer is neither OK nor BLOCK lines")
+const errDreamJudgeLines = flowError("dream judge answer is neither OK nor BLOCK lines")
 
-var dreamFactsBlockLine = regexp.MustCompile(`^BLOCK (\d+):`)
+var dreamJudgeBlockLine = regexp.MustCompile(`^BLOCK (\d+):`)
 
 type dreamFactsWork struct {
 	first bool
@@ -71,7 +71,7 @@ func (r *Runner) dreamFacts(ctx context.Context, x *run, head string) (int, erro
 	before := x.failed
 	work, err := r.dreamFactsScan(ctx, head)
 	if err != nil {
-		return 0, r.dreamFactsFailed(ctx, x, dreamFactsScanStep, err)
+		return 0, r.dreamStepFailed(ctx, x, dreamFactsScanStep, err)
 	}
 	changed, err := r.dreamFactsTopics(ctx, x, work)
 	if err != nil {
@@ -83,7 +83,7 @@ func (r *Runner) dreamFacts(ctx context.Context, x *run, head string) (int, erro
 	return x.failed - before, nil
 }
 
-func (r *Runner) dreamFactsFailed(ctx context.Context, x *run, name string, cause error) error {
+func (r *Runner) dreamStepFailed(ctx context.Context, x *run, name string, cause error) error {
 	err := x.step(ctx, name, func(context.Context) (string, error) { return "", cause })
 	if err != nil && ctx.Err() != nil {
 		return domain.Error(ctx.Err(), "dream cancelled")
@@ -101,21 +101,15 @@ func (r *Runner) dreamFactsScan(ctx context.Context, head string) (dreamFactsWor
 		return dreamFactsWork{}, err
 	}
 
-	changed := map[string]bool{}
-	if marker != "" {
-		paths, err := workrepo.ChangedPaths(ctx, r.cfg.WorkDir, marker, head)
-		if err != nil {
-			return dreamFactsWork{}, err
-		}
-		for _, p := range paths {
-			changed[p] = true
-		}
+	changed, err := r.dreamChangedSet(ctx, marker, head)
+	if err != nil {
+		return dreamFactsWork{}, err
 	}
 
 	work := dreamFactsWork{first: marker == "", notes: map[string][]string{}}
 	var due []string
 	for slug, topic := range known {
-		notes, err := r.dreamFactsDue(topic, changed, work.first)
+		notes, err := r.dreamDueNotes(topic, changed, work.first)
 		if err != nil {
 			return dreamFactsWork{}, err
 		}
@@ -128,7 +122,22 @@ func (r *Runner) dreamFactsScan(ctx context.Context, head string) (dreamFactsWor
 	return work, nil
 }
 
-func (r *Runner) dreamFactsDue(topic topics.Topic, changed map[string]bool, first bool) ([]string, error) {
+func (r *Runner) dreamChangedSet(ctx context.Context, marker, head string) (map[string]bool, error) {
+	changed := map[string]bool{}
+	if marker == "" {
+		return changed, nil
+	}
+	paths, err := workrepo.ChangedPaths(ctx, r.cfg.WorkDir, marker, head)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range paths {
+		changed[p] = true
+	}
+	return changed, nil
+}
+
+func (r *Runner) dreamDueNotes(topic topics.Topic, changed map[string]bool, first bool) ([]string, error) {
 	var notes []string
 	for _, entry := range topic.Entries {
 		if !first && !changed[entry] {
@@ -241,7 +250,7 @@ func (r *Runner) dreamFactsChunk(ctx context.Context, x *run, slug string, notes
 	input.WriteString("FACTS ALREADY STATED:\n" + dreamFactsLines(known, slices.Concat([]string{slug}, chain)))
 	input.WriteString("ALREADY TAKEN FROM THESE NOTES:\n" + dreamFactsTaken(known, slices.Concat([]string{slug}, chain), notes) + "NOTES:\n")
 	for _, note := range notes {
-		content, err := r.dreamFactsRead(note)
+		content, err := r.dreamReadNote(note)
 		if err != nil {
 			return dreamFactsOutcome{}, err
 		}
@@ -313,7 +322,7 @@ func (r *Runner) dreamFactsCommit(ctx context.Context, x *run, message, reason s
 func (r *Runner) dreamFactsLifts(ctx context.Context, x *run, first bool, changed map[string]bool) error {
 	known, err := topics.Load(r.cfg.WorkDir)
 	if err != nil {
-		return r.dreamFactsFailed(ctx, x, dreamFactsLiftStep+"scan", err)
+		return r.dreamStepFailed(ctx, x, dreamFactsLiftStep+"scan", err)
 	}
 	parents := map[string]bool{}
 	for _, topic := range known {
@@ -332,7 +341,7 @@ func (r *Runner) dreamFactsLifts(ctx context.Context, x *run, first bool, change
 func (r *Runner) dreamFactsLift(ctx context.Context, x *run, first bool, changed map[string]bool, slug string) error {
 	known, err := topics.Load(r.cfg.WorkDir)
 	if err != nil {
-		return r.dreamFactsFailed(ctx, x, dreamFactsLiftStep+slug, err)
+		return r.dreamStepFailed(ctx, x, dreamFactsLiftStep+slug, err)
 	}
 	children := dreamFactsLiftChildren(known, slug, first, changed)
 	if children == nil {
@@ -420,43 +429,43 @@ func (r *Runner) dreamFactsJudge(ctx context.Context, x *run, known map[string]t
 	if err != nil {
 		return nil, 0, err
 	}
-	blocked, err := dreamFactsBlocked(answer, judged)
+	blocked, err := dreamJudgeBlocked(answer, judged)
 	if err != nil {
 		return nil, 0, err
 	}
 	kept := make([]topics.FactOp, 0, len(ops))
 	for i, op := range ops {
-		if !blocked[i+1] {
+		if _, isBlocked := blocked[i+1]; !isBlocked {
 			kept = append(kept, op)
 		}
 	}
 	return kept, len(blocked), nil
 }
 
-func dreamFactsBlocked(answer string, judged map[int]bool) (map[int]bool, error) {
+func dreamJudgeBlocked(answer string, judged map[int]bool) (map[int]string, error) {
 	text := strings.TrimSpace(answer)
-	if text == dreamFactsJudgeOK {
-		return map[int]bool{}, nil
+	if text == dreamJudgeOK {
+		return map[int]string{}, nil
 	}
 
-	blocked := map[int]bool{}
+	blocked := map[int]string{}
 	for line := range strings.Lines(text) {
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue
 		}
-		match := dreamFactsBlockLine.FindStringSubmatch(line)
+		match := dreamJudgeBlockLine.FindStringSubmatch(line)
 		if match == nil {
-			return nil, domain.Error(errDreamFactsJudgeFormat, "dream facts judge answer line not understood")
+			return nil, domain.Error(errDreamJudgeLines, "dream judge answer line not understood")
 		}
 		number, err := strconv.Atoi(match[1])
 		if err != nil || !judged[number] {
-			return nil, domain.Error(errDreamFactsJudgeFormat, "dream facts judge blocked an unknown op")
+			return nil, domain.Error(errDreamJudgeLines, "dream judge blocked an unknown op")
 		}
-		blocked[number] = true
+		blocked[number] = line
 	}
 	if len(blocked) == 0 {
-		return nil, domain.Error(errDreamFactsJudgeFormat, "dream facts judge answer is empty")
+		return nil, domain.Error(errDreamJudgeLines, "dream judge answer is empty")
 	}
 	return blocked, nil
 }
@@ -482,7 +491,7 @@ func (r *Runner) dreamFactsJudgeOp(known map[string]topics.Topic, number int, op
 		section.WriteString("sources:\n")
 	}
 	for _, source := range op.Sources {
-		content, err := r.dreamFactsRead(source)
+		content, err := r.dreamReadNote(source)
 		if errors.Is(err, os.ErrNotExist) {
 			content, err = dreamFactsMissingNote, nil
 		}
@@ -494,7 +503,7 @@ func (r *Runner) dreamFactsJudgeOp(known map[string]topics.Topic, number int, op
 	return section.String(), nil
 }
 
-func (r *Runner) dreamFactsRead(rel string) (string, error) {
+func (r *Runner) dreamReadNote(rel string) (string, error) {
 	root, err := os.OpenRoot(r.cfg.WorkDir)
 	if err != nil {
 		return "", domain.Error(err, "open work dir failed")

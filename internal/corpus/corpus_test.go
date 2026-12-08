@@ -35,7 +35,7 @@ func newCorpusWorkDir(t *testing.T) string {
 	memoryDir := filepath.Join(workDir, "projects", "proj1", "memory")
 	require.NoError(t, os.MkdirAll(memoryDir, 0o750))
 	require.NoError(t, os.WriteFile(filepath.Join(memoryDir, "foo.md"), []byte(validEntry+"needle here\n"), 0o600))
-	require.NoError(t, os.WriteFile(filepath.Join(memoryDir, "MEMORY.md"), []byte("# Memory index\n\n<!-- HOT:BEGIN -->\nhot digest line\n<!-- HOT:END -->\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(memoryDir, "MEMORY.md"), []byte("# Memory index\n"), 0o600))
 
 	gittest.RunGit(t, workDir, nil, "add", "-A")
 	gittest.RunGit(t, workDir, nil, "commit", "-m", "seed")
@@ -85,7 +85,7 @@ func TestReadEntry(t *testing.T) {
 		var buf bytes.Buffer
 		err := ReadEntry(&buf, workDir, "proj1", "MEMORY.md")
 		require.NoError(t, err)
-		assert.Contains(t, buf.String(), "HOT:BEGIN")
+		assert.Contains(t, buf.String(), "# Memory index")
 	})
 
 	t.Run("rejects unsafe file names", func(t *testing.T) {
@@ -94,26 +94,6 @@ func TestReadEntry(t *testing.T) {
 		var buf bytes.Buffer
 		err := ReadEntry(&buf, workDir, "proj1", "../../../etc/passwd")
 		require.Error(t, err)
-		assert.Empty(t, buf.String())
-	})
-}
-
-func TestWriteDigest(t *testing.T) {
-	t.Run("extracts content between hot markers", func(t *testing.T) {
-		workDir := newCorpusWorkDir(t)
-
-		var buf bytes.Buffer
-		err := WriteDigest(&buf, workDir, "proj1")
-		require.NoError(t, err)
-		assert.Equal(t, "hot digest line\n", buf.String())
-	})
-
-	t.Run("missing index produces no output", func(t *testing.T) {
-		workDir := t.TempDir()
-
-		var buf bytes.Buffer
-		err := WriteDigest(&buf, workDir, "missing-project")
-		require.NoError(t, err)
 		assert.Empty(t, buf.String())
 	})
 }

@@ -29,7 +29,6 @@ func subcommands() map[string]subcommandFunc {
 		"commit":          cmdCommit,
 		"push":            cmdPush,
 		"markers-advance": cmdMarkersAdvance,
-		"hotcache-write":  cmdHotcacheWrite,
 		"proposal-apply":  cmdProposalApply,
 		"corpus":          cmdCorpus,
 		"proposal":        cmdProposal,

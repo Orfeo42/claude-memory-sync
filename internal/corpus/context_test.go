@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,7 +17,7 @@ import (
 )
 
 func TestWriteContext(t *testing.T) {
-	t.Run("renders index, entries, and candidates from contributing clients", func(t *testing.T) {
+	t.Run("renders entries, and candidates from contributing clients", func(t *testing.T) {
 		reposDir := filepath.Join(t.TempDir(), "repos")
 		workDir := t.TempDir()
 
@@ -46,8 +47,9 @@ func TestWriteContext(t *testing.T) {
 		require.NoError(t, err)
 
 		output := buf.String()
-		assert.Contains(t, output, "INDEX:")
-		assert.Contains(t, output, "ENTRIES:")
+		assert.True(t, strings.HasPrefix(output, "ENTRIES:\n"))
+		assert.NotContains(t, output, "INDEX:")
+		assert.NotContains(t, output, "# Memory index")
 		assert.Contains(t, output, "--- existing.md ---")
 		assert.Contains(t, output, "CANDIDATES (from machine client-a):")
 		assert.Contains(t, output, "--- candidate.md ---")

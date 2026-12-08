@@ -35,13 +35,6 @@ const (
 	ProvenanceInferred  Provenance = "inferred"
 )
 
-type IndexGapKind string
-
-const (
-	GapUnindexed IndexGapKind = "unindexed"
-	GapDangling  IndexGapKind = "dangling"
-)
-
 type Node struct {
 	ID                 string   `json:"id"`
 	Kind               NodeKind `json:"kind"`
@@ -84,19 +77,12 @@ type BrokenLink struct {
 	Target string `json:"target"`
 }
 
-type IndexGap struct {
-	Project string       `json:"project"`
-	Kind    IndexGapKind `json:"kind"`
-	Path    string       `json:"path"`
-}
-
 type Graph struct {
 	BuiltFrom   string       `json:"built_from"`
 	GeneratedAt time.Time    `json:"generated_at"`
 	Nodes       []Node       `json:"nodes"`
 	Edges       []Edge       `json:"edges"`
 	BrokenLinks []BrokenLink `json:"broken_links"`
-	IndexGaps   []IndexGap   `json:"index_gaps"`
 }
 
 type Filter struct {
@@ -128,8 +114,6 @@ type Counts struct {
 	Edges       int `json:"edges"`
 	BrokenLinks int `json:"broken_links"`
 	Orphans     int `json:"orphans"`
-	Unindexed   int `json:"unindexed"`
-	Dangling    int `json:"dangling"`
 	Promotion   int `json:"promotion"`
 	Topics      int `json:"topics"`
 	Untopiced   int `json:"untopiced"`
@@ -146,7 +130,6 @@ type Overview struct {
 	Hubs        []Hub        `json:"hubs"`
 	Orphans     []NodeRef    `json:"orphans"`
 	BrokenLinks []BrokenLink `json:"broken_links"`
-	IndexGaps   []IndexGap   `json:"index_gaps"`
 
 	UsageSince       string    `json:"usage_since,omitempty"`
 	ForgetCandidates []NodeRef `json:"forget_candidates"`

@@ -85,14 +85,6 @@ export const GraphReport = ({ onSelect }: GraphReportProps): JSX.Element => {
           <dd>{counts.orphans}</dd>
         </div>
         <div className="fact">
-          <dt>Unindexed</dt>
-          <dd>{counts.unindexed}</dd>
-        </div>
-        <div className="fact">
-          <dt>Dangling</dt>
-          <dd>{counts.dangling}</dd>
-        </div>
-        <div className="fact">
           <dt>Promotion candidates</dt>
           <dd>{counts.promotion}</dd>
         </div>
@@ -285,38 +277,6 @@ export const GraphReport = ({ onSelect }: GraphReportProps): JSX.Element => {
                   </td>
                   <td>
                     <code>{link.target}</code>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      <h3>Index gaps</h3>
-      {report.index_gaps.length === 0 ? (
-        <p className="hint">No index gaps.</p>
-      ) : (
-        <div className="table-scroll">
-          <table aria-label="Index gaps">
-            <thead>
-              <tr>
-                <th scope="col">Project</th>
-                <th scope="col">Gap</th>
-                <th scope="col">Path</th>
-              </tr>
-            </thead>
-            <tbody>
-              {report.index_gaps.map((gap) => (
-                <tr key={`${gap.project}|${gap.kind}|${gap.path}`}>
-                  <td>{projectLabel(gap.project)}</td>
-                  <td>{gap.kind}</td>
-                  <td>
-                    {gap.kind === "unindexed" ? (
-                      <SelectButton id={gap.path} label={gap.path} onSelect={onSelect} />
-                    ) : (
-                      <code>{gap.path}</code>
-                    )}
                   </td>
                 </tr>
               ))}
