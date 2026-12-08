@@ -2,6 +2,7 @@ package syncer
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -45,7 +46,7 @@ func (a *Agent) RunCycle(ctx context.Context) error {
 		return domain.Error(err, "down-sync")
 	}
 
-	return usageErr
+	return errors.Join(usageErr, a.syncKnowledge())
 }
 
 func (a *Agent) scanUsage() ([]byte, error) {

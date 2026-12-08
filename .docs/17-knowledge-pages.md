@@ -82,7 +82,8 @@ Parent: [[identity-management]]
   2. Open the page of the topic that fits the task; if none fits, open the closest parent.
   3. Read its facts. Follow sub-topics for more specific knowledge, `Related` for connected subjects, a source only when a fact must be checked.
   4. Never edit these files. New knowledge is written as a note, the way it is today; the nightly pass sorts it in.
-- For Claude Code, a short block in the global `CLAUDE.md` points to the protocol and the index. Whether the index is loaded at session start or read on demand depends on its size and on what Claude Code supports (import line or skill); both are to be checked against the documentation before choosing. Another LLM needs only its own way of being told "read this file first".
+- For Claude Code the folder is `~/.claude/knowledge/` (`PROTOCOL.md`, `INDEX.md`, `topics/<slug>.md`), and a short block in the global `CLAUDE.md` imports the protocol and the index with `@~/.claude/knowledge/PROTOCOL.md` and `@~/.claude/knowledge/INDEX.md`. Checked against the Claude Code documentation (2026-12-08): imports in the user-level `CLAUDE.md` are loaded in full at session start with no approval dialog, home-relative paths are supported, and the recommended size is under 200 lines per file, which bounds the index. Pages are read on demand, which needs the read rule `Read(~/.claude/knowledge/**)` in the user settings. The block and the rule are set once by the user; the agent never edits `CLAUDE.md` or the settings. Another LLM needs only its own way of being told "read this file first".
+- The agent does nothing while the canonical repo has no `topics/INDEX.md`, so a server that is older than the agent, or an empty one, never wipes the folder.
 - What an LLM cannot break: it has no write path into the pages, the page shape is fixed and validated by code, and the agent restores any file that differs.
 
 ## How the dream keeps it true
@@ -117,6 +118,5 @@ Each step is run locally and shown before anything is released.
 
 ## Open points
 
-- Where exactly the files live on a machine and how Claude Code is made to read the index (import or skill): check the documentation first.
 - Whether the per-project `MEMORY.md` shrinks once the pages are in use (it is the other thing loaded at session start, and it is near its limit). Not decided; nothing changes for it in this phase.
 - What a fact looks like when the knowledge is a procedure (several ordered steps) rather than a statement.

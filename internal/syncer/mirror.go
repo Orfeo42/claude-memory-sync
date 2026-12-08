@@ -10,6 +10,7 @@ import (
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/gitutil"
 	"claude-memory-sync/internal/manifest"
+	"claude-memory-sync/internal/topics"
 )
 
 func mirrorDir(cfg Config) string {
@@ -70,16 +71,13 @@ func cloneCanonicalMirror(ctx context.Context, cfg Config, dir string) error {
 	return nil
 }
 
-func excludeGitDir(relPath string, d fs.DirEntry) bool {
-	if d.IsDir() && relPath == ".git" {
-		return false
-	}
-	return true
+func mappedToMachine(relPath string, d fs.DirEntry) bool {
+	return !d.IsDir() || (relPath != ".git" && relPath != topics.Dir)
 }
 
 func canonicalManifest(cfg Config) (manifest.Manifest, error) {
 	dir := mirrorDir(cfg)
-	m, err := manifest.Build(dir, excludeGitDir)
+	m, err := manifest.Build(dir, mappedToMachine)
 	if err != nil {
 		return nil, domain.Error(err, "build canonical manifest", slog.String("path", dir))
 	}

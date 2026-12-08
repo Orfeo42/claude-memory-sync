@@ -74,6 +74,19 @@ func TestCanonicalManifest(t *testing.T) {
 		assert.Equal(t, "global/rules/example.md", m[0].Path)
 	})
 
+	t.Run("leaves out the topics dir, which is not mapped to a machine", func(t *testing.T) {
+		cfg, base := newTestConfig(t, "host-c", "-home-alice")
+		seedBareFile(t, canonicalBareDir(base), "global/rules/example.md", "rule content")
+		seedBareFile(t, canonicalBareDir(base), "topics/keycloak.md", "page")
+		seedBareFile(t, canonicalBareDir(base), "topics/INDEX.md", "index")
+		require.NoError(t, ensureCanonicalMirror(context.Background(), cfg))
+
+		m, err := canonicalManifest(cfg)
+		require.NoError(t, err)
+		require.Len(t, m, 1)
+		assert.Equal(t, "global/rules/example.md", m[0].Path)
+	})
+
 	t.Run("returns empty manifest when mirror has no content yet", func(t *testing.T) {
 		cfg, _ := newTestConfig(t, "host-b", "-home-orfeo42")
 		require.NoError(t, ensureCanonicalMirror(context.Background(), cfg))
