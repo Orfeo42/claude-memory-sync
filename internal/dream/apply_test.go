@@ -181,7 +181,11 @@ func TestApply(t *testing.T) {
 func writeTopic(t *testing.T, workDir string, entries ...string) {
 	t.Helper()
 	topic := topics.Topic{Slug: "tooling", Description: "Tooling", Entries: entries}
-	writeFile(t, workDir, topics.Path("tooling"), string(topic.Marshal()))
+	var view topics.View
+	for _, entry := range entries {
+		view.Notes = append(view.Notes, topics.Ref{Target: entry})
+	}
+	writeFile(t, workDir, topics.Path("tooling"), string(topic.Render(view)))
 }
 
 func TestApplyTopics(t *testing.T) {

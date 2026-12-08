@@ -2,7 +2,7 @@ package knowgraph
 
 import "time"
 
-const FormatVersion = 2
+const FormatVersion = 3
 
 type NodeKind string
 
@@ -24,6 +24,7 @@ const (
 	EdgeIndex   EdgeKind = "index"
 	EdgeTopic   EdgeKind = "topic"
 	EdgeParent  EdgeKind = "parent"
+	EdgeRelated EdgeKind = "related"
 	EdgeProject EdgeKind = "project"
 )
 
@@ -75,6 +76,7 @@ type Edge struct {
 	Provenance   Provenance `json:"provenance"`
 	CrossProject bool       `json:"cross_project"`
 	Ambiguous    bool       `json:"ambiguous"`
+	Reason       string     `json:"reason,omitempty"`
 }
 
 type BrokenLink struct {
@@ -180,4 +182,30 @@ type NodeDetail struct {
 	LinksOut []Neighbour `json:"links_out"`
 	LinksIn  []Neighbour `json:"links_in"`
 	Broken   []string    `json:"broken"`
+	Page     *TopicPage  `json:"page,omitempty"`
+}
+
+type PageRef struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Project     string `json:"project"`
+	Description string `json:"description"`
+}
+
+type PageRelation struct {
+	PageRef
+	Reason string `json:"reason"`
+}
+
+type PageFact struct {
+	Text    string    `json:"text"`
+	Sources []PageRef `json:"sources"`
+}
+
+type TopicPage struct {
+	Parent   *PageRef       `json:"parent,omitempty"`
+	Related  []PageRelation `json:"related"`
+	Facts    []PageFact     `json:"facts"`
+	Children []PageRef      `json:"children"`
+	Notes    []PageRef      `json:"notes"`
 }

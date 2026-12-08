@@ -242,7 +242,7 @@ export type GraphNode = {
   children: number;
 };
 
-export type EdgeKind = "link" | "index" | "topic" | "parent" | "project";
+export type EdgeKind = "link" | "index" | "topic" | "parent" | "project" | "related";
 export type Provenance = "extracted" | "inferred";
 
 export type GraphEdge = {
@@ -252,6 +252,7 @@ export type GraphEdge = {
   provenance: Provenance;
   cross_project: boolean;
   ambiguous: boolean;
+  reason?: string;
 };
 
 export type BrokenLink = {
@@ -338,12 +339,37 @@ export type Neighbour = NodeRef & {
   provenance: Provenance;
 };
 
+export type PageRef = {
+  id: string;
+  name: string;
+  project: string;
+  description: string;
+};
+
+export type PageRelation = PageRef & {
+  reason: string;
+};
+
+export type PageFact = {
+  text: string;
+  sources: PageRef[];
+};
+
+export type TopicPage = {
+  parent?: PageRef;
+  related: PageRelation[];
+  facts: PageFact[];
+  children: PageRef[];
+  notes: PageRef[];
+};
+
 export type NodeDetail = {
   node: GraphNode;
   content: string;
   links_out: Neighbour[];
   links_in: Neighbour[];
   broken: string[];
+  page?: TopicPage;
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -605,7 +631,8 @@ const isEdgeKind = (value: unknown): value is EdgeKind =>
   value === "index" ||
   value === "topic" ||
   value === "parent" ||
-  value === "project";
+  value === "project" ||
+  value === "related";
 
 const isProvenance = (value: unknown): value is Provenance =>
   value === "extracted" || value === "inferred";
@@ -644,7 +671,8 @@ const isGraphEdge = (value: unknown): value is GraphEdge =>
   isEdgeKind(value.kind) &&
   isProvenance(value.provenance) &&
   typeof value.cross_project === "boolean" &&
-  typeof value.ambiguous === "boolean";
+  typeof value.ambiguous === "boolean" &&
+  (value.reason === undefined || typeof value.reason === "string");
 
 const isBrokenLink = (value: unknown): value is BrokenLink =>
   isRecord(value) &&
@@ -730,13 +758,37 @@ export const isGraphReport = (value: unknown): value is GraphReport =>
   isArrayOf(value.topics, isTopicSummary) &&
   isArrayOf(value.untopiced, isUntopicedCount);
 
+const isPageRef = (value: unknown): value is PageRef =>
+  isRecord(value) &&
+  typeof value.id === "string" &&
+  typeof value.name === "string" &&
+  typeof value.project === "string" &&
+  typeof value.description === "string";
+
+const isPageRelation = (value: unknown): value is PageRelation =>
+  isRecord(value) && typeof value.reason === "string" && isPageRef(value);
+
+const isPageFact = (value: unknown): value is PageFact =>
+  isRecord(value) &&
+  typeof value.text === "string" &&
+  isArrayOf(value.sources, isPageRef);
+
+const isTopicPage = (value: unknown): value is TopicPage =>
+  isRecord(value) &&
+  (value.parent === undefined || isPageRef(value.parent)) &&
+  isArrayOf(value.related, isPageRelation) &&
+  isArrayOf(value.facts, isPageFact) &&
+  isArrayOf(value.children, isPageRef) &&
+  isArrayOf(value.notes, isPageRef);
+
 export const isNodeDetail = (value: unknown): value is NodeDetail =>
   isRecord(value) &&
   isGraphNode(value.node) &&
   typeof value.content === "string" &&
   isArrayOf(value.links_out, isNeighbour) &&
   isArrayOf(value.links_in, isNeighbour) &&
-  isStringArray(value.broken);
+  isStringArray(value.broken) &&
+  (value.page === undefined || isTopicPage(value.page));
 
 export const isProblem = (
   value: unknown,

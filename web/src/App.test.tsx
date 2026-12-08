@@ -2,7 +2,7 @@ import { act, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "./api";
 import { App } from "./App";
-import { makeGraph, makeReport } from "./graphData";
+import { makeGraph, makeKnowledgeReport, makeReport } from "./graphData";
 
 vi.mock("./api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./api")>()),
@@ -28,16 +28,29 @@ describe("App", () => {
     window.location.hash = "";
   });
 
-  it("renders the proposals tab by default and marks it current", async () => {
+  it("renders the knowledge tab by default and marks it current", async () => {
+    vi.mocked(api.getGraphReport).mockResolvedValue(makeKnowledgeReport());
     render(<App />);
-    expect(await screen.findByText("No proposals waiting.")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Proposals" })).toHaveAttribute(
+    expect(await screen.findByText(/Pick a topic/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Knowledge" })).toHaveAttribute(
       "aria-current",
       "page",
     );
   });
 
+  it("keeps proposals reachable from the nav", async () => {
+    vi.mocked(api.getGraphReport).mockResolvedValue(makeKnowledgeReport());
+    render(<App />);
+    await screen.findByText(/Pick a topic/);
+    act(() => {
+      window.location.hash = "#/proposals";
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    });
+    expect(await screen.findByText("No proposals waiting.")).toBeInTheDocument();
+  });
+
   it("switches page when the hash changes", async () => {
+    window.location.hash = "#/proposals";
     render(<App />);
     await screen.findByText("No proposals waiting.");
     act(() => {
@@ -54,6 +67,7 @@ describe("App", () => {
   it("lazy-loads the graph tab", async () => {
     vi.mocked(api.getGraph).mockResolvedValue(makeGraph());
     vi.mocked(api.getGraphReport).mockResolvedValue(makeReport());
+    window.location.hash = "#/proposals";
     render(<App />);
     await screen.findByText("No proposals waiting.");
     act(() => {

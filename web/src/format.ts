@@ -8,3 +8,8 @@ export const formatBytes = (bytes: number): string =>
 
 export const formatUnixTime = (seconds: number): string =>
   seconds <= 0 ? "—" : new Date(seconds * 1000).toLocaleString();
+
+const FRONTMATTER = /^---\r?\n[\s\S]*?\r?\n---\r?\n?/;
+
+export const stripFrontmatter = (content: string): string =>
+  content.replace(FRONTMATTER, "");

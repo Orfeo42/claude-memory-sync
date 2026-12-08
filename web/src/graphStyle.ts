@@ -21,6 +21,7 @@ export const EDGE_COLORS: Record<EdgeKind, string> = {
   topic: "#fed7aa",
   parent: "#7c2d12",
   project: "#cbd5e1",
+  related: "#0d9488",
 };
 
 export const EDGE_SIZES: Record<EdgeKind, number> = {
@@ -29,6 +30,7 @@ export const EDGE_SIZES: Record<EdgeKind, number> = {
   topic: 1,
   parent: 2,
   project: 1,
+  related: 1,
 };
 
 export const TOPIC_DEPTH_COLORS: readonly string[] = ["#7c2d12", "#ea580c", "#fb923c"];
@@ -59,6 +61,14 @@ export const nodeSize = (node: GraphNode, sizeBy: SizeBy): number => {
 };
 
 export const topicId = (slug: string): string => `topics/${slug}.md`;
+
+const TOPIC_ID = /^topics\/(.+)\.md$/;
+
+export const topicSlug = (id: string): string | null =>
+  TOPIC_ID.exec(id)?.[1] ?? null;
+
+export const knowledgeHref = (id: string): string =>
+  `#/knowledge/${encodeURIComponent(id)}`;
 
 export const nodeHref = (id: string): string =>
   `#/graph/${encodeURIComponent(id)}`;

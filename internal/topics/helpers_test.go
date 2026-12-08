@@ -1,8 +1,10 @@
 package topics_test
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -34,7 +36,32 @@ func workTree(t *testing.T) string {
 
 func saveTopic(t *testing.T, dir string, topic topics.Topic) {
 	t.Helper()
-	writeFile(t, dir, topics.Path(topic.Slug), string(topic.Marshal()))
+	notes := make([]topics.Ref, 0, len(topic.Entries))
+	for _, entry := range topic.Entries {
+		notes = append(notes, topics.Ref{Target: entry})
+	}
+	writeFile(t, dir, topics.Path(topic.Slug), string(topic.Render(topics.View{Notes: notes})))
+	all := mustLoad(t, dir)
+	for slug, loaded := range all {
+		view := topics.View{}
+		for _, child := range slices.Sorted(maps.Keys(all)) {
+			if all[child].Parent == slug {
+				view.Children = append(view.Children, topics.Ref{Target: child, Description: all[child].Description})
+			}
+		}
+		for _, entry := range loaded.Entries {
+			view.Notes = append(view.Notes, topics.Ref{Target: entry})
+		}
+		writeFile(t, dir, topics.Path(slug), string(loaded.Render(view)))
+	}
+	writeFile(t, dir, topics.IndexPath(), string(topics.Index(all)))
+}
+
+func readFile(t *testing.T, dir, rel string) string {
+	t.Helper()
+	content, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(rel)))
+	require.NoError(t, err)
+	return string(content)
 }
 
 func mustLoad(t *testing.T, dir string) map[string]topics.Topic {

@@ -28,6 +28,8 @@ const (
 	reasonNoSources   = "no merged topics"
 	reasonCycle       = "parent would create a cycle"
 	reasonUnknownOp   = "unknown operation"
+	reasonRelation    = "invalid relation reason"
+	reasonHierarchy   = "topics already related by the hierarchy"
 )
 
 var entryPathPattern = regexp.MustCompile(`^projects/[^/]+/memory/([^/]+\.md)$`)
@@ -38,13 +40,15 @@ type Rejected struct {
 }
 
 type Result struct {
-	Created  []string   `json:"created"`
-	Merged   []string   `json:"merged"`
-	Deleted  []string   `json:"deleted"`
-	Linked   int        `json:"linked"`
-	Unlinked int        `json:"unlinked"`
-	Rejected []Rejected `json:"rejected"`
-	Paths    []string   `json:"paths"`
+	Created   []string   `json:"created"`
+	Merged    []string   `json:"merged"`
+	Deleted   []string   `json:"deleted"`
+	Linked    int        `json:"linked"`
+	Unlinked  int        `json:"unlinked"`
+	Related   int        `json:"related"`
+	Unrelated int        `json:"unrelated"`
+	Rejected  []Rejected `json:"rejected"`
+	Paths     []string   `json:"paths"`
 }
 
 func (r Result) Changed() bool {
@@ -52,8 +56,8 @@ func (r Result) Changed() bool {
 }
 
 func (r Result) Summary() string {
-	return fmt.Sprintf("topics: %d created, %d merged, %d deleted; entries: %d linked, %d unlinked",
-		len(r.Created), len(r.Merged), len(r.Deleted), r.Linked, r.Unlinked)
+	return fmt.Sprintf("topics: %d created, %d merged, %d deleted; entries: %d linked, %d unlinked; relations: %d related, %d unrelated",
+		len(r.Created), len(r.Merged), len(r.Deleted), r.Linked, r.Unlinked, r.Related, r.Unrelated)
 }
 
 type applier struct {
@@ -87,7 +91,7 @@ func Apply(workDir, project string, ops []Op) (Result, error) {
 		return !ok
 	})
 	for _, slug := range s.deleted {
-		if _, ok := s.orig[slug]; ok {
+		if _, ok := s.origSlugs[slug]; ok {
 			result.Deleted = append(result.Deleted, slug)
 		}
 	}
@@ -106,6 +110,10 @@ func render(op Op) string {
 		return "TOPIC-MERGE: " + op.Slug + " <= " + strings.Join(op.From, ", ")
 	case OpParent:
 		return "TOPIC-PARENT: " + op.Slug + " => " + cmp.Or(op.Parent, noParent)
+	case OpRelate:
+		return "RELATE: " + op.Slug + " <=> " + strings.Join(op.From, ", ")
+	case OpUnrelate:
+		return "UNRELATE: " + op.Slug + " <=> " + strings.Join(op.From, ", ")
 	case OpRelink:
 		return "RELINK: " + op.Entry + " : " + strings.Join(op.From, ", ") + " => " + op.Slug
 	}
@@ -124,19 +132,27 @@ func (a *applier) apply(op Op) string {
 		return a.applyMerge(op)
 	case OpParent:
 		return a.applyParent(op)
+	case OpRelate:
+		return a.applyRelate(op)
+	case OpUnrelate:
+		return a.applyUnrelate(op)
 	case OpRelink:
 		return a.applyRelink(op)
 	}
 	return reasonUnknownOp
 }
 
+func validText(text string) bool {
+	content := []byte(text)
+	return text != "" && utf8.RuneCountInString(text) <= maxDescriptionLen && !strings.ContainsAny(text, "\r\n") &&
+		guardrails.ScanSecrets(content) == nil && guardrails.ScanHidden(content) == nil
+}
+
 func (a *applier) applyTopic(op Op) string {
 	if !ValidSlug(op.Slug) {
 		return reasonSlug
 	}
-	desc := []byte(op.Description)
-	if op.Description == "" || utf8.RuneCountInString(op.Description) > maxDescriptionLen || strings.ContainsAny(op.Description, "\r\n") ||
-		guardrails.ScanSecrets(desc) != nil || guardrails.ScanHidden(desc) != nil {
+	if !validText(op.Description) {
 		return reasonDescription
 	}
 
@@ -257,7 +273,7 @@ func (a *applier) applyMerge(op Op) string {
 
 	keep := a.topics[op.Slug]
 	for _, slug := range op.From {
-		keep.Entries = append(keep.Entries, a.topics[slug].Entries...)
+		a.absorb(&keep, a.topics[slug], op.From)
 		delete(a.topics, slug)
 		a.result.Merged = append(a.result.Merged, slug)
 	}

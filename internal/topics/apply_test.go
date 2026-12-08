@@ -27,9 +27,9 @@ func TestApplyTopic(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, []string{"keycloak"}, result.Created)
 		assert.Equal(t, 1, result.Linked)
-		assert.Equal(t, []string{"topics/keycloak.md"}, result.Paths)
+		assert.Equal(t, []string{"topics/INDEX.md", "topics/keycloak.md"}, result.Paths)
 		assert.True(t, result.Changed())
-		assert.Equal(t, "topics: 1 created, 0 merged, 0 deleted; entries: 1 linked, 0 unlinked", result.Summary())
+		assert.Equal(t, "topics: 1 created, 0 merged, 0 deleted; entries: 1 linked, 0 unlinked; relations: 0 related, 0 unrelated", result.Summary())
 		assert.Equal(t, []string{appEntry}, mustLoad(t, dir)["keycloak"].Entries)
 	})
 
@@ -212,7 +212,7 @@ func TestApplyEmptyTopicDeletion(t *testing.T) {
 		result, err := topics.Apply(dir, "HOME-dev-app", []topics.Op{{Kind: topics.OpUnlink, Entry: "keycloak-init.md", Slug: "keycloak"}})
 		require.NoError(t, err)
 		assert.Equal(t, []string{"keycloak"}, result.Deleted)
-		assert.Equal(t, []string{"topics/keycloak.md"}, result.Paths)
+		assert.Equal(t, []string{"topics/INDEX.md", "topics/keycloak.md"}, result.Paths)
 		_, statErr := os.Stat(filepath.Join(dir, "topics", "keycloak.md"))
 		assert.True(t, os.IsNotExist(statErr))
 	})
@@ -347,7 +347,7 @@ func TestApplyMerge(t *testing.T) {
 		result, err := topics.Apply(dir, "", []topics.Op{{Kind: topics.OpMerge, Slug: "keycloak", From: []string{"auth"}}})
 		require.NoError(t, err)
 		assert.Equal(t, []string{"auth"}, result.Merged)
-		assert.Equal(t, []string{"topics/auth.md", "topics/keycloak.md", "topics/tokens.md"}, result.Paths)
+		assert.Equal(t, []string{"topics/INDEX.md", "topics/auth.md", "topics/keycloak.md", "topics/tokens.md"}, result.Paths)
 		loaded := mustLoad(t, dir)
 		assert.NotContains(t, loaded, "auth")
 		assert.Equal(t, []string{appEntry, libEntry}, loaded["keycloak"].Entries)
@@ -460,8 +460,8 @@ func TestApplyOrder(t *testing.T) {
 
 func TestResultSummary(t *testing.T) {
 	t.Run("renders counts", func(t *testing.T) {
-		result := topics.Result{Created: []string{"a", "b"}, Merged: []string{"c"}, Linked: 12, Unlinked: 1}
-		assert.Equal(t, "topics: 2 created, 1 merged, 0 deleted; entries: 12 linked, 1 unlinked", result.Summary())
+		result := topics.Result{Created: []string{"a", "b"}, Merged: []string{"c"}, Linked: 12, Unlinked: 1, Related: 3, Unrelated: 2}
+		assert.Equal(t, "topics: 2 created, 1 merged, 0 deleted; entries: 12 linked, 1 unlinked; relations: 3 related, 2 unrelated", result.Summary())
 	})
 }
 
@@ -493,7 +493,7 @@ func TestRepath(t *testing.T) {
 		seed(t, dir, "other", "root", libEntry)
 		paths, err := topics.Repath(dir, appEntry, "")
 		require.NoError(t, err)
-		assert.Equal(t, []string{"topics/identity.md", "topics/keycloak.md"}, paths)
+		assert.Equal(t, []string{"topics/INDEX.md", "topics/identity.md", "topics/keycloak.md", "topics/root.md"}, paths)
 		loaded := mustLoad(t, dir)
 		assert.Contains(t, loaded, "root")
 		assert.Contains(t, loaded, "other")
@@ -559,7 +559,7 @@ func TestPrune(t *testing.T) {
 		seed(t, dir, "other", "root", libEntry)
 		paths, err := topics.Prune(dir)
 		require.NoError(t, err)
-		assert.Equal(t, []string{"topics/identity.md", "topics/keycloak.md"}, paths)
+		assert.Equal(t, []string{"topics/INDEX.md", "topics/identity.md", "topics/keycloak.md", "topics/root.md"}, paths)
 		loaded := mustLoad(t, dir)
 		assert.Contains(t, loaded, "root")
 		assert.Contains(t, loaded, "other")

@@ -18,6 +18,7 @@ const ENTRIES: readonly { label: string; color: string }[] = [
   { label: "index edge", color: EDGE_COLORS.index },
   { label: "topic edge", color: EDGE_COLORS.topic },
   { label: "parent edge", color: EDGE_COLORS.parent },
+  { label: "related edge", color: EDGE_COLORS.related },
   { label: "project edge (shown on selection)", color: EDGE_COLORS.project },
   { label: "inferred edge", color: INFERRED_EDGE_COLOR },
 ];

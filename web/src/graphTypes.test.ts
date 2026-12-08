@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { makeGraph, makeGraphNode, makeNodeDetail, makeReport } from "./graphData";
+import { makeGraph, makeGraphNode, makeNodeDetail, makeReport, makeTopicPageDetail } from "./graphData";
 import { isGraph, isGraphReport, isNodeDetail, isNodeKind } from "./types";
 
 describe("graph guards", () => {
@@ -22,6 +22,21 @@ describe("graph guards", () => {
     expect(isGraph({ ...makeGraph(), nodes, edges })).toBe(true);
     expect(isNodeKind("topic")).toBe(true);
     expect(isNodeKind("project")).toBe(true);
+  });
+
+  it("accepts a related edge with a reason and a topic page", () => {
+    const edges = [
+      { source: "a", target: "b", kind: "related", provenance: "inferred", cross_project: false, ambiguous: false, reason: "same area" },
+    ];
+    expect(isGraph({ ...makeGraph(), edges })).toBe(true);
+    expect(isGraph({ ...makeGraph(), edges: [{ ...edges[0], reason: 3 }] })).toBe(false);
+    expect(isNodeDetail(makeTopicPageDetail())).toBe(true);
+  });
+
+  it("rejects a malformed topic page", () => {
+    const detail = makeTopicPageDetail();
+    expect(isNodeDetail({ ...detail, page: { ...detail.page, facts: [{ text: "x" }] } })).toBe(false);
+    expect(isNodeDetail({ ...detail, page: { ...detail.page, related: [{ id: "a", name: "a", project: "", description: "" }] } })).toBe(false);
   });
 
   it("rejects a node without topics", () => {

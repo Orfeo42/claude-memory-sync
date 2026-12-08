@@ -2,6 +2,7 @@ package synthapi
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"testing"
 
@@ -186,5 +187,47 @@ func TestGetGraphNode(t *testing.T) {
 		rec := do(t, New(Deps{Graph: g}), http.MethodGet, "/api/graph/node?id=x", "")
 
 		assert.Equal(t, http.StatusInternalServerError, rec.Code)
+	})
+}
+
+func TestGetGraphNodePage(t *testing.T) {
+	t.Run("topic node returns the page json", func(t *testing.T) {
+		parent := knowgraph.PageRef{ID: "topics/identity.md", Name: "identity", Description: "Identity"}
+		g := &MockGraph{NodeFunc: func(_ context.Context, _ string) (knowgraph.NodeDetail, error) {
+			return knowgraph.NodeDetail{
+				LinksOut: []knowgraph.Neighbour{},
+				Page: &knowgraph.TopicPage{
+					Parent:   &parent,
+					Related:  []knowgraph.PageRelation{{PageRef: knowgraph.PageRef{ID: "topics/terraform.md", Name: "terraform"}, Reason: "why"}},
+					Facts:    []knowgraph.PageFact{{Text: "fact", Sources: []knowgraph.PageRef{{ID: "projects/HOME-dev-app/memory/x.md", Name: "x", Project: "HOME-dev-app"}}}},
+					Children: []knowgraph.PageRef{},
+					Notes:    []knowgraph.PageRef{},
+				},
+			}, nil
+		}}
+		rec := do(t, New(Deps{Graph: g}), http.MethodGet, "/api/graph/node?id=topics/keycloak.md", "")
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		var body struct {
+			Page json.RawMessage `json:"page"`
+		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+		assert.JSONEq(t, `{
+			"parent":{"id":"topics/identity.md","name":"identity","project":"","description":"Identity"},
+			"related":[{"id":"topics/terraform.md","name":"terraform","project":"","description":"","reason":"why"}],
+			"facts":[{"text":"fact","sources":[{"id":"projects/HOME-dev-app/memory/x.md","name":"x","project":"HOME-dev-app","description":""}]}],
+			"children":[],
+			"notes":[]
+		}`, string(body.Page))
+	})
+
+	t.Run("non topic node has no page key", func(t *testing.T) {
+		g := &MockGraph{NodeFunc: func(_ context.Context, _ string) (knowgraph.NodeDetail, error) {
+			return knowgraph.NodeDetail{LinksOut: []knowgraph.Neighbour{}}, nil
+		}}
+		rec := do(t, New(Deps{Graph: g}), http.MethodGet, "/api/graph/node?id=projects/a/memory/x.md", "")
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.NotContains(t, rec.Body.String(), `"page"`)
 	})
 }

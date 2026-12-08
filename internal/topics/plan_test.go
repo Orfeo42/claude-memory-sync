@@ -107,3 +107,32 @@ func TestParsePlan(t *testing.T) {
 		require.ErrorIs(t, err, topics.ErrMalformedMarker)
 	})
 }
+
+func TestParsePlanRelations(t *testing.T) {
+	t.Run("relate takes the reason line", func(t *testing.T) {
+		plan, err := topics.ParsePlan(strings.NewReader("===RELATE: keycloak <=> terraform===\nrealms are\n  Terraform resources\n===END===\n"))
+		require.NoError(t, err)
+		assert.Equal(t, []topics.Op{{Kind: topics.OpRelate, Slug: "keycloak", From: []string{"terraform"}, Reason: "realms are Terraform resources"}}, plan.Ops)
+	})
+
+	t.Run("unrelate is a single line", func(t *testing.T) {
+		plan, err := topics.ParsePlan(strings.NewReader("===UNRELATE: keycloak <=> terraform===\n"))
+		require.NoError(t, err)
+		assert.Equal(t, []topics.Op{{Kind: topics.OpUnrelate, Slug: "keycloak", From: []string{"terraform"}}}, plan.Ops)
+	})
+
+	t.Run("relate without end is unterminated", func(t *testing.T) {
+		_, err := topics.ParsePlan(strings.NewReader("===RELATE: a <=> b===\nwhy\n"))
+		require.ErrorIs(t, err, topics.ErrUnterminatedBlock)
+	})
+
+	t.Run("relate without the second topic is malformed", func(t *testing.T) {
+		_, err := topics.ParsePlan(strings.NewReader("===RELATE: a===\nwhy\n===END===\n"))
+		require.ErrorIs(t, err, topics.ErrMalformedMarker)
+	})
+
+	t.Run("unrelate with an empty side is malformed", func(t *testing.T) {
+		_, err := topics.ParsePlan(strings.NewReader("===UNRELATE: a <=> ===\n"))
+		require.ErrorIs(t, err, topics.ErrMalformedMarker)
+	})
+}

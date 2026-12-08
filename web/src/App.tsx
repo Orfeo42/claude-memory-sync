@@ -2,6 +2,7 @@ import { lazy, Suspense } from "react";
 import type { JSX } from "react";
 import { ChangesPage } from "./ChangesPage";
 import { FootprintPage } from "./FootprintPage";
+import { KnowledgePage } from "./KnowledgePage";
 import { PromptsPage } from "./PromptsPage";
 import { ProposalsPage } from "./ProposalsPage";
 import { RunsPage } from "./RunsPage";
@@ -15,6 +16,7 @@ const GraphPage = lazy(async () => {
 });
 
 const LABELS = {
+  knowledge: "Knowledge",
   proposals: "Proposals",
   runs: "Runs",
   changes: "Changes",
@@ -30,6 +32,8 @@ type PageProps = {
 
 const Page = ({ route }: PageProps): JSX.Element => {
   switch (route.tab) {
+    case "knowledge":
+      return <KnowledgePage selectedId={route.id} />;
     case "proposals":
       return <ProposalsPage />;
     case "runs":

@@ -29,6 +29,9 @@ const (
 	dreamTopicsCurateReason  = "topics curated"
 	dreamTopicsCurateMessage = "dream: curate topics"
 	dreamTopicsCurateStep    = "topics:curate"
+	dreamTopicsRebuildStep   = "topics:rebuild"
+	dreamTopicsRebuildMsg    = "dream: rebuild topic pages"
+	dreamTopicsRebuildReason = "rebuilt topic pages and index"
 	dreamNoValue             = "-"
 	dreamTopicRootsMax       = 7
 )
@@ -57,7 +60,10 @@ func (r *Runner) dreamTopics(ctx context.Context, x *run, scope dreamScope) erro
 		}
 		committed = committed || done
 	}
-	return r.dreamTopicsCurate(ctx, x, scope, committed)
+	if err := r.dreamTopicsCurate(ctx, x, scope, committed); err != nil {
+		return err
+	}
+	return r.dreamTopicsRebuild(ctx, x)
 }
 
 func (r *Runner) dreamTopicsProject(ctx context.Context, x *run, key string, forced bool) (bool, error) {
@@ -219,7 +225,12 @@ func (r *Runner) dreamTopicsCurateRun(ctx context.Context, x *run, known map[str
 	input.WriteString("TOPICS:\n")
 	for _, slug := range slices.Sorted(maps.Keys(known)) {
 		topic := known[slug]
-		input.WriteString("--- " + slug + " ---\ndescription: " + topic.Description + "\nparent: " + dreamOrDash(topic.Parent) + "\nentries:\n")
+		related := make([]string, 0, len(topic.Related))
+		for _, relation := range topic.Related {
+			related = append(related, relation.Slug+" ("+relation.Reason+")")
+		}
+		input.WriteString("--- " + slug + " ---\ndescription: " + topic.Description + "\nparent: " + dreamOrDash(topic.Parent) +
+			"\nrelated: " + dreamOrDash(strings.Join(related, "; ")) + "\nentries:\n")
 		for _, entry := range topic.Entries {
 			doc, err := r.dreamEntryDoc(entry)
 			if errors.Is(err, os.ErrNotExist) {
@@ -281,6 +292,47 @@ func (r *Runner) dreamTopicsApply(ctx context.Context, x *run, plan topics.Plan,
 		return dreamTopicsApplied{}, err
 	}
 	return applied, nil
+}
+
+func (r *Runner) dreamTopicsRebuild(ctx context.Context, x *run) error {
+	err := x.step(ctx, dreamTopicsRebuildStep, func(ctx context.Context) (string, error) {
+		var paths []string
+		var sha string
+		err := gitutil.WithFileLock(r.cfg.Lock, func() error {
+			var err error
+			paths, err = topics.Rebuild(r.cfg.WorkDir)
+			if err == nil && len(paths) > 0 {
+				sha, err = workrepo.CommitPaths(ctx, r.cfg.WorkDir, dreamTopicsRebuildMsg, paths)
+			}
+			if err == nil {
+				return nil
+			}
+			return r.dreamAbort(ctx, err)
+		})
+		if err != nil {
+			return "", err
+		}
+		if sha == "" {
+			return "topic pages already up to date", nil
+		}
+
+		summary := "rebuilt " + strconv.Itoa(len(paths)) + " topic files"
+		err = r.dreamRecord(ctx, x, client.CreateChangeRequest{
+			Kind:      changes.KindTopics,
+			Reason:    dreamTopicsRebuildReason,
+			Summary:   summary,
+			Paths:     paths,
+			CommitSHA: sha,
+		})
+		if err != nil {
+			return "", err
+		}
+		return summary, nil
+	})
+	if err != nil && ctx.Err() != nil {
+		return domain.Error(ctx.Err(), "dream cancelled")
+	}
+	return nil
 }
 
 func (r *Runner) dreamEntryDoc(rel string) (frontmatter.Document, error) {

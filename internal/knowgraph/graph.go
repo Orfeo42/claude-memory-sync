@@ -99,6 +99,7 @@ func (b *builder) addTopic(id string, facts fileFacts) {
 		}
 		b.addEdge(Edge{Source: id, Target: member, Kind: EdgeTopic, Provenance: ProvenanceExtracted})
 	}
+	b.addRelated(id, facts)
 	if facts.Parent == "" {
 		return
 	}
@@ -108,6 +109,20 @@ func (b *builder) addTopic(id string, facts fileFacts) {
 		return
 	}
 	b.addEdge(Edge{Source: id, Target: parent, Kind: EdgeParent, Provenance: ProvenanceExtracted})
+}
+
+func (b *builder) addRelated(id string, facts fileFacts) {
+	for _, relation := range facts.Related {
+		other := topics.Path(relation.Slug)
+		if other == id || b.files[other].Kind != KindTopic {
+			b.result.broken = append(b.result.broken, BrokenLink{Source: id, Target: other})
+			continue
+		}
+		if id > other && slices.ContainsFunc(b.files[other].Related, func(back relationFact) bool { return topics.Path(back.Slug) == id }) {
+			continue
+		}
+		b.addEdge(Edge{Source: min(id, other), Target: max(id, other), Kind: EdgeRelated, Provenance: ProvenanceExtracted, Reason: relation.Reason})
+	}
 }
 
 func (b *builder) topicIndex(ids []string) (map[string]int, map[string][]string) {

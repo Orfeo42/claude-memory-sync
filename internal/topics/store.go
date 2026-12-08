@@ -3,18 +3,21 @@ package topics
 import (
 	"bytes"
 	"errors"
+	"io/fs"
 	"log/slog"
+	"maps"
 	"os"
 	"slices"
 
 	"claude-memory-sync/internal/domain"
+	"claude-memory-sync/internal/frontmatter"
 )
 
 type store struct {
-	root    *os.Root
-	topics  map[string]Topic
-	orig    map[string][]byte
-	deleted []string
+	root      *os.Root
+	topics    map[string]Topic
+	origSlugs map[string]bool
+	deleted   []string
 }
 
 func openStore(workDir string) (*store, error) {
@@ -27,11 +30,11 @@ func openStore(workDir string) (*store, error) {
 		return nil, errors.Join(err, root.Close())
 	}
 
-	orig := map[string][]byte{}
-	for slug, topic := range topics {
-		orig[slug] = topic.Marshal()
+	origSlugs := map[string]bool{}
+	for slug := range topics {
+		origSlugs[slug] = true
 	}
-	return &store{root: root, topics: topics, orig: orig}, nil
+	return &store{root: root, topics: topics, origSlugs: origSlugs}, nil
 }
 
 func (s *store) exists(filePath string) bool {
@@ -39,24 +42,65 @@ func (s *store) exists(filePath string) bool {
 	return err == nil
 }
 
-func (s *store) finish() ([]string, error) {
-	s.deleted = settle(s.topics)
-
-	paths := []string{}
-	for slug, topic := range s.topics {
-		content := topic.Marshal()
-		if bytes.Equal(s.orig[slug], content) {
-			continue
-		}
-		if err := s.root.MkdirAll(Dir, 0o750); err != nil {
-			return nil, domain.Error(err, "create topics directory failed")
-		}
-		if err := s.root.WriteFile(Path(slug), content, 0o600); err != nil {
-			return nil, domain.Error(err, "write topic file failed", slog.String("slug", slug))
-		}
-		paths = append(paths, Path(slug))
+func (s *store) noteDescription(notePath string) string {
+	content, err := s.root.ReadFile(notePath)
+	if err != nil {
+		return ""
 	}
-	for slug := range s.orig {
+	doc, err := frontmatter.Parse(content)
+	if err != nil || !doc.Present {
+		return ""
+	}
+	return oneLine(doc.Description)
+}
+
+func (s *store) view(topic Topic, children map[string][]string) View {
+	var view View
+	for _, child := range children[topic.Slug] {
+		view.Children = append(view.Children, Ref{Target: child, Description: s.topics[child].Description})
+	}
+	for _, entry := range topic.Entries {
+		view.Notes = append(view.Notes, Ref{Target: entry, Description: s.noteDescription(entry)})
+	}
+	return view
+}
+
+func (s *store) write(filePath string, content []byte) (bool, error) {
+	existing, err := s.root.ReadFile(filePath)
+	if err == nil && bytes.Equal(existing, content) {
+		return false, nil
+	}
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return false, domain.Error(err, "read topic file failed", slog.String("path", filePath))
+	}
+	if err := s.root.MkdirAll(Dir, 0o750); err != nil {
+		return false, domain.Error(err, "create topics directory failed")
+	}
+	if err := s.root.WriteFile(filePath, content, 0o600); err != nil {
+		return false, domain.Error(err, "write topic file failed", slog.String("path", filePath))
+	}
+	return true, nil
+}
+
+func (s *store) writePages() ([]string, error) {
+	children := childrenOf(s.topics)
+	var paths []string
+	for _, slug := range slices.Sorted(maps.Keys(s.topics)) {
+		topic := s.topics[slug]
+		changed, err := s.write(Path(slug), topic.Render(s.view(topic, children)))
+		if err != nil {
+			return nil, err
+		}
+		if changed {
+			paths = append(paths, Path(slug))
+		}
+	}
+	return paths, nil
+}
+
+func (s *store) removeGone() ([]string, error) {
+	var paths []string
+	for slug := range s.origSlugs {
 		if _, ok := s.topics[slug]; ok {
 			continue
 		}
@@ -65,9 +109,41 @@ func (s *store) finish() ([]string, error) {
 		}
 		paths = append(paths, Path(slug))
 	}
-
-	slices.Sort(paths)
 	return paths, nil
+}
+
+func (s *store) writeIndex() ([]string, error) {
+	if len(s.topics) > 0 {
+		changed, err := s.write(IndexPath(), Index(s.topics))
+		if err != nil || !changed {
+			return nil, err
+		}
+		return []string{IndexPath()}, nil
+	}
+	err := s.root.Remove(IndexPath())
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, domain.Error(err, "remove topic index failed")
+	}
+	return []string{IndexPath()}, nil
+}
+
+func (s *store) finish() ([]string, error) {
+	s.deleted = settle(s.topics)
+	dropDanglingRelations(s.topics)
+
+	paths := []string{}
+	for _, write := range []func() ([]string, error){s.writePages, s.removeGone, s.writeIndex} {
+		written, err := write()
+		if err != nil {
+			return nil, err
+		}
+		paths = append(paths, written...)
+	}
+	slices.Sort(paths)
+	return slices.Compact(paths), nil
 }
 
 func settle(topics map[string]Topic) []string {
@@ -92,6 +168,16 @@ func settle(topics map[string]Topic) []string {
 	}
 	slices.Sort(deleted)
 	return deleted
+}
+
+func dropDanglingRelations(topics map[string]Topic) {
+	for slug, topic := range topics {
+		topic.Related = slices.DeleteFunc(slices.Clone(topic.Related), func(relation Relation) bool {
+			_, ok := topics[relation.Slug]
+			return !ok
+		})
+		topics[slug] = topic
+	}
 }
 
 func Roots(all map[string]Topic) []string {
@@ -127,16 +213,50 @@ func Repath(workDir, oldPath, newPath string) ([]string, error) {
 	defer s.root.Close()
 
 	for slug, topic := range s.topics {
-		if !slices.Contains(topic.Entries, oldPath) {
-			continue
-		}
-		entries := slices.DeleteFunc(slices.Clone(topic.Entries), func(entry string) bool { return entry == oldPath })
-		if newPath != "" {
-			entries = append(entries, newPath)
-		}
-		topic.Entries = normalized(entries)
+		topic.Entries = repathEntries(topic.Entries, oldPath, newPath)
+		topic.Facts = repathFacts(topic.Facts, oldPath, newPath)
 		s.topics[slug] = topic
 	}
+	return s.finish()
+}
+
+func repathEntries(entries []string, oldPath, newPath string) []string {
+	if !slices.Contains(entries, oldPath) {
+		return entries
+	}
+	kept := slices.DeleteFunc(slices.Clone(entries), func(entry string) bool { return entry == oldPath })
+	if newPath != "" {
+		kept = append(kept, newPath)
+	}
+	return normalized(kept)
+}
+
+func repathFacts(facts []Fact, oldPath, newPath string) []Fact {
+	var out []Fact
+	for _, fact := range facts {
+		var sources []string
+		for _, source := range fact.Sources {
+			switch {
+			case source != oldPath:
+				sources = appendUnique(sources, source)
+			case newPath != "":
+				sources = appendUnique(sources, newPath)
+			}
+		}
+		if len(sources) > 0 {
+			out = append(out, Fact{Text: fact.Text, Sources: sources})
+		}
+	}
+	return out
+}
+
+func Rebuild(workDir string) ([]string, error) {
+	s, err := openStore(workDir)
+	if err != nil {
+		return nil, err
+	}
+	defer s.root.Close()
+
 	return s.finish()
 }
 

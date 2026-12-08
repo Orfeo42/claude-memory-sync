@@ -14,6 +14,8 @@ const (
 	topicMergePrefix  = "===TOPIC-MERGE: "
 	topicParentPrefix = "===TOPIC-PARENT: "
 	relinkPrefix      = "===RELINK: "
+	relatePrefix      = "===RELATE: "
+	unrelatePrefix    = "===UNRELATE: "
 	markerSuffix      = "==="
 	endMarker         = "===END==="
 	nothingMarker     = "NOTHING"
@@ -38,6 +40,9 @@ const (
 	OpMerge  OpKind = "merge"
 	OpParent OpKind = "parent"
 	OpRelink OpKind = "relink"
+
+	OpRelate   OpKind = "relate"
+	OpUnrelate OpKind = "unrelate"
 )
 
 type Op struct {
@@ -47,6 +52,7 @@ type Op struct {
 	Entry       string
 	From        []string
 	Parent      string
+	Reason      string
 }
 
 type Plan struct {
@@ -88,7 +94,12 @@ func (p *parser) handle(line string) error {
 			p.lines = append(p.lines, line)
 			return nil
 		}
-		p.open.Description = strings.Join(strings.Fields(strings.Join(p.lines, " ")), " ")
+		text := strings.Join(strings.Fields(strings.Join(p.lines, " ")), " ")
+		if p.open.Kind == OpRelate {
+			p.open.Reason = text
+		} else {
+			p.open.Description = text
+		}
 		p.plan.Ops = append(p.plan.Ops, *p.open)
 		p.open = nil
 		p.lines = nil
@@ -103,7 +114,7 @@ func (p *parser) handle(line string) error {
 	if err != nil || !ok {
 		return err
 	}
-	if op.Kind == OpTopic {
+	if op.Kind == OpTopic || op.Kind == OpRelate {
 		p.open = &op
 		return nil
 	}
@@ -139,6 +150,10 @@ func parseMarker(line string) (Op, bool, error) {
 		op, err = parseParent(line)
 	case strings.HasPrefix(line, relinkPrefix):
 		op, err = parseRelink(line)
+	case strings.HasPrefix(line, relatePrefix):
+		op, err = parsePair(line, relatePrefix, OpRelate)
+	case strings.HasPrefix(line, unrelatePrefix):
+		op, err = parsePair(line, unrelatePrefix, OpUnrelate)
 	default:
 		return Op{}, false, nil
 	}
@@ -219,4 +234,17 @@ func parseRelink(line string) (Op, error) {
 		return Op{}, malformed(line)
 	}
 	return Op{Kind: OpRelink, Entry: entry, From: []string{from}, Slug: to}, nil
+}
+
+func parsePair(line, prefix string, kind OpKind) (Op, error) {
+	body, err := markerBody(line, prefix)
+	if err != nil {
+		return Op{}, err
+	}
+	first, second, ok := strings.Cut(body, "<=>")
+	first, second = strings.TrimSpace(first), strings.TrimSpace(second)
+	if !ok || first == "" || second == "" {
+		return Op{}, malformed(line)
+	}
+	return Op{Kind: kind, Slug: first, From: []string{second}}, nil
 }

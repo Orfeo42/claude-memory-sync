@@ -1,4 +1,4 @@
-import type { Graph, GraphNode, GraphReport, NodeDetail } from "./types";
+import type { Graph, GraphNode, GraphReport, NodeDetail, PageRef } from "./types";
 
 export const makeGraphNode = (overrides: Partial<GraphNode> = {}): GraphNode => ({
   id: "global/rules/go.md",
@@ -137,6 +137,64 @@ export const makeProjectDetail = (): NodeDetail => ({
   links_out: [
     { id: "projects/alpha/memory/a.md", name: "a.md", project: "alpha", kind: "memory", edge_kind: "project", provenance: "extracted" },
   ],
+  links_in: [],
+  broken: [],
+});
+
+export const makeKnowledgeReport = (): GraphReport => ({
+  ...makeReport(),
+  topics: [
+    { slug: "testing", description: "How we test", parent: "", members: 5, depth: 0, total: 7, children: 1 },
+    { slug: "unit-tests", description: "Unit test style", parent: "testing", members: 2, depth: 1, total: 3, children: 1 },
+    { slug: "mocks", description: "Mock generation", parent: "unit-tests", members: 1, depth: 2, total: 1, children: 0 },
+    { slug: "deploy", description: "Shipping to the cluster", parent: "", members: 2, depth: 0, total: 2, children: 0 },
+  ],
+});
+
+export const makePageRef = (overrides: Partial<PageRef> = {}): PageRef => ({
+  id: "projects/HOME-alpha/memory/a.md",
+  name: "a.md",
+  project: "HOME-alpha",
+  description: "About a",
+  ...overrides,
+});
+
+export const makeTopicPageDetail = (): NodeDetail => ({
+  node: makeGraphNode({
+    id: "topics/unit-tests.md",
+    kind: "topic",
+    name: "unit-tests",
+    description: "Unit test style",
+    parent: "testing",
+    members: 2,
+    depth: 1,
+    total: 3,
+    children: 1,
+  }),
+  content: "",
+  links_out: [],
+  links_in: [],
+  broken: [],
+  page: {
+    parent: makePageRef({ id: "topics/testing.md", name: "testing", project: "", description: "How we test" }),
+    related: [{ ...makePageRef({ id: "topics/deploy.md", name: "deploy", project: "", description: "Shipping" }), reason: "tests gate deploys" }],
+    facts: [{ text: "Tests use table-driven cases.", sources: [makePageRef()] }],
+    children: [makePageRef({ id: "topics/mocks.md", name: "mocks", project: "", description: "Mock generation" })],
+    notes: [makePageRef({ id: "projects/HOME-alpha/memory/b.md", name: "b.md", description: "About b" })],
+  },
+});
+
+export const makeNoteDetail = (): NodeDetail => ({
+  node: makeGraphNode({
+    id: "projects/HOME-alpha/memory/a.md",
+    kind: "memory",
+    project: "HOME-alpha",
+    name: "a.md",
+    description: "About a",
+    topics: ["testing", "unit-tests"],
+  }),
+  content: "---\nname: a\ndescription: About a\n---\n# Heading\n\nbody text",
+  links_out: [],
   links_in: [],
   broken: [],
 });

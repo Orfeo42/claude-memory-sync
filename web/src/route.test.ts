@@ -1,13 +1,23 @@
 import { describe, expect, it } from "vitest";
+import { knowledgeHref } from "./graphStyle";
 import { parseRoute } from "./route";
 
 describe("parseRoute", () => {
-  it("defaults to proposals", () => {
-    expect(parseRoute("")).toEqual({ tab: "proposals", id: null });
+  it("defaults to knowledge", () => {
+    expect(parseRoute("")).toEqual({ tab: "knowledge", id: null });
   });
 
-  it("falls back to proposals for an unknown tab", () => {
-    expect(parseRoute("#/nope")).toEqual({ tab: "proposals", id: null });
+  it("falls back to knowledge for an unknown tab", () => {
+    expect(parseRoute("#/nope")).toEqual({ tab: "knowledge", id: null });
+  });
+
+  it("parses a proposals tab", () => {
+    expect(parseRoute("#/proposals")).toEqual({ tab: "proposals", id: null });
+  });
+
+  it("round-trips a knowledge id containing slashes", () => {
+    const id = "projects/HOME-alpha/memory/a.md";
+    expect(parseRoute(knowledgeHref(id))).toEqual({ tab: "knowledge", id });
   });
 
   it("parses a tab", () => {

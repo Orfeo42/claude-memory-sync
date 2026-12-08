@@ -194,6 +194,7 @@ func (s *Store) Node(ctx context.Context, id string) (NodeDetail, error) {
 			detail.Broken = append(detail.Broken, link.Target)
 		}
 	}
+	detail.Page = buildPage(detail.Node, blobs[0], b.nodes, b.edges)
 	return detail, nil
 }
 

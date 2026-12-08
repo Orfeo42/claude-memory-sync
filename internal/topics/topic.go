@@ -17,10 +17,29 @@ import (
 
 const (
 	Dir        = "topics"
+	IndexFile  = "INDEX.md"
 	typeTopic  = "topic"
 	maxSlugLen = 60
 	parentLine = "Parent: [["
-	entriesHdr = "## Entries"
+	linkOpen   = "[["
+	linkClose  = "]]"
+	factSource = " (sources: "
+
+	headerEntries   = "## Entries"
+	headerRelated   = "## Related"
+	headerFacts     = "## Facts"
+	headerSubTopics = "## Sub-topics"
+	headerNotes     = "## Notes"
+)
+
+type section int
+
+const (
+	sectionNone section = iota
+	sectionRelated
+	sectionFacts
+	sectionNotes
+	sectionEntries
 )
 
 var (
@@ -28,15 +47,41 @@ var (
 	plainPattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9 ,.()/_-]*$`)
 )
 
+type Relation struct {
+	Slug   string
+	Reason string
+}
+
+type Fact struct {
+	Text    string
+	Sources []string
+}
+
 type Topic struct {
 	Slug        string
 	Description string
 	Parent      string
+	Related     []Relation
+	Facts       []Fact
 	Entries     []string
+}
+
+type Ref struct {
+	Target      string
+	Description string
+}
+
+type View struct {
+	Children []Ref
+	Notes    []Ref
 }
 
 func Path(slug string) string {
 	return path.Join(Dir, slug+".md")
+}
+
+func IndexPath() string {
+	return path.Join(Dir, IndexFile)
 }
 
 func ValidSlug(slug string) bool {
@@ -58,37 +103,178 @@ func Parse(slug string, content []byte) (Topic, error) {
 	topic := Topic{Slug: slug, Description: doc.Description}
 	parseBody(&topic, doc.Body)
 	topic.Entries = normalized(topic.Entries)
+	topic.Related = normalizedRelations(topic.Related)
 	return topic, nil
 }
 
 func parseBody(topic *Topic, body string) {
-	inEntries := false
+	current := sectionNone
 	for line := range strings.Lines(body) {
 		line = strings.TrimSpace(line)
-		switch {
-		case strings.HasPrefix(line, parentLine) && strings.HasSuffix(line, "]]"):
-			topic.Parent = strings.TrimSuffix(strings.TrimPrefix(line, parentLine), "]]")
-		case line == entriesHdr:
-			inEntries = true
-		case strings.HasPrefix(line, "#"):
-			inEntries = false
-		case inEntries && strings.HasPrefix(line, "- "):
-			topic.Entries = append(topic.Entries, strings.TrimSpace(strings.TrimPrefix(line, "- ")))
+		if strings.HasPrefix(line, parentLine) && strings.HasSuffix(line, linkClose) {
+			topic.Parent = strings.TrimSuffix(strings.TrimPrefix(line, parentLine), linkClose)
+			continue
+		}
+		if strings.HasPrefix(line, "#") {
+			current = sectionOf(line)
+			continue
+		}
+		item, ok := strings.CutPrefix(line, "- ")
+		if ok {
+			parseItem(topic, current, strings.TrimSpace(item))
 		}
 	}
 }
 
-func (t Topic) Marshal() []byte {
-	var out strings.Builder
-	out.WriteString("---\nname: " + t.Slug + "\ndescription: " + yamlScalar(t.Description) + "\nmetadata:\n  type: topic\n---\n\n")
+func sectionOf(header string) section {
+	switch header {
+	case headerRelated:
+		return sectionRelated
+	case headerFacts:
+		return sectionFacts
+	case headerNotes:
+		return sectionNotes
+	case headerEntries:
+		return sectionEntries
+	}
+	return sectionNone
+}
+
+func parseItem(topic *Topic, current section, item string) {
+	switch current {
+	case sectionRelated:
+		relation, ok := parseRelation(item, topic.Slug)
+		if ok {
+			topic.Related = append(topic.Related, relation)
+		}
+	case sectionFacts:
+		fact, ok := parseFact(item)
+		if ok {
+			topic.Facts = append(topic.Facts, fact)
+		}
+	case sectionNotes:
+		target, _, ok := splitLink(item)
+		if ok {
+			topic.Entries = append(topic.Entries, target)
+		}
+	case sectionEntries:
+		topic.Entries = append(topic.Entries, item)
+	case sectionNone:
+	}
+}
+
+func parseRelation(item, self string) (Relation, bool) {
+	target, rest, ok := splitLink(item)
+	reason, colon := strings.CutPrefix(rest, ":")
+	reason = strings.TrimSpace(reason)
+	if !ok || !colon || !ValidSlug(target) || target == self || reason == "" {
+		return Relation{}, false
+	}
+	return Relation{Slug: target, Reason: reason}, true
+}
+
+func splitLink(item string) (string, string, bool) {
+	inner, ok := strings.CutPrefix(item, linkOpen)
+	if !ok {
+		return "", "", false
+	}
+	target, rest, ok := strings.Cut(inner, linkClose)
+	if !ok || target == "" {
+		return "", "", false
+	}
+	return target, strings.TrimSpace(rest), true
+}
+
+func parseFact(item string) (Fact, bool) {
+	index := strings.LastIndex(item, factSource)
+	list, closed := strings.CutSuffix(item, ")")
+	if index < 0 || !closed {
+		return Fact{}, false
+	}
+	text := strings.TrimSpace(item[:index])
+	var sources []string
+	for part := range strings.SplitSeq(list[index+len(factSource):], ", ") {
+		target, rest, ok := splitLink(strings.TrimSpace(part))
+		if ok && rest == "" {
+			sources = appendUnique(sources, target)
+		}
+	}
+	if text == "" || len(sources) == 0 {
+		return Fact{}, false
+	}
+	return Fact{Text: text, Sources: sources}, true
+}
+
+func (t Topic) Render(view View) []byte {
+	front := "---\nname: " + t.Slug + "\ndescription: " + yamlScalar(t.Description) + "\nmetadata:\n  type: topic\n---\n"
+	blocks := []string{front}
 	if t.Parent != "" {
-		out.WriteString(parentLine + t.Parent + "]]\n\n")
+		blocks = append(blocks, parentLine+t.Parent+linkClose+"\n")
 	}
-	out.WriteString(entriesHdr + "\n\n")
-	for _, entry := range normalized(t.Entries) {
-		out.WriteString("- " + entry + "\n")
+	for _, block := range []string{
+		relatedBlock(t.Related),
+		factsBlock(t.Facts),
+		refsBlock(headerSubTopics, view.Children),
+		refsBlock(headerNotes, view.Notes),
+	} {
+		if block != "" {
+			blocks = append(blocks, block)
+		}
 	}
-	return []byte(out.String())
+	return []byte(strings.Join(blocks, "\n"))
+}
+
+func relatedBlock(related []Relation) string {
+	var lines []string
+	for _, relation := range normalizedRelations(related) {
+		if reason := oneLine(relation.Reason); reason != "" {
+			lines = append(lines, "- "+link(relation.Slug)+": "+reason+"\n")
+		}
+	}
+	return block(headerRelated, lines)
+}
+
+func factsBlock(facts []Fact) string {
+	var lines []string
+	for _, fact := range facts {
+		text := oneLine(fact.Text)
+		if text == "" || len(fact.Sources) == 0 {
+			continue
+		}
+		links := make([]string, 0, len(fact.Sources))
+		for _, source := range fact.Sources {
+			links = append(links, link(source))
+		}
+		lines = append(lines, "- "+text+factSource+strings.Join(links, ", ")+")\n")
+	}
+	return block(headerFacts, lines)
+}
+
+func refsBlock(header string, refs []Ref) string {
+	lines := make([]string, 0, len(refs))
+	for _, ref := range refs {
+		line := "- " + link(ref.Target)
+		if description := oneLine(ref.Description); description != "" {
+			line += ": " + description
+		}
+		lines = append(lines, line+"\n")
+	}
+	return block(header, lines)
+}
+
+func block(header string, lines []string) string {
+	if len(lines) == 0 {
+		return ""
+	}
+	return header + "\n\n" + strings.Join(lines, "")
+}
+
+func link(target string) string {
+	return linkOpen + target + linkClose
+}
+
+func oneLine(text string) string {
+	return strings.Join(strings.Fields(text), " ")
 }
 
 func yamlScalar(value string) string {
@@ -110,6 +296,21 @@ func normalized(entries []string) []string {
 	sorted := slices.Clone(entries)
 	slices.Sort(sorted)
 	return slices.Compact(sorted)
+}
+
+func normalizedRelations(related []Relation) []Relation {
+	sorted := slices.Clone(related)
+	slices.SortStableFunc(sorted, func(a, b Relation) int { return strings.Compare(a.Slug, b.Slug) })
+	return slices.CompactFunc(sorted, func(a, b Relation) bool { return a.Slug == b.Slug })
+}
+
+func appendUnique(list []string, items ...string) []string {
+	for _, item := range items {
+		if !slices.Contains(list, item) {
+			list = append(list, item)
+		}
+	}
+	return list
 }
 
 func Load(workDir string) (map[string]Topic, error) {
@@ -134,7 +335,7 @@ func loadRoot(root *os.Root) (map[string]Topic, error) {
 
 	for _, dirEntry := range dirEntries {
 		slug, ok := strings.CutSuffix(dirEntry.Name(), ".md")
-		if !ok || !dirEntry.Type().IsRegular() {
+		if !ok || dirEntry.Name() == IndexFile || !dirEntry.Type().IsRegular() {
 			continue
 		}
 		filePath := path.Join(Dir, dirEntry.Name())

@@ -34,20 +34,26 @@ type location struct {
 	project string
 }
 
+type relationFact struct {
+	Slug   string `json:"slug"`
+	Reason string `json:"reason"`
+}
+
 type fileFacts struct {
-	Kind         NodeKind `json:"kind"`
-	Project      string   `json:"project"`
-	Name         string   `json:"name"`
-	Type         string   `json:"type"`
-	Description  string   `json:"description"`
-	Bytes        int      `json:"bytes"`
-	Lines        int      `json:"lines"`
-	LastCommit   int64    `json:"last_commit"`
-	Scoped       bool     `json:"scoped"`
-	Links        []string `json:"links,omitempty"`
-	IndexTargets []string `json:"index_targets,omitempty"`
-	Members      []string `json:"members,omitempty"`
-	Parent       string   `json:"parent,omitempty"`
+	Kind         NodeKind       `json:"kind"`
+	Project      string         `json:"project"`
+	Name         string         `json:"name"`
+	Type         string         `json:"type"`
+	Description  string         `json:"description"`
+	Bytes        int            `json:"bytes"`
+	Lines        int            `json:"lines"`
+	LastCommit   int64          `json:"last_commit"`
+	Scoped       bool           `json:"scoped"`
+	Links        []string       `json:"links,omitempty"`
+	IndexTargets []string       `json:"index_targets,omitempty"`
+	Members      []string       `json:"members,omitempty"`
+	Parent       string         `json:"parent,omitempty"`
+	Related      []relationFact `json:"related,omitempty"`
 }
 
 func classify(p string) (location, bool) {
@@ -83,7 +89,7 @@ func classifyGlobal(p string, parts []string) (location, bool) {
 }
 
 func classifyTopic(p string, parts []string) (location, bool) {
-	if len(parts) != 2 || !strings.HasSuffix(p, ".md") {
+	if len(parts) != 2 || !strings.HasSuffix(p, ".md") || p == topics.IndexPath() {
 		return location{}, false
 	}
 	return location{id: p, kind: KindTopic}, true
@@ -124,6 +130,9 @@ func extractTopic(loc location, content []byte) fileFacts {
 	facts.Description = topic.Description
 	facts.Members = topic.Entries
 	facts.Parent = topic.Parent
+	for _, relation := range topic.Related {
+		facts.Related = append(facts.Related, relationFact{Slug: relation.Slug, Reason: relation.Reason})
+	}
 	return facts
 }
 
