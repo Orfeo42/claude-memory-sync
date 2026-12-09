@@ -31,7 +31,7 @@ paths:
 
 - Each accepted candidate is its own step `skills:<action>:<name>`.
 - Retire needs no rewrite. The other actions ask the `dream-skills-rewrite` prompt (`synth_model`) for `===SKILL: name===`…`===END===` blocks holding the complete new files.
-- `skillreview.Resolve` checks the answer: merge returns exactly the kept skill, generalise exactly the same skill with changed content, split the original name plus new valid names; every file passes `lift.CheckSkillContent`.
+- `skillreview.Resolve` checks the answer: merge returns exactly the kept skill, generalise the same skill with changed content, or one skill under a new valid name, in which case the old one is deleted (only for a skill with no files besides `SKILL.md`), split the original name plus new valid names; every file passes `lift.CheckSkillContent`.
 - Every change, retire included, passes the `dream-skills-judge` prompt (`fidelity_model`; `OK` or `BLOCK: reason`, anything else fails the step).
 - A change that passes becomes ONE proposal (`source_flow` `dream`): the leading skill's file first, then other written files, then deletions (`pipeline.File.Delete`), each with `base_sha256`.
 - The proposal carries a reason (`skillreview.Reason`) and a note per file (`skillreview.Notes`).

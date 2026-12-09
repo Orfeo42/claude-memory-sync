@@ -166,6 +166,32 @@ func TestRunnerDreamSkills(t *testing.T) {
 		assert.Equal(t, runs.StepSucceeded, f.rec.stepNamed("topics:rebuild").Status)
 	})
 
+	t.Run("a generalise with a rename proposes the new skill first and deletes the old one", func(t *testing.T) {
+		renamed := "---\nname: release-checklist\ndescription: \"Use when releasing\"\n---\nAlpha steps, general.\n"
+		f := newDreamFixture(t, skillsSeed())
+		f.skills.plans = []string{"===GENERALISE: alpha-tool===\ntoo specific\n===END===\n"}
+		f.skills.rewrite = "===SKILL: release-checklist===\n" + renamed + "===END===\n"
+
+		f.run(t)
+
+		assert.Equal(t, runs.StatusSucceeded, f.rec.status)
+		require.Len(t, f.rules.proposals, 1)
+		proposal := f.rules.proposals[0]
+		require.Len(t, proposal.Files, 2)
+		created, deleted := proposal.Files[0], proposal.Files[1]
+		assert.Equal(t, "global/skills/release-checklist/SKILL.md", created.TargetPath)
+		assert.Equal(t, renamed, created.Content)
+		assert.Equal(t, "generalised from `alpha-tool`", created.Note)
+		require.NotNil(t, created.BaseSHA256)
+		assert.Equal(t, pipeline.BaseAbsent, *created.BaseSHA256)
+		assert.Equal(t, skillAlpha, deleted.TargetPath)
+		assert.True(t, deleted.Delete)
+		assert.Equal(t, "renamed to `release-checklist`", deleted.Note)
+		require.NotNil(t, deleted.BaseSHA256)
+		assert.Equal(t, pipeline.ContentSHA256([]byte(alphaText)), *deleted.BaseSHA256)
+		assert.Equal(t, "proposed: generalise alpha-tool as release-checklist", f.stepOutput(t, "skills:generalise:alpha-tool"))
+	})
+
 	t.Run("a judge block creates no proposal", func(t *testing.T) {
 		f := newDreamFixture(t, skillsSeed())
 		f.skills.plans = []string{mergePlan}

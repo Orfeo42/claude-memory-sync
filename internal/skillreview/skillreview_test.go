@@ -229,7 +229,12 @@ func TestResolve(t *testing.T) {
 		{"merge hidden", mergeC, []File{{Name: "alpha-tool", Content: []byte("---\nname: alpha-tool\ndescription: d\n---\nx" + hiddenChar + "y\n")}}, Change{}, "alpha-tool: hidden characters"},
 		{"generalise", genC, []File{good("alpha-tool")}, Change{Write: []File{good("alpha-tool")}}, ""},
 		{"generalise same", genC, []File{{Name: "alpha-tool", Content: skillText("alpha-tool", "Alpha")}}, Change{}, "no change"},
-		{"generalise wrong name", genC, []File{good("beta-guide")}, Change{}, "generalise must return exactly the skill"},
+		{"generalise two files", genC, []File{good("alpha-tool"), good("acme-release")}, Change{}, "generalise must return exactly the skill"},
+		{"generalise no files", genC, nil, Change{}, "generalise must return exactly the skill"},
+		{"generalise rename", genC, []File{good("release-checklist")}, Change{Write: []File{good("release-checklist")}, Delete: []string{"alpha-tool"}}, ""},
+		{"generalise rename invalid name", genC, []File{good("Bad_Name")}, Change{}, "Bad_Name is not a valid skill name"},
+		{"generalise rename existing", genC, []File{good("beta-guide")}, Change{}, "beta-guide already exists"},
+		{"generalise rename extra files", Candidate{Action: ActionGeneralise, Skills: []string{"gamma-extra"}}, []File{good("release-checklist")}, Change{}, "gamma-extra has files besides SKILL.md"},
 		{
 			"split", splitC,
 			[]File{good("zz-part"), good("alpha-tool"), good("aa-part")},
@@ -310,6 +315,15 @@ func TestNotes(t *testing.T) {
 		c := Candidate{Action: ActionGeneralise, Skills: []string{"a"}}
 		got := Notes(c, Change{Write: []File{{Name: "a"}}})
 		if !reflect.DeepEqual(got, map[string]string{"a": "generalised"}) {
+			t.Fatal(got)
+		}
+	})
+
+	t.Run("generalise with rename", func(t *testing.T) {
+		c := Candidate{Action: ActionGeneralise, Skills: []string{"acme-release-checklist"}}
+		got := Notes(c, Change{Write: []File{{Name: "release-checklist"}}, Delete: []string{"acme-release-checklist"}})
+		want := map[string]string{"release-checklist": "generalised from `acme-release-checklist`", "acme-release-checklist": "renamed to `release-checklist`"}
+		if !reflect.DeepEqual(got, want) {
 			t.Fatal(got)
 		}
 	})

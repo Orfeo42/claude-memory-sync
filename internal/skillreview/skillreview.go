@@ -196,16 +196,36 @@ func resolveMerge(c Candidate, files []File) (Change, string) {
 }
 
 func resolveGeneralise(c Candidate, files []File, facts Facts) (Change, string) {
-	if len(files) != 1 || files[0].Name != c.Skills[0] {
+	if len(files) != 1 {
 		return Change{}, "generalise must return exactly the skill"
 	}
-	if string(files[0].Content) == string(facts.Skills[c.Skills[0]].Content) {
+	old := c.Skills[0]
+	if files[0].Name != old {
+		return resolveRename(old, files[0], facts)
+	}
+	if string(files[0].Content) == string(facts.Skills[old].Content) {
 		return Change{}, "no change"
 	}
 	if reason := checkFiles(files); reason != "" {
 		return Change{}, reason
 	}
 	return Change{Write: files}, ""
+}
+
+func resolveRename(old string, file File, facts Facts) (Change, string) {
+	if !splitNamePattern.MatchString(file.Name) {
+		return Change{}, file.Name + " is not a valid skill name"
+	}
+	if _, exists := facts.Skills[file.Name]; exists {
+		return Change{}, file.Name + " already exists"
+	}
+	if facts.Skills[old].ExtraFiles > 0 {
+		return Change{}, old + " has files besides SKILL.md"
+	}
+	if reason := checkFiles([]File{file}); reason != "" {
+		return Change{}, reason
+	}
+	return Change{Write: []File{file}, Delete: []string{old}}, ""
 }
 
 func resolveSplit(c Candidate, files []File, facts Facts) (Change, string) {
@@ -293,6 +313,11 @@ func Notes(c Candidate, change Change) map[string]string {
 		}
 		notes[kept] = "narrowed; the rest moves to " + quoteAll(created)
 	case ActionGeneralise:
+		if len(change.Write) == 1 && change.Write[0].Name != kept {
+			notes[change.Write[0].Name] = "generalised from `" + kept + "`"
+			notes[kept] = "renamed to `" + change.Write[0].Name + "`"
+			break
+		}
 		notes[kept] = "generalised"
 	case ActionRetire:
 		notes[kept] = "retired: no use in " + strconv.Itoa(RetireMinAgeDays) + " days"

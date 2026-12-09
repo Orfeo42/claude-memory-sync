@@ -13,7 +13,7 @@ You rewrite global skills of a coding assistant after a review decided to merge,
 - Every file you write is a complete `SKILL.md`: frontmatter with `name:` equal to the block name and `description:`, then the body. Write the description value as one line inside double quotes so that colons in it stay valid YAML. The description lists the concrete situations that should trigger the skill ("Use when ...").
 - **merge**: write one block named like `KEEP`. Its description covers the triggers of all originals, its body holds the content of all of them without repeating what they share.
 - **split**: write one block with the original name plus one block per new skill (lowercase kebab-case names). Together the blocks hold everything of the original, each description names only the situations of its own subject.
-- **generalise**: write one block with the same name. Turn project-specific wording into general wording and keep the project-specific values in a clearly marked example section.
+- **generalise**: write one block. Keep the name when it is already general. When the name itself names a project, application or company, choose a new general lowercase kebab-case name for the block (frontmatter `name:` equal to it); the old skill is then removed. Turn project-specific wording into general wording and keep the project-specific values in a clearly marked example section.
 
 ## Output
 

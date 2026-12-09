@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -258,6 +259,9 @@ func (r *Runner) dreamSkillsCandidate(ctx context.Context, x *run, c skillreview
 		return "rejected: " + refused, nil
 	}
 	x.count("skills_proposed", 1)
+	if c.Action == skillreview.ActionGeneralise && change.Write[0].Name != c.Skills[0] {
+		return "proposed: generalise " + c.Skills[0] + " as " + change.Write[0].Name, nil
+	}
 	return "proposed: " + string(c.Action) + " " + strings.Join(c.Skills, ", "), nil
 }
 
@@ -285,9 +289,13 @@ func (r *Runner) dreamSkillsRewrite(ctx context.Context, x *run, c skillreview.C
 func dreamSkillsFiles(c skillreview.Candidate, change skillreview.Change, facts skillreview.Facts) []pipeline.File {
 	notes := skillreview.Notes(c, change)
 	files := make([]pipeline.File, 0, len(change.Write)+len(change.Delete))
+	lead := c.Skills[0]
+	if len(change.Write) > 0 && !slices.ContainsFunc(change.Write, func(file skillreview.File) bool { return file.Name == lead }) {
+		lead = change.Write[0].Name
+	}
 	for _, first := range []bool{true, false} {
 		for _, file := range change.Write {
-			if (file.Name == c.Skills[0]) != first {
+			if (file.Name == lead) != first {
 				continue
 			}
 			base := pipeline.BaseAbsent
