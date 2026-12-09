@@ -17,4 +17,55 @@ paths:
 
 # Synth service
 
-- **`cmd/synth`** — the synthesis service, replaces the retired Windmill pipeline (design: `.docs/13-drop-windmill.md`; cutover runbook in the same doc). One container with an in-process gocron scheduler (`internal/synthsched`; schedules stored as settings with defaults `*/45 * * * *` intake, `0 1 * * *` dream, `*/10 * * * *` proposal-apply; stale runs marked interrupted at startup; 90-day run prune), the flow runner `internal/flows` (three flows; **dream** is described with `internal/dream` below: **intake** per-client diff since `refs/intake/last-processed`, config merge, LLM novelty judgment per project; **proposal-apply** expire, `apply-approved`, post-skill evidence cleanup, report; the proposal flows `daily-synth` and `taskmine` were removed, their job is the dream's `rules` stage, and proposals now only hold the changes that stage sends to review), one run per flow at a time, the shared `canonical.lock` across flows, skip-failures semantics per flow (one failing project does not stop the rest; the run ends `partial`), one git commit per logical change, and a fidelity gate in the dream flow: before a change is written a judge prompt (`fidelity_model`) can block it (the per-project condense stage of daily-synth and its `lossy` step status were replaced by the dream; old run rows may still carry `lossy`). `internal/llm` is the only package that execs `claude -p` (prompt on stdin), refuses to run with `ANTHROPIC_API_KEY` set, and takes the OAuth token from the settings DB first, then the `CLAUDE_CODE_OAUTH_TOKEN` env. The huma v2 API under `/api` (`internal/synthapi`: proposals, chat, revision, runs, run-now, prompts, settings, token) fronts pipeline-api so the admin token stays server-side; the SPA from `web/` is served from `SYNTH_WEB_DIR`. No auth: anyone who reaches the port can approve proposals into `global/**` and replace the token, so the compose port is bound to `127.0.0.1` by default (`SYNTH_BIND`); on the cluster synth sits behind a Traefik basic-auth middleware. `internal/synthsettings` layers prompt overrides (with history and reset to the embedded defaults in `internal/flows/prompts/*.md`), params (`synth_model`, `fidelity_model`, `dream_archive_max_percent`, `notify_url`), schedules and the write-only token over the pipeline-api settings domain. Run history lives in pipeline-api (`internal/runs`). `internal/footprint` computes the memory footprint report on demand (`/api/report/footprint`: per-project `MEMORY.md` lines/bytes against the harness limit, global CLAUDE.md and rules split into unconditional and path-scoped). The server no longer generates the `MEMORY.md` index or a hot cache: every `projects/<key>/memory/MEMORY.md` is kept as the one-line stub `guardrails.IndexStub` (`guardrails.WriteIndexStub`; the dream step `index_stub` replaces older files in one commit). `internal/notify` POSTs one JSON `run_finished` event to the `notify_url` param (empty = off) when a run ends `failed` or `partial` and after every dream run, recorded as the run's `notify` step and never changing the run's outcome; synth does no message delivery itself, and the URL is never logged. `internal/frontmatter` is the YAML frontmatter parser (`go.yaml.in/yaml/v4`). `internal/library` is the current-state view and the edit path of the knowledge base, served under `/api/library` (`internal/synthapi/library.go`): the listing of every `global/` file at git `HEAD` with kind, scope (`always`, `paths`, `on-demand`), size, skill uses over 30 days and a pending-proposal flag; `GET /api/library/file`; chat and revision with the `library-chat` and `library-revise` prompts for any path `pipeline.ValidateTarget` accepts (global files and memory notes); and `PUT /api/library/file`, which checks `base_sha256` against `HEAD` (409 when stale), runs the guardrails, commits only that path under the lock, pushes and records one change of kind `rewritten` (flow `library`). `GET /api/changes/{id}` returns the change's unified diff (`workrepo.ShowPaths`). `internal/hiddentext` is the single source of the hidden-character guard (bidi controls, tag characters, zero-width characters, stray control characters), applied in the pre-receive hook, `ops-apply` and proposal create/revise.
+## Service and flows
+
+- **`cmd/synth`** is the synthesis service, replacing the retired Windmill pipeline (design: `.docs/13-drop-windmill.md`; cutover runbook in the same doc).
+- It is one container with an in-process gocron scheduler (`internal/synthsched`): schedules are stored as settings with defaults `*/45 * * * *` intake, `0 1 * * *` dream, `*/10 * * * *` proposal-apply; stale runs are marked interrupted at startup; runs older than 90 days are pruned.
+- The flow runner `internal/flows` has three flows: **intake**, **dream** and **proposal-apply**.
+- **dream** is described in `dream.md`, `topics.md` and `rules-lift.md`.
+- **intake** does a per-client diff since `refs/intake/last-processed`, the config merge, and an LLM novelty judgment per project.
+- **proposal-apply** runs expire, `apply-approved`, post-skill evidence cleanup, and a report.
+- The proposal flows `daily-synth` and `taskmine` were removed. Their job is the dream's `rules` stage, and proposals now only hold the changes that stage sends to review.
+- Flow semantics: one run per flow at a time, the shared `canonical.lock` across flows, skip-failures semantics per flow (one failing project does not stop the rest; the run ends `partial`), and one git commit per logical change.
+- The dream flow has a fidelity gate: before a change is written, a judge prompt (`fidelity_model`) can block it.
+- The per-project condense stage of daily-synth and its `lossy` step status were replaced by the dream; old run rows may still carry `lossy`.
+- Run history lives in pipeline-api (`internal/runs`).
+
+## LLM access
+
+- `internal/llm` is the only package that execs `claude -p` (prompt on stdin).
+- It refuses to run with `ANTHROPIC_API_KEY` set.
+- It takes the OAuth token from the settings DB first, then the `CLAUDE_CODE_OAUTH_TOKEN` env.
+
+## API and settings
+
+- The huma v2 API under `/api` (`internal/synthapi`) covers proposals (decision, retry, chat, revision), flows (list, run-now, schedules), runs, prompts, settings and params, the token, the library, changes, the graph and the footprint report. It fronts pipeline-api so the admin token stays server-side.
+- The SPA from `web/` is served from `SYNTH_WEB_DIR`.
+- There is no auth: anyone who reaches the port can approve proposals into `global/**` and replace the token. The compose port is therefore bound to `127.0.0.1` by default (`SYNTH_BIND`); on the cluster synth sits behind a Traefik basic-auth middleware.
+- `internal/synthsettings` layers prompt overrides (with history and reset to the embedded defaults in `internal/flows/prompts/*.md`), params (`synth_model`, `fidelity_model`, `dream_archive_max_percent`, `notify_url`), schedules and the write-only token over the pipeline-api settings domain.
+- `internal/footprint` computes the memory footprint report on demand (`/api/report/footprint`): per-project `MEMORY.md` lines/bytes against the harness limit, and the global CLAUDE.md and rules split into unconditional and path-scoped.
+
+## MEMORY.md index
+
+- The server does not generate a `MEMORY.md` index or a hot cache: every `projects/<key>/memory/MEMORY.md` is kept as the one-line stub `guardrails.IndexStub` (`guardrails.WriteIndexStub`).
+- The dream step `index_stub` replaces older files in one commit.
+
+## Notifications
+
+- `internal/notify` POSTs one JSON `run_finished` event to the `notify_url` param (empty = off) when a run ends `failed` or `partial` and after every dream run.
+- It is recorded as the run's `notify` step and never changes the run's outcome.
+- Synth does no message delivery itself, and the URL is never logged.
+
+## Library
+
+- `internal/library` is the current-state view and the edit path of the knowledge base, served under `/api/library` (`internal/synthapi/library.go`).
+- The listing covers every `global/` file at git `HEAD` with kind, scope (`always`, `paths`, `on-demand`), size, skill uses over 30 days and a pending-proposal flag.
+- `GET /api/library/file` reads one file.
+- Chat and revision use the `library-chat` and `library-revise` prompts, for any path `pipeline.ValidateTarget` accepts (global files and memory notes).
+- `PUT /api/library/file` checks `base_sha256` against `HEAD` (409 when stale), runs the guardrails, commits only that path under the lock, pushes and records one change of kind `rewritten` (flow `library`).
+- `GET /api/changes/{id}` returns the change's unified diff (`workrepo.ShowPaths`).
+
+## Helper packages
+
+- `internal/frontmatter` is the YAML frontmatter parser (`go.yaml.in/yaml/v4`).
+- `internal/hiddentext` is the single source of the hidden-character guard (bidi controls, tag characters, zero-width characters, stray control characters), applied in the pre-receive hook, `ops-apply` and proposal create/revise.

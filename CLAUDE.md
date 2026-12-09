@@ -9,10 +9,13 @@ just gen-mocks [dir]                # regenerate moq mocks (gitignored, incremen
 just build [dir]                    # gen-mocks + go build
 just test-short [dir]               # gen-mocks + unit tests (testcontainers tests skipped)
 just test [dir]                     # gen-mocks + all tests incl. Postgres testcontainers (needs Docker)
+just gen-mocks-force                # delete all generated mocks, then regenerate them
 just lint [dir]                     # gen-mocks + golangci-lint (strict, must be 0 issues)
+just fmt                            # gen-mocks + golangci-lint fmt
+just lint-sh                        # shellcheck test/e2e.sh
 go test -short -run 'TestName' ./internal/syncer/  # single test
 golangci-lint run --fix ./internal/api/            # lint + autofix one package
-golangci-lint fmt                   # format (gofumpt + goimports via config)
+golangci-lint fmt                   # format (gofumpt + goimports via config), same as just fmt
 ./test/e2e.sh                       # end-to-end test — requires Docker + Go, builds server image + agent and memoryctl binaries
 just web-check                      # web/ SPA: eslint, tsc, vitest, build
 ```
@@ -30,7 +33,7 @@ Hub-and-spoke sync of Claude Code memory files (`~/.claude` content) across mach
 - Sync is **whitelist, not blacklist**: only explicitly listed paths leave `~/.claude`. Never sync `sessions/`, `ide/`, `daemon/`, `.credentials.json`, `cache/`, `paste-cache/`, `telemetry/`, `history.jsonl`, `shell-snapshots/`, `jobs/`, `tasks/`, `file-history/`.
 - GitHub is backup only (server-side daily push), never the sync path.
 - Machine list is open-ended — never hardcode a fixed set of hosts.
-- Phase docs live in `.docs/` (00–13); phase 8 (git-native sync, `.docs/08-git-native-sync.md`) is the current sync architecture, phase 11 (`.docs/11-pipeline-state-db.md`) the approval/proposal state design, phase 13 (`.docs/13-drop-windmill.md`) the current pipeline design (synth service) and Windmill cutover runbook — phases 9, 10 and 12 (Windmill) and phase 1 are superseded history. Migration runbook for the old single-repo `/data` layout lives in the phase 8 doc.
+- Phase docs live in `.docs/` (00–17); phase 8 (git-native sync, `.docs/08-git-native-sync.md`) is the current sync architecture, phase 11 (`.docs/11-pipeline-state-db.md`) the approval/proposal state design, phase 13 (`.docs/13-drop-windmill.md`) the current pipeline design (synth service) and Windmill cutover runbook, and phases 14 to 17 the knowledge layer (`.docs/14-knowledge-graph.md` graph, `.docs/15-knowledge-schema.md` dream, `.docs/16-topics.md` topics, `.docs/17-knowledge-pages.md` knowledge pages) — phases 9, 10 and 12 (Windmill) and phase 1 are superseded history. Migration runbook for the old single-repo `/data` layout lives in the phase 8 doc.
 
 ## Rules by area
 
