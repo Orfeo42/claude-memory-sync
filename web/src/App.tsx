@@ -1,5 +1,6 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import type { JSX } from "react";
+import { getSettings } from "./api";
 import { ChangesPage } from "./ChangesPage";
 import { FootprintPage } from "./FootprintPage";
 import { KnowledgePage } from "./KnowledgePage";
@@ -10,6 +11,7 @@ import { RunsPage } from "./RunsPage";
 import { SettingsPage } from "./SettingsPage";
 import { TABS, useRoute } from "./route";
 import type { Route } from "./route";
+import type { Param } from "./types";
 
 const GraphPage = lazy(async () => {
   const module = await import("./GraphPage");
@@ -30,9 +32,10 @@ const LABELS = {
 
 type PageProps = {
   route: Route;
+  onParamSaved: (param: Param) => void;
 };
 
-const Page = ({ route }: PageProps): JSX.Element => {
+const Page = ({ route, onParamSaved }: PageProps): JSX.Element => {
   switch (route.tab) {
     case "knowledge":
       return <KnowledgePage selectedId={route.id} />;
@@ -47,7 +50,7 @@ const Page = ({ route }: PageProps): JSX.Element => {
     case "prompts":
       return <PromptsPage name={route.id} />;
     case "settings":
-      return <SettingsPage />;
+      return <SettingsPage onParamSaved={onParamSaved} />;
     case "footprint":
       return <FootprintPage />;
     case "graph":
@@ -60,13 +63,46 @@ const Page = ({ route }: PageProps): JSX.Element => {
 };
 
 export const App = (): JSX.Element => {
-  const route = useRoute();
+  const requested = useRoute();
+  const [knowledgePages, setKnowledgePages] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const load = async (): Promise<void> => {
+      try {
+        const settings = await getSettings(controller.signal);
+        setKnowledgePages(
+          settings.params.some(
+            (param) => param.key === "knowledge_pages" && param.value === "true",
+          ),
+        );
+      } catch {
+        setKnowledgePages(false);
+      }
+    };
+    void load();
+    return () => {
+      controller.abort();
+    };
+  }, []);
+
+  const onParamSaved = useCallback((param: Param): void => {
+    if (param.key === "knowledge_pages") {
+      setKnowledgePages(param.value === "true");
+    }
+  }, []);
+
+  const route: Route =
+    requested.tab === "knowledge" && !knowledgePages
+      ? { tab: "proposals", id: null }
+      : requested;
+  const tabs = TABS.filter((tab) => tab !== "knowledge" || knowledgePages);
 
   return (
     <div className="app">
       <nav className="topnav" aria-label="Sections">
         <strong className="brand">Synth</strong>
-        {TABS.map((tab) => (
+        {tabs.map((tab) => (
           <a
             key={tab}
             href={`#/${tab}`}
@@ -77,7 +113,7 @@ export const App = (): JSX.Element => {
         ))}
       </nav>
       <main className="content">
-        <Page route={route} />
+        <Page route={route} onParamSaved={onParamSaved} />
       </main>
     </div>
   );

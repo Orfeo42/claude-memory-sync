@@ -10,4 +10,6 @@ type Config struct {
 	ClaudeDir  string
 	StateDir   string
 	Interval   time.Duration
+
+	KnowledgeMirror bool
 }

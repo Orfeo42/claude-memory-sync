@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/syncer"
 )
 
@@ -52,6 +53,16 @@ func requireEnv(name string) string {
 	return value
 }
 
+func parseKnowledgeMirror(value string) (bool, error) {
+	switch value {
+	case "true", "1":
+		return true, nil
+	case "", "false", "0":
+		return false, nil
+	}
+	return false, domain.Error(domain.ErrValidation, "invalid MEMORY_KNOWLEDGE_MIRROR, want true, 1, false or 0", slog.String("value", value))
+}
+
 func loadConfig() syncer.Config {
 	cfg := syncer.Config{
 		ServerURL:  requireEnv("MEMORY_SERVER_URL"),
@@ -91,6 +102,13 @@ func loadConfig() syncer.Config {
 		}
 		cfg.Interval = interval
 	}
+
+	mirror, err := parseKnowledgeMirror(os.Getenv("MEMORY_KNOWLEDGE_MIRROR"))
+	if err != nil {
+		slog.Error("invalid config", slog.String("error", err.Error()))
+		os.Exit(1)
+	}
+	cfg.KnowledgeMirror = mirror
 
 	return cfg
 }

@@ -784,3 +784,29 @@ func TestRunnerDreamFactsMarkers(t *testing.T) {
 		assert.Empty(t, f.factsMarker(t))
 	})
 }
+
+func TestRunnerDreamFactsOff(t *testing.T) {
+	f := newDreamFixture(t, rulesSeed(t, nil))
+	f.params[ParamKnowledgePages] = "false"
+	f.rules.plans["tooling"] = []string{skillOp(noteA, noteL)}
+
+	f.run(t)
+
+	assert.Empty(t, f.factTopics)
+	assert.Empty(t, f.factInputs)
+	assert.Empty(t, f.liftInputs)
+	assert.Empty(t, f.factsJudged)
+	factsStep := f.rec.stepNamed("facts")
+	assert.Equal(t, runs.StepSkipped, factsStep.Status)
+	require.NotNil(t, factsStep.OutputTail)
+	assert.Contains(t, *factsStep.OutputTail, "knowledge pages are off")
+	markerStep := f.rec.stepNamed("advance_facts_marker")
+	assert.Equal(t, runs.StepSkipped, markerStep.Status)
+	require.NotNil(t, markerStep.OutputTail)
+	assert.Contains(t, *markerStep.OutputTail, "turned on again")
+	assert.Empty(t, f.factsMarker(t))
+	assert.Equal(t, f.seedHead, f.marker(t))
+	assert.Equal(t, runs.StepSucceeded, f.rec.stepNamed("rules:tooling").Status)
+	assert.Equal(t, runs.StepSucceeded, f.rec.stepNamed("topics:rebuild").Status)
+	assert.Equal(t, runs.StatusSucceeded, f.rec.status)
+}

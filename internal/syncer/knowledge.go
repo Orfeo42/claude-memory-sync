@@ -2,6 +2,7 @@ package syncer
 
 import (
 	"bytes"
+	"context"
 	_ "embed"
 	"errors"
 	"io/fs"
@@ -23,7 +24,11 @@ var knowledgeProtocol []byte
 
 var noteLink = regexp.MustCompile(`\[\[(projects/[^\]\n]+)\]\]`)
 
-func (a *Agent) syncKnowledge() error {
+func (a *Agent) syncKnowledge(ctx context.Context) error {
+	if !a.cfg.KnowledgeMirror {
+		return a.removeKnowledge(ctx)
+	}
+
 	topicsDir := filepath.Join(mirrorDir(a.cfg), topics.Dir)
 	index, err := os.ReadFile(filepath.Join(topicsDir, topics.IndexFile))
 	if os.IsNotExist(err) {
@@ -54,6 +59,50 @@ func (a *Agent) syncKnowledge() error {
 		return err
 	}
 	return writeKnowledge(root, desired)
+}
+
+func (a *Agent) removeKnowledge(ctx context.Context) error {
+	claudeRoot, err := os.OpenRoot(a.cfg.ClaudeDir)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return domain.Error(err, "open claude dir root", slog.String("path", a.cfg.ClaudeDir))
+	}
+	defer claudeRoot.Close()
+
+	made, err := agentMadeKnowledge(claudeRoot)
+	if err != nil || !made {
+		return err
+	}
+	if err := claudeRoot.RemoveAll(knowledgeDir); err != nil {
+		return domain.Error(err, "remove knowledge folder", slog.String("path", knowledgeDir))
+	}
+	slog.InfoContext(ctx, "removed knowledge folder", slog.String("path", knowledgeDir))
+	return nil
+}
+
+func agentMadeKnowledge(claudeRoot *os.Root) (bool, error) {
+	info, err := claudeRoot.Lstat(knowledgeDir)
+	if os.IsNotExist(err) || (err == nil && !info.IsDir()) {
+		return false, nil
+	}
+	if err != nil {
+		return false, domain.Error(err, "stat knowledge root", slog.String("path", knowledgeDir))
+	}
+
+	root, err := claudeRoot.OpenRoot(knowledgeDir)
+	if err != nil {
+		return false, domain.Error(err, "open knowledge root", slog.String("path", knowledgeDir))
+	}
+	defer root.Close()
+
+	protocolInfo, err := root.Lstat("PROTOCOL.md")
+	if err != nil || !protocolInfo.Mode().IsRegular() {
+		return false, nil
+	}
+	protocol, err := root.ReadFile("PROTOCOL.md")
+	return err == nil && bytes.Equal(protocol, knowledgeProtocol), nil
 }
 
 func (a *Agent) desiredKnowledge(topicsDir string, index []byte) (map[string][]byte, error) {

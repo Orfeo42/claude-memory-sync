@@ -39,6 +39,7 @@ paths:
 
 ## Facts (between curate and rebuild)
 
+- The facts steps run only when the `knowledge_pages` param is `true` (default `false`); when off the dream records one skipped `facts` step and does not advance the facts marker.
 - Between curate and rebuild the dream writes the facts (`internal/flows/dreamfacts.go`, deterministic half in `internal/topics/factplan.go` and `facts.go`).
 - Step `facts:<slug>` runs per topic, deepest first. It reads only the member notes that are new or changed since `refs/dream/facts-processed` (no marker = every note once), in chunks of 20, and asks the `dream-facts` prompt for a plan:
   - `===FACT: slug===` text, `sources: p, p`, `===END===`
@@ -54,5 +55,5 @@ paths:
 
 ## Agent mirror
 
-- The agent mirrors the pages, the index and an embedded protocol file into `<claude dir>/knowledge/`.
+- The agent mirrors the pages, the index and an embedded protocol file into `<claude dir>/knowledge/` only with `MEMORY_KNOWLEDGE_MIRROR=true` (default off); with it off the agent removes a `knowledge/` folder it created, recognised by its `PROTOCOL.md`.
 - It is download only, never scanned or pushed, note links are rewritten to local paths, and it is untouched while canonical has no `topics/INDEX.md`.

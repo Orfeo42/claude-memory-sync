@@ -27,6 +27,7 @@ func newKnowledgeAgent(t *testing.T) (*Agent, string, string) {
 	t.Helper()
 	cfg, base := newTestConfig(t, "host-a", "-home-alice")
 	seedKnowledgeCanonical(t, base)
+	cfg.KnowledgeMirror = true
 	return New(cfg), cfg.ClaudeDir, base
 }
 
@@ -190,5 +191,74 @@ func TestRunCycleKnowledgeError(t *testing.T) {
 		require.ErrorContains(t, err, "scan usage logs")
 		require.ErrorContains(t, err, "knowledge")
 		assert.Contains(t, bareLsTree(t, clientBareDir(base, "host-a")), "global/CLAUDE.md")
+	})
+}
+
+func TestRemoveKnowledgeWhenMirrorOff(t *testing.T) {
+	ctx := context.Background()
+
+	newOffAgent := func(t *testing.T) (*Agent, string) {
+		t.Helper()
+		cfg, base := newTestConfig(t, "host-a", "-home-alice")
+		seedKnowledgeCanonical(t, base)
+		return New(cfg), cfg.ClaudeDir
+	}
+
+	t.Run("removes a folder the agent made", func(t *testing.T) {
+		agent, claudeDir := newOffAgent(t)
+		dir := filepath.Join(claudeDir, "knowledge")
+		require.NoError(t, os.MkdirAll(filepath.Join(dir, "topics"), 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "PROTOCOL.md"), knowledgeProtocol, 0o644))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "topics", "keycloak.md"), []byte(testPage), 0o644))
+
+		require.NoError(t, agent.RunCycle(ctx))
+
+		assert.NoDirExists(t, dir)
+	})
+
+	t.Run("leaves a folder without PROTOCOL.md", func(t *testing.T) {
+		agent, claudeDir := newOffAgent(t)
+		dir := filepath.Join(claudeDir, "knowledge")
+		require.NoError(t, os.MkdirAll(dir, 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "notes.md"), []byte("mine"), 0o644))
+
+		require.NoError(t, agent.RunCycle(ctx))
+
+		assert.Equal(t, "mine", readFile(t, filepath.Join(dir, "notes.md")))
+	})
+
+	t.Run("leaves a folder whose PROTOCOL.md differs", func(t *testing.T) {
+		agent, claudeDir := newOffAgent(t)
+		dir := filepath.Join(claudeDir, "knowledge")
+		require.NoError(t, os.MkdirAll(dir, 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "PROTOCOL.md"), []byte("mine"), 0o644))
+
+		require.NoError(t, agent.RunCycle(ctx))
+
+		assert.Equal(t, "mine", readFile(t, filepath.Join(dir, "PROTOCOL.md")))
+	})
+
+	t.Run("no folder is not an error", func(t *testing.T) {
+		agent, claudeDir := newOffAgent(t)
+
+		require.NoError(t, agent.RunCycle(ctx))
+
+		assert.NoDirExists(t, filepath.Join(claudeDir, "knowledge"))
+	})
+
+	t.Run("a symlink named knowledge is not followed", func(t *testing.T) {
+		agent, claudeDir := newOffAgent(t)
+		target := filepath.Join(t.TempDir(), "elsewhere")
+		require.NoError(t, os.MkdirAll(target, 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(target, "PROTOCOL.md"), knowledgeProtocol, 0o644))
+		link := filepath.Join(claudeDir, "knowledge")
+		require.NoError(t, os.Symlink(target, link))
+
+		require.NoError(t, agent.RunCycle(ctx))
+
+		info, err := os.Lstat(link)
+		require.NoError(t, err)
+		assert.NotZero(t, info.Mode()&os.ModeSymlink)
+		assert.FileExists(t, filepath.Join(target, "PROTOCOL.md"))
 	})
 }

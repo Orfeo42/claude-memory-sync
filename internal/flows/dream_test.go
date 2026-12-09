@@ -98,7 +98,7 @@ func newDreamFixture(t *testing.T, seed map[string]string) *dreamFixture {
 		verdict:      dreamNoBlocks,
 		factsVerdict: dreamFactsOK,
 		rules:        newDreamRulesFake(),
-		params:       map[string]string{ParamDreamArchiveMaxPercent: "20", ParamNotifyURL: "https://hook.example/x", ParamSkillReviewDays: "7"},
+		params:       map[string]string{ParamDreamArchiveMaxPercent: "20", ParamNotifyURL: "https://hook.example/x", ParamSkillReviewDays: "7", ParamKnowledgePages: "true"},
 	}
 	f.cfg = newTestConfig(t, seed)
 	f.bare = filepath.Join(f.cfg.ReposDir, "canonical.git")

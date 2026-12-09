@@ -24,7 +24,7 @@ const isTab = (value: string): value is Tab =>
 
 export const parseRoute = (hash: string): Route => {
   const [first = "", ...rest] = hash.replace(/^#\/?/, "").split("/");
-  const tab: Tab = isTab(first) ? first : "knowledge";
+  const tab: Tab = isTab(first) ? first : "proposals";
   const raw = rest.join("/");
   if (raw === "") {
     return { tab, id: null };

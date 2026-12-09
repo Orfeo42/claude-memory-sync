@@ -12,7 +12,7 @@ Run in this directory: `makepkg -si`. The PKGBUILD downloads the release tarball
 2. Run `systemctl enable --now claude-memory-agent@<user>.service`.
 3. Read logs with `journalctl -u claude-memory-agent@<user>.service`.
 
-The agent keeps its state in `/var/lib/claude-memory-agent/<user>` (set by `StateDirectory=`). `MEMORY_CLAUDE_DIR` defaults to `~/.claude` of the unit's user.
+The agent keeps its state in `/var/lib/claude-memory-agent/<user>` (set by `StateDirectory=`). `MEMORY_CLAUDE_DIR` defaults to `~/.claude` of the unit's user. `MEMORY_KNOWLEDGE_MIRROR=true` (default off) copies the server's topic pages into `~/.claude/knowledge/`; with it off the agent removes a `knowledge/` folder it created earlier.
 
 ## Release
 

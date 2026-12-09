@@ -5,7 +5,11 @@ import { ParamRow } from "./ParamRow";
 import { TokenForm } from "./TokenForm";
 import type { Param, Settings, TokenStatus } from "./types";
 
-export const SettingsPage = (): JSX.Element => {
+type Props = {
+  onParamSaved?: (param: Param) => void;
+};
+
+export const SettingsPage = ({ onParamSaved }: Props): JSX.Element => {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -26,16 +30,22 @@ export const SettingsPage = (): JSX.Element => {
     };
   }, []);
 
-  const onParamChanged = useCallback((param: Param): void => {
-    setSettings((current) =>
-      current === null
-        ? current
-        : {
-            ...current,
-            params: current.params.map((p) => (p.key === param.key ? param : p)),
-          },
-    );
-  }, []);
+  const onParamChanged = useCallback(
+    (param: Param): void => {
+      onParamSaved?.(param);
+      setSettings((current) =>
+        current === null
+          ? current
+          : {
+              ...current,
+              params: current.params.map((p) =>
+                p.key === param.key ? param : p,
+              ),
+            },
+      );
+    },
+    [onParamSaved],
+  );
 
   const onTokenChanged = useCallback((token: TokenStatus): void => {
     setSettings((current) => (current === null ? current : { ...current, token }));

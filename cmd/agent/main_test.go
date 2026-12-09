@@ -105,3 +105,16 @@ func TestLoadConfig(t *testing.T) {
 		assert.DirExists(t, state)
 	})
 }
+
+func TestParseKnowledgeMirror(t *testing.T) {
+	for value, want := range map[string]bool{"true": true, "1": true, "": false, "false": false, "0": false} {
+		got, err := parseKnowledgeMirror(value)
+		require.NoError(t, err, value)
+		assert.Equal(t, want, got, value)
+	}
+
+	for _, value := range []string{"yes", "TRUE", "on", "2"} {
+		_, err := parseKnowledgeMirror(value)
+		require.ErrorContains(t, err, "MEMORY_KNOWLEDGE_MIRROR", value)
+	}
+}

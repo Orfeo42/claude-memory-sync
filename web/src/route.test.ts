@@ -3,12 +3,12 @@ import { knowledgeHref } from "./graphStyle";
 import { parseRoute } from "./route";
 
 describe("parseRoute", () => {
-  it("defaults to knowledge", () => {
-    expect(parseRoute("")).toEqual({ tab: "knowledge", id: null });
+  it("defaults to proposals", () => {
+    expect(parseRoute("")).toEqual({ tab: "proposals", id: null });
   });
 
-  it("falls back to knowledge for an unknown tab", () => {
-    expect(parseRoute("#/nope")).toEqual({ tab: "knowledge", id: null });
+  it("falls back to proposals for an unknown tab", () => {
+    expect(parseRoute("#/nope")).toEqual({ tab: "proposals", id: null });
   });
 
   it("parses a proposals tab", () => {

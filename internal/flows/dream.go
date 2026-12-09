@@ -190,18 +190,8 @@ func (r *Runner) dreamAdvanceMarkers(ctx context.Context, x *run, head string, f
 		}
 	}
 
-	if failed.facts > 0 {
-		err := x.mark(ctx, "advance_facts_marker", "a facts step failed; the same notes are looked at again next run")
-		if err != nil {
-			return err
-		}
-	} else {
-		err := x.step(ctx, "advance_facts_marker", func(ctx context.Context) (string, error) {
-			return "", dream.AdvanceFactsMarker(ctx, r.cfg.ReposDir, head)
-		})
-		if err != nil {
-			return err
-		}
+	if err := r.dreamAdvanceFactsMarker(ctx, x, head, failed); err != nil {
+		return err
 	}
 
 	if failed.rulesHold {
@@ -209,6 +199,18 @@ func (r *Runner) dreamAdvanceMarkers(ctx context.Context, x *run, head string, f
 	}
 	return x.step(ctx, "advance_rules_marker", func(ctx context.Context) (string, error) {
 		return "", dream.AdvanceRulesMarker(ctx, r.cfg.ReposDir, head)
+	})
+}
+
+func (r *Runner) dreamAdvanceFactsMarker(ctx context.Context, x *run, head string, failed dreamTopicsFailed) error {
+	switch {
+	case failed.factsOff:
+		return x.mark(ctx, "advance_facts_marker", "knowledge pages are off; the notes are read when they are turned on again")
+	case failed.facts > 0:
+		return x.mark(ctx, "advance_facts_marker", "a facts step failed; the same notes are looked at again next run")
+	}
+	return x.step(ctx, "advance_facts_marker", func(ctx context.Context) (string, error) {
+		return "", dream.AdvanceFactsMarker(ctx, r.cfg.ReposDir, head)
 	})
 }
 

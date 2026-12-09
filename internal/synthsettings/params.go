@@ -28,6 +28,7 @@ func paramCatalog() []paramDef {
 		{flows.ParamDreamArchiveMaxPercent, "20", KindInt, "Largest share of a project's entries, in percent, that one dream run may archive. A project over it is skipped and reported."},
 		{flows.ParamNotifyURL, "", KindURL, "URL that receives a JSON POST when a run fails or ends partially, and after every dream run. Empty turns notifications off."},
 		{flows.ParamSkillReviewDays, "7", KindInt, "Fewest days between two reviews of the global skills (merge, split, generalise, retire). Each review sends its suggestions as proposals."},
+		{flows.ParamKnowledgePages, "false", KindBool, "Build the readable knowledge pages: the dream writes facts onto topic pages and the web UI shows the Knowledge tab. Off: the facts stage is skipped; topics still sort notes for the rules stage."},
 	}
 }
 

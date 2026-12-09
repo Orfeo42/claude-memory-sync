@@ -67,6 +67,37 @@ describe("SettingsPage", () => {
     expect(api.saveParam).toHaveBeenCalledWith("staleness_enabled", "true");
   });
 
+  it("renders knowledge_pages as a checkbox and reports the saved value", async () => {
+    const user = userEvent.setup();
+    const saved = makeParam({
+      key: "knowledge_pages",
+      kind: "bool",
+      value: "true",
+      default: "false",
+      overridden: true,
+    });
+    vi.mocked(api.getSettings).mockResolvedValue({
+      params: [
+        makeParam({
+          key: "knowledge_pages",
+          kind: "bool",
+          value: "false",
+          default: "false",
+        }),
+      ],
+      token: { set: false, updated_at: null },
+    });
+    vi.mocked(api.saveParam).mockResolvedValue(saved);
+    const onParamSaved = vi.fn();
+    render(<SettingsPage onParamSaved={onParamSaved} />);
+    const box = await screen.findByLabelText("knowledge_pages");
+    expect(box).toHaveAttribute("type", "checkbox");
+    await user.click(box);
+    await user.click(screen.getByRole("button", { name: "Save knowledge_pages" }));
+    expect(api.saveParam).toHaveBeenCalledWith("knowledge_pages", "true");
+    expect(onParamSaved).toHaveBeenCalledWith(saved);
+  });
+
   it("shows an inline validation error for an int param", async () => {
     const user = userEvent.setup();
     vi.mocked(api.saveParam).mockRejectedValue(

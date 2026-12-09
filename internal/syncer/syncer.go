@@ -46,7 +46,7 @@ func (a *Agent) RunCycle(ctx context.Context) error {
 		return domain.Error(err, "down-sync")
 	}
 
-	return errors.Join(usageErr, a.syncKnowledge())
+	return errors.Join(usageErr, a.syncKnowledge(ctx))
 }
 
 func (a *Agent) scanUsage() ([]byte, error) {

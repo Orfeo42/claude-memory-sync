@@ -49,6 +49,7 @@ type dreamTopicsApplied struct {
 }
 
 type dreamTopicsFailed struct {
+	factsOff  bool
 	facts     int
 	rules     int
 	rulesHold bool
@@ -69,7 +70,7 @@ func (r *Runner) dreamTopics(ctx context.Context, x *run, scope dreamScope) (dre
 	if err := r.dreamTopicsCurate(ctx, x, scope, committed); err != nil {
 		return dreamTopicsFailed{}, err
 	}
-	factsFailed, err := r.dreamFacts(ctx, x, scope.head)
+	factsOff, factsFailed, err := r.dreamFactsStage(ctx, x, scope.head)
 	if err != nil {
 		return dreamTopicsFailed{}, err
 	}
@@ -80,7 +81,19 @@ func (r *Runner) dreamTopics(ctx context.Context, x *run, scope dreamScope) (dre
 	if err := r.dreamSkills(ctx, x); err != nil {
 		return dreamTopicsFailed{}, err
 	}
-	return dreamTopicsFailed{facts: factsFailed, rules: rulesFailed, rulesHold: rulesHold}, r.dreamTopicsRebuild(ctx, x)
+	return dreamTopicsFailed{factsOff: factsOff, facts: factsFailed, rules: rulesFailed, rulesHold: rulesHold}, r.dreamTopicsRebuild(ctx, x)
+}
+
+func (r *Runner) dreamFactsStage(ctx context.Context, x *run, head string) (bool, int, error) {
+	pages, err := r.deps.Settings.Param(ctx, ParamKnowledgePages)
+	if err != nil {
+		return false, 0, domain.WrapError(err, slog.String("param", ParamKnowledgePages))
+	}
+	if pages != "true" {
+		return true, 0, x.mark(ctx, "facts", "knowledge pages are off (setting knowledge_pages)")
+	}
+	failed, err := r.dreamFacts(ctx, x, head)
+	return false, failed, err
 }
 
 func (r *Runner) dreamTopicsProject(ctx context.Context, x *run, key string, forced bool) (bool, error) {
