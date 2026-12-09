@@ -1,6 +1,6 @@
 pkgbase = claude-memory-agent
 	pkgdesc = Per-machine agent that syncs Claude Code memory files with a claude-memory-sync hub server
-	pkgver = 1.14.1
+	pkgver = 1.15.0
 	pkgrel = 1
 	url = https://github.com/Orfeo42/claude-memory-sync
 	install = claude-memory-agent.install
@@ -9,13 +9,13 @@ pkgbase = claude-memory-agent
 	license = MIT
 	makedepends = go
 	depends = git
-	source = claude-memory-agent-1.14.1.tar.gz::https://github.com/Orfeo42/claude-memory-sync/archive/refs/tags/v1.14.1.tar.gz
+	source = claude-memory-agent-1.15.0.tar.gz::https://github.com/Orfeo42/claude-memory-sync/archive/refs/tags/v1.15.0.tar.gz
 	source = claude-memory-agent@.service
 	source = claude-memory-agent.hook
 	source = example.env
-	sha256sums = b48efba1c46166eccfb7da7bd2333e05a8e0ae6b812965695658cb89f6663c98
+	sha256sums = b37cd971e1ebfdaf2cea5c61f59e17fd3596ffca25b39cbb0bd306e3bb19ae46
 	sha256sums = cabcd13b0f9710ae5d92966f7953a3d99910fe26ccf64952c4042cb96e3700ac
 	sha256sums = 50bdc7aa949ecd602dac62d99eaddcd7021a3e597cb0044964ba9cd813df91c7
-	sha256sums = f88a94c08ce84b7821547ff8e894a1649e61da3b699cf10730aef7529122003e
+	sha256sums = 80fa7ca4ecdf44e5e2c77b2115d48c575eafe510c7c819cd6ad1c33dd1e96df9
 
 pkgname = claude-memory-agent
