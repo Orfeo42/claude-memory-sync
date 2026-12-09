@@ -53,6 +53,7 @@ paths:
 ## Notifications
 
 - `internal/notify` POSTs one JSON `run_finished` event to the `notify_url` param (empty = off) when a run ends `failed` or `partial` and after every dream run.
+- The event lists the proposals created in the run (kind, name, reason).
 - It is recorded as the run's `notify` step and never changes the run's outcome.
 - Synth does no message delivery itself, and the URL is never logged.
 

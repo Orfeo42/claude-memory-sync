@@ -33,6 +33,7 @@ export const makeMixedProposal = (): Proposal =>
   makeProposal({
     id: "p9",
     name: "Swap skills",
+    reason: "Merge `beta` into `alpha`: both cover the same release procedure.",
     files: [
       {
         target_path: "global/skills/alpha/SKILL.md",
@@ -42,6 +43,7 @@ export const makeMixedProposal = (): Proposal =>
         target_path: "global/skills/beta/SKILL.md",
         content: "",
         delete: true,
+        note: "merged into `alpha`",
       },
     ],
   });

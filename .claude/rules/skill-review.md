@@ -34,4 +34,5 @@ paths:
 - `skillreview.Resolve` checks the answer: merge returns exactly the kept skill, generalise exactly the same skill with changed content, split the original name plus new valid names; every file passes `lift.CheckSkillContent`.
 - Every change, retire included, passes the `dream-skills-judge` prompt (`fidelity_model`; `OK` or `BLOCK: reason`, anything else fails the step).
 - A change that passes becomes ONE proposal (`source_flow` `dream`): the leading skill's file first, then other written files, then deletions (`pipeline.File.Delete`), each with `base_sha256`.
+- The proposal carries a reason (`skillreview.Reason`) and a note per file (`skillreview.Notes`).
 - Run counters: `skills_proposed`, `skills_blocked`, `skills_rejected`, `skills_plan_retries`.

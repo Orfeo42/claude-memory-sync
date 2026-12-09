@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/guardrails"
@@ -16,6 +17,9 @@ const (
 	defaultListLimit = 100
 	defaultLease     = 10 * time.Minute
 	maxLease         = time.Hour
+
+	MaxReasonLen = 2000
+	MaxNoteLen   = 300
 )
 
 type Service struct {
@@ -24,6 +28,36 @@ type Service struct {
 
 func NewService(repo Repository) *Service {
 	return &Service{repo: repo}
+}
+
+func validateText(text, what string, limit int, attrs ...slog.Attr) error {
+	if utf8.RuneCountInString(text) > limit {
+		return domain.Error(domain.ErrValidation, what+" is too long", append(attrs, slog.Int("max_length", limit))...)
+	}
+	if err := guardrails.ScanSecrets([]byte(text)); err != nil {
+		return domain.Error(domain.ErrValidation, what+" contains a secret", attrs...)
+	}
+	if finding, found := hiddentext.Find([]byte(text)); found {
+		return domain.Error(domain.ErrValidation, what+" contains a hidden character",
+			append(attrs, slog.Int("offset", finding.Offset), slog.String("code_point", finding.CodePoint()))...)
+	}
+	return nil
+}
+
+func validateReason(reason string) (string, error) {
+	reason = strings.TrimSpace(reason)
+	if err := validateText(reason, "proposal reason", MaxReasonLen); err != nil {
+		return "", err
+	}
+	return reason, nil
+}
+
+func validateNote(f *File) error {
+	f.Note = strings.TrimSpace(f.Note)
+	if strings.ContainsAny(f.Note, "\r\n") {
+		return domain.Error(domain.ErrValidation, "file note must be a single line", slog.String("target_path", f.TargetPath))
+	}
+	return validateText(f.Note, "file note", MaxNoteLen, slog.String("target_path", f.TargetPath))
 }
 
 func validateFiles(files []File) (string, error) {
@@ -36,11 +70,15 @@ func validateFiles(files []File) (string, error) {
 		return !strings.HasPrefix(f.TargetPath, skillsPrefix)
 	})
 	seen := make(map[string]bool, len(files))
-	for _, f := range files {
+	for i := range files {
+		f := &files[i]
 		if err := ValidateTarget(f.TargetPath); err != nil {
 			return "", domain.WrapError(err, slog.String("target_path", f.TargetPath))
 		}
-		if err := validateBase(f); err != nil {
+		if err := validateBase(*f); err != nil {
+			return "", err
+		}
+		if err := validateNote(f); err != nil {
 			return "", err
 		}
 		if seen[f.TargetPath] {
@@ -50,7 +88,7 @@ func validateFiles(files []File) (string, error) {
 		if GroupOf(f.TargetPath) != group && !allSkills {
 			return "", domain.Error(domain.ErrValidation, "proposal files must share one group", slog.String("target_path", f.TargetPath))
 		}
-		if err := validateContent(f); err != nil {
+		if err := validateContent(*f); err != nil {
 			return "", err
 		}
 	}
@@ -74,7 +112,11 @@ func validateContent(f File) error {
 	return nil
 }
 
-func (s *Service) Create(ctx context.Context, sourceFlow, sourceRun string, files []File) (Proposal, error) {
+func (s *Service) Create(ctx context.Context, sourceFlow, sourceRun, reason string, files []File) (Proposal, error) {
+	reason, err := validateReason(reason)
+	if err != nil {
+		return Proposal{}, err
+	}
 	group, err := validateFiles(files)
 	if err != nil {
 		return Proposal{}, err
@@ -85,6 +127,7 @@ func (s *Service) Create(ctx context.Context, sourceFlow, sourceRun string, file
 		SourceRun:  sourceRun,
 		Kind:       KindOf(files[0].TargetPath),
 		Name:       group,
+		Reason:     reason,
 		Files:      files,
 	})
 	if err != nil {

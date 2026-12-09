@@ -20,6 +20,7 @@ import (
 	"claude-memory-sync/internal/frontmatter"
 	"claude-memory-sync/internal/gitutil"
 	"claude-memory-sync/internal/lift"
+	"claude-memory-sync/internal/notify"
 	"claude-memory-sync/internal/pipeline"
 	"claude-memory-sync/internal/pipeline/client"
 	"claude-memory-sync/internal/topics"
@@ -27,22 +28,24 @@ import (
 )
 
 const (
-	dreamRulesSelectPrompt = "dream-rules-select"
-	dreamRulesPrompt       = "dream-rules"
-	dreamRulesJudgePrompt  = "dream-rules-judge"
-	dreamRulesFixPrompt    = "dream-rules-fix"
-	dreamRulesScanStep     = "rules:scan"
-	dreamRulesChunkSize    = 20
-	dreamRulesSelectMax    = 5
-	dreamRulesRulesDir     = "global/rules"
-	dreamRulesSkillsDir    = "global/skills"
-	dreamRulesSkillFile    = "SKILL.md"
-	dreamRulesSourceFlow   = "dream"
-	dreamRulesRetryStep    = "rules:save_retry"
-	dreamRulesProposalMax  = 500
-	dreamRulesWaitingText  = "a proposal for this file is waiting for a decision"
-	dreamRulesRetryNote    = "PREVIOUS ANSWER REJECTED:\n"
-	dreamRulesRetryTail    = "\nOutput only operations in the required format, or NOTHING."
+	dreamRulesSelectPrompt      = "dream-rules-select"
+	dreamRulesPrompt            = "dream-rules"
+	dreamRulesJudgePrompt       = "dream-rules-judge"
+	dreamRulesFixPrompt         = "dream-rules-fix"
+	dreamRulesScanStep          = "rules:scan"
+	dreamRulesChunkSize         = 20
+	dreamRulesSelectMax         = 5
+	dreamRulesRulesDir          = "global/rules"
+	dreamRulesSkillsDir         = "global/skills"
+	dreamRulesSkillFile         = "SKILL.md"
+	dreamRulesSourceFlow        = "dream"
+	dreamRulesRetryStep         = "rules:save_retry"
+	dreamRulesProposalMax       = 500
+	dreamRulesWaitingText       = "a proposal for this file is waiting for a decision"
+	dreamRulesReviewReasonLoads = "New rule without paths: it would load in every session."
+	dreamRulesReviewReasonLost  = "This change removes the rule's paths: it would then load in every session."
+	dreamRulesRetryNote         = "PREVIOUS ANSWER REJECTED:\n"
+	dreamRulesRetryTail         = "\nOutput only operations in the required format, or NOTHING."
 )
 
 type dreamRulesWork struct {
@@ -480,7 +483,7 @@ func (r *Runner) dreamRulesSettle(ctx context.Context, x *run, chunkOps dreamRul
 		case chunkOps.blocked[i] != "":
 			out.Blocked = append(out.Blocked, dreamRulesReason{Target: op.Target, Reason: chunkOps.blocked[i]})
 		case verdict.Decision == lift.DecisionReview:
-			if err := r.dreamRulesReview(ctx, x, op, out); err != nil {
+			if err := r.dreamRulesReview(ctx, x, verdict, out); err != nil {
 				return err
 			}
 		default:
@@ -587,7 +590,12 @@ func (r *Runner) dreamRulesFixInput(op lift.Op, objection string) (string, error
 	return input.String(), nil
 }
 
-func (r *Runner) dreamRulesReview(ctx context.Context, x *run, op lift.Op, out *dreamRulesOutcome) error {
+func (r *Runner) dreamRulesReview(ctx context.Context, x *run, verdict lift.Verdict, out *dreamRulesOutcome) error {
+	op := verdict.Op
+	reason := dreamRulesReviewReasonLoads
+	if verdict.Reason == lift.ReasonLostPaths {
+		reason = dreamRulesReviewReasonLost
+	}
 	base := pipeline.BaseAbsent
 	current, err := r.dreamReadNote(op.Target)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -597,7 +605,7 @@ func (r *Runner) dreamRulesReview(ctx context.Context, x *run, op lift.Op, out *
 		base = pipeline.ContentSHA256([]byte(current))
 	}
 
-	refused, err := r.dreamCreateProposal(ctx, x, []pipeline.File{{TargetPath: op.Target, Content: string(op.Content), BaseSHA256: &base}})
+	refused, err := r.dreamCreateProposal(ctx, x, reason, []pipeline.File{{TargetPath: op.Target, Content: string(op.Content), BaseSHA256: &base}})
 	if err != nil {
 		return err
 	}
@@ -609,9 +617,14 @@ func (r *Runner) dreamRulesReview(ctx context.Context, x *run, op lift.Op, out *
 	return nil
 }
 
-func (r *Runner) dreamCreateProposal(ctx context.Context, x *run, files []pipeline.File) (string, error) {
-	_, err := r.deps.Pipeline.Create(ctx, client.CreateRequest{SourceFlow: dreamRulesSourceFlow, SourceRun: x.id, Files: files})
+func (r *Runner) dreamCreateProposal(ctx context.Context, x *run, reason string, files []pipeline.File) (string, error) {
+	reason = truncateRunes(reason, pipeline.MaxReasonLen)
+	for i := range files {
+		files[i].Note = truncateRunes(files[i].Note, pipeline.MaxNoteLen)
+	}
+	created, err := r.deps.Pipeline.Create(ctx, client.CreateRequest{SourceFlow: dreamRulesSourceFlow, SourceRun: x.id, Reason: reason, Files: files})
 	if err == nil {
+		x.proposals = append(x.proposals, notify.Proposal{Kind: string(created.Kind), Name: created.Name, Reason: reason})
 		return "", nil
 	}
 
@@ -679,4 +692,12 @@ func dreamRulesSummary(op lift.Op, paths []string) string {
 		return "wrote " + op.Target + ", " + archived
 	}
 	return "wrote " + op.Target
+}
+
+func truncateRunes(text string, limit int) string {
+	runes := []rune(text)
+	if len(runes) <= limit {
+		return text
+	}
+	return string(runes[:limit-1]) + "…"
 }

@@ -27,6 +27,7 @@ type Client struct {
 type CreateRequest struct {
 	SourceFlow string          `json:"source_flow"`
 	SourceRun  string          `json:"source_run"`
+	Reason     string          `json:"reason,omitempty"`
 	Files      []pipeline.File `json:"files"`
 }
 

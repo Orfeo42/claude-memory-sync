@@ -40,8 +40,10 @@ func checkDeletion(f File, storedDelete bool) error {
 func carryStored(files, stored []File) ([]File, error) {
 	bases := make(map[string]*string, len(stored))
 	deleted := make(map[string]bool, len(stored))
+	notes := make(map[string]string, len(stored))
 	for _, f := range stored {
 		bases[f.TargetPath] = f.BaseSHA256
+		notes[f.TargetPath] = f.Note
 		deleted[f.TargetPath] = f.Delete
 	}
 	kept := make([]File, 0, len(files)+len(stored))
@@ -53,6 +55,9 @@ func carryStored(files, stored []File) ([]File, error) {
 		}
 		if f.BaseSHA256 == nil {
 			f.BaseSHA256 = bases[f.TargetPath]
+		}
+		if f.Note == "" {
+			f.Note = notes[f.TargetPath]
 		}
 		kept = append(kept, f)
 	}

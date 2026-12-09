@@ -249,7 +249,7 @@ func (r *Runner) dreamSkillsCandidate(ctx context.Context, x *run, c skillreview
 		return "blocked: " + blocked, nil
 	}
 
-	refused, err := r.dreamCreateProposal(ctx, x, dreamSkillsFiles(c, change, facts))
+	refused, err := r.dreamCreateProposal(ctx, x, skillreview.Reason(c), dreamSkillsFiles(c, change, facts))
 	if err != nil {
 		return "", err
 	}
@@ -283,6 +283,7 @@ func (r *Runner) dreamSkillsRewrite(ctx context.Context, x *run, c skillreview.C
 }
 
 func dreamSkillsFiles(c skillreview.Candidate, change skillreview.Change, facts skillreview.Facts) []pipeline.File {
+	notes := skillreview.Notes(c, change)
 	files := make([]pipeline.File, 0, len(change.Write)+len(change.Delete))
 	for _, first := range []bool{true, false} {
 		for _, file := range change.Write {
@@ -293,12 +294,12 @@ func dreamSkillsFiles(c skillreview.Candidate, change skillreview.Change, facts 
 			if current, exists := facts.Skills[file.Name]; exists {
 				base = pipeline.ContentSHA256(current.Content)
 			}
-			files = append(files, pipeline.File{TargetPath: skillreview.Target(file.Name), Content: string(file.Content), BaseSHA256: &base})
+			files = append(files, pipeline.File{TargetPath: skillreview.Target(file.Name), Content: string(file.Content), BaseSHA256: &base, Note: notes[file.Name]})
 		}
 	}
 	for _, name := range change.Delete {
 		base := pipeline.ContentSHA256(facts.Skills[name].Content)
-		files = append(files, pipeline.File{TargetPath: skillreview.Target(name), Delete: true, BaseSHA256: &base})
+		files = append(files, pipeline.File{TargetPath: skillreview.Target(name), Delete: true, BaseSHA256: &base, Note: notes[name]})
 	}
 	return files
 }

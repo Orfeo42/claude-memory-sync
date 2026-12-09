@@ -13,6 +13,7 @@ vi.mock("./api", async (importOriginal) => ({
   retryProposal: vi.fn(),
   chatProposal: vi.fn(),
   applyRevision: vi.fn(),
+  getLibraryFile: vi.fn(),
 }));
 
 const pending = makeProposal({ id: "p1", name: "Deploy skill" });
@@ -91,6 +92,77 @@ describe("ProposalsPage", () => {
     ).toBeInTheDocument();
     expect(screen.getAllByRole("code")).toHaveLength(2);
     expect(screen.queryByRole("textbox", { name: /beta/i })).toBeNull();
+  });
+
+  it("shows the reason in the list row and under Why", async () => {
+    const user = userEvent.setup();
+    const mixed = makeMixedProposal();
+    vi.mocked(api.listProposals).mockResolvedValue([mixed]);
+    vi.mocked(api.getProposal).mockResolvedValue({
+      ...makeDetail(),
+      proposal: mixed,
+    });
+    render(<ProposalsPage />);
+    const row = await screen.findByRole("button", { name: /Swap skills/ });
+    const reason = within(row).getByText(/Merge `beta` into `alpha`/);
+    expect(reason).toHaveAttribute("title", mixed.reason);
+    await user.click(row);
+    expect(await screen.findByText("Why")).toBeInTheDocument();
+    expect(screen.getAllByText(mixed.reason ?? "")).toHaveLength(2);
+    expect(screen.getByText("merged into `alpha`")).toBeInTheDocument();
+  });
+
+  it("says when a proposal has no reason", async () => {
+    const user = userEvent.setup();
+    render(<ProposalsPage />);
+    await user.click(await screen.findByRole("button", { name: /Deploy skill/ }));
+    expect(
+      await screen.findByText("No reason was recorded for this proposal."),
+    ).toBeInTheDocument();
+  });
+
+  it("loads the removed file only when its details are opened", async () => {
+    const user = userEvent.setup();
+    const mixed = makeMixedProposal();
+    vi.mocked(api.listProposals).mockResolvedValue([mixed]);
+    vi.mocked(api.getProposal).mockResolvedValue({
+      ...makeDetail(),
+      proposal: mixed,
+    });
+    vi.mocked(api.getLibraryFile).mockResolvedValue({
+      path: "global/skills/beta/SKILL.md",
+      content: "# Beta steps",
+      sha256: "abc",
+    });
+    render(<ProposalsPage />);
+    await user.click(await screen.findByRole("button", { name: /Swap skills/ }));
+    const summary = await screen.findByText("Show the file that is removed");
+    expect(api.getLibraryFile).not.toHaveBeenCalled();
+    await user.click(summary);
+    expect(await screen.findByText("# Beta steps")).toBeInTheDocument();
+    expect(api.getLibraryFile).toHaveBeenCalledWith(
+      "global/skills/beta/SKILL.md",
+      expect.any(AbortSignal),
+    );
+  });
+
+  it("says the removed file no longer exists on a 404", async () => {
+    const user = userEvent.setup();
+    const mixed = makeMixedProposal();
+    vi.mocked(api.listProposals).mockResolvedValue([mixed]);
+    vi.mocked(api.getProposal).mockResolvedValue({
+      ...makeDetail(),
+      proposal: mixed,
+    });
+    vi.mocked(api.getLibraryFile).mockRejectedValue(
+      new api.ApiError("not found", 404),
+    );
+    render(<ProposalsPage />);
+    await user.click(await screen.findByRole("button", { name: /Swap skills/ }));
+    await user.click(await screen.findByText("Show the file that is removed"));
+    expect(
+      await screen.findByText("The file no longer exists."),
+    ).toBeInTheDocument();
   });
 
   it("approves with a reason", async () => {

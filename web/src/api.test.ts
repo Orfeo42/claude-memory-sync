@@ -92,6 +92,32 @@ describe("api", () => {
       await expect(listProposals()).rejects.toBeInstanceOf(ApiError);
     });
 
+    it("accepts a reason and a note and rejects non-string ones", async () => {
+      const file = { target_path: "global/skills/b/SKILL.md", content: "" };
+      fetchMock.mockResolvedValue(
+        json({
+          proposals: [
+            {
+              ...makeProposal(),
+              reason: "Merge `beta` into `alpha`.",
+              files: [{ ...file, note: "merged into `alpha`" }],
+            },
+          ],
+        }),
+      );
+      expect(await listProposals()).toHaveLength(1);
+      fetchMock.mockResolvedValue(
+        json({ proposals: [{ ...makeProposal(), reason: 5 }] }),
+      );
+      await expect(listProposals()).rejects.toBeInstanceOf(ApiError);
+      fetchMock.mockResolvedValue(
+        json({
+          proposals: [{ ...makeProposal(), files: [{ ...file, note: 5 }] }],
+        }),
+      );
+      await expect(listProposals()).rejects.toBeInstanceOf(ApiError);
+    });
+
     it("rejects a decision result without apply_started", async () => {
       fetchMock.mockResolvedValue(json({ proposal: makeProposal() }));
       await expect(decideProposal("p1", "approve", "")).rejects.toThrow(

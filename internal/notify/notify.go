@@ -23,6 +23,13 @@ type Event struct {
 	Error      *string        `json:"error,omitempty"`
 	Summary    map[string]int `json:"summary"`
 	ReportPath string         `json:"report_path"`
+	Proposals  []Proposal     `json:"proposals,omitempty"`
+}
+
+type Proposal struct {
+	Kind   string `json:"kind"`
+	Name   string `json:"name"`
+	Reason string `json:"reason"`
 }
 
 type Sender struct {

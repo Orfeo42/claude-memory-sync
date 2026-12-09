@@ -18,6 +18,11 @@ const (
 	DecisionReject Decision = "reject"
 )
 
+const (
+	ReasonLoadsEverywhere = "rule would load in every session"
+	ReasonLostPaths       = "rule lost its paths"
+)
+
 type Facts struct {
 	WorkDir string
 	Notes   map[string]bool
@@ -156,7 +161,7 @@ func decideNew(op Op, doc frontmatter.Document, projects int) Verdict {
 		return reject(op, "fewer than two projects")
 	}
 	if op.Kind == KindRule && len(doc.Paths) == 0 {
-		return Verdict{Op: op, Decision: DecisionReview, Reason: "rule would load in every session"}
+		return Verdict{Op: op, Decision: DecisionReview, Reason: ReasonLoadsEverywhere}
 	}
 	return Verdict{Op: op, Decision: DecisionApply, Reason: "new " + string(op.Kind)}
 }
@@ -168,7 +173,7 @@ func decideExisting(op Op, doc frontmatter.Document, existing []byte) Verdict {
 	if op.Kind == KindRule && len(doc.Paths) == 0 {
 		old, err := frontmatter.Parse(existing)
 		if err == nil && len(old.Paths) > 0 {
-			return Verdict{Op: op, Decision: DecisionReview, Reason: "rule lost its paths"}
+			return Verdict{Op: op, Decision: DecisionReview, Reason: ReasonLostPaths}
 		}
 	}
 	return Verdict{Op: op, Decision: DecisionApply, Reason: "changed"}

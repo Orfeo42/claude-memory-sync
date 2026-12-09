@@ -90,6 +90,38 @@ func TestCreate(t *testing.T) {
 		assert.Equal(t, p.Files, got.Files)
 	})
 
+	t.Run("persists the reason and file notes for create, get, list and claim", func(t *testing.T) {
+		repo := setup(ctx, t)
+		base := pipeline.ContentSHA256([]byte("old"))
+		p := skillProposal("alpha")
+		p.Reason = "the skill is outdated"
+		p.Files = []pipeline.File{
+			{TargetPath: "global/skills/alpha/SKILL.md", Content: "body", Note: "rewritten"},
+			{TargetPath: "global/skills/beta/SKILL.md", BaseSHA256: &base, Delete: true, Note: "superseded by alpha"},
+		}
+		created, err := repo.Create(ctx, p)
+		require.NoError(t, err)
+		assert.Equal(t, p.Reason, created.Reason)
+		assert.Equal(t, p.Files, created.Files)
+
+		got, err := repo.Get(ctx, created.ID)
+		require.NoError(t, err)
+		assert.Equal(t, p.Reason, got.Reason)
+		assert.Equal(t, p.Files, got.Files)
+
+		listed, err := repo.List(ctx, pipeline.ListFilter{Limit: 10})
+		require.NoError(t, err)
+		require.Len(t, listed, 1)
+		assert.Equal(t, p.Reason, listed[0].Reason)
+		assert.Equal(t, p.Files, listed[0].Files)
+
+		mustMove(ctx, t, repo, created.ID, pipeline.StatusPending, pipeline.StatusApproved)
+		claimed, err := repo.Claim(ctx, "worker", time.Minute)
+		require.NoError(t, err)
+		assert.Equal(t, p.Reason, claimed.Reason)
+		assert.Equal(t, p.Files, claimed.Files)
+	})
+
 	t.Run("rejects empty files", func(t *testing.T) {
 		repo := setup(ctx, t)
 		p := skillProposal("alpha")
@@ -447,6 +479,24 @@ func TestTransition(t *testing.T) {
 
 func TestReplaceFiles(t *testing.T) {
 	ctx := t.Context()
+
+	t.Run("keeps the reason and stores notes", func(t *testing.T) {
+		repo := setup(ctx, t)
+		p := skillProposal("alpha")
+		p.Reason = "why"
+		created := mustCreate(ctx, t, repo, p)
+		files := []pipeline.File{{TargetPath: "global/skills/alpha/NEW.md", Content: "new", Note: "added"}}
+
+		replaced, err := repo.ReplaceFiles(ctx, created.ID, "marco", files)
+		require.NoError(t, err)
+		assert.Equal(t, "why", replaced.Reason)
+		assert.Equal(t, files, replaced.Files)
+
+		got, err := repo.Get(ctx, created.ID)
+		require.NoError(t, err)
+		assert.Equal(t, "why", got.Reason)
+		assert.Equal(t, files, got.Files)
+	})
 
 	t.Run("replaces files and records revised event", func(t *testing.T) {
 		repo := setup(ctx, t)

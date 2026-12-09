@@ -134,6 +134,23 @@ func TestCreateProposal(t *testing.T) {
 		assert.Equal(t, pipeline.KindRule, got.Kind)
 	})
 
+	t.Run("returns the reason and the file note", func(t *testing.T) {
+		repo := &pipeline.MockRepository{
+			CreateFunc: func(_ context.Context, p pipeline.NewProposal) (pipeline.Proposal, error) {
+				return pipeline.Proposal{ID: "p1", Reason: p.Reason, Files: p.Files}, nil
+			},
+		}
+		withReason := `{"source_flow":"f","source_run":"r","reason":"because","files":[{"target_path":"` + rulePath + `","content":"x","note":"short"}]}`
+
+		rec := do(t, newHandler(repo), http.MethodPost, "/v1/proposals", writerToken, withReason)
+
+		require.Equal(t, http.StatusCreated, rec.Code)
+		var got pipeline.Proposal
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
+		assert.Equal(t, "because", got.Reason)
+		assert.Equal(t, "short", got.Files[0].Note)
+	})
+
 	t.Run("invalid target is 400", func(t *testing.T) {
 		bad := `{"source_flow":"f","source_run":"r","files":[{"target_path":"other/x.md","content":"x"}]}`
 

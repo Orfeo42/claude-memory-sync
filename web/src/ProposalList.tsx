@@ -62,6 +62,11 @@ const Section = ({
               {fileCount > 1 ? ` — ${String(fileCount)} files` : ""}
               {deletedCount > 0 ? ` — +${String(deletedCount)} deleted` : ""}
             </small>
+            {proposal.reason !== undefined && proposal.reason !== "" && (
+              <small className="row-reason" title={proposal.reason}>
+                {proposal.reason}
+              </small>
+            )}
             {proposal.error !== null && proposal.error !== undefined && (
               <span className="error-text">{proposal.error}</span>
             )}

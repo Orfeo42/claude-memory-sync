@@ -14,6 +14,7 @@ type proposalRow struct {
 	SourceRun    string     `db:"source_run"`
 	Kind         string     `db:"kind"`
 	Name         string     `db:"name"`
+	Reason       string     `db:"reason"`
 	Status       string     `db:"status"`
 	CreatedAt    time.Time  `db:"created_at"`
 	UpdatedAt    time.Time  `db:"updated_at"`
@@ -32,6 +33,7 @@ type fileRow struct {
 	Content    string  `db:"content" json:"content"`
 	BaseSHA256 *string `db:"base_sha256" json:"base_sha256"`
 	Delete     bool    `db:"delete_file" json:"delete"`
+	Note       string  `db:"note" json:"note"`
 }
 
 type eventRow struct {
@@ -68,6 +70,7 @@ type createArgs struct {
 	SourceRun  string `db:"source_run"`
 	Kind       string `db:"kind"`
 	Name       string `db:"name"`
+	Reason     string `db:"reason"`
 }
 
 type listArgs struct {
@@ -128,6 +131,7 @@ func (r proposalRow) toProposal() (pipeline.Proposal, error) {
 		SourceRun:    r.SourceRun,
 		Kind:         pipeline.Kind(r.Kind),
 		Name:         r.Name,
+		Reason:       r.Reason,
 		Status:       pipeline.Status(r.Status),
 		CreatedAt:    r.CreatedAt,
 		UpdatedAt:    r.UpdatedAt,
@@ -144,7 +148,7 @@ func (r proposalRow) toProposal() (pipeline.Proposal, error) {
 func filesFromRows(rows []fileRow) []pipeline.File {
 	files := make([]pipeline.File, 0, len(rows))
 	for _, row := range rows {
-		files = append(files, pipeline.File{TargetPath: row.TargetPath, Content: row.Content, BaseSHA256: row.BaseSHA256, Delete: row.Delete})
+		files = append(files, pipeline.File{TargetPath: row.TargetPath, Content: row.Content, BaseSHA256: row.BaseSHA256, Delete: row.Delete, Note: row.Note})
 	}
 	return files
 }
@@ -152,7 +156,7 @@ func filesFromRows(rows []fileRow) []pipeline.File {
 func filesToRows(proposalID string, files []pipeline.File) []fileRow {
 	rows := make([]fileRow, 0, len(files))
 	for _, file := range files {
-		rows = append(rows, fileRow{ProposalID: proposalID, TargetPath: file.TargetPath, Content: file.Content, BaseSHA256: file.BaseSHA256, Delete: file.Delete})
+		rows = append(rows, fileRow{ProposalID: proposalID, TargetPath: file.TargetPath, Content: file.Content, BaseSHA256: file.BaseSHA256, Delete: file.Delete, Note: file.Note})
 	}
 	return rows
 }

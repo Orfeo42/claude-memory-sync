@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"claude-memory-sync/internal/frontmatter"
@@ -249,4 +250,52 @@ func checkFiles(files []File) string {
 		}
 	}
 	return ""
+}
+
+func quoteAll(names []string) string {
+	quoted := make([]string, len(names))
+	for i, name := range names {
+		quoted[i] = "`" + name + "`"
+	}
+	return strings.Join(quoted, ", ")
+}
+
+func Reason(c Candidate) string {
+	switch c.Action {
+	case ActionMerge:
+		return "Merge " + quoteAll(c.Skills[1:]) + " into `" + c.Skills[0] + "`: " + c.Reason
+	case ActionSplit:
+		return "Split `" + c.Skills[0] + "`: " + c.Reason
+	case ActionGeneralise:
+		return "Generalise `" + c.Skills[0] + "`: " + c.Reason
+	case ActionRetire:
+		return "Retire `" + c.Skills[0] + "`: " + c.Reason
+	}
+	return c.Reason
+}
+
+func Notes(c Candidate, change Change) map[string]string {
+	kept := c.Skills[0]
+	notes := map[string]string{}
+	switch c.Action {
+	case ActionMerge:
+		notes[kept] = "now also covers " + quoteAll(c.Skills[1:])
+		for _, name := range change.Delete {
+			notes[name] = "merged into `" + kept + "`"
+		}
+	case ActionSplit:
+		var created []string
+		for _, file := range change.Write {
+			if file.Name != kept {
+				created = append(created, file.Name)
+				notes[file.Name] = "split out of `" + kept + "`"
+			}
+		}
+		notes[kept] = "narrowed; the rest moves to " + quoteAll(created)
+	case ActionGeneralise:
+		notes[kept] = "generalised"
+	case ActionRetire:
+		notes[kept] = "retired: no use in " + strconv.Itoa(RetireMinAgeDays) + " days"
+	}
+	return notes
 }

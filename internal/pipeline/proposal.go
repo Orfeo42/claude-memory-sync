@@ -7,6 +7,7 @@ type File struct {
 	Content    string  `json:"content"`
 	BaseSHA256 *string `json:"base_sha256,omitempty"`
 	Delete     bool    `json:"delete,omitempty"`
+	Note       string  `json:"note,omitempty"`
 }
 
 type Proposal struct {
@@ -15,6 +16,7 @@ type Proposal struct {
 	SourceRun    string     `json:"source_run"`
 	Kind         Kind       `json:"kind"`
 	Name         string     `json:"name"`
+	Reason       string     `json:"reason,omitempty"`
 	Status       Status     `json:"status"`
 	CreatedAt    time.Time  `json:"created_at"`
 	UpdatedAt    time.Time  `json:"updated_at"`
@@ -54,6 +56,7 @@ type NewProposal struct {
 	SourceRun  string
 	Kind       Kind
 	Name       string
+	Reason     string
 	Files      []File
 }
 

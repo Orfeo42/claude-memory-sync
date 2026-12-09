@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 
 	"claude-memory-sync/internal/domain"
@@ -145,6 +146,9 @@ func applyClaimed(ctx context.Context, workDir, lock string, proposal pipeline.P
 	}
 
 	message := "proposal: apply " + string(proposal.Kind) + " " + proposal.Name
+	if proposal.Reason != "" {
+		message += "\n\n" + wrapText(proposal.Reason, commitBodyWidth)
+	}
 	pathspec := pipeline.PathspecOf(proposal.Files[0].TargetPath)
 	sha := ""
 
@@ -226,4 +230,26 @@ func removeProposalFile(dest string) error {
 		return domain.Error(err, "remove proposal directory failed")
 	}
 	return nil
+}
+
+const commitBodyWidth = 72
+
+func wrapText(text string, width int) string {
+	var lines []string
+	for _, paragraph := range strings.Split(text, "\n") {
+		line := ""
+		for _, word := range strings.Fields(paragraph) {
+			if line != "" && len(line)+1+len(word) > width {
+				lines = append(lines, line)
+				line = word
+				continue
+			}
+			if line != "" {
+				line += " "
+			}
+			line += word
+		}
+		lines = append(lines, line)
+	}
+	return strings.Join(lines, "\n")
 }

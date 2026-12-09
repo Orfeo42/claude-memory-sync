@@ -170,6 +170,13 @@ small,
   border-color: transparent;
 }
 
+.row-reason {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .row-button.selected {
   background: var(--selected);
   border-color: var(--accent);

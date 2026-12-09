@@ -256,3 +256,69 @@ func TestResolve(t *testing.T) {
 		})
 	}
 }
+
+func TestReason(t *testing.T) {
+	t.Run("merge", func(t *testing.T) {
+		got := Reason(Candidate{Action: ActionMerge, Skills: []string{"a", "b", "c"}, Reason: "same"})
+		if got != "Merge `b`, `c` into `a`: same" {
+			t.Fatal(got)
+		}
+	})
+
+	t.Run("split", func(t *testing.T) {
+		got := Reason(Candidate{Action: ActionSplit, Skills: []string{"a"}, Reason: "too big"})
+		if got != "Split `a`: too big" {
+			t.Fatal(got)
+		}
+	})
+
+	t.Run("generalise", func(t *testing.T) {
+		got := Reason(Candidate{Action: ActionGeneralise, Skills: []string{"a"}, Reason: "too narrow"})
+		if got != "Generalise `a`: too narrow" {
+			t.Fatal(got)
+		}
+	})
+
+	t.Run("retire", func(t *testing.T) {
+		got := Reason(Candidate{Action: ActionRetire, Skills: []string{"a"}, Reason: "unused"})
+		if got != "Retire `a`: unused" {
+			t.Fatal(got)
+		}
+	})
+}
+
+func TestNotes(t *testing.T) {
+	t.Run("merge", func(t *testing.T) {
+		c := Candidate{Action: ActionMerge, Skills: []string{"a", "b", "c"}}
+		got := Notes(c, Change{Write: []File{{Name: "a"}}, Delete: []string{"b", "c"}})
+		want := map[string]string{"a": "now also covers `b`, `c`", "b": "merged into `a`", "c": "merged into `a`"}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatal(got)
+		}
+	})
+
+	t.Run("split", func(t *testing.T) {
+		c := Candidate{Action: ActionSplit, Skills: []string{"a"}}
+		got := Notes(c, Change{Write: []File{{Name: "a"}, {Name: "x"}, {Name: "y"}}})
+		want := map[string]string{"a": "narrowed; the rest moves to `x`, `y`", "x": "split out of `a`", "y": "split out of `a`"}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatal(got)
+		}
+	})
+
+	t.Run("generalise", func(t *testing.T) {
+		c := Candidate{Action: ActionGeneralise, Skills: []string{"a"}}
+		got := Notes(c, Change{Write: []File{{Name: "a"}}})
+		if !reflect.DeepEqual(got, map[string]string{"a": "generalised"}) {
+			t.Fatal(got)
+		}
+	})
+
+	t.Run("retire", func(t *testing.T) {
+		c := Candidate{Action: ActionRetire, Skills: []string{"a"}}
+		got := Notes(c, Change{Delete: []string{"a"}})
+		if !reflect.DeepEqual(got, map[string]string{"a": "retired: no use in 90 days"}) {
+			t.Fatal(got)
+		}
+	})
+}

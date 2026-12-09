@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -36,7 +37,7 @@ func TestServiceCreate(t *testing.T) {
 		}
 		files := []File{{TargetPath: rulePath, Content: "x"}}
 
-		got, err := NewService(repo).Create(context.Background(), "flow", "run", files)
+		got, err := NewService(repo).Create(context.Background(), "flow", "run", "", files)
 
 		require.NoError(t, err)
 		assert.Equal(t, KindRule, got.Kind)
@@ -57,7 +58,7 @@ func TestServiceCreate(t *testing.T) {
 			{TargetPath: "global/skills/foo/run.sh", Content: "b"},
 		}
 
-		got, err := NewService(repo).Create(context.Background(), "f", "r", files)
+		got, err := NewService(repo).Create(context.Background(), "f", "r", "", files)
 
 		require.NoError(t, err)
 		assert.Equal(t, KindSkill, got.Kind)
@@ -67,7 +68,7 @@ func TestServiceCreate(t *testing.T) {
 	t.Run("rejects empty files", func(t *testing.T) {
 		repo := &MockRepository{}
 
-		_, err := NewService(repo).Create(context.Background(), "f", "r", nil)
+		_, err := NewService(repo).Create(context.Background(), "f", "r", "", nil)
 
 		require.ErrorIs(t, err, domain.ErrValidation)
 		assert.Empty(t, repo.CreateCalls())
@@ -76,7 +77,7 @@ func TestServiceCreate(t *testing.T) {
 	t.Run("rejects invalid target", func(t *testing.T) {
 		repo := &MockRepository{}
 
-		_, err := NewService(repo).Create(context.Background(), "f", "r", []File{{TargetPath: "other/x.md", Content: "x"}})
+		_, err := NewService(repo).Create(context.Background(), "f", "r", "", []File{{TargetPath: "other/x.md", Content: "x"}})
 
 		require.ErrorIs(t, err, domain.ErrValidation)
 		assert.Empty(t, repo.CreateCalls())
@@ -86,7 +87,7 @@ func TestServiceCreate(t *testing.T) {
 		repo := &MockRepository{}
 		files := []File{{TargetPath: rulePath, Content: "a"}, {TargetPath: rulePath, Content: "b"}}
 
-		_, err := NewService(repo).Create(context.Background(), "f", "r", files)
+		_, err := NewService(repo).Create(context.Background(), "f", "r", "", files)
 
 		require.ErrorIs(t, err, domain.ErrValidation)
 		assert.Empty(t, repo.CreateCalls())
@@ -95,7 +96,7 @@ func TestServiceCreate(t *testing.T) {
 	t.Run("rejects secret content", func(t *testing.T) {
 		repo := &MockRepository{}
 
-		_, err := NewService(repo).Create(context.Background(), "f", "r", []File{{TargetPath: rulePath, Content: secretContent}})
+		_, err := NewService(repo).Create(context.Background(), "f", "r", "", []File{{TargetPath: rulePath, Content: secretContent}})
 
 		require.ErrorIs(t, err, domain.ErrValidation)
 		assert.Empty(t, repo.CreateCalls())
@@ -104,7 +105,7 @@ func TestServiceCreate(t *testing.T) {
 	t.Run("rejects hidden characters", func(t *testing.T) {
 		repo := &MockRepository{}
 
-		_, err := NewService(repo).Create(context.Background(), "f", "r", []File{{TargetPath: rulePath, Content: "ab\u202Ecd"}})
+		_, err := NewService(repo).Create(context.Background(), "f", "r", "", []File{{TargetPath: rulePath, Content: "ab\u202Ecd"}})
 
 		require.ErrorIs(t, err, domain.ErrValidation)
 		assert.Empty(t, repo.CreateCalls())
@@ -114,7 +115,7 @@ func TestServiceCreate(t *testing.T) {
 		repo := &MockRepository{}
 		files := []File{{TargetPath: rulePath, Content: "a"}, {TargetPath: "global/rules/py.md", Content: "b"}}
 
-		_, err := NewService(repo).Create(context.Background(), "f", "r", files)
+		_, err := NewService(repo).Create(context.Background(), "f", "r", "", files)
 
 		require.ErrorIs(t, err, domain.ErrValidation)
 		assert.Empty(t, repo.CreateCalls())
@@ -127,7 +128,7 @@ func TestServiceCreate(t *testing.T) {
 			},
 		}
 
-		_, err := NewService(repo).Create(context.Background(), "f", "r", []File{{TargetPath: rulePath, Content: "x"}})
+		_, err := NewService(repo).Create(context.Background(), "f", "r", "", []File{{TargetPath: rulePath, Content: "x"}})
 
 		require.ErrorIs(t, err, domain.ErrConflict)
 	})
@@ -577,5 +578,57 @@ func TestServiceAddRejection(t *testing.T) {
 		err := NewService(repo).AddRejection(context.Background(), KindRule, "go", "alice", nil)
 
 		require.ErrorIs(t, err, domain.ErrInternal)
+	})
+}
+
+func TestReasonAndNoteValidation(t *testing.T) {
+	create := func(reason string, f File) error {
+		_, err := NewService(&MockRepository{CreateFunc: func(_ context.Context, p NewProposal) (Proposal, error) {
+			return Proposal{Reason: p.Reason, Files: p.Files}, nil
+		}}).Create(context.Background(), "f", "r", reason, []File{f})
+		return err
+	}
+	ok := File{TargetPath: rulePath, Content: "x"}
+
+	t.Run("reason is trimmed and stored", func(t *testing.T) {
+		var got NewProposal
+		repo := &MockRepository{CreateFunc: func(_ context.Context, p NewProposal) (Proposal, error) {
+			got = p
+			return Proposal{}, nil
+		}}
+		_, err := NewService(repo).Create(context.Background(), "f", "r", "  why  ", []File{{TargetPath: rulePath, Content: "x", Note: " n "}})
+		require.NoError(t, err)
+		assert.Equal(t, "why", got.Reason)
+		assert.Equal(t, "n", got.Files[0].Note)
+	})
+
+	t.Run("reason too long", func(t *testing.T) {
+		require.ErrorIs(t, create(strings.Repeat("a", MaxReasonLen+1), ok), domain.ErrValidation)
+		require.NoError(t, create(strings.Repeat("a", MaxReasonLen), ok))
+	})
+
+	t.Run("reason with secret or hidden character", func(t *testing.T) {
+		require.ErrorIs(t, create(secretContent, ok), domain.ErrValidation)
+		require.ErrorIs(t, create("ab\u202Ecd", ok), domain.ErrValidation)
+	})
+
+	t.Run("note too long", func(t *testing.T) {
+		f := ok
+		f.Note = strings.Repeat("a", MaxNoteLen+1)
+		require.ErrorIs(t, create("", f), domain.ErrValidation)
+	})
+
+	t.Run("note with newline", func(t *testing.T) {
+		f := ok
+		f.Note = "a\nb"
+		require.ErrorIs(t, create("", f), domain.ErrValidation)
+	})
+
+	t.Run("note with secret or hidden character", func(t *testing.T) {
+		f := ok
+		f.Note = secretContent
+		require.ErrorIs(t, create("", f), domain.ErrValidation)
+		f.Note = "ab\u202Ecd"
+		require.ErrorIs(t, create("", f), domain.ErrValidation)
 	})
 }

@@ -17,11 +17,11 @@ import (
 const invalidTextRepresentation = "22P02"
 
 const proposalSelect = `
-SELECT CAST(p.id AS text) AS id, p.source_flow, p.source_run, p.kind, p.name, p.status,
+SELECT CAST(p.id AS text) AS id, p.source_flow, p.source_run, p.kind, p.name, p.reason, p.status,
     p.created_at, p.updated_at, p.decided_at, p.decided_by, p.claimed_by, p.claimed_until,
     p.applied_sha, p.error,
     COALESCE((
-        SELECT json_agg(json_build_object('target_path', f.target_path, 'content', f.content, 'base_sha256', f.base_sha256, 'delete', f.delete_file) ORDER BY f.target_path)
+        SELECT json_agg(json_build_object('target_path', f.target_path, 'content', f.content, 'base_sha256', f.base_sha256, 'delete', f.delete_file, 'note', f.note) ORDER BY f.target_path)
         FROM proposal_file f
         WHERE f.proposal_id = p.id
     ), '[]') AS files
@@ -51,13 +51,13 @@ WHERE f.target_path = ANY(CAST(:targets AS text[]))
 LIMIT 1`
 
 const insertProposalQuery = `
-INSERT INTO proposal (source_flow, source_run, kind, name, status)
-VALUES (:source_flow, :source_run, :kind, :name, 'pending')
+INSERT INTO proposal (source_flow, source_run, kind, name, reason, status)
+VALUES (:source_flow, :source_run, :kind, :name, :reason, 'pending')
 RETURNING CAST(id AS text) AS id`
 
 const insertFilesQuery = `
-INSERT INTO proposal_file (proposal_id, target_path, content, base_sha256, delete_file)
-VALUES (:proposal_id, :target_path, :content, :base_sha256, :delete_file)`
+INSERT INTO proposal_file (proposal_id, target_path, content, base_sha256, delete_file, note)
+VALUES (:proposal_id, :target_path, :content, :base_sha256, :delete_file, :note)`
 
 const insertEventQuery = `
 INSERT INTO proposal_event (proposal_id, from_status, to_status, actor, note)
@@ -288,6 +288,7 @@ func createTx(ctx context.Context, tx *sqlx.Tx, p pipeline.NewProposal) (pipelin
 		SourceRun:  p.SourceRun,
 		Kind:       string(p.Kind),
 		Name:       p.Name,
+		Reason:     p.Reason,
 	})
 	if err != nil {
 		return pipeline.Proposal{}, dbError(err, "bind insert proposal")

@@ -11,6 +11,7 @@ export type ProposalFile = {
   target_path: string;
   content: string;
   delete?: boolean;
+  note?: string;
 };
 
 export type Proposal = {
@@ -28,6 +29,7 @@ export type Proposal = {
   claimed_until?: string | null;
   applied_sha?: string | null;
   error?: string | null;
+  reason?: string;
   files?: ProposalFile[] | null;
 };
 
@@ -438,7 +440,8 @@ export const isProposalFile = (value: unknown): value is ProposalFile =>
   isRecord(value) &&
   typeof value.target_path === "string" &&
   typeof value.content === "string" &&
-  (value.delete === undefined || typeof value.delete === "boolean");
+  (value.delete === undefined || typeof value.delete === "boolean") &&
+  (value.note === undefined || typeof value.note === "string");
 
 export const isProposal = (value: unknown): value is Proposal =>
   isRecord(value) &&
@@ -456,6 +459,7 @@ export const isProposal = (value: unknown): value is Proposal =>
   isOptionalString(value.claimed_until) &&
   isOptionalString(value.applied_sha) &&
   isOptionalString(value.error) &&
+  (value.reason === undefined || typeof value.reason === "string") &&
   (value.files === null ||
     value.files === undefined ||
     isArrayOf(value.files, isProposalFile));

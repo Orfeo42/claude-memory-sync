@@ -29,6 +29,7 @@ type createInput struct {
 	Body struct {
 		SourceFlow string          `json:"source_flow" minLength:"1"`
 		SourceRun  string          `json:"source_run" minLength:"1"`
+		Reason     string          `json:"reason,omitempty" maxLength:"2000"`
 		Files      []pipeline.File `json:"files" minItems:"1"`
 	}
 }
@@ -169,7 +170,7 @@ func (c *controller) healthz(_ context.Context, _ *emptyInput) (*emptyOutput, er
 }
 
 func (c *controller) create(ctx context.Context, in *createInput) (*proposalOutput, error) {
-	p, err := c.svc.Create(ctx, in.Body.SourceFlow, in.Body.SourceRun, in.Body.Files)
+	p, err := c.svc.Create(ctx, in.Body.SourceFlow, in.Body.SourceRun, in.Body.Reason, in.Body.Files)
 	if err != nil {
 		return nil, ToHumaError(ctx, err)
 	}

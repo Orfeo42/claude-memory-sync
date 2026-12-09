@@ -135,3 +135,19 @@ func TestValidateURL(t *testing.T) {
 		require.ErrorIs(t, ValidateURL("http://bad host/"), domain.ErrValidation)
 	})
 }
+
+func TestEventJSON(t *testing.T) {
+	t.Run("without proposals the key is absent", func(t *testing.T) {
+		body, err := json.Marshal(sampleEvent())
+		require.NoError(t, err)
+		assert.NotContains(t, string(body), "proposals")
+	})
+
+	t.Run("with proposals they are listed", func(t *testing.T) {
+		ev := sampleEvent()
+		ev.Proposals = []Proposal{{Kind: "skill", Name: "demo", Reason: "why"}}
+		body, err := json.Marshal(ev)
+		require.NoError(t, err)
+		assert.Contains(t, string(body), `"proposals":[{"kind":"skill","name":"demo","reason":"why"}]`)
+	})
+}

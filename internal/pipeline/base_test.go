@@ -46,7 +46,7 @@ func TestValidateBase(t *testing.T) {
 func TestServiceBaseSHA256(t *testing.T) {
 	t.Run("create rejects an invalid base", func(t *testing.T) {
 		repo := &MockRepository{}
-		_, err := NewService(repo).Create(context.Background(), "flow", "run", []File{{TargetPath: rulePath, Content: "x", BaseSHA256: strPtr("")}})
+		_, err := NewService(repo).Create(context.Background(), "flow", "run", "", []File{{TargetPath: rulePath, Content: "x", BaseSHA256: strPtr("")}})
 		require.ErrorIs(t, err, domain.ErrValidation)
 		assert.Empty(t, repo.CreateCalls())
 	})
@@ -168,5 +168,37 @@ func TestReviseDeletions(t *testing.T) {
 		}
 		_, err := NewService(repo).Revise(context.Background(), "p1", "alice", []File{{TargetPath: skillC, Content: "z"}})
 		require.ErrorIs(t, err, domain.ErrValidation)
+	})
+}
+
+func TestReviseKeepsNotes(t *testing.T) {
+	hash := ContentSHA256([]byte("old"))
+	skillA := "global/skills/a/SKILL.md"
+	skillB := "global/skills/b/SKILL.md"
+	stored := []File{{TargetPath: skillA, Content: "old", Note: "first"}, {TargetPath: skillB, BaseSHA256: &hash, Delete: true, Note: "obsolete"}}
+	var replaced []File
+	repo := &MockRepository{
+		GetFunc: func(_ context.Context, id string) (Proposal, error) {
+			return Proposal{ID: id, Name: "a", Reason: "why", Files: stored}, nil
+		},
+		ReplaceFilesFunc: func(_ context.Context, id, _ string, files []File) (Proposal, error) {
+			replaced = files
+			return Proposal{ID: id, Reason: "why", Files: files}, nil
+		},
+	}
+	svc := NewService(repo)
+
+	t.Run("empty note keeps the stored one and a stored deletion keeps its note", func(t *testing.T) {
+		got, err := svc.Revise(context.Background(), "p1", "alice", []File{{TargetPath: skillA, Content: "new"}})
+		require.NoError(t, err)
+		assert.Equal(t, "why", got.Reason)
+		assert.Equal(t, "first", replaced[0].Note)
+		assert.Equal(t, "obsolete", replaced[1].Note)
+	})
+
+	t.Run("incoming note wins", func(t *testing.T) {
+		_, err := svc.Revise(context.Background(), "p1", "alice", []File{{TargetPath: skillA, Content: "new", Note: "second"}})
+		require.NoError(t, err)
+		assert.Equal(t, "second", replaced[0].Note)
 	})
 }

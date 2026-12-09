@@ -46,6 +46,28 @@ func TestApplyApproved(t *testing.T) {
 		assert.Equal(t, "one\n", string(content))
 	})
 
+	t.Run("reason becomes the commit body wrapped at 72 columns", func(t *testing.T) {
+		fake, c := newFakePipeline(t)
+		_, workDir, lock := newWorkRepo(t)
+		with := ruleProposal("p1", "one.md", "one\n")
+		with.Reason = strings.Repeat("alpha beta gamma ", 10)
+		without := ruleProposal("p2", "two.md", "two\n")
+		fake.claims = []pipeline.Proposal{with, without}
+
+		_, err := ApplyApproved(t.Context(), c, ApplyApprovedOptions{WorkDir: workDir, Lock: lock, Worker: "w1"})
+		require.NoError(t, err)
+
+		assert.Equal(t, "proposal: apply rule two.md", strings.TrimSpace(gittest.RunGit(t, workDir, nil, "log", "-1", "--format=%B", "HEAD")))
+
+		assert.Equal(t, "proposal: apply rule one.md", strings.TrimSpace(gittest.RunGit(t, workDir, nil, "log", "-1", "--format=%s", "HEAD~1")))
+		body := strings.TrimSpace(gittest.RunGit(t, workDir, nil, "log", "-1", "--format=%b", "HEAD~1"))
+		assert.Equal(t, strings.Join(strings.Fields(with.Reason), " "), strings.Join(strings.Fields(body), " "))
+		for _, line := range strings.Split(body, "\n") {
+			assert.LessOrEqual(t, len(line), 72)
+		}
+		assert.Greater(t, len(strings.Split(body, "\n")), 1)
+	})
+
 	t.Run("failing proposal is marked failed and next one still applied", func(t *testing.T) {
 		fake, c := newFakePipeline(t)
 		bare, workDir, lock := newWorkRepo(t)

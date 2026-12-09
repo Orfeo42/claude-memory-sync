@@ -209,6 +209,8 @@ type run struct {
 	id      string
 	failed  int
 	summary map[string]int
+
+	proposals []notify.Proposal
 }
 
 func (x *run) count(key string, n int) {
@@ -256,6 +258,7 @@ func (x *run) notifyFinished(ctx context.Context, status runs.Status, errText *s
 			Error:      errText,
 			Summary:    x.summary,
 			ReportPath: "#/runs/" + x.id,
+			Proposals:  x.proposals,
 		})
 	}
 

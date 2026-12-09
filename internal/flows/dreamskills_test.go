@@ -13,6 +13,7 @@ import (
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/dream"
 	"claude-memory-sync/internal/gitutil/gittest"
+	"claude-memory-sync/internal/notify"
 	"claude-memory-sync/internal/pipeline"
 	"claude-memory-sync/internal/runs"
 	"claude-memory-sync/internal/usage"
@@ -136,8 +137,11 @@ func TestRunnerDreamSkills(t *testing.T) {
 		proposal := f.rules.proposals[0]
 		assert.Equal(t, "dream", proposal.SourceFlow)
 		assert.Equal(t, "run-1", proposal.SourceRun)
+		assert.Equal(t, "Merge `beta-guide` into `alpha-tool`: same subject", proposal.Reason)
 		require.Len(t, proposal.Files, 2)
 		kept, deleted := proposal.Files[0], proposal.Files[1]
+		assert.Equal(t, "now also covers `beta-guide`", kept.Note)
+		assert.Equal(t, "merged into `alpha-tool`", deleted.Note)
 		assert.Equal(t, skillAlpha, kept.TargetPath)
 		assert.Equal(t, mergedText, kept.Content)
 		assert.False(t, kept.Delete)
@@ -220,6 +224,28 @@ func TestRunnerDreamSkills(t *testing.T) {
 		require.Len(t, f.rules.proposals[0].Files, 1)
 		assert.Equal(t, skillBeta, f.rules.proposals[0].Files[0].TargetPath)
 		assert.True(t, f.rules.proposals[0].Files[0].Delete)
+		assert.Equal(t, "Retire `beta-guide`: nothing uses it", f.rules.proposals[0].Reason)
+		assert.Equal(t, "retired: no use in 90 days", f.rules.proposals[0].Files[0].Note)
+	})
+
+	t.Run("proposals created in the run are sent in the notify event", func(t *testing.T) {
+		f := newDreamFixture(t, skillsSeed())
+		f.skills.plans = []string{mergePlan}
+		f.skills.rewrite = mergeBlock
+
+		f.run(t)
+
+		require.Len(t, f.notifier.SendCalls(), 1)
+		assert.Equal(t, []notify.Proposal{{Kind: "rule", Name: "demo-proposal", Reason: "Merge `beta-guide` into `alpha-tool`: same subject"}}, f.notifier.SendCalls()[0].Ev.Proposals)
+	})
+
+	t.Run("a run without proposals sends none", func(t *testing.T) {
+		f := newDreamFixture(t, skillsSeed())
+
+		f.run(t)
+
+		require.Len(t, f.notifier.SendCalls(), 1)
+		assert.Empty(t, f.notifier.SendCalls()[0].Ev.Proposals)
 	})
 
 	t.Run("a target with a waiting proposal is rejected", func(t *testing.T) {

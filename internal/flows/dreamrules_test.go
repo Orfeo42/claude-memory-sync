@@ -100,7 +100,7 @@ func (g *dreamRulesFake) create(_ context.Context, req client.CreateRequest) (pi
 		return pipeline.Proposal{}, g.createErr
 	}
 	g.proposals = append(g.proposals, req)
-	return pipeline.Proposal{ID: "p-1"}, nil
+	return pipeline.Proposal{ID: "p-1", Kind: pipeline.KindRule, Name: "demo-proposal"}, nil
 }
 
 func (f *dreamFixture) rulesMarker(t *testing.T) string {
@@ -253,6 +253,8 @@ func TestRunnerDreamRules(t *testing.T) {
 		assert.Contains(t, proposal.Files[0].Content, "# Loose")
 		require.NotNil(t, proposal.Files[0].BaseSHA256)
 		assert.Equal(t, pipeline.BaseAbsent, *proposal.Files[0].BaseSHA256)
+		assert.Equal(t, "New rule without paths: it would load in every session.", proposal.Reason)
+		assert.Empty(t, proposal.Files[0].Note)
 		assert.Equal(t, 1, f.counts(t)["rules_review"])
 		assert.Zero(t, f.counts(t)["rules_notes_archived"])
 		assert.NotContains(t, f.log(t), "dream: rule")
@@ -268,6 +270,7 @@ func TestRunnerDreamRules(t *testing.T) {
 		require.Len(t, f.rules.proposals, 1)
 		require.NotNil(t, f.rules.proposals[0].Files[0].BaseSHA256)
 		assert.Equal(t, pipeline.ContentSHA256([]byte(ruleExisting)), *f.rules.proposals[0].Files[0].BaseSHA256)
+		assert.Equal(t, "This change removes the rule's paths: it would then load in every session.", f.rules.proposals[0].Reason)
 	})
 
 	for _, status := range []pipeline.Status{pipeline.StatusPending, pipeline.StatusApproved} {

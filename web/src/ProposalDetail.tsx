@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { JSX } from "react";
 import ReactMarkdown from "react-markdown";
+import { ApiError, errorMessage, getLibraryFile } from "./api";
 import { ChatPanel } from "./ChatPanel";
 import { formatTime } from "./format";
 import type { ChatMessage, Model, ProposalDetail as Detail } from "./types";
@@ -17,6 +18,59 @@ type Props = {
   onModelChange: (model: Model) => void;
   onSend: (message: string) => void;
   onApplyRevision: () => void;
+};
+
+const RemovedFile = ({ path }: { path: string }): JSX.Element => {
+  const [opened, setOpened] = useState(false);
+  const [content, setContent] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!opened) {
+      return;
+    }
+    const controller = new AbortController();
+    const load = async (): Promise<void> => {
+      try {
+        const file = await getLibraryFile(path, controller.signal);
+        setContent(file.content);
+      } catch (loadError: unknown) {
+        if (controller.signal.aborted) {
+          return;
+        }
+        setError(
+          loadError instanceof ApiError && loadError.status === 404
+            ? "The file no longer exists."
+            : errorMessage(loadError),
+        );
+      }
+    };
+    void load();
+    return () => {
+      controller.abort();
+    };
+  }, [opened, path]);
+
+  return (
+    <details
+      onToggle={(event) => {
+        if (event.currentTarget.open) {
+          setOpened(true);
+        }
+      }}
+    >
+      <summary>Show the file that is removed</summary>
+      {error !== null && <p className="error-text">{error}</p>}
+      {content === null && error === null && opened && (
+        <p className="hint">Loading…</p>
+      )}
+      {content !== null && (
+        <pre>
+          <code>{content}</code>
+        </pre>
+      )}
+    </details>
+  );
 };
 
 export const ProposalDetail = ({
@@ -68,6 +122,12 @@ export const ProposalDetail = ({
         )}
       </div>
       <div className="markdown">
+        <h4>Why</h4>
+        {proposal.reason !== undefined && proposal.reason !== "" ? (
+          <p>{proposal.reason}</p>
+        ) : (
+          <p className="hint">No reason was recorded for this proposal.</p>
+        )}
         {files.map((file) => (
           <div key={file.target_path}>
             <p>
@@ -80,11 +140,20 @@ export const ProposalDetail = ({
                   <span className="badge kind-archived">Deleted</span>
                 </>
               )}
+              {file.note !== undefined && file.note !== "" && (
+                <>
+                  {" "}
+                  <small>{file.note}</small>
+                </>
+              )}
             </p>
             {file.delete === true ? (
-              <p className="hint">
-                This file is removed when the proposal is applied.
-              </p>
+              <>
+                <p className="hint">
+                  This file is removed when the proposal is applied.
+                </p>
+                <RemovedFile path={file.target_path} />
+              </>
             ) : file.target_path.endsWith(".md") ? (
               <ReactMarkdown>{file.content}</ReactMarkdown>
             ) : (
