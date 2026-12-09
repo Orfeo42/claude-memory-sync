@@ -25,7 +25,7 @@ paths:
 - **dream** is described in `dream.md`, `topics.md` and `rules-lift.md`.
 - **intake** does a per-client diff since `refs/intake/last-processed`, the config merge, and an LLM novelty judgment per project.
 - **proposal-apply** runs expire, `apply-approved`, post-skill evidence cleanup, and a report.
-- The proposal flows `daily-synth` and `taskmine` were removed. Their job is the dream's `rules` stage, and proposals now only hold the changes that stage sends to review.
+- The proposal flows `daily-synth` and `taskmine` were removed. Their job is the dream's `rules` stage, and proposals now only hold the changes that stage and the skills review stage send to review.
 - Flow semantics: one run per flow at a time, the shared `canonical.lock` across flows, skip-failures semantics per flow (one failing project does not stop the rest; the run ends `partial`), and one git commit per logical change.
 - The dream flow has a fidelity gate: before a change is written, a judge prompt (`fidelity_model`) can block it.
 - The per-project condense stage of daily-synth and its `lossy` step status were replaced by the dream; old run rows may still carry `lossy`.
@@ -42,7 +42,7 @@ paths:
 - The huma v2 API under `/api` (`internal/synthapi`) covers proposals (decision, retry, chat, revision), flows (list, run-now, schedules), runs, prompts, settings and params, the token, the library, changes, the graph and the footprint report. It fronts pipeline-api so the admin token stays server-side.
 - The SPA from `web/` is served from `SYNTH_WEB_DIR`.
 - There is no auth: anyone who reaches the port can approve proposals into `global/**` and replace the token. The compose port is therefore bound to `127.0.0.1` by default (`SYNTH_BIND`); on the cluster synth sits behind a Traefik basic-auth middleware.
-- `internal/synthsettings` layers prompt overrides (with history and reset to the embedded defaults in `internal/flows/prompts/*.md`), params (`synth_model`, `fidelity_model`, `dream_archive_max_percent`, `notify_url`), schedules and the write-only token over the pipeline-api settings domain.
+- `internal/synthsettings` layers prompt overrides (with history and reset to the embedded defaults in `internal/flows/prompts/*.md`), params (`synth_model`, `fidelity_model`, `dream_archive_max_percent`, `skill_review_days`, `notify_url`), schedules and the write-only token over the pipeline-api settings domain.
 - `internal/footprint` computes the memory footprint report on demand (`/api/report/footprint`): per-project `MEMORY.md` lines/bytes against the harness limit, and the global CLAUDE.md and rules split into unconditional and path-scoped.
 
 ## MEMORY.md index

@@ -29,6 +29,23 @@ export const makeProposal = (overrides: Partial<Proposal> = {}): Proposal => ({
   ...overrides,
 });
 
+export const makeMixedProposal = (): Proposal =>
+  makeProposal({
+    id: "p9",
+    name: "Swap skills",
+    files: [
+      {
+        target_path: "global/skills/alpha/SKILL.md",
+        content: "# Alpha steps",
+      },
+      {
+        target_path: "global/skills/beta/SKILL.md",
+        content: "",
+        delete: true,
+      },
+    ],
+  });
+
 export const makeDetail = (
   overrides: Partial<Proposal> = {},
 ): ProposalDetail => ({

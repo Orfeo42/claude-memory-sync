@@ -173,3 +173,8 @@ func decideExisting(op Op, doc frontmatter.Document, existing []byte) Verdict {
 	}
 	return Verdict{Op: op, Decision: DecisionApply, Reason: "changed"}
 }
+
+func CheckSkillContent(name string, content []byte) string {
+	_, reason := checkContent(Op{Kind: KindSkill, Content: content}, name)
+	return reason
+}

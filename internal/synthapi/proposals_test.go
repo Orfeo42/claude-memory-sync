@@ -208,7 +208,29 @@ func chatFixtures(reply string) (*MockPipeline, *MockSettings, *MockLLM) {
 	return pl, st, lm
 }
 
+func deletionFixtures() *MockPipeline {
+	return &MockPipeline{
+		GetFunc: func(_ context.Context, id string) (pipeline.ProposalDetail, error) {
+			p := testProposal(id, pipeline.StatusPending, t0)
+			p.Files = append(p.Files, pipeline.File{TargetPath: "global/skills/b/SKILL.md", Delete: true})
+			return pipeline.ProposalDetail{Proposal: p}, nil
+		},
+		ReviseFunc: func(_ context.Context, id string, _ client.ReviseRequest) (pipeline.Proposal, error) {
+			return testProposal(id, pipeline.StatusPending, t0), nil
+		},
+	}
+}
+
 func TestChatProposal(t *testing.T) {
+	t.Run("lists a deleted file without content", func(t *testing.T) {
+		_, st, lm := chatFixtures("hello")
+		rec := do(t, New(Deps{Pipeline: deletionFixtures(), Settings: st, LLM: lm}), http.MethodPost, "/api/proposals/p1/chat", `{"message":"now?","model":"opus","history":[]}`)
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		require.Len(t, lm.RunCalls(), 1)
+		assert.Contains(t, lm.RunCalls()[0].Req.Prompt, "--- global/skills/a/SKILL.md ---\nold\n\n--- global/skills/b/SKILL.md (deleted by this proposal) ---\n\n=== conversation ===")
+	})
+
 	t.Run("assembles the prompt exactly", func(t *testing.T) {
 		pl, st, lm := chatFixtures("hello")
 		body := `{"message":"now?","model":"opus","history":[{"role":"user","content":"hi"},{"role":"assistant","content":"yo"}]}`
@@ -281,6 +303,25 @@ func TestReviseProposal(t *testing.T) {
 			{TargetPath: "global/skills/a/SKILL.md", Content: "new body\n"},
 			{TargetPath: "global/skills/a/ref.md", Content: "ref\n"},
 		}, call.Req.Files)
+	})
+
+	t.Run("a block for a deleted file is ignored and the deletion passes through", func(t *testing.T) {
+		pl := deletionFixtures()
+		reply := "===FILE: global/skills/a/SKILL.md===\nnew body\n===END===\n===FILE: global/skills/b/SKILL.md===\nback\n===END===\n"
+		payload, err := json.Marshal(map[string]string{"reply": reply})
+		require.NoError(t, err)
+		rec := do(t, New(Deps{Pipeline: pl}), http.MethodPost, "/api/proposals/p1/revision", string(payload))
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		var body struct {
+			Applied []string `json:"applied"`
+		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+		assert.Equal(t, []string{"global/skills/a/SKILL.md"}, body.Applied)
+		assert.Equal(t, []pipeline.File{
+			{TargetPath: "global/skills/a/SKILL.md", Content: "new body\n"},
+			{TargetPath: "global/skills/b/SKILL.md", Delete: true},
+		}, pl.ReviseCalls()[0].Req.Files)
 	})
 
 	t.Run("new file in same skill group is applied and appended", func(t *testing.T) {

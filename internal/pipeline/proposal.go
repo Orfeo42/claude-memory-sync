@@ -6,6 +6,7 @@ type File struct {
 	TargetPath string  `json:"target_path"`
 	Content    string  `json:"content"`
 	BaseSHA256 *string `json:"base_sha256,omitempty"`
+	Delete     bool    `json:"delete,omitempty"`
 }
 
 type Proposal struct {

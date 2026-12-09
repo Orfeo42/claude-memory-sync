@@ -18,7 +18,13 @@ import {
   undoChange,
 } from "./api";
 import { makeGraph, makeNodeDetail, makeReport } from "./graphData";
-import { makeChange, makeFlow, makeProposal, makeRun, makeStep } from "./testData";
+import {
+  makeChange,
+  makeFlow,
+  makeProposal,
+  makeRun,
+  makeStep,
+} from "./testData";
 
 const fetchMock = vi.fn<typeof fetch>();
 
@@ -62,6 +68,26 @@ describe("api", () => {
     it("rejects a proposal with an unknown status", async () => {
       fetchMock.mockResolvedValue(
         json({ proposals: [{ ...makeProposal(), status: "weird" }] }),
+      );
+      await expect(listProposals()).rejects.toBeInstanceOf(ApiError);
+    });
+
+    it("accepts a deleted file and rejects a non-boolean delete", async () => {
+      const file = { target_path: "global/skills/b/SKILL.md", content: "" };
+      fetchMock.mockResolvedValue(
+        json({
+          proposals: [
+            { ...makeProposal(), files: [{ ...file, delete: true }] },
+          ],
+        }),
+      );
+      expect(await listProposals()).toHaveLength(1);
+      fetchMock.mockResolvedValue(
+        json({
+          proposals: [
+            { ...makeProposal(), files: [{ ...file, delete: "yes" }] },
+          ],
+        }),
       );
       await expect(listProposals()).rejects.toBeInstanceOf(ApiError);
     });
@@ -126,7 +152,10 @@ describe("api", () => {
   describe("errors", () => {
     it("surfaces the problem detail", async () => {
       fetchMock.mockResolvedValue(
-        json({ title: "Conflict", status: 409, detail: "flow is running" }, 409),
+        json(
+          { title: "Conflict", status: 409, detail: "flow is running" },
+          409,
+        ),
       );
       const error = await runFlow("intake").catch((caught: unknown) => caught);
       expect(error).toBeInstanceOf(ApiError);
@@ -134,7 +163,9 @@ describe("api", () => {
     });
 
     it("falls back to the problem title", async () => {
-      fetchMock.mockResolvedValue(json({ title: "Bad Request", status: 400 }, 400));
+      fetchMock.mockResolvedValue(
+        json({ title: "Bad Request", status: 400 }, 400),
+      );
       await expect(savePrompt("p", "x")).rejects.toThrow("Bad Request");
     });
 
@@ -159,7 +190,9 @@ describe("api", () => {
       const { url, init } = lastCall();
       expect(url).toBe("/api/proposals/p1/decision");
       expect(init.method).toBe("POST");
-      expect(init.body).toBe(JSON.stringify({ decision: "reject", reason: "no" }));
+      expect(init.body).toBe(
+        JSON.stringify({ decision: "reject", reason: "no" }),
+      );
     });
 
     it("omits an empty reason", async () => {
@@ -167,12 +200,19 @@ describe("api", () => {
         json({ proposal: makeProposal(), apply_started: false }),
       );
       await decideProposal("p1", "approve", "");
-      expect(lastCall().init.body).toBe(JSON.stringify({ decision: "approve" }));
+      expect(lastCall().init.body).toBe(
+        JSON.stringify({ decision: "approve" }),
+      );
     });
 
     it("builds the runs query string", async () => {
       fetchMock.mockResolvedValue(json({ runs: [] }));
-      await listRuns({ flow: "intake", status: "failed", before: "t", limit: 10 });
+      await listRuns({
+        flow: "intake",
+        status: "failed",
+        before: "t",
+        limit: 10,
+      });
       expect(lastCall().url).toBe(
         "/api/runs?flow=intake&status=failed&before=t&limit=10",
       );
@@ -206,7 +246,15 @@ describe("graph api", () => {
     vi.unstubAllGlobals();
   });
 
-  const empty = { project: "", kind: "", type: "", orphans: false, broken: false, index: false, projects: false } as const;
+  const empty = {
+    project: "",
+    kind: "",
+    type: "",
+    orphans: false,
+    broken: false,
+    index: false,
+    projects: false,
+  } as const;
 
   it("omits empty filters", async () => {
     fetchMock.mockResolvedValue(json(makeGraph()));
@@ -216,8 +264,18 @@ describe("graph api", () => {
 
   it("sends only the set filters", async () => {
     fetchMock.mockResolvedValue(json(makeGraph()));
-    await getGraph({ project: "alpha", kind: "rule", type: "", orphans: true, broken: false, index: false, projects: false });
-    expect(lastCall().url).toBe("/api/graph?project=alpha&kind=rule&orphans=true");
+    await getGraph({
+      project: "alpha",
+      kind: "rule",
+      type: "",
+      orphans: true,
+      broken: false,
+      index: false,
+      projects: false,
+    });
+    expect(lastCall().url).toBe(
+      "/api/graph?project=alpha&kind=rule&orphans=true",
+    );
   });
 
   it("sends the index and projects flags when set", async () => {
@@ -264,13 +322,17 @@ describe("changes api", () => {
   it("maps the query to url parameters", async () => {
     fetchMock.mockResolvedValue(json({ changes: [] }));
     await listChanges({ runId: "r 1", undone: false, limit: 20 });
-    expect(lastCall().url).toBe("/api/changes?run_id=r+1&undone=false&limit=20");
+    expect(lastCall().url).toBe(
+      "/api/changes?run_id=r+1&undone=false&limit=20",
+    );
   });
 
   it("accepts a change with undone fields", async () => {
     fetchMock.mockResolvedValue(
       json({
-        changes: [makeChange({ undone_at: "2026-11-03T09:00:00Z", undo_sha: "ab" })],
+        changes: [
+          makeChange({ undone_at: "2026-11-03T09:00:00Z", undo_sha: "ab" }),
+        ],
       }),
     );
     const changes = await listChanges({ undone: true });
@@ -295,7 +357,10 @@ describe("changes api", () => {
 
   it("surfaces the conflict message", async () => {
     fetchMock.mockResolvedValue(
-      json({ title: "Conflict", detail: "revert conflicts with later edits" }, 409),
+      json(
+        { title: "Conflict", detail: "revert conflicts with later edits" },
+        409,
+      ),
     );
     await expect(undoChange("c1")).rejects.toMatchObject({
       status: 409,

@@ -156,6 +156,33 @@ func TestRunnerProposalApply(t *testing.T) {
 		assert.Contains(t, tree, "projects/proj/memory/keep.md")
 	})
 
+	t.Run("a deleted skill gets no cleanup llm call", func(t *testing.T) {
+		recorder, rec := newRecorder()
+		skill := "# foo\n\n## Evidence\n- proj/entry.md\n"
+		cfg := newTestConfig(t, map[string]string{
+			"global/skills/foo/SKILL.md":    skill,
+			"projects/proj/memory/entry.md": "---\nname: entry\ndescription: d\ntype: feedback\n---\nbody\n",
+		})
+		base := pipeline.ContentSHA256([]byte(skill))
+		p := newIdlePipeline()
+		claimQueue(p, pipeline.Proposal{
+			ID:    "s1",
+			Kind:  pipeline.KindSkill,
+			Name:  "foo",
+			Files: []pipeline.File{{TargetPath: "global/skills/foo/SKILL.md", Delete: true, BaseSHA256: &base}},
+		})
+		llmMock := &MockLLM{}
+		r := New(cfg, Deps{LLM: llmMock, Recorder: recorder, Settings: newApplySettings(), Pipeline: p})
+
+		_, err := r.Run(t.Context(), ProposalApply, runs.TriggerManual)
+		require.NoError(t, err)
+		assert.Equal(t, runs.StatusSucceeded, rec.status)
+		assert.Empty(t, llmMock.RunCalls())
+		assert.Equal(t, "cleaned=0", *rec.stepNamed("cleanup").OutputTail)
+		_, statErr := os.Stat(filepath.Join(cfg.WorkDir, "global", "skills", "foo", "SKILL.md"))
+		assert.True(t, os.IsNotExist(statErr))
+	})
+
 	t.Run("cleanup llm failure fails the run", func(t *testing.T) {
 		recorder, rec := newRecorder()
 		cfg := newTestConfig(t, map[string]string{

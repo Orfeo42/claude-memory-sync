@@ -52,8 +52,7 @@ func (s *Store) ForgetCandidates(ctx context.Context) ([]Node, error) {
 }
 
 func forgetCandidates(nodes []Node, totals usage.Totals, now time.Time) []Node {
-	complete := totals.Since != "" && totals.Since <= now.UTC().AddDate(0, 0, -UsageWindowDays).Format(usage.DayLayout)
-	if !complete {
+	if !totals.Covers(now, UsageWindowDays) {
 		return nil
 	}
 

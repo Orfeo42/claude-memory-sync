@@ -181,6 +181,10 @@ func (s *server) chatProposal(ctx context.Context, in *chatInput) (*chatOutput, 
 
 	parts := []string{system, "\n=== staged files ==="}
 	for _, file := range detail.Proposal.Files {
+		if file.Delete {
+			parts = append(parts, "--- "+file.TargetPath+" (deleted by this proposal) ---")
+			continue
+		}
 		parts = append(parts, "--- "+file.TargetPath+" ---", file.Content)
 	}
 	parts = append(parts, conversation(in.Body.History)...)
@@ -231,6 +235,8 @@ func mergeRevision(files []pipeline.File, blocks []ops.FileOp) ([]pipeline.File,
 	for _, op := range blocks {
 		idx := slices.IndexFunc(files, func(f pipeline.File) bool { return f.TargetPath == op.Name })
 		switch {
+		case idx >= 0 && files[idx].Delete:
+			continue
 		case idx >= 0:
 			files[idx].Content = string(op.Content)
 		case strings.HasPrefix(op.Name, skillsPrefix) && slices.Contains(groups, pipeline.GroupOf(op.Name)):

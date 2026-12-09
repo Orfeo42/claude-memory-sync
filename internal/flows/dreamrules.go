@@ -597,24 +597,31 @@ func (r *Runner) dreamRulesReview(ctx context.Context, x *run, op lift.Op, out *
 		base = pipeline.ContentSHA256([]byte(current))
 	}
 
-	_, err = r.deps.Pipeline.Create(ctx, client.CreateRequest{
-		SourceFlow: dreamRulesSourceFlow,
-		SourceRun:  x.id,
-		Files:      []pipeline.File{{TargetPath: op.Target, Content: string(op.Content), BaseSHA256: &base}},
-	})
-	if err == nil {
-		out.Review = append(out.Review, op.Target)
+	refused, err := r.dreamCreateProposal(ctx, x, []pipeline.File{{TargetPath: op.Target, Content: string(op.Content), BaseSHA256: &base}})
+	if err != nil {
+		return err
+	}
+	if refused != "" {
+		out.Rejected = append(out.Rejected, dreamRulesReason{Target: op.Target, Reason: refused})
 		return nil
+	}
+	out.Review = append(out.Review, op.Target)
+	return nil
+}
+
+func (r *Runner) dreamCreateProposal(ctx context.Context, x *run, files []pipeline.File) (string, error) {
+	_, err := r.deps.Pipeline.Create(ctx, client.CreateRequest{SourceFlow: dreamRulesSourceFlow, SourceRun: x.id, Files: files})
+	if err == nil {
+		return "", nil
 	}
 
 	var upstream *domain.UpstreamError
 	refused := errors.Is(err, domain.ErrConflict) || errors.Is(err, domain.ErrValidation)
 	if !refused || !errors.As(err, &upstream) {
-		return domain.WrapError(err, slog.String("target", op.Target))
+		return "", domain.WrapError(err, slog.String("target", files[0].TargetPath))
 	}
 	cause, _, _ := strings.Cut(strings.TrimSpace(upstream.Body), "\n")
-	out.Rejected = append(out.Rejected, dreamRulesReason{Target: op.Target, Reason: "review refused: " + cause})
-	return nil
+	return "review refused: " + cause, nil
 }
 
 func (r *Runner) dreamRulesApply(ctx context.Context, x *run, verdict lift.Verdict, out *dreamRulesOutcome) error {

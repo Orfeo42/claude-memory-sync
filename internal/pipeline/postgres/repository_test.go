@@ -73,6 +73,23 @@ func TestCreate(t *testing.T) {
 		assert.Equal(t, p.Files, claimed.Files)
 	})
 
+	t.Run("persists the delete flag for create and get", func(t *testing.T) {
+		repo := setup(ctx, t)
+		base := pipeline.ContentSHA256([]byte("old"))
+		p := skillProposal("alpha")
+		p.Files = []pipeline.File{
+			{TargetPath: "global/skills/alpha/SKILL.md", Content: "body"},
+			{TargetPath: "global/skills/beta/SKILL.md", BaseSHA256: &base, Delete: true},
+		}
+		created, err := repo.Create(ctx, p)
+		require.NoError(t, err)
+		assert.Equal(t, p.Files, created.Files)
+
+		got, err := repo.Get(ctx, created.ID)
+		require.NoError(t, err)
+		assert.Equal(t, p.Files, got.Files)
+	})
+
 	t.Run("rejects empty files", func(t *testing.T) {
 		repo := setup(ctx, t)
 		p := skillProposal("alpha")
@@ -458,6 +475,20 @@ func TestReplaceFiles(t *testing.T) {
 		created := mustCreate(ctx, t, repo, skillProposal("alpha"))
 		base := pipeline.ContentSHA256([]byte("old"))
 		files := []pipeline.File{{TargetPath: "global/skills/alpha/SKILL.md", Content: "revised", BaseSHA256: &base}}
+
+		replaced, err := repo.ReplaceFiles(ctx, created.ID, "marco", files)
+		require.NoError(t, err)
+		assert.Equal(t, files, replaced.Files)
+	})
+
+	t.Run("persists the delete flag of revised files", func(t *testing.T) {
+		repo := setup(ctx, t)
+		created := mustCreate(ctx, t, repo, skillProposal("alpha"))
+		base := pipeline.ContentSHA256([]byte("old"))
+		files := []pipeline.File{
+			{TargetPath: "global/skills/alpha/SKILL.md", Content: "revised"},
+			{TargetPath: "global/skills/beta/SKILL.md", BaseSHA256: &base, Delete: true},
+		}
 
 		replaced, err := repo.ReplaceFiles(ctx, created.ID, "marco", files)
 		require.NoError(t, err)

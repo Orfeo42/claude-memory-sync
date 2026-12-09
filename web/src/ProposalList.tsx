@@ -35,32 +35,39 @@ const Section = ({
         <strong>{title}</strong>
         <small>{proposals.length}</small>
       </div>
-      {proposals.map((proposal) => (
-        <button
-          type="button"
-          key={proposal.id}
-          className={
-            proposal.id === selectedId ? "row-button selected" : "row-button"
-          }
-          onClick={() => {
-            onSelect(proposal.id);
-          }}
-        >
-          <span>
-            {proposal.name}{" "}
-            <span className={`badge kind-${proposal.kind}`}>
-              {proposal.kind}
+      {proposals.map((proposal) => {
+        const fileCount = proposal.files?.length ?? 0;
+        const deletedCount =
+          proposal.files?.filter((file) => file.delete === true).length ?? 0;
+        return (
+          <button
+            type="button"
+            key={proposal.id}
+            className={
+              proposal.id === selectedId ? "row-button selected" : "row-button"
+            }
+            onClick={() => {
+              onSelect(proposal.id);
+            }}
+          >
+            <span>
+              {proposal.name}{" "}
+              <span className={`badge kind-${proposal.kind}`}>
+                {proposal.kind}
+              </span>
             </span>
-          </span>
-          <small>
-            {proposal.source_flow} — {formatTime(proposal.created_at)}
-            {proposal.status === "applying" ? " — applying" : ""}
-          </small>
-          {proposal.error !== null && proposal.error !== undefined && (
-            <span className="error-text">{proposal.error}</span>
-          )}
-        </button>
-      ))}
+            <small>
+              {proposal.source_flow} — {formatTime(proposal.created_at)}
+              {proposal.status === "applying" ? " — applying" : ""}
+              {fileCount > 1 ? ` — ${String(fileCount)} files` : ""}
+              {deletedCount > 0 ? ` — +${String(deletedCount)} deleted` : ""}
+            </small>
+            {proposal.error !== null && proposal.error !== undefined && (
+              <span className="error-text">{proposal.error}</span>
+            )}
+          </button>
+        );
+      })}
     </section>
   );
 };
@@ -83,10 +90,9 @@ export const ProposalList = ({
       </button>
     </div>
     {loading && <p className="hint">Loading…</p>}
-    {!loading &&
-      pending.length + failed.length + inProgress.length === 0 && (
-        <p className="hint">Nothing needs your decision.</p>
-      )}
+    {!loading && pending.length + failed.length + inProgress.length === 0 && (
+      <p className="hint">Nothing needs your decision.</p>
+    )}
     <Section
       title="Pending"
       proposals={pending}

@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"syscall"
 
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/gitutil"
@@ -123,8 +124,10 @@ func resolveProposalDests(workDir string, proposal pipeline.Proposal) ([]string,
 		if err := pipeline.ValidateTarget(f.TargetPath); err != nil {
 			return nil, domain.Error(err, "reject proposal target")
 		}
-		if err := guardrails.ScanSecrets([]byte(f.Content)); err != nil {
-			return nil, domain.Error(err, "proposal secret scan failed")
+		if !f.Delete {
+			if err := guardrails.ScanSecrets([]byte(f.Content)); err != nil {
+				return nil, domain.Error(err, "proposal secret scan failed")
+			}
 		}
 		dest, err := resolveProposalDest(workDir, f.TargetPath)
 		if err != nil {
@@ -199,12 +202,28 @@ func writeProposalFiles(files []pipeline.File, dests []string) error {
 		return err
 	}
 	for i, f := range files {
+		if f.Delete {
+			if err := removeProposalFile(dests[i]); err != nil {
+				return err
+			}
+			continue
+		}
 		if err := os.MkdirAll(filepath.Dir(dests[i]), 0o750); err != nil {
 			return domain.Error(err, "create proposal target directory failed")
 		}
 		if err := writeProposalContent(dests[i], []byte(f.Content)); err != nil {
 			return domain.Error(err, "write proposal file failed")
 		}
+	}
+	return nil
+}
+
+func removeProposalFile(dest string) error {
+	if err := os.Remove(dest); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return domain.Error(err, "remove proposal file failed")
+	}
+	if err := os.Remove(filepath.Dir(dest)); err != nil && !errors.Is(err, os.ErrNotExist) && !errors.Is(err, syscall.ENOTEMPTY) {
+		return domain.Error(err, "remove proposal directory failed")
 	}
 	return nil
 }

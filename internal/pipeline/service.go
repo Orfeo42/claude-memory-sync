@@ -3,6 +3,8 @@ package pipeline
 import (
 	"context"
 	"log/slog"
+	"slices"
+	"strings"
 	"time"
 
 	"claude-memory-sync/internal/domain"
@@ -30,6 +32,9 @@ func validateFiles(files []File) (string, error) {
 	}
 
 	group := GroupOf(files[0].TargetPath)
+	allSkills := !slices.ContainsFunc(files, func(f File) bool {
+		return !strings.HasPrefix(f.TargetPath, skillsPrefix)
+	})
 	seen := make(map[string]bool, len(files))
 	for _, f := range files {
 		if err := ValidateTarget(f.TargetPath); err != nil {
@@ -42,18 +47,31 @@ func validateFiles(files []File) (string, error) {
 			return "", domain.Error(domain.ErrValidation, "duplicate target path in proposal", slog.String("target_path", f.TargetPath))
 		}
 		seen[f.TargetPath] = true
-		if err := guardrails.ScanSecrets([]byte(f.Content)); err != nil {
-			return "", domain.Error(domain.ErrValidation, "proposal content contains a secret", slog.String("target_path", f.TargetPath))
-		}
-		if finding, found := hiddentext.Find([]byte(f.Content)); found {
-			return "", domain.Error(domain.ErrValidation, "proposal content contains a hidden character",
-				slog.String("target_path", f.TargetPath), slog.Int("offset", finding.Offset), slog.String("code_point", finding.CodePoint()))
-		}
-		if GroupOf(f.TargetPath) != group {
+		if GroupOf(f.TargetPath) != group && !allSkills {
 			return "", domain.Error(domain.ErrValidation, "proposal files must share one group", slog.String("target_path", f.TargetPath))
+		}
+		if err := validateContent(f); err != nil {
+			return "", err
 		}
 	}
 	return group, nil
+}
+
+func validateContent(f File) error {
+	if f.Delete {
+		if f.Content != "" || f.BaseSHA256 == nil || *f.BaseSHA256 == BaseAbsent {
+			return domain.Error(domain.ErrValidation, "a deleted file needs an empty content and a base_sha256", slog.String("target_path", f.TargetPath))
+		}
+		return nil
+	}
+	if err := guardrails.ScanSecrets([]byte(f.Content)); err != nil {
+		return domain.Error(domain.ErrValidation, "proposal content contains a secret", slog.String("target_path", f.TargetPath))
+	}
+	if finding, found := hiddentext.Find([]byte(f.Content)); found {
+		return domain.Error(domain.ErrValidation, "proposal content contains a hidden character",
+			slog.String("target_path", f.TargetPath), slog.Int("offset", finding.Offset), slog.String("code_point", finding.CodePoint()))
+	}
+	return nil
 }
 
 func (s *Service) Create(ctx context.Context, sourceFlow, sourceRun string, files []File) (Proposal, error) {
@@ -137,8 +155,7 @@ func (s *Service) Decide(ctx context.Context, id, actor string, approve bool, re
 }
 
 func (s *Service) Revise(ctx context.Context, id, actor string, files []File) (Proposal, error) {
-	group, err := validateFiles(files)
-	if err != nil {
+	if _, err := validateFiles(files); err != nil {
 		return Proposal{}, err
 	}
 
@@ -146,11 +163,22 @@ func (s *Service) Revise(ctx context.Context, id, actor string, files []File) (P
 	if err != nil {
 		return Proposal{}, domain.WrapError(err, slog.String("proposal_id", id))
 	}
-	if current.Name != group {
+	keepsGroup := false
+	for _, f := range append(slices.Clone(files), current.Files...) {
+		if GroupOf(f.TargetPath) == current.Name {
+			keepsGroup = true
+		}
+	}
+	if !keepsGroup {
 		return Proposal{}, domain.Error(domain.ErrValidation, "revised files must keep the proposal group", slog.String("proposal_id", id))
 	}
 
-	p, err := s.repo.ReplaceFiles(ctx, id, actor, keepStoredBases(files, current.Files))
+	revised, err := carryStored(files, current.Files)
+	if err != nil {
+		return Proposal{}, domain.WrapError(err, slog.String("proposal_id", id))
+	}
+
+	p, err := s.repo.ReplaceFiles(ctx, id, actor, revised)
 	if err != nil {
 		return Proposal{}, domain.WrapError(err, slog.String("proposal_id", id))
 	}

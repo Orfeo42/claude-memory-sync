@@ -182,3 +182,24 @@ func TestSourceLoad(t *testing.T) {
 		assert.Equal(t, 1, totals.Paths[pathA].Uses)
 	})
 }
+
+func TestTotalsCovers(t *testing.T) {
+	now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+
+	t.Run("a since day at or before the window start covers it", func(t *testing.T) {
+		onStart := usage.Totals{Since: "2026-03-03"}
+		earlier := usage.Totals{Since: "2026-01-01"}
+		assert.True(t, onStart.Covers(now, 90))
+		assert.True(t, earlier.Covers(now, 90))
+	})
+
+	t.Run("a later since day does not cover it", func(t *testing.T) {
+		later := usage.Totals{Since: "2026-03-04"}
+		assert.False(t, later.Covers(now, 90))
+	})
+
+	t.Run("no since day covers nothing", func(t *testing.T) {
+		empty := usage.Totals{}
+		assert.False(t, empty.Covers(now, 90))
+	})
+}

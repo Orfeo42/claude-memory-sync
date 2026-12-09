@@ -33,6 +33,7 @@ const (
 	ParamNotifyURL     = "notify_url"
 
 	ParamDreamArchiveMaxPercent = "dream_archive_max_percent"
+	ParamSkillReviewDays        = "skill_review_days"
 
 	maxOutputTail = 8000
 )
@@ -230,9 +231,9 @@ func (x *run) step(ctx context.Context, name string, fn func(context.Context) (s
 	return err
 }
 
-func (x *run) mark(ctx context.Context, name string, status runs.StepStatus, reason string) error {
+func (x *run) mark(ctx context.Context, name, reason string) error {
 	now := time.Now()
-	result := StepResult{Step: name, Status: status, StartedAt: now, FinishedAt: now, OutputTail: tail(reason)}
+	result := StepResult{Step: name, Status: runs.StepSkipped, StartedAt: now, FinishedAt: now, OutputTail: tail(reason)}
 	if err := x.runner.deps.Recorder.Step(ctx, x.id, result); err != nil {
 		return domain.WrapError(err, slog.String("step", name))
 	}

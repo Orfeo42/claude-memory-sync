@@ -19,6 +19,10 @@ type Totals struct {
 	Projects map[string]Tokens
 }
 
+func (t *Totals) Covers(now time.Time, windowDays int) bool {
+	return t.Since != "" && t.Since <= now.UTC().AddDate(0, 0, -windowDays).Format(DayLayout)
+}
+
 type PathUsage struct {
 	Uses     int
 	LastUsed string

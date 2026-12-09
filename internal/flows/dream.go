@@ -27,7 +27,6 @@ import (
 	"claude-memory-sync/internal/intake"
 	"claude-memory-sync/internal/knowgraph"
 	"claude-memory-sync/internal/pipeline/client"
-	"claude-memory-sync/internal/runs"
 	"claude-memory-sync/internal/workrepo"
 )
 
@@ -178,7 +177,7 @@ func (r *Runner) dreamRecordIndexStub(ctx context.Context, x *run, sha string, p
 
 func (r *Runner) dreamAdvanceMarkers(ctx context.Context, x *run, head string, failed dreamTopicsFailed) error {
 	if x.failed > failed.facts+failed.rules {
-		err := x.mark(ctx, "advance_marker", runs.StepSkipped, "a project failed; the same changes are looked at again next run")
+		err := x.mark(ctx, "advance_marker", "a project failed; the same changes are looked at again next run")
 		if err != nil {
 			return err
 		}
@@ -192,7 +191,7 @@ func (r *Runner) dreamAdvanceMarkers(ctx context.Context, x *run, head string, f
 	}
 
 	if failed.facts > 0 {
-		err := x.mark(ctx, "advance_facts_marker", runs.StepSkipped, "a facts step failed; the same notes are looked at again next run")
+		err := x.mark(ctx, "advance_facts_marker", "a facts step failed; the same notes are looked at again next run")
 		if err != nil {
 			return err
 		}
@@ -206,7 +205,7 @@ func (r *Runner) dreamAdvanceMarkers(ctx context.Context, x *run, head string, f
 	}
 
 	if failed.rulesHold {
-		return x.mark(ctx, "advance_rules_marker", runs.StepSkipped, "the rules scan or the retry list failed; the same notes are looked at again next run")
+		return x.mark(ctx, "advance_rules_marker", "the rules scan or the retry list failed; the same notes are looked at again next run")
 	}
 	return x.step(ctx, "advance_rules_marker", func(ctx context.Context) (string, error) {
 		return "", dream.AdvanceRulesMarker(ctx, r.cfg.ReposDir, head)

@@ -10,6 +10,7 @@ export type ProposalStatus =
 export type ProposalFile = {
   target_path: string;
   content: string;
+  delete?: boolean;
 };
 
 export type Proposal = {
@@ -436,7 +437,8 @@ export const isProposalStatus = (value: unknown): value is ProposalStatus =>
 export const isProposalFile = (value: unknown): value is ProposalFile =>
   isRecord(value) &&
   typeof value.target_path === "string" &&
-  typeof value.content === "string";
+  typeof value.content === "string" &&
+  (value.delete === undefined || typeof value.delete === "boolean");
 
 export const isProposal = (value: unknown): value is Proposal =>
   isRecord(value) &&

@@ -84,6 +84,7 @@ type dreamFixture struct {
 	graph        knowgraph.Graph
 	params       map[string]string
 	rules        dreamRulesFake
+	skills       dreamSkillsFake
 }
 
 func newDreamFixture(t *testing.T, seed map[string]string) *dreamFixture {
@@ -97,7 +98,7 @@ func newDreamFixture(t *testing.T, seed map[string]string) *dreamFixture {
 		verdict:      dreamNoBlocks,
 		factsVerdict: dreamFactsOK,
 		rules:        newDreamRulesFake(),
-		params:       map[string]string{ParamDreamArchiveMaxPercent: "20", ParamNotifyURL: "https://hook.example/x"},
+		params:       map[string]string{ParamDreamArchiveMaxPercent: "20", ParamNotifyURL: "https://hook.example/x", ParamSkillReviewDays: "7"},
 	}
 	f.cfg = newTestConfig(t, seed)
 	f.bare = filepath.Join(f.cfg.ReposDir, "canonical.git")
@@ -134,6 +135,9 @@ func (f *dreamFixture) llmRun(_ context.Context, req llm.Request) (string, error
 		return out, nil
 	}
 	if out, ok := f.rules.run(req.Prompt); ok {
+		return out, nil
+	}
+	if out, ok := f.skills.run(req.Prompt); ok {
 		return out, nil
 	}
 	if strings.HasPrefix(req.Prompt, "PROMPT:dream-fidelity") {

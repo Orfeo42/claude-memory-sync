@@ -284,7 +284,7 @@ func TestRunnerDreamRules(t *testing.T) {
 			assert.Empty(t, f.rules.proposals)
 			assert.Empty(t, f.rules.judgeInputs)
 			assert.Empty(t, f.liftedRecords())
-			assert.Equal(t, []pipeline.Status{pipeline.StatusPending, pipeline.StatusApproved}, f.rules.listed)
+			assert.Equal(t, []pipeline.Status{pipeline.StatusPending, pipeline.StatusApproved, pipeline.StatusPending, pipeline.StatusApproved}, f.rules.listed)
 			assert.Equal(t, 1, f.counts(t)["rules_waiting"])
 			out := f.toolingOutput(t)
 			assert.Contains(t, out, `"waiting":[{"target":"`+ruleTarget+`","reason":"a proposal for this file is waiting for a decision"}]`)

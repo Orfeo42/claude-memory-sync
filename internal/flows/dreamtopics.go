@@ -77,6 +77,9 @@ func (r *Runner) dreamTopics(ctx context.Context, x *run, scope dreamScope) (dre
 	if err != nil {
 		return dreamTopicsFailed{}, err
 	}
+	if err := r.dreamSkills(ctx, x); err != nil {
+		return dreamTopicsFailed{}, err
+	}
 	return dreamTopicsFailed{facts: factsFailed, rules: rulesFailed, rulesHold: rulesHold}, r.dreamTopicsRebuild(ctx, x)
 }
 

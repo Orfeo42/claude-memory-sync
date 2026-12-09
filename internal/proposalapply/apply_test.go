@@ -233,6 +233,67 @@ func TestApplyApproved(t *testing.T) {
 		}
 	})
 
+	t.Run("writes one skill and deletes another in one commit", func(t *testing.T) {
+		fake, c := newFakePipeline(t)
+		_, workDir, lock := newWorkRepo(t)
+		gone := filepath.Join(workDir, "global", "skills", "b", "SKILL.md")
+		require.NoError(t, os.MkdirAll(filepath.Dir(gone), 0o750))
+		require.NoError(t, os.WriteFile(gone, []byte("old\n"), 0o600))
+		gittest.RunGit(t, workDir, nil, "add", "-A")
+		gittest.RunGit(t, workDir, nil, "commit", "-m", "add b")
+		base := pipeline.ContentSHA256([]byte("old\n"))
+		fake.claims = []pipeline.Proposal{{
+			ID:   "p1",
+			Kind: pipeline.KindSkill,
+			Name: "a",
+			Files: []pipeline.File{
+				{TargetPath: "global/skills/a/SKILL.md", Content: "new\n"},
+				{TargetPath: "global/skills/b/SKILL.md", BaseSHA256: &base, Delete: true},
+			},
+		}}
+		before := strings.TrimSpace(gittest.RunGit(t, workDir, nil, "rev-parse", "HEAD"))
+
+		result, err := ApplyApproved(t.Context(), c, ApplyApprovedOptions{WorkDir: workDir, Lock: lock, Worker: "w1"})
+		require.NoError(t, err)
+		assert.Equal(t, []string{"p1"}, result.Applied)
+
+		assert.Equal(t, before, strings.TrimSpace(gittest.RunGit(t, workDir, nil, "rev-parse", "HEAD~1")))
+		changed := gittest.RunGit(t, workDir, nil, "diff-tree", "--no-commit-id", "--name-status", "-r", "HEAD")
+		assert.Contains(t, changed, "A\tglobal/skills/a/SKILL.md")
+		assert.Contains(t, changed, "D\tglobal/skills/b/SKILL.md")
+		_, statErr := os.Stat(filepath.Join(workDir, "global", "skills", "b"))
+		assert.True(t, os.IsNotExist(statErr))
+		assert.Empty(t, strings.TrimSpace(gittest.RunGit(t, workDir, nil, "status", "--porcelain")))
+	})
+
+	t.Run("deletion of a changed file is refused and nothing is written", func(t *testing.T) {
+		fake, c := newFakePipeline(t)
+		_, workDir, lock := newWorkRepo(t)
+		gone := filepath.Join(workDir, "global", "skills", "b", "SKILL.md")
+		require.NoError(t, os.MkdirAll(filepath.Dir(gone), 0o750))
+		require.NoError(t, os.WriteFile(gone, []byte("changed\n"), 0o600))
+		base := pipeline.ContentSHA256([]byte("old\n"))
+		fake.claims = []pipeline.Proposal{{
+			ID:   "p1",
+			Kind: pipeline.KindSkill,
+			Name: "a",
+			Files: []pipeline.File{
+				{TargetPath: "global/skills/a/SKILL.md", Content: "new\n"},
+				{TargetPath: "global/skills/b/SKILL.md", BaseSHA256: &base, Delete: true},
+			},
+		}}
+
+		result, err := ApplyApproved(t.Context(), c, ApplyApprovedOptions{WorkDir: workDir, Lock: lock, Worker: "w1"})
+		require.ErrorIs(t, err, ErrProposalsFailed)
+		assert.Equal(t, []string{"p1"}, result.Failed)
+		assert.Equal(t, "target changed since the proposal was written: global/skills/b/SKILL.md", fake.failed["p1"])
+		_, statErr := os.Stat(filepath.Join(workDir, "global", "skills", "a"))
+		assert.True(t, os.IsNotExist(statErr))
+		kept, readErr := os.ReadFile(gone)
+		require.NoError(t, readErr)
+		assert.Equal(t, "changed\n", string(kept))
+	})
+
 	t.Run("changed target writes no file of the proposal and the next proposal applies", func(t *testing.T) {
 		fake, c := newFakePipeline(t)
 		_, workDir, lock := newWorkRepo(t)

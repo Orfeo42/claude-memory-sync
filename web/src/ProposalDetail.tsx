@@ -74,8 +74,18 @@ export const ProposalDetail = ({
               <strong>
                 <code>{file.target_path}</code>
               </strong>
+              {file.delete === true && (
+                <>
+                  {" "}
+                  <span className="badge kind-archived">Deleted</span>
+                </>
+              )}
             </p>
-            {file.target_path.endsWith(".md") ? (
+            {file.delete === true ? (
+              <p className="hint">
+                This file is removed when the proposal is applied.
+              </p>
+            ) : file.target_path.endsWith(".md") ? (
               <ReactMarkdown>{file.content}</ReactMarkdown>
             ) : (
               <pre>

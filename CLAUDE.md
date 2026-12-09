@@ -50,5 +50,6 @@ Each file under `.claude/rules/` loads by itself when a file matching its paths 
 | `.claude/rules/dream.md` | `internal/dream/**`, `internal/archive/**`, `internal/changeundo/**` … | dream flow, archive, change undo |
 | `.claude/rules/topics.md` | `internal/topics/**`, `internal/flows/dreamtopics.go`, `internal/flows/dreamfacts.go` | topic layer, pages and facts |
 | `.claude/rules/rules-lift.md` | `internal/lift/**`, `internal/flows/dreamrules.go`, `internal/dream/rulesretry.go` | rules stage: notes to skills and rules |
+| `.claude/rules/skill-review.md` | `internal/skillreview/**`, `internal/flows/dreamskills.go`, `internal/dream/skillsreview.go`, `internal/flows/prompts/dream-skills-*.md` | skills review stage: merge, split, generalise, retire as proposals |
 | `.claude/rules/web.md` | `web/**` | React SPA |
 | `.claude/rules/go.md` | `**/*.go`, `.golangci.yml` | error handling and lint/style constraints |

@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "./api";
 import { ProposalsPage } from "./ProposalsPage";
-import { makeDetail, makeProposal } from "./testData";
+import { makeDetail, makeMixedProposal, makeProposal } from "./testData";
 
 vi.mock("./api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./api")>()),
@@ -69,6 +69,28 @@ describe("ProposalsPage", () => {
     await user.click(await screen.findByRole("button", { name: /Deploy skill/ }));
     expect(await screen.findByText("Deploy steps")).toBeInTheDocument();
     expect(screen.getByText("History (1)")).toBeInTheDocument();
+  });
+
+  it("shows a deleted file with a badge and no content", async () => {
+    const user = userEvent.setup();
+    const mixed = makeMixedProposal();
+    vi.mocked(api.listProposals).mockResolvedValue([mixed]);
+    vi.mocked(api.getProposal).mockResolvedValue({
+      ...makeDetail(),
+      proposal: mixed,
+    });
+    render(<ProposalsPage />);
+    const row = await screen.findByRole("button", { name: /Swap skills/ });
+    expect(row).toHaveTextContent("2 files");
+    expect(row).toHaveTextContent("+1 deleted");
+    await user.click(row);
+    expect(await screen.findByText("Alpha steps")).toBeInTheDocument();
+    expect(screen.getByText("Deleted")).toBeInTheDocument();
+    expect(
+      screen.getByText("This file is removed when the proposal is applied."),
+    ).toBeInTheDocument();
+    expect(screen.getAllByRole("code")).toHaveLength(2);
+    expect(screen.queryByRole("textbox", { name: /beta/i })).toBeNull();
   });
 
   it("approves with a reason", async () => {

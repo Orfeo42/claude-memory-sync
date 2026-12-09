@@ -49,16 +49,20 @@ func SaveRulesRetry(path string, topics []string) error {
 		return domain.Error(err, "encode rules retry file failed")
 	}
 
+	return writeAtomic(path, data)
+}
+
+func writeAtomic(path string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), rulesRetryDirMode); err != nil {
-		return domain.Error(err, "create rules retry directory failed", slog.String("path", path))
+		return domain.Error(err, "create state directory failed", slog.String("path", path))
 	}
 	tmp := path + rulesRetrySuffix
 	if err := os.WriteFile(tmp, data, rulesRetryFileMode); err != nil {
-		return domain.Error(err, "write rules retry file failed", slog.String("path", tmp))
+		return domain.Error(err, "write state file failed", slog.String("path", tmp))
 	}
 	if err := os.Rename(tmp, path); err != nil {
 		_ = os.Remove(tmp)
-		return domain.Error(err, "replace rules retry file failed", slog.String("path", path))
+		return domain.Error(err, "replace state file failed", slog.String("path", path))
 	}
 	return nil
 }
