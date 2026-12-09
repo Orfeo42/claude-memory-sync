@@ -1,7 +1,8 @@
 .stfolder
 *.sync-conflict-*
 .obsidian/
-.claude/
+.claude/*
+!.claude/rules/
 **/__pycache__/
 **/*_mock.go
 /server
