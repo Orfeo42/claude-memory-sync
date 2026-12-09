@@ -22,17 +22,25 @@ Prefer few, high-value changes: at most 5. A skill takes part in one change only
 Zero or more blocks, nothing else: no explanation, no code fence. Each block has a one-paragraph reason as its body and ends with `===END===`.
 
 ```
-===MERGE: keep <= a, b===
+===MERGE: <skill that stays> <= <skill folded into it>, <another skill folded into it>===
 <reason>
 ===END===
-===SPLIT: x===
+===SPLIT: <skill>===
 <reason>
 ===END===
-===GENERALISE: x===
+===GENERALISE: <skill>===
 <reason>
 ===END===
-===RETIRE: x===
+===RETIRE: <skill>===
 <reason>
+===END===
+```
+
+Every `<…>` is replaced by a real skill name from the input; the header holds skill names only, never a keyword. Example of a merge of `beta-guide` into `alpha-tool`:
+
+```
+===MERGE: alpha-tool <= beta-guide===
+Both cover the same release procedure and the same situations trigger them.
 ===END===
 ```
 
