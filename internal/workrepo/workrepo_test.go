@@ -130,3 +130,28 @@ func TestDiscard(t *testing.T) {
 		require.Error(t, Discard(ctx, t.TempDir()))
 	})
 }
+
+func TestFetchRefs(t *testing.T) {
+	ctx := context.Background()
+	const existingRef = "refs/alpha/existing"
+	const missingRef = "refs/alpha/missing"
+
+	t.Run("fetches a ref that main does not reach", func(t *testing.T) {
+		reposDir, bare, workDir := newEnsureWorkFixture(t)
+		require.NoError(t, EnsureWork(ctx, reposDir, workDir))
+		tree := strings.TrimSpace(gittest.RunGit(t, bare, nil, "rev-parse", "main^{tree}"))
+		orphan := strings.TrimSpace(gittest.RunGit(t, bare, nil, "-c", "user.name=alpha", "-c", "user.email=alpha@local", "commit-tree", tree, "-m", "orphan"))
+		gittest.RunGit(t, bare, nil, "update-ref", existingRef, orphan)
+
+		require.NoError(t, FetchRefs(ctx, workDir, []string{existingRef, missingRef}))
+
+		assert.Equal(t, orphan, strings.TrimSpace(gittest.RunGit(t, workDir, nil, "rev-parse", existingRef)))
+	})
+
+	t.Run("refs absent on origin are skipped", func(t *testing.T) {
+		reposDir, _, workDir := newEnsureWorkFixture(t)
+		require.NoError(t, EnsureWork(ctx, reposDir, workDir))
+
+		require.NoError(t, FetchRefs(ctx, workDir, []string{missingRef}))
+	})
+}

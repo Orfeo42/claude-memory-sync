@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/gitutil"
@@ -97,5 +98,26 @@ func Discard(ctx context.Context, workDir string) error {
 		return domain.Error(err, "clean work dir failed")
 	}
 
+	return nil
+}
+
+func FetchRefs(ctx context.Context, workDir string, refs []string) error {
+	listed, err := gitutil.RunOutput(ctx, workDir, append([]string{"ls-remote", "origin"}, refs...)...)
+	if err != nil {
+		return domain.Error(err, "list origin refs failed")
+	}
+	var refspecs []string
+	for line := range strings.SplitSeq(listed, "\n") {
+		_, ref, found := strings.Cut(line, "\t")
+		if found {
+			refspecs = append(refspecs, "+"+ref+":"+ref)
+		}
+	}
+	if len(refspecs) == 0 {
+		return nil
+	}
+	if err := gitutil.Run(ctx, workDir, append([]string{"fetch", "origin"}, refspecs...)...); err != nil {
+		return domain.Error(err, "fetch origin refs failed")
+	}
 	return nil
 }

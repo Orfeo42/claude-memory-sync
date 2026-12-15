@@ -37,7 +37,7 @@ paths:
 
 - It first runs `unlink_archived` (`internal/flows/dreamunlink.go`) under the lock, which removes links to already archived notes.
 - It asks the `dream-plan` prompt per project.
-- The three markers (`refs/dream/last-processed`, `facts-processed`, `rules-processed`, listed by `dream.MarkerRefs`) are refs of `canonical.git`; `internal/storemigrate` repoints them when it moves the store.
+- The three markers (`refs/dream/last-processed`, `facts-processed`, `rules-processed`, listed by `dream.MarkerRefs`) are refs of `canonical.git`; `internal/storemigrate` repoints them when it moves the store; a marker is not always an ancestor of `main`, so the `ensure_work` step fetches the marker refs into the work clone (`workrepo.FetchRefs`) before any diff against them.
 - It adds the graph's unused entries as `unused` archives without a model call.
 - The `dream-fidelity` judge can block single changes.
 - It then writes and commits each change under the lock (`workrepo.CommitPaths`, one commit limited to its paths), records it in `internal/changes` (a failed record reverts the commit), and pushes.

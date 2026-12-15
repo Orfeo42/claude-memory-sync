@@ -86,7 +86,10 @@ type dreamCommitted struct {
 func (r *Runner) dream(ctx context.Context, x *run) error {
 	err := x.step(ctx, "ensure_work", func(ctx context.Context) (string, error) {
 		return "", gitutil.WithFileLock(r.cfg.Lock, func() error {
-			return workrepo.EnsureWork(ctx, r.cfg.ReposDir, r.cfg.WorkDir)
+			if err := workrepo.EnsureWork(ctx, r.cfg.ReposDir, r.cfg.WorkDir); err != nil {
+				return err
+			}
+			return workrepo.FetchRefs(ctx, r.cfg.WorkDir, dream.MarkerRefs())
 		})
 	})
 	if err != nil {

@@ -166,6 +166,34 @@ func TestApplyMarkers(t *testing.T) {
 		require.NoError(t, err)
 		require.Empty(t, rulesMarker)
 	})
+
+	t.Run("markers can be diffed in an existing work clone after fetching them", func(t *testing.T) {
+		store := seedLegacyStore(t)
+		behind := store.head
+		ahead := gittest.CommitFiles(t, store.canonical, map[string]string{"projects/alpha-project/memory/note-b.md": updatedNoteB}, "change note", seedTime)
+		require.NoError(t, dream.AdvanceMarker(ctx, store.opts.ReposDir, behind))
+		require.NoError(t, dream.AdvanceFactsMarker(ctx, store.opts.ReposDir, ahead))
+		freshWork := filepath.Join(t.TempDir(), "fresh")
+		require.NoError(t, workrepo.EnsureWork(ctx, store.opts.ReposDir, freshWork))
+		result, err := storemigrate.Apply(ctx, store.opts)
+		require.NoError(t, err)
+
+		require.NoError(t, workrepo.EnsureWork(ctx, store.opts.ReposDir, freshWork))
+		behindMarker, err := dream.Marker(ctx, store.opts.ReposDir)
+		require.NoError(t, err)
+		_, err = workrepo.ChangedPaths(ctx, freshWork, behindMarker, result.Commit)
+		require.Error(t, err)
+		require.NoError(t, workrepo.FetchRefs(ctx, freshWork, dream.MarkerRefs()))
+		changed, err := workrepo.ChangedPaths(ctx, freshWork, behindMarker, result.Commit)
+		require.NoError(t, err)
+		require.Equal(t, []string{layout.Note("alpha-project", "note-b.md")}, changed)
+
+		factsMarker, err := dream.FactsMarker(ctx, store.opts.ReposDir)
+		require.NoError(t, err)
+		changed, err = workrepo.ChangedPaths(ctx, freshWork, factsMarker, result.Commit)
+		require.NoError(t, err)
+		require.Empty(t, changed)
+	})
 }
 
 func TestRevert(t *testing.T) {
