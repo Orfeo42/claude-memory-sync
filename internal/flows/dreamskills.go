@@ -14,6 +14,7 @@ import (
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/dream"
 	"claude-memory-sync/internal/gitutil"
+	"claude-memory-sync/internal/layout"
 	"claude-memory-sync/internal/pipeline"
 	"claude-memory-sync/internal/skillreview"
 	"claude-memory-sync/internal/usage"
@@ -169,11 +170,11 @@ func (r *Runner) dreamSkillsFacts(ctx context.Context, now time.Time) (skillrevi
 		MaxCandidates: dreamSkillsMaxCandidates,
 	}
 	for _, rel := range paths {
-		parts := strings.Split(rel, "/")
-		if len(parts) != 4 || parts[1] != "skills" || strings.HasPrefix(parts[2], ".") {
+		place := layout.Classify(rel)
+		if place.Kind != layout.KindSkill || strings.HasPrefix(place.Name, ".") {
 			continue
 		}
-		name := parts[2]
+		name := place.Name
 		content, err := r.dreamReadNote(rel)
 		if err != nil {
 			return skillreview.Facts{}, err
@@ -195,13 +196,13 @@ func (r *Runner) dreamSkillsFacts(ctx context.Context, now time.Time) (skillrevi
 }
 
 func (r *Runner) dreamSkillsExtraFiles(name string) (int, error) {
-	dir := filepath.Join(r.cfg.WorkDir, filepath.FromSlash(dreamRulesSkillsDir), name)
+	dir := filepath.Join(r.cfg.WorkDir, filepath.FromSlash(layout.SkillDir(name)))
 	count := 0
 	err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		if entry.Type().IsRegular() && path != filepath.Join(dir, dreamRulesSkillFile) {
+		if entry.Type().IsRegular() && path != filepath.Join(dir, layout.SkillFileName()) {
 			count++
 		}
 		return nil

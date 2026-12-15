@@ -17,6 +17,7 @@ import (
 
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/gitutil"
+	"claude-memory-sync/internal/layout"
 	"claude-memory-sync/internal/ops"
 	"claude-memory-sync/internal/pipeline"
 	"claude-memory-sync/internal/proposalapply"
@@ -145,7 +146,7 @@ func (r *Runner) applyCleanup(ctx context.Context, x *run, proposals []proposala
 }
 
 func (r *Runner) applyCleanupSkill(ctx context.Context, x *run, target string) (int, error) {
-	if ok, _ := path.Match("global/skills/*/SKILL.md", target); !ok {
+	if ok, _ := path.Match(layout.SkillsDir()+"/*/"+layout.SkillFileName(), target); !ok {
 		return 0, nil
 	}
 	skill, err := os.ReadFile(filepath.Join(r.cfg.WorkDir, filepath.FromSlash(target)))
@@ -183,7 +184,7 @@ func (r *Runner) applyCleanupSkill(ctx context.Context, x *run, target string) (
 }
 
 func (r *Runner) applyCleanupProject(ctx context.Context, x *run, group, skill, key string, entries []string) (bool, error) {
-	memoryDir := filepath.Join(r.cfg.WorkDir, "projects", key, "memory")
+	memoryDir := filepath.Join(r.cfg.WorkDir, filepath.FromSlash(layout.NotesDir(key)))
 	info, err := os.Stat(memoryDir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil
@@ -214,7 +215,7 @@ func (r *Runner) applyCleanupProject(ctx context.Context, x *run, group, skill, 
 		WorkDir:  r.cfg.WorkDir,
 		Lock:     r.cfg.Lock,
 		Message:  "taskmine: cleanup " + key + " after " + group,
-		Pathspec: "projects/" + key,
+		Pathspec: layout.ProjectDir(key),
 	})
 	if err != nil {
 		return false, err

@@ -11,6 +11,7 @@ import (
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/guardrails"
 	"claude-memory-sync/internal/hiddentext"
+	"claude-memory-sync/internal/layout"
 )
 
 const (
@@ -67,7 +68,7 @@ func validateFiles(files []File) (string, error) {
 
 	group := GroupOf(files[0].TargetPath)
 	allSkills := !slices.ContainsFunc(files, func(f File) bool {
-		return !strings.HasPrefix(f.TargetPath, skillsPrefix)
+		return !layout.Within(f.TargetPath, layout.SkillsDir())
 	})
 	seen := make(map[string]bool, len(files))
 	for i := range files {

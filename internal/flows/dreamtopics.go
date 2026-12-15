@@ -17,6 +17,7 @@ import (
 	"claude-memory-sync/internal/dream"
 	"claude-memory-sync/internal/frontmatter"
 	"claude-memory-sync/internal/gitutil"
+	"claude-memory-sync/internal/layout"
 	"claude-memory-sync/internal/pipeline/client"
 	"claude-memory-sync/internal/topics"
 	"claude-memory-sync/internal/workrepo"
@@ -144,7 +145,7 @@ func (r *Runner) dreamTopicsUnsorted(key string, files []string) (bool, error) {
 			members[entry] = true
 		}
 	}
-	return slices.ContainsFunc(files, func(file string) bool { return !members["projects/"+key+"/memory/"+file] }), nil
+	return slices.ContainsFunc(files, func(file string) bool { return !members[layout.Note(key, file)] }), nil
 }
 
 func (r *Runner) dreamTopicsSort(ctx context.Context, x *run, key string, files []string) (dreamTopicsApplied, error) {
@@ -162,7 +163,7 @@ func (r *Runner) dreamTopicsSort(ctx context.Context, x *run, key string, files 
 	}
 	input.WriteString("ENTRIES:\n")
 	for _, file := range files {
-		rel := "projects/" + key + "/memory/" + file
+		rel := layout.Note(key, file)
 		doc, err := r.dreamEntryDoc(rel)
 		if err != nil {
 			return dreamTopicsApplied{}, err

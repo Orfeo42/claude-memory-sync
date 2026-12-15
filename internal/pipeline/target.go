@@ -5,18 +5,11 @@ import (
 	"strings"
 
 	"claude-memory-sync/internal/domain"
+	"claude-memory-sync/internal/layout"
 )
 
 const (
-	globalPrefix    = "global/"
-	rulesPrefix     = "global/rules/"
-	skillsPrefix    = "global/skills/"
-	agentsPrefix    = "global/agents/"
-	claudeMDPath    = "global/CLAUDE.md"
-	projectsDir     = "projects"
-	memoryDir       = "memory"
-	memoryIndexFile = "MEMORY.md"
-	markdownSuffix  = ".md"
+	markdownSuffix = ".md"
 )
 
 func ValidateTarget(p string) error {
@@ -28,26 +21,17 @@ func ValidateTarget(p string) error {
 	}
 
 	switch {
-	case p == claudeMDPath:
+	case p == layout.Instructions():
 		return nil
-	case strings.HasPrefix(p, rulesPrefix):
+	case layout.Within(p, layout.RulesDir()):
 		return requireMarkdown(p)
-	case strings.HasPrefix(p, skillsPrefix), strings.HasPrefix(p, agentsPrefix):
+	case layout.Within(p, layout.SkillsDir()), layout.Within(p, layout.AgentsDir()):
 		return nil
-	case isProjectMemoryTarget(p):
+	case layout.Classify(p).Kind == layout.KindNote:
 		return nil
 	default:
 		return domain.Error(domain.ErrValidation, "proposal path is not in an allowed location")
 	}
-}
-
-func isProjectMemoryTarget(p string) bool {
-	parts := strings.Split(p, "/")
-	if len(parts) != 4 || parts[0] != projectsDir || parts[2] != memoryDir {
-		return false
-	}
-	name := parts[3]
-	return parts[1] != "" && name != memoryIndexFile && strings.HasSuffix(name, markdownSuffix)
 }
 
 func requireMarkdown(p string) error {

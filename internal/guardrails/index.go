@@ -4,15 +4,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"claude-memory-sync/internal/layout"
 )
 
-const (
-	IndexStub           = "# Memory index\n"
-	memoryIndexFilename = "MEMORY.md"
-)
+const IndexStub = "# Memory index\n"
 
 func WriteIndexStub(memoryDir string) error {
-	indexPath := filepath.Join(memoryDir, memoryIndexFilename)
+	indexPath := filepath.Join(memoryDir, layout.NotesIndexName())
 
 	content, err := os.ReadFile(indexPath)
 	if err == nil && string(content) == IndexStub {

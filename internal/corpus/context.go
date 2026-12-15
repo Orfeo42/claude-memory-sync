@@ -10,6 +10,7 @@ import (
 
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/intake"
+	"claude-memory-sync/internal/layout"
 )
 
 func WriteContext(ctx context.Context, out io.Writer, reposDir, workDir, project string, scan intake.ScanResult) error {
@@ -23,7 +24,7 @@ func WriteContext(ctx context.Context, out io.Writer, reposDir, workDir, project
 }
 
 func writeContextEntries(out io.Writer, workDir, project string) error {
-	memoryDir := filepath.Join(workDir, "projects", project, "memory")
+	memoryDir := filepath.Join(workDir, filepath.FromSlash(layout.NotesDir(project)))
 
 	names, err := corpusEntryNames(memoryDir)
 	if err != nil {

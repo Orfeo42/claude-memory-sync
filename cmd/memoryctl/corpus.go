@@ -9,6 +9,7 @@ import (
 	"claude-memory-sync/internal/corpus"
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/intake"
+	"claude-memory-sync/internal/layout"
 )
 
 const errUnknownCorpusSubcommand cliError = "unknown corpus subcommand"
@@ -52,7 +53,7 @@ func cmdCorpusRead(args []string) error {
 	fs := flag.NewFlagSet("corpus read", flag.ExitOnError)
 	workDir := fs.String("work-dir", "", "work directory")
 	project := fs.String("project", "", "project key")
-	file := fs.String("file", "MEMORY.md", "entry file name")
+	file := fs.String("file", layout.NotesIndexName(), "entry file name")
 	if err := fs.Parse(args); err != nil {
 		return domain.Error(err, "parse corpus read flags failed")
 	}

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"claude-memory-sync/internal/domain"
+	"claude-memory-sync/internal/layout"
 )
 
 const (
@@ -138,9 +139,9 @@ func (p *planParser) parseBlock(start int, kind Kind, body string) (Op, error) {
 		return Op{}, err
 	}
 
-	target := rulesPrefix + name
+	target := layout.RulesDir() + "/" + name
 	if kind == KindSkill {
-		target = skillsPrefix + name + "/" + skillFile
+		target = layout.SkillsDir() + "/" + name + "/" + layout.SkillFileName()
 	}
 	return Op{Kind: kind, Target: target, Content: []byte(content), Sources: sources, Covers: covers}, nil
 }

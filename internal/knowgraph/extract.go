@@ -6,20 +6,12 @@ import (
 	"strings"
 
 	"claude-memory-sync/internal/frontmatter"
+	"claude-memory-sync/internal/layout"
 	"claude-memory-sync/internal/topics"
 )
 
 const (
-	memoryIndexFile = "MEMORY.md"
-	skillFile       = "SKILL.md"
-	claudeMDPath    = "global/CLAUDE.md"
-	dirGlobal       = "global"
-	dirProjects     = "projects"
-	dirSkills       = "skills"
-	dirRules        = "rules"
-	dirAgents       = "agents"
-	dirMemory       = "memory"
-	typeTopic       = "topic"
+	typeTopic = "topic"
 )
 
 var (
@@ -57,32 +49,32 @@ type fileFacts struct {
 }
 
 func classify(p string) (location, bool) {
-	if p == claudeMDPath {
+	if p == layout.Instructions() {
 		return location{id: p, kind: KindClaudeMD}, true
 	}
 	parts := strings.Split(p, "/")
-	switch parts[0] {
-	case dirGlobal:
+	switch {
+	case layout.Within(p, layout.SharedDir()):
 		return classifyGlobal(p, parts)
-	case dirProjects:
+	case layout.Within(p, layout.ProjectsDir()):
 		return classifyProject(p, parts)
-	case topics.Dir:
+	case parts[0] == topics.Dir:
 		return classifyTopic(p, parts)
 	}
 	return location{}, false
 }
 
 func classifyGlobal(p string, parts []string) (location, bool) {
-	if len(parts) >= 4 && parts[1] == dirSkills && parts[2] != "" {
-		return location{id: path.Join(parts[0], parts[1], parts[2], skillFile), kind: KindSkill}, true
+	if layout.Within(p, layout.SkillsDir()) && len(parts) >= 4 && parts[2] != "" {
+		return location{id: layout.Skill(parts[2]), kind: KindSkill}, true
 	}
 	if len(parts) != 3 || !strings.HasSuffix(p, ".md") {
 		return location{}, false
 	}
-	switch parts[1] {
-	case dirRules:
+	switch path.Dir(p) {
+	case layout.RulesDir():
 		return location{id: p, kind: KindRule}, true
-	case dirAgents:
+	case layout.AgentsDir():
 		return location{id: p, kind: KindAgent}, true
 	}
 	return location{}, false
@@ -96,10 +88,10 @@ func classifyTopic(p string, parts []string) (location, bool) {
 }
 
 func classifyProject(p string, parts []string) (location, bool) {
-	if len(parts) != 4 || parts[1] == "" || parts[2] != dirMemory || !strings.HasSuffix(p, ".md") {
+	if len(parts) != 4 || parts[1] == "" || path.Dir(p) != layout.NotesDir(parts[1]) || !strings.HasSuffix(p, ".md") {
 		return location{}, false
 	}
-	if parts[3] == memoryIndexFile {
+	if parts[3] == layout.NotesIndexName() {
 		return location{id: p, kind: KindIndex, project: parts[1]}, true
 	}
 	return location{id: p, kind: KindMemory, project: parts[1]}, true
@@ -240,7 +232,7 @@ func indexTargets(content, dir string) []string {
 			continue
 		}
 		resolved := path.Join(dir, target)
-		if path.Dir(resolved) != dir || path.Base(resolved) == memoryIndexFile || seen[resolved] {
+		if path.Dir(resolved) != dir || path.Base(resolved) == layout.NotesIndexName() || seen[resolved] {
 			continue
 		}
 		seen[resolved] = true

@@ -3,6 +3,8 @@ package lift
 import (
 	"path"
 	"strings"
+
+	"claude-memory-sync/internal/layout"
 )
 
 type Kind string
@@ -21,37 +23,26 @@ type Op struct {
 	Covers  []string
 }
 
-const (
-	skillsPrefix = "global/skills/"
-	rulesPrefix  = "global/rules/"
-	skillFile    = "SKILL.md"
-	memoryIndex  = "MEMORY.md"
-)
-
 func splitCover(cover string) (string, string, bool) {
-	parts := strings.Split(cover, "/")
-	if len(parts) != 4 || parts[0] != "projects" || parts[2] != "memory" {
+	place := layout.Classify(cover)
+	if place.Kind != layout.KindNote {
 		return "", "", false
 	}
-	key, file := parts[1], parts[3]
-	if key == "" || key == "." || key == ".." || !strings.HasSuffix(file, ".md") || file == memoryIndex {
-		return "", "", false
-	}
-	return key, file, true
+	return place.Project, place.File, true
 }
 
 func targetName(target string) (string, Kind, bool) {
 	if path.Clean(target) != target {
 		return "", "", false
 	}
-	if rest, ok := strings.CutPrefix(target, rulesPrefix); ok {
+	if rest, ok := strings.CutPrefix(target, layout.RulesDir()+"/"); ok {
 		name, hasSuffix := strings.CutSuffix(rest, ".md")
 		return name, KindRule, hasSuffix && !strings.Contains(name, "/")
 	}
-	rest, ok := strings.CutPrefix(target, skillsPrefix)
+	rest, ok := strings.CutPrefix(target, layout.SkillsDir()+"/")
 	if !ok {
 		return "", "", false
 	}
 	name, file := path.Split(rest)
-	return strings.TrimSuffix(name, "/"), KindSkill, file == skillFile && name != ""
+	return strings.TrimSuffix(name, "/"), KindSkill, file == layout.SkillFileName() && name != ""
 }

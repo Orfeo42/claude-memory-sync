@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log/slog"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 
@@ -14,6 +15,7 @@ import (
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/gitutil"
 	"claude-memory-sync/internal/guardrails"
+	"claude-memory-sync/internal/layout"
 	"claude-memory-sync/internal/pipeline"
 	"claude-memory-sync/internal/pipeline/client"
 	"claude-memory-sync/internal/workrepo"
@@ -26,8 +28,6 @@ const (
 	MaxReason     = 200
 	flowName      = "library"
 	fileMode      = 0o600
-	memoryDir     = "/memory/"
-	projectsDir   = "projects/"
 	commitPrefix  = "library: edit "
 	summaryPrefix = "edited "
 )
@@ -70,7 +70,7 @@ func validate(p, content string) error {
 	if err := guardrails.ScanHidden(raw); err != nil {
 		return domain.Error(domain.ErrValidation, err.Error())
 	}
-	if !strings.HasPrefix(p, projectsDir) || !strings.Contains(p, memoryDir) {
+	if !layout.Within(p, layout.ProjectsDir()) || !strings.Contains(p, "/"+path.Base(layout.NotesDir(p))+"/") {
 		return nil
 	}
 	if err := guardrails.ValidateFrontmatter(raw); err != nil {

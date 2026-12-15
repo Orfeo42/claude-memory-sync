@@ -8,6 +8,7 @@ import (
 
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/flows"
+	"claude-memory-sync/internal/layout"
 	"claude-memory-sync/internal/llm"
 	"claude-memory-sync/internal/ops"
 	"claude-memory-sync/internal/pipeline"
@@ -20,7 +21,6 @@ import (
 
 const (
 	listLimit       = 200
-	skillsPrefix    = "global/skills/"
 	chatPromptName  = "proposal-chat"
 	chatMaxBodySize = 4 * 1024 * 1024
 )
@@ -239,7 +239,7 @@ func mergeRevision(files []pipeline.File, blocks []ops.FileOp) ([]pipeline.File,
 			continue
 		case idx >= 0:
 			files[idx].Content = string(op.Content)
-		case strings.HasPrefix(op.Name, skillsPrefix) && slices.Contains(groups, pipeline.GroupOf(op.Name)):
+		case layout.Within(op.Name, layout.SkillsDir()) && slices.Contains(groups, pipeline.GroupOf(op.Name)):
 			files = append(files, pipeline.File{TargetPath: op.Name, Content: string(op.Content)})
 		default:
 			continue

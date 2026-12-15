@@ -16,6 +16,7 @@ import (
 	"claude-memory-sync/internal/frontmatter"
 	"claude-memory-sync/internal/gitutil"
 	"claude-memory-sync/internal/knowgraph"
+	"claude-memory-sync/internal/layout"
 	"claude-memory-sync/internal/pipeline"
 	"claude-memory-sync/internal/pipeline/client"
 	"claude-memory-sync/internal/workrepo"
@@ -25,12 +26,6 @@ import (
 
 const (
 	gitDir        = ".git"
-	globalPrefix  = "global/"
-	claudeMDPath  = "global/CLAUDE.md"
-	rulesPrefix   = "global/rules/"
-	skillsPrefix  = "global/skills/"
-	agentsPrefix  = "global/agents/"
-	skillFile     = "SKILL.md"
 	markdownExt   = ".md"
 	usageDays     = 30
 	proposalLimit = 500
@@ -111,7 +106,7 @@ func (s Service) List(ctx context.Context) (Listing, error) {
 		return Listing{}, err
 	}
 
-	paths, err := workrepo.ListHead(ctx, s.Options.WorkDir, globalPrefix)
+	paths, err := workrepo.ListHead(ctx, s.Options.WorkDir, layout.SharedDir()+"/")
 	if err != nil {
 		return Listing{}, err
 	}
@@ -218,15 +213,15 @@ func describe(p, content string) Entry {
 
 func kindOf(p string) Kind {
 	switch {
-	case p == claudeMDPath:
+	case p == layout.Instructions():
 		return KindClaudeMD
-	case strings.HasPrefix(p, rulesPrefix) && strings.HasSuffix(p, markdownExt):
+	case layout.Within(p, layout.RulesDir()) && strings.HasSuffix(p, markdownExt):
 		return KindRule
-	case strings.HasPrefix(p, skillsPrefix) && path.Base(p) == skillFile && strings.Count(p, "/") == 3:
+	case layout.Within(p, layout.SkillsDir()) && path.Base(p) == layout.SkillFileName() && strings.Count(p, "/") == strings.Count(layout.Skill("x"), "/"):
 		return KindSkill
-	case strings.HasPrefix(p, skillsPrefix):
+	case layout.Within(p, layout.SkillsDir()):
 		return KindSkillFile
-	case strings.HasPrefix(p, agentsPrefix):
+	case layout.Within(p, layout.AgentsDir()):
 		return KindAgent
 	default:
 		return KindOther

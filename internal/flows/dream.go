@@ -26,6 +26,7 @@ import (
 	"claude-memory-sync/internal/gitutil"
 	"claude-memory-sync/internal/intake"
 	"claude-memory-sync/internal/knowgraph"
+	"claude-memory-sync/internal/layout"
 	"claude-memory-sync/internal/pipeline/client"
 	"claude-memory-sync/internal/workrepo"
 )
@@ -36,7 +37,6 @@ const (
 	dreamDateLayout     = "2006-01-02"
 	dreamFenceOpen      = "```json"
 	dreamFenceClose     = "```"
-	synthIndexFile      = "MEMORY.md"
 )
 
 const errDreamJudgeFormat = flowError("dream judge answer is not the expected JSON object")
@@ -430,7 +430,7 @@ func (r *Runner) dreamJudge(ctx context.Context, x *run, scope dreamScope, key s
 	if err != nil {
 		return dreamJudged{}, err
 	}
-	before, err := dreamReadEntries(filepath.Join(r.cfg.WorkDir, "projects", key, "memory"))
+	before, err := dreamReadEntries(filepath.Join(r.cfg.WorkDir, filepath.FromSlash(layout.NotesDir(key))))
 	if err != nil {
 		return dreamJudged{}, err
 	}
@@ -561,7 +561,7 @@ func dreamReadEntries(memoryDir string) (string, error) {
 
 	var out strings.Builder
 	for _, entry := range entries {
-		if entry.IsDir() || entry.Name() == synthIndexFile || !strings.HasSuffix(entry.Name(), ".md") {
+		if entry.IsDir() || entry.Name() == layout.NotesIndexName() || !strings.HasSuffix(entry.Name(), ".md") {
 			continue
 		}
 		content, err := os.ReadFile(filepath.Join(memoryDir, entry.Name()))

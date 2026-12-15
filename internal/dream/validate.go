@@ -12,11 +12,10 @@ import (
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/frontmatter"
 	"claude-memory-sync/internal/guardrails"
+	"claude-memory-sync/internal/layout"
 )
 
 const (
-	indexFile = "MEMORY.md"
-
 	reasonInvalidName    = "invalid file name"
 	reasonNoEntry        = "no such entry"
 	reasonUsed           = "file already used by another change"
@@ -46,7 +45,7 @@ type Rejected struct {
 }
 
 func ReadEntries(workDir, project string) (map[string]string, error) {
-	dir := filepath.Join(workDir, "projects", project, "memory")
+	dir := filepath.Join(workDir, filepath.FromSlash(layout.NotesDir(project)))
 	dirEntries, err := os.ReadDir(dir)
 	if os.IsNotExist(err) {
 		return map[string]string{}, nil
@@ -77,7 +76,7 @@ func ReadEntries(workDir, project string) (map[string]string, error) {
 
 func isMemoryEntry(dirEntry fs.DirEntry) bool {
 	name := dirEntry.Name()
-	return dirEntry.Type().IsRegular() && strings.HasSuffix(name, ".md") && name != indexFile
+	return dirEntry.Type().IsRegular() && strings.HasSuffix(name, ".md") && name != layout.NotesIndexName()
 }
 
 type validator struct {
@@ -123,7 +122,7 @@ func (v *validator) checkNames(change Change) string {
 	}
 	for _, name := range names {
 		normalized, err := guardrails.NormalizeFilename(name)
-		if err != nil || normalized != name || name == indexFile {
+		if err != nil || normalized != name || name == layout.NotesIndexName() {
 			return reasonInvalidName
 		}
 	}
@@ -221,7 +220,7 @@ func (v *validator) checkMergeInto(change Change) string {
 	if !slices.Contains(v.facts.Projects, change.Target) || change.Target == v.facts.Project {
 		return reasonUnknownTarget
 	}
-	destination := filepath.Join(v.facts.WorkDir, "projects", change.Target, "memory", change.File)
+	destination := filepath.Join(v.facts.WorkDir, filepath.FromSlash(layout.Note(change.Target, change.File)))
 	info, err := os.Lstat(destination)
 	if err != nil || !info.Mode().IsRegular() {
 		return reasonTargetMissing
@@ -233,7 +232,7 @@ func (v *validator) checkMove(change Change) string {
 	if !slices.Contains(v.facts.Projects, change.Target) || change.Target == v.facts.Project {
 		return reasonUnknownTarget
 	}
-	destination := filepath.Join(v.facts.WorkDir, "projects", change.Target, "memory", change.File)
+	destination := filepath.Join(v.facts.WorkDir, filepath.FromSlash(layout.Note(change.Target, change.File)))
 	if _, err := os.Lstat(destination); !os.IsNotExist(err) {
 		return reasonTargetExists
 	}
@@ -271,7 +270,7 @@ func (v *validator) liftedRefExists(ref string) bool {
 	if path.Clean(ref) != ref {
 		return false
 	}
-	if !strings.HasPrefix(ref, "global/rules/") && !strings.HasPrefix(ref, "global/skills/") {
+	if !layout.Within(ref, layout.RulesDir()) && !layout.Within(ref, layout.SkillsDir()) {
 		return false
 	}
 	info, err := os.Lstat(filepath.Join(v.facts.WorkDir, filepath.FromSlash(ref)))

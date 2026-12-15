@@ -11,9 +11,8 @@ import (
 
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/gitutil"
+	"claude-memory-sync/internal/layout"
 )
-
-const memoryIndexFile = "MEMORY.md"
 
 type corpusError string
 
@@ -52,7 +51,7 @@ func ListProjects(ctx context.Context, workDir string) ([]ProjectSummary, error)
 }
 
 func corpusProjectKeys(workDir string) ([]string, error) {
-	entries, err := os.ReadDir(filepath.Join(workDir, "projects"))
+	entries, err := os.ReadDir(filepath.Join(workDir, filepath.FromSlash(layout.ProjectsDir())))
 	if os.IsNotExist(err) {
 		return nil, nil
 	}
@@ -65,7 +64,7 @@ func corpusProjectKeys(workDir string) ([]string, error) {
 		if !entry.IsDir() {
 			continue
 		}
-		memoryDir := filepath.Join(workDir, "projects", entry.Name(), "memory")
+		memoryDir := filepath.Join(workDir, filepath.FromSlash(layout.NotesDir(entry.Name())))
 		if _, statErr := os.Stat(memoryDir); statErr != nil {
 			continue
 		}
@@ -77,14 +76,14 @@ func corpusProjectKeys(workDir string) ([]string, error) {
 }
 
 func buildCorpusProjectSummary(ctx context.Context, workDir, key string) (ProjectSummary, error) {
-	memoryDir := filepath.Join(workDir, "projects", key, "memory")
+	memoryDir := filepath.Join(workDir, filepath.FromSlash(layout.NotesDir(key)))
 
 	names, err := corpusEntryNames(memoryDir)
 	if err != nil {
 		return ProjectSummary{}, err
 	}
 
-	logPath := filepath.ToSlash(filepath.Join("projects", key, "memory"))
+	logPath := layout.NotesDir(key)
 	lastCommit, err := gitutil.RunOutput(ctx, workDir, "log", "-1", "--format=%cI", "--", logPath)
 	if err != nil {
 		lastCommit = ""
@@ -104,7 +103,7 @@ func corpusEntryNames(memoryDir string) ([]string, error) {
 
 	names := make([]string, 0, len(entries))
 	for _, entry := range entries {
-		if entry.IsDir() || entry.Name() == memoryIndexFile || !strings.HasSuffix(entry.Name(), ".md") {
+		if entry.IsDir() || entry.Name() == layout.NotesIndexName() || !strings.HasSuffix(entry.Name(), ".md") {
 			continue
 		}
 		names = append(names, entry.Name())
@@ -119,7 +118,7 @@ func ReadEntry(out io.Writer, workDir, project, file string) error {
 		return domain.Error(errInvalidCorpusFile, "corpus file name is unsafe")
 	}
 
-	path := filepath.Join(workDir, "projects", project, "memory", file)
+	path := filepath.Join(workDir, filepath.FromSlash(layout.NotesDir(project)), file)
 	content, err := os.ReadFile(path)
 	if err != nil {
 		return domain.Error(err, "read corpus entry failed")
@@ -141,7 +140,7 @@ func Search(workDir, query string) ([]SearchHit, error) {
 	lowerQuery := strings.ToLower(query)
 
 	for _, key := range keys {
-		memoryDir := filepath.Join(workDir, "projects", key, "memory")
+		memoryDir := filepath.Join(workDir, filepath.FromSlash(layout.NotesDir(key)))
 		names, err := corpusEntryNames(memoryDir)
 		if err != nil {
 			return nil, err

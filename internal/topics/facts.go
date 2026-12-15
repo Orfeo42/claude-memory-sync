@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"claude-memory-sync/internal/layout"
 )
 
 const (
@@ -177,8 +179,7 @@ func (a *factApplier) checkFact(ref FactRef) string {
 }
 
 func (a *factApplier) validSource(source string) bool {
-	match := entryPathPattern.FindStringSubmatch(source)
-	if match == nil || match[1] == indexFile {
+	if layout.Classify(source).Kind != layout.KindNote {
 		return false
 	}
 	if len(a.scope.Sources) > 0 && !slices.Contains(a.scope.Sources, source) {

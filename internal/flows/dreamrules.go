@@ -19,6 +19,7 @@ import (
 	"claude-memory-sync/internal/dream"
 	"claude-memory-sync/internal/frontmatter"
 	"claude-memory-sync/internal/gitutil"
+	"claude-memory-sync/internal/layout"
 	"claude-memory-sync/internal/lift"
 	"claude-memory-sync/internal/notify"
 	"claude-memory-sync/internal/pipeline"
@@ -35,9 +36,6 @@ const (
 	dreamRulesScanStep          = "rules:scan"
 	dreamRulesChunkSize         = 20
 	dreamRulesSelectMax         = 5
-	dreamRulesRulesDir          = "global/rules"
-	dreamRulesSkillsDir         = "global/skills"
-	dreamRulesSkillFile         = "SKILL.md"
 	dreamRulesSourceFlow        = "dream"
 	dreamRulesRetryStep         = "rules:save_retry"
 	dreamRulesProposalMax       = 500
@@ -326,28 +324,28 @@ func (r *Runner) dreamRulesCatalogue() (dreamRulesCatalogue, error) {
 		if err != nil {
 			return dreamRulesCatalogue{}, err
 		}
-		text.WriteString(file + " — " + dreamRulesDescribe(content, strings.HasPrefix(file, dreamRulesRulesDir+"/")) + "\n")
+		text.WriteString(file + " — " + dreamRulesDescribe(content, layout.Within(file, layout.RulesDir())) + "\n")
 	}
 	return dreamRulesCatalogue{paths: paths, text: text.String()}, nil
 }
 
 func (r *Runner) dreamRulesPaths() ([]string, error) {
 	var paths []string
-	rules, err := dreamReadDir(filepath.Join(r.cfg.WorkDir, filepath.FromSlash(dreamRulesRulesDir)))
+	rules, err := dreamReadDir(filepath.Join(r.cfg.WorkDir, filepath.FromSlash(layout.RulesDir())))
 	if err != nil {
 		return nil, err
 	}
 	for _, entry := range rules {
 		if entry.Type().IsRegular() && strings.HasSuffix(entry.Name(), ".md") {
-			paths = append(paths, dreamRulesRulesDir+"/"+entry.Name())
+			paths = append(paths, layout.Rule(entry.Name()))
 		}
 	}
-	skills, err := dreamReadDir(filepath.Join(r.cfg.WorkDir, filepath.FromSlash(dreamRulesSkillsDir)))
+	skills, err := dreamReadDir(filepath.Join(r.cfg.WorkDir, filepath.FromSlash(layout.SkillsDir())))
 	if err != nil {
 		return nil, err
 	}
 	for _, entry := range skills {
-		rel := dreamRulesSkillsDir + "/" + entry.Name() + "/" + dreamRulesSkillFile
+		rel := layout.Skill(entry.Name())
 		info, err := os.Lstat(filepath.Join(r.cfg.WorkDir, filepath.FromSlash(rel)))
 		if entry.IsDir() && err == nil && info.Mode().IsRegular() {
 			paths = append(paths, rel)

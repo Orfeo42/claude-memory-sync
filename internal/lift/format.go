@@ -1,16 +1,20 @@
 package lift
 
-import "strings"
+import (
+	"strings"
+
+	"claude-memory-sync/internal/layout"
+)
 
 func Format(op Op) string {
 	if op.Kind == KindCovered {
 		return "===COVERED: " + op.Target + " <= " + strings.Join(op.Covers, ", ") + "===\n"
 	}
 
-	name := strings.TrimPrefix(op.Target, rulesPrefix)
+	name := strings.TrimPrefix(op.Target, layout.RulesDir()+"/")
 	marker := "===RULE: "
 	if op.Kind == KindSkill {
-		name = strings.TrimSuffix(strings.TrimPrefix(op.Target, skillsPrefix), "/"+skillFile)
+		name = strings.TrimSuffix(strings.TrimPrefix(op.Target, layout.SkillsDir()+"/"), "/"+layout.SkillFileName())
 		marker = "===SKILL: "
 	}
 

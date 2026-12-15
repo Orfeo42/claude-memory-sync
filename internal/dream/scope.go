@@ -6,17 +6,12 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/knowgraph"
-)
-
-var (
-	memoryPathPattern = regexp.MustCompile(`^projects/([^/]+)/memory/[^/]+\.md$`)
-	rulePathPattern   = regexp.MustCompile(`^global/rules/[^/]+\.md$`)
+	"claude-memory-sync/internal/layout"
 )
 
 func ruleCites(text, project string) bool {
@@ -24,7 +19,7 @@ func ruleCites(text, project string) bool {
 }
 
 func Scope(workDir string, changed []string, graph knowgraph.Graph) ([]string, error) {
-	changed = slices.DeleteFunc(slices.Clone(changed), func(file string) bool { return path.Base(file) == "MEMORY.md" })
+	changed = slices.DeleteFunc(slices.Clone(changed), func(file string) bool { return path.Base(file) == layout.NotesIndexName() })
 	memoryProjects := map[string]bool{}
 	for _, node := range graph.Nodes {
 		if node.Kind == knowgraph.KindMemory {
@@ -49,8 +44,8 @@ func Scope(workDir string, changed []string, graph knowgraph.Graph) ([]string, e
 
 func addChangedProjects(scope map[string]bool, changed []string) {
 	for _, file := range changed {
-		if match := memoryPathPattern.FindStringSubmatch(file); match != nil {
-			scope[match[1]] = true
+		if place := layout.Classify(file); place.Kind == layout.KindNote {
+			scope[place.Project] = true
 		}
 	}
 }
@@ -98,7 +93,7 @@ func addSameNameProjects(scope, changedSet map[string]bool, graph knowgraph.Grap
 
 func addCitingProjects(scope map[string]bool, workDir string, changed []string, memoryProjects map[string]bool) error {
 	for _, file := range changed {
-		if !rulePathPattern.MatchString(file) {
+		if layout.Classify(file).Kind != layout.KindRule {
 			continue
 		}
 		text, err := os.ReadFile(filepath.Join(workDir, filepath.FromSlash(file)))
@@ -118,7 +113,7 @@ func addCitingProjects(scope map[string]bool, workDir string, changed []string, 
 }
 
 func RulesCiting(workDir, project string) (string, error) {
-	dir := filepath.Join(workDir, "global", "rules")
+	dir := filepath.Join(workDir, filepath.FromSlash(layout.RulesDir()))
 	dirEntries, err := os.ReadDir(dir)
 	if os.IsNotExist(err) {
 		return "", nil
@@ -140,7 +135,7 @@ func RulesCiting(workDir, project string) (string, error) {
 		if !ruleCites(string(content), project) {
 			continue
 		}
-		out.WriteString("--- global/rules/" + name + " ---\n" + strings.TrimRight(string(content), "\n") + "\n")
+		out.WriteString("--- " + layout.Rule(name) + " ---\n" + strings.TrimRight(string(content), "\n") + "\n")
 	}
 	return out.String(), nil
 }
@@ -157,7 +152,7 @@ func Namesakes(workDir, project string, projects []string) (string, error) {
 			if other == project {
 				continue
 			}
-			namesake := filepath.Join(workDir, "projects", other, "memory", file)
+			namesake := filepath.Join(workDir, filepath.FromSlash(layout.Note(other, file)))
 			info, err := os.Lstat(namesake)
 			if err != nil || !info.Mode().IsRegular() {
 				continue

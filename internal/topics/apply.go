@@ -4,17 +4,16 @@ import (
 	"cmp"
 	"fmt"
 	"path"
-	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
 
 	"claude-memory-sync/internal/guardrails"
+	"claude-memory-sync/internal/layout"
 )
 
 const (
 	maxDescriptionLen = 200
-	indexFile         = "MEMORY.md"
 
 	reasonSlug        = "invalid slug"
 	reasonDescription = "invalid description"
@@ -31,8 +30,6 @@ const (
 	reasonRelation    = "invalid relation reason"
 	reasonHierarchy   = "topics already related by the hierarchy"
 )
-
-var entryPathPattern = regexp.MustCompile(`^projects/[^/]+/memory/([^/]+\.md)$`)
 
 type Rejected struct {
 	Op     string `json:"op"`
@@ -170,10 +167,10 @@ func (a *applier) entryPath(entry string) (string, string) {
 	if a.project == "" {
 		return "", reasonNoProject
 	}
-	if !strings.HasSuffix(entry, ".md") || entry == indexFile || entry != path.Base(entry) || strings.Contains(entry, "\\") {
+	if !strings.HasSuffix(entry, ".md") || entry == layout.NotesIndexName() || entry != path.Base(entry) || strings.Contains(entry, "\\") {
 		return "", reasonEntryName
 	}
-	entryPath := path.Join("projects", a.project, "memory", entry)
+	entryPath := layout.Note(a.project, entry)
 	if !a.exists(entryPath) {
 		return "", reasonNoEntry
 	}
@@ -217,8 +214,7 @@ func (a *applier) applyUnlink(op Op) string {
 }
 
 func (a *applier) applyRelink(op Op) string {
-	match := entryPathPattern.FindStringSubmatch(op.Entry)
-	if match == nil || match[1] == indexFile {
+	if layout.Classify(op.Entry).Kind != layout.KindNote {
 		return reasonEntryPath
 	}
 	if !a.exists(op.Entry) {

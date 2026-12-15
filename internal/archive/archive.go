@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"claude-memory-sync/internal/domain"
+	"claude-memory-sync/internal/layout"
 )
 
 type archiveError string
@@ -39,17 +40,13 @@ type Record struct {
 }
 
 const (
-	headerStart  = "<!-- archived\n"
-	headerEnd    = "-->\n"
-	shaPrefix    = "sha256: "
-	memoryIndex  = "MEMORY.md"
-	archiveRoot  = "archive"
-	projectsRoot = "projects"
-	memoryDir    = "memory"
+	headerStart = "<!-- archived\n"
+	headerEnd   = "-->\n"
+	shaPrefix   = "sha256: "
 )
 
 func Path(project, file string) string {
-	return strings.Join([]string{archiveRoot, projectsRoot, project, memoryDir, file}, "/")
+	return layout.ArchivedNote(project, file)
 }
 
 func Move(workDir string, rec Record) error {
@@ -57,7 +54,7 @@ func Move(workDir string, rec Record) error {
 		return err
 	}
 
-	source := filepath.Join(workDir, projectsRoot, rec.Project, memoryDir, rec.File)
+	source := filepath.Join(workDir, filepath.FromSlash(layout.Note(rec.Project, rec.File)))
 	info, err := os.Lstat(source)
 	if os.IsNotExist(err) {
 		return domain.Error(domain.ErrNotFound, "memory entry to archive missing", slog.String("path", source))
@@ -141,7 +138,7 @@ func validate(rec Record) error {
 	if !singleSegment(rec.Project) {
 		return domain.Error(domain.ErrValidation, "invalid archive project", slog.String("project", rec.Project))
 	}
-	if !singleSegment(rec.File) || !strings.HasSuffix(rec.File, ".md") || rec.File == memoryIndex {
+	if !singleSegment(rec.File) || !strings.HasSuffix(rec.File, ".md") || rec.File == layout.NotesIndexName() {
 		return domain.Error(domain.ErrValidation, "invalid archive file", slog.String("file", rec.File))
 	}
 	switch rec.Reason {

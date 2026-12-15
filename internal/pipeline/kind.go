@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"claude-memory-sync/internal/domain"
+	"claude-memory-sync/internal/layout"
 )
 
 type Kind string
@@ -37,13 +38,13 @@ func ParseKind(s string) (Kind, error) {
 
 func KindOf(target string) Kind {
 	switch {
-	case strings.HasPrefix(target, skillsPrefix):
+	case layout.Within(target, layout.SkillsDir()):
 		return KindSkill
-	case strings.HasPrefix(target, rulesPrefix):
+	case layout.Within(target, layout.RulesDir()):
 		return KindRule
-	case strings.HasPrefix(target, agentsPrefix):
+	case layout.Within(target, layout.AgentsDir()):
 		return KindAgent
-	case strings.HasPrefix(target, globalPrefix):
+	case layout.Within(target, layout.SharedDir()):
 		return KindGlobal
 	}
 
@@ -61,17 +62,17 @@ func KindOf(target string) Kind {
 }
 
 func GroupOf(target string) string {
-	parts := strings.Split(target, "/")
-	if strings.HasPrefix(target, skillsPrefix) && len(parts) > 2 {
-		return parts[2]
+	if layout.Within(target, layout.SkillsDir()) {
+		name, _, _ := strings.Cut(target[len(layout.SkillsDir())+1:], "/")
+		return name
 	}
 	return pathpkg.Base(target)
 }
 
 func PathspecOf(target string) string {
 	parts := strings.Split(target, "/")
-	if parts[0] == projectsDir && len(parts) > 1 {
-		return projectsDir + "/" + parts[1]
+	if parts[0] == layout.ProjectsDir() && len(parts) > 1 {
+		return layout.ProjectsDir() + "/" + parts[1]
 	}
-	return strings.TrimSuffix(globalPrefix, "/")
+	return layout.SharedDir()
 }

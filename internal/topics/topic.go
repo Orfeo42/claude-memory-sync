@@ -13,6 +13,7 @@ import (
 
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/frontmatter"
+	"claude-memory-sync/internal/layout"
 )
 
 const (
@@ -77,11 +78,11 @@ type View struct {
 }
 
 func Path(slug string) string {
-	return path.Join(Dir, slug+".md")
+	return layout.Topic(slug)
 }
 
 func IndexPath() string {
-	return path.Join(Dir, IndexFile)
+	return layout.TopicsIndex()
 }
 
 func ValidSlug(slug string) bool {
@@ -334,11 +335,12 @@ func loadRoot(root *os.Root) (map[string]Topic, error) {
 	}
 
 	for _, dirEntry := range dirEntries {
-		slug, ok := strings.CutSuffix(dirEntry.Name(), ".md")
-		if !ok || dirEntry.Name() == IndexFile || !dirEntry.Type().IsRegular() {
+		filePath := path.Join(Dir, dirEntry.Name())
+		place := layout.Classify(filePath)
+		if place.Kind != layout.KindTopic || !dirEntry.Type().IsRegular() {
 			continue
 		}
-		filePath := path.Join(Dir, dirEntry.Name())
+		slug := place.Name
 		content, err := root.ReadFile(filePath)
 		if err != nil {
 			return nil, domain.Error(err, "read topic file failed", slog.String("path", filePath))

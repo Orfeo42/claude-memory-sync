@@ -9,10 +9,11 @@ import (
 
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/guardrails"
+	"claude-memory-sync/internal/layout"
 )
 
 func StubIndexes(workDir string) ([]string, error) {
-	matches, err := filepath.Glob(filepath.Join(workDir, "projects", "*", "memory", "MEMORY.md"))
+	matches, err := filepath.Glob(filepath.Join(workDir, filepath.FromSlash(layout.NotesIndex("*"))))
 	if err != nil {
 		return nil, domain.Error(err, "list memory indexes failed")
 	}

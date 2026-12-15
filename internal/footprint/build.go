@@ -12,9 +12,8 @@ import (
 	"time"
 
 	"claude-memory-sync/internal/domain"
+	"claude-memory-sync/internal/layout"
 )
-
-const memoryFile = "MEMORY.md"
 
 func Build(workDir string, now time.Time) (Report, error) {
 	info, err := os.Stat(workDir)
@@ -75,7 +74,7 @@ func readRegular(path string) ([]byte, error) {
 }
 
 func buildProjects(workDir string) ([]Project, error) {
-	root := filepath.Join(workDir, "projects")
+	root := filepath.Join(workDir, filepath.FromSlash(layout.ProjectsDir()))
 	dirs, err := readDir(root)
 	if err != nil {
 		return nil, err
@@ -86,7 +85,7 @@ func buildProjects(workDir string) ([]Project, error) {
 		if !d.IsDir() {
 			continue
 		}
-		memDir := filepath.Join(root, d.Name(), "memory")
+		memDir := filepath.Join(workDir, filepath.FromSlash(layout.NotesDir(d.Name())))
 		memInfo, err := os.Lstat(memDir)
 		if errors.Is(err, fs.ErrNotExist) || (err == nil && !memInfo.IsDir()) {
 			continue
@@ -111,7 +110,7 @@ func buildProjects(workDir string) ([]Project, error) {
 }
 
 func buildProject(key, memDir string) (Project, error) {
-	index, err := readRegular(filepath.Join(memDir, memoryFile))
+	index, err := readRegular(filepath.Join(memDir, layout.NotesIndexName()))
 	if err != nil {
 		return Project{}, err
 	}
@@ -122,7 +121,7 @@ func buildProject(key, memDir string) (Project, error) {
 
 	entries := 0
 	for _, f := range files {
-		if f.Type().IsRegular() && f.Name() != memoryFile && strings.HasSuffix(f.Name(), ".md") {
+		if f.Type().IsRegular() && f.Name() != layout.NotesIndexName() && strings.HasSuffix(f.Name(), ".md") {
 			entries++
 		}
 	}
@@ -141,16 +140,16 @@ func buildProject(key, memDir string) (Project, error) {
 }
 
 func buildGlobal(workDir string) (Global, error) {
-	claudeMD, err := readRegular(filepath.Join(workDir, "global", "CLAUDE.md"))
+	claudeMD, err := readRegular(filepath.Join(workDir, filepath.FromSlash(layout.Instructions())))
 	if err != nil {
 		return Global{}, err
 	}
-	global, err := buildRules(filepath.Join(workDir, "global", "rules"))
+	global, err := buildRules(filepath.Join(workDir, filepath.FromSlash(layout.RulesDir())))
 	if err != nil {
 		return Global{}, err
 	}
 	global.ClaudeMDBytes = len(claudeMD)
-	global.Skills, err = countSkills(filepath.Join(workDir, "global", "skills"))
+	global.Skills, err = countSkills(filepath.Join(workDir, filepath.FromSlash(layout.SkillsDir())))
 	if err != nil {
 		return Global{}, err
 	}
@@ -194,7 +193,7 @@ func countSkills(skillsDir string) (int, error) {
 		if !s.IsDir() {
 			continue
 		}
-		skillMD, err := readRegular(filepath.Join(skillsDir, s.Name(), "SKILL.md"))
+		skillMD, err := readRegular(filepath.Join(skillsDir, s.Name(), layout.SkillFileName()))
 		if err != nil {
 			return 0, err
 		}

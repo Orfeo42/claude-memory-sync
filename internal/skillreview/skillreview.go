@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"claude-memory-sync/internal/frontmatter"
+	"claude-memory-sync/internal/layout"
 	"claude-memory-sync/internal/lift"
 )
 
@@ -62,7 +63,7 @@ const RetireMinAgeDays = 90
 var splitNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,63}$`)
 
 func Target(name string) string {
-	return "global/skills/" + name + "/SKILL.md"
+	return layout.Skill(name)
 }
 
 func Catalogue(skills []Skill) string {

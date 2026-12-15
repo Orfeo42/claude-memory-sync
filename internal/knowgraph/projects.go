@@ -2,11 +2,12 @@ package knowgraph
 
 import (
 	"cmp"
+	"path"
 	"slices"
 	"strings"
-)
 
-const projectPrefix = "projects/"
+	"claude-memory-sync/internal/layout"
+)
 
 func compareEdges(x, y Edge) int {
 	return cmp.Or(strings.Compare(x.Source, y.Source), strings.Compare(x.Target, y.Target), strings.Compare(string(x.Kind), string(y.Kind)))
@@ -21,7 +22,7 @@ func nodesByID(nodes []Node) map[string]Node {
 }
 
 func projectID(project string) string {
-	return projectPrefix + project
+	return layout.ProjectDir(project)
 }
 
 func projectOverlay(nodes []Node) ([]Node, []Edge) {
@@ -59,8 +60,7 @@ func (g *Graph) addProjects() {
 }
 
 func projectDetail(nodes []Node, id string) (NodeDetail, bool) {
-	key, ok := strings.CutPrefix(id, projectPrefix)
-	if !ok || key == "" || strings.Contains(key, "/") {
+	if id != layout.ProjectDir(path.Base(id)) {
 		return NodeDetail{}, false
 	}
 	projectNodes, edges := projectOverlay(nodes)

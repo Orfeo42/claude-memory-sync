@@ -14,6 +14,7 @@ import (
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/gitutil"
 	"claude-memory-sync/internal/intake"
+	"claude-memory-sync/internal/layout"
 	"claude-memory-sync/internal/ops"
 	"claude-memory-sync/internal/synclist"
 	"claude-memory-sync/internal/workrepo"
@@ -244,7 +245,7 @@ func (r *Runner) intakeJudge(ctx context.Context, x *run, key string, scan intak
 		return ops.ApplyResult{}, domain.WrapError(err, slog.String("project", key))
 	}
 
-	opts := ops.ApplyOptions{MemoryDir: filepath.Join(r.cfg.WorkDir, "projects", key, "memory")}
+	opts := ops.ApplyOptions{MemoryDir: filepath.Join(r.cfg.WorkDir, filepath.FromSlash(layout.NotesDir(key)))}
 	applied, err := ops.Apply(ctx, opts, strings.NewReader(output))
 	if err != nil {
 		return ops.ApplyResult{}, domain.WrapError(err, slog.String("project", key))
@@ -254,7 +255,7 @@ func (r *Runner) intakeJudge(ctx context.Context, x *run, key string, scan intak
 		WorkDir:  r.cfg.WorkDir,
 		Lock:     r.cfg.Lock,
 		Message:  "intake: " + key,
-		Pathspec: "projects/" + key + "/memory",
+		Pathspec: layout.NotesDir(key),
 	})
 	if err != nil {
 		return ops.ApplyResult{}, domain.WrapError(err, slog.String("project", key))

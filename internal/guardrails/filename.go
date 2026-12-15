@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"claude-memory-sync/internal/layout"
 )
 
 var filenamePattern = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*\.md$`)
@@ -11,7 +13,7 @@ var filenamePattern = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*\.md$`)
 func NormalizeFilename(name string) (string, error) {
 	normalized := normalizeFilenameCase(name)
 
-	if normalized == "memory.md" {
+	if normalized == strings.ToLower(layout.NotesIndexName()) {
 		return "", ErrIndexTarget
 	}
 

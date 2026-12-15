@@ -15,6 +15,7 @@ import (
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/frontmatter"
 	"claude-memory-sync/internal/guardrails"
+	"claude-memory-sync/internal/layout"
 	"claude-memory-sync/internal/topics"
 )
 
@@ -61,10 +62,6 @@ func Apply(opts ApplyOptions, change Change) (Applied, error) {
 	slices.Sort(applied.Paths)
 	applied.Paths = slices.Compact(applied.Paths)
 	return applied, nil
-}
-
-func memoryPath(project string) string {
-	return path.Join("projects", project, "memory")
 }
 
 func slugsOf(content []byte, file string) []string {
@@ -149,14 +146,14 @@ func repathTopics(workDir, oldPath, newPath string) ([]string, error) {
 }
 
 func writeIndexStub(workDir, project string) error {
-	if err := guardrails.WriteIndexStub(filepath.Join(workDir, filepath.FromSlash(memoryPath(project)))); err != nil {
+	if err := guardrails.WriteIndexStub(filepath.Join(workDir, filepath.FromSlash(layout.NotesDir(project)))); err != nil {
 		return domain.Error(err, "write memory index stub failed", slog.String("project", project))
 	}
 	return nil
 }
 
 func applyMerge(root *os.Root, opts ApplyOptions, change Change) (Applied, error) {
-	memoryDir := memoryPath(opts.Project)
+	memoryDir := layout.NotesDir(opts.Project)
 	keepPath := path.Join(memoryDir, change.File)
 
 	var olds []string
@@ -174,7 +171,7 @@ func applyMerge(root *os.Root, opts ApplyOptions, change Change) (Applied, error
 	if err := root.WriteFile(keepPath, change.Content, 0o600); err != nil {
 		return Applied{}, domain.Error(err, "write merged entry failed")
 	}
-	paths := []string{keepPath, path.Join(memoryDir, indexFile)}
+	paths := []string{keepPath, path.Join(memoryDir, layout.NotesIndexName())}
 	for _, name := range change.From {
 		if err := root.Remove(path.Join(memoryDir, name)); err != nil {
 			return Applied{}, domain.Error(err, "remove absorbed entry failed", slog.String("file", name))
@@ -204,8 +201,8 @@ func applyMerge(root *os.Root, opts ApplyOptions, change Change) (Applied, error
 }
 
 func applyMergeInto(root *os.Root, opts ApplyOptions, change Change) (Applied, error) {
-	sourceDir := memoryPath(opts.Project)
-	targetDir := memoryPath(change.Target)
+	sourceDir := layout.NotesDir(opts.Project)
+	targetDir := layout.NotesDir(change.Target)
 
 	if err := root.WriteFile(path.Join(targetDir, change.File), change.Content, 0o600); err != nil {
 		return Applied{}, domain.Error(err, "write merged entry failed", slog.String("target", change.Target))
@@ -231,14 +228,14 @@ func applyMergeInto(root *os.Root, opts ApplyOptions, change Change) (Applied, e
 		Paths: append([]string{
 			path.Join(sourceDir, change.File),
 			path.Join(targetDir, change.File),
-			path.Join(sourceDir, indexFile),
-			path.Join(targetDir, indexFile),
+			path.Join(sourceDir, layout.NotesIndexName()),
+			path.Join(targetDir, layout.NotesIndexName()),
 		}, topicPaths...),
 	}, nil
 }
 
 func applyRewrite(root *os.Root, opts ApplyOptions, change Change) (Applied, error) {
-	memoryDir := memoryPath(opts.Project)
+	memoryDir := layout.NotesDir(opts.Project)
 	filePath := path.Join(memoryDir, change.File)
 
 	old, err := root.ReadFile(filePath)
@@ -261,13 +258,13 @@ func applyRewrite(root *os.Root, opts ApplyOptions, change Change) (Applied, err
 		Kind:    changes.KindRewritten,
 		Reason:  "unclear",
 		Summary: "rewrote " + change.File + " in " + opts.Project,
-		Paths:   append([]string{filePath, path.Join(memoryDir, indexFile)}, rewritten...),
+		Paths:   append([]string{filePath, path.Join(memoryDir, layout.NotesIndexName())}, rewritten...),
 	}, nil
 }
 
 func applyMove(root *os.Root, opts ApplyOptions, change Change) (Applied, error) {
-	sourceDir := memoryPath(opts.Project)
-	targetDir := memoryPath(change.Target)
+	sourceDir := layout.NotesDir(opts.Project)
+	targetDir := layout.NotesDir(change.Target)
 
 	if err := root.MkdirAll(targetDir, 0o750); err != nil {
 		return Applied{}, domain.Error(err, "create target memory directory failed", slog.String("target", change.Target))
@@ -293,16 +290,16 @@ func applyMove(root *os.Root, opts ApplyOptions, change Change) (Applied, error)
 		Paths: append([]string{
 			path.Join(sourceDir, change.File),
 			path.Join(targetDir, change.File),
-			path.Join(sourceDir, indexFile),
-			path.Join(targetDir, indexFile),
+			path.Join(sourceDir, layout.NotesIndexName()),
+			path.Join(targetDir, layout.NotesIndexName()),
 		}, topicPaths...),
 	}, nil
 }
 
 func applyArchive(root *os.Root, opts ApplyOptions, change Change) (Applied, error) {
-	memoryDir := memoryPath(opts.Project)
+	memoryDir := layout.NotesDir(opts.Project)
 	sourcePath := path.Join(memoryDir, change.File)
-	paths := []string{sourcePath, archive.Path(opts.Project, change.File), path.Join(memoryDir, indexFile)}
+	paths := []string{sourcePath, archive.Path(opts.Project, change.File), path.Join(memoryDir, layout.NotesIndexName())}
 
 	if change.Reason == archive.ReasonSuperseded {
 		rewritten, err := rewriteSuperseded(root, memoryDir, change)
