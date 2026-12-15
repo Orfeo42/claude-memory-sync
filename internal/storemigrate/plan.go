@@ -27,6 +27,7 @@ const (
 	ErrConflictingTargets migrateError = "two files migrate to the same store path"
 	ErrRoundTripMismatch  migrateError = "migrated store does not render back to the old machine files"
 	ErrDirtyWorkTree      migrateError = "work tree has uncommitted changes"
+	ErrUnpushedWork       migrateError = "work clone holds commits the store does not have"
 	ErrNotMigrated        migrateError = "no store migration to revert"
 	ErrLaterCommits       migrateError = "commits exist after the store migration"
 )

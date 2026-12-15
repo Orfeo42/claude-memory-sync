@@ -117,6 +117,19 @@ func TestMigrateStore(t *testing.T) {
 		assert.Empty(t, logs.String())
 	})
 
+	t.Run("migrated store with a work clone ahead of origin starts without error", func(t *testing.T) {
+		cfg := newStoreConfig(t, map[string]string{layout.Rule("a.md"): "rule\n"})
+		require.NoError(t, workrepo.EnsureWork(t.Context(), cfg.reposDir, cfg.workDir))
+		require.NoError(t, os.WriteFile(filepath.Join(cfg.workDir, "unpushed.txt"), []byte("x"), strayFileMode))
+		gittest.RunGit(t, cfg.workDir, nil, "add", "-A")
+		gittest.RunGit(t, cfg.workDir, nil, "commit", "-m", "unpushed")
+		unpushed := strings.TrimSpace(gittest.RunGit(t, cfg.workDir, nil, "rev-parse", "HEAD"))
+
+		require.NoError(t, migrateStore(t.Context(), cfg, converter))
+
+		assert.Equal(t, unpushed, strings.TrimSpace(gittest.RunGit(t, cfg.workDir, nil, "rev-parse", "HEAD")))
+	})
+
 	t.Run("migration failure is returned", func(t *testing.T) {
 		cfg := newStoreConfig(t, map[string]string{legacyInstructionsPath: "instructions\n"})
 		require.NoError(t, workrepo.EnsureWork(t.Context(), cfg.reposDir, cfg.workDir))

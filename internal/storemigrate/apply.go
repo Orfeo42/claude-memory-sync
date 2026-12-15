@@ -80,14 +80,7 @@ func apply(ctx context.Context, opts Options) (Result, error) {
 	if main == "" {
 		return Result{}, nil
 	}
-	if err := ensureCleanWork(ctx, opts); err != nil {
-		return Result{}, err
-	}
-	head, err := workrepo.Head(ctx, opts.WorkDir)
-	if err != nil {
-		return Result{}, err
-	}
-	plan, err := planStore(ctx, canonical, head, opts.Converter)
+	plan, err := planStore(ctx, canonical, main, opts.Converter)
 	if err != nil {
 		return Result{}, err
 	}
@@ -98,11 +91,14 @@ func apply(ctx context.Context, opts Options) (Result, error) {
 	if opts.DryRun {
 		return result, nil
 	}
-	commit, err := commitPlan(ctx, opts, canonical, head, plan)
+	if err := requireWorkAtMain(ctx, opts, main); err != nil {
+		return Result{}, err
+	}
+	commit, err := commitPlan(ctx, opts, canonical, main, plan)
 	if err != nil {
 		return Result{}, err
 	}
-	markers, err := moveMarkers(ctx, canonical, head, commit, opts.Converter)
+	markers, err := moveMarkers(ctx, canonical, main, commit, opts.Converter)
 	if err != nil {
 		return Result{}, err
 	}
@@ -110,6 +106,20 @@ func apply(ctx context.Context, opts Options) (Result, error) {
 	result.Commit = commit
 	result.Markers = markers
 	return result, nil
+}
+
+func requireWorkAtMain(ctx context.Context, opts Options, main string) error {
+	if err := ensureCleanWork(ctx, opts); err != nil {
+		return err
+	}
+	head, err := workrepo.Head(ctx, opts.WorkDir)
+	if err != nil {
+		return err
+	}
+	if head != main {
+		return domain.Error(ErrUnpushedWork, "refuse to migrate", slog.String("work_head", head), slog.String("main", main))
+	}
+	return nil
 }
 
 func planStore(ctx context.Context, canonical, head string, converter machinestore.Converter) (Plan, error) {

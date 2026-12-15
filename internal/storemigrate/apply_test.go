@@ -98,8 +98,7 @@ func TestApply(t *testing.T) {
 		require.Equal(t, []string{"global/commands/x.md"}, result.Unplaced)
 		require.Equal(t, store.head, gitOutput(t, store.canonical, "rev-parse", "refs/heads/main"))
 		require.Empty(t, gitOutput(t, store.canonical, "for-each-ref", "refs/migrations"))
-		require.Empty(t, gitOutput(t, store.opts.WorkDir, "status", "--porcelain"))
-		require.FileExists(t, filepath.Join(store.opts.WorkDir, "global", "CLAUDE.md"))
+		require.NoDirExists(t, store.opts.WorkDir)
 	})
 
 	t.Run("store without commits does nothing", func(t *testing.T) {
@@ -131,8 +130,41 @@ func TestApply(t *testing.T) {
 		require.ErrorIs(t, err, storemigrate.ErrRoundTripMismatch)
 		require.Equal(t, store.head, gitOutput(t, store.canonical, "rev-parse", "refs/heads/main"))
 		require.Empty(t, gitOutput(t, store.canonical, "for-each-ref", "refs/migrations"))
-		require.Empty(t, gitOutput(t, store.opts.WorkDir, "status", "--porcelain"))
+		require.NoDirExists(t, store.opts.WorkDir)
 	})
+
+	t.Run("migrated store with a work clone ahead of origin is left alone", func(t *testing.T) {
+		store := seedLegacyStore(t)
+		migrated, err := storemigrate.Apply(ctx, store.opts)
+		require.NoError(t, err)
+		unpushed := commitUnpushed(t, store.opts.WorkDir)
+
+		result, err := storemigrate.Apply(ctx, store.opts)
+		require.NoError(t, err)
+		require.False(t, result.Migrated)
+		require.Equal(t, migrated.Commit, gitOutput(t, store.canonical, "rev-parse", "refs/heads/main"))
+		require.Equal(t, unpushed, gitOutput(t, store.opts.WorkDir, "rev-parse", "HEAD"))
+	})
+
+	t.Run("legacy store with a work clone ahead of origin is refused", func(t *testing.T) {
+		store := seedLegacyStore(t)
+		require.NoError(t, workrepo.EnsureWork(ctx, store.opts.ReposDir, store.opts.WorkDir))
+		unpushed := commitUnpushed(t, store.opts.WorkDir)
+
+		_, err := storemigrate.Apply(ctx, store.opts)
+		require.ErrorIs(t, err, storemigrate.ErrUnpushedWork)
+		require.Equal(t, store.head, gitOutput(t, store.canonical, "rev-parse", "refs/heads/main"))
+		require.Empty(t, gitOutput(t, store.canonical, "for-each-ref", "refs/migrations"))
+		require.Equal(t, unpushed, gitOutput(t, store.opts.WorkDir, "rev-parse", "HEAD"))
+	})
+}
+
+func commitUnpushed(t *testing.T, workDir string) string {
+	t.Helper()
+	require.NoError(t, os.WriteFile(filepath.Join(workDir, "unpushed.txt"), []byte("x"), 0o600))
+	gittest.RunGit(t, workDir, nil, "add", "-A")
+	gittest.RunGit(t, workDir, nil, "commit", "-m", "unpushed")
+	return gitOutput(t, workDir, "rev-parse", "HEAD")
 }
 
 func TestApplyMarkers(t *testing.T) {
