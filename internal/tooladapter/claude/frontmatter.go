@@ -1,0 +1,183 @@
+package claude
+
+import (
+	"slices"
+	"strings"
+)
+
+const (
+	delimiterLine    = "---\n"
+	delimiterAtEnd   = "---"
+	lineBreak        = "\n"
+	nameKey          = "name"
+	descriptionKey   = "description"
+	metadataKey      = "metadata"
+	typeKey          = "type"
+	pathsKey         = "paths"
+	appliesToKey     = "applies_to"
+	extraKey         = "extra"
+	toolKey          = "claude"
+	metadataLine     = "metadata:"
+	metadataIndent   = "  "
+	typePrefix       = "type:"
+	extraHeader      = "extra:\n"
+	toolSectionLine  = "  claude:\n"
+	sectionIndent    = "  "
+	toolItemIndent   = "    "
+	blankSpaceMarks  = " \t"
+	metadataLineSize = 2
+)
+
+type item struct {
+	key   string
+	lines []string
+}
+
+type document struct {
+	preamble []string
+	items    []item
+	closing  string
+	body     string
+}
+
+func parseDocument(content string) (document, bool) {
+	lines := strings.SplitAfter(content, lineBreak)
+	if lines[0] != delimiterLine {
+		return document{}, false
+	}
+	for i := 1; i < len(lines); i++ {
+		if lines[i] != delimiterLine && lines[i] != delimiterAtEnd {
+			continue
+		}
+		doc := document{closing: lines[i], body: strings.Join(lines[i+1:], "")}
+		doc.preamble, doc.items = splitItems(lines[1:i])
+		return doc, true
+	}
+	return document{}, false
+}
+
+func splitItems(lines []string) ([]string, []item) {
+	var preamble []string
+	var items []item
+	for _, line := range lines {
+		if key, ok := itemKey(line); ok {
+			items = append(items, item{key: key, lines: []string{line}})
+			continue
+		}
+		if len(items) == 0 {
+			preamble = append(preamble, line)
+			continue
+		}
+		last := &items[len(items)-1]
+		last.lines = append(last.lines, line)
+	}
+	return preamble, items
+}
+
+func itemKey(line string) (string, bool) {
+	if line == "" {
+		return "", false
+	}
+	switch line[0] {
+	case ' ', '\t', '#', '-', '\n':
+		return "", false
+	}
+	key, _, found := strings.Cut(line, ":")
+	return key, found
+}
+
+func (d document) render() string {
+	var out strings.Builder
+	out.WriteString(delimiterLine)
+	out.WriteString(strings.Join(d.preamble, ""))
+	for _, it := range d.items {
+		out.WriteString(strings.Join(it.lines, ""))
+	}
+	out.WriteString(d.closing)
+	out.WriteString(d.body)
+	return out.String()
+}
+
+func renameKey(it item, from, to string) item {
+	lines := slices.Clone(it.lines)
+	lines[0] = to + strings.TrimPrefix(lines[0], from)
+	return item{key: to, lines: lines}
+}
+
+func metadataType(it item) (string, bool) {
+	if it.key != metadataKey || len(it.lines) != metadataLineSize {
+		return "", false
+	}
+	if strings.TrimRight(strings.TrimSuffix(it.lines[0], lineBreak), " ") != metadataLine {
+		return "", false
+	}
+	line := strings.TrimSuffix(it.lines[1], lineBreak)
+	rest := strings.TrimLeft(line, blankSpaceMarks)
+	if len(rest) == len(line) {
+		return "", false
+	}
+	value, found := strings.CutPrefix(rest, typePrefix)
+	if !found {
+		return "", false
+	}
+	return strings.TrimLeft(value, blankSpaceMarks), true
+}
+
+func hasConvertibleMetadata(items []item) bool {
+	return slices.ContainsFunc(items, func(it item) bool {
+		_, ok := metadataType(it)
+		return ok
+	})
+}
+
+func neutralItem(it item, isRule, convertible bool) (item, bool) {
+	switch it.key {
+	case nameKey, descriptionKey:
+		return it, true
+	case metadataKey:
+		value, ok := metadataType(it)
+		if !ok {
+			return item{}, false
+		}
+		return item{key: typeKey, lines: []string{typePrefix + " " + value + lineBreak}}, true
+	case typeKey:
+		return it, !convertible
+	case pathsKey:
+		if !isRule {
+			return item{}, false
+		}
+		return renameKey(it, pathsKey, appliesToKey), true
+	}
+	return item{}, false
+}
+
+func frontmatterToNeutral(content string, isRule bool) string {
+	doc, ok := parseDocument(content)
+	if !ok {
+		return content
+	}
+	convertible := hasConvertibleMetadata(doc.items)
+	var kept, toolOnly []item
+	for _, it := range doc.items {
+		neutral, isNeutral := neutralItem(it, isRule, convertible)
+		if isNeutral {
+			kept = append(kept, neutral)
+			continue
+		}
+		toolOnly = append(toolOnly, it)
+	}
+	if len(toolOnly) > 0 {
+		extra := item{key: extraKey, lines: []string{extraHeader, toolSectionLine}}
+		for _, it := range toolOnly {
+			for _, line := range it.lines {
+				if line != lineBreak {
+					line = toolItemIndent + line
+				}
+				extra.lines = append(extra.lines, line)
+			}
+		}
+		kept = append(kept, extra)
+	}
+	doc.items = kept
+	return doc.render()
+}
