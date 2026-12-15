@@ -394,6 +394,48 @@ func TestReviseFiles(t *testing.T) {
 	})
 }
 
+func TestRelayoutProposal(t *testing.T) {
+	body := `{"actor":"alice","files":[{"target_path":"` + rulePath + `","content":"new"}]}`
+
+	t.Run("returns the proposal with the new group", func(t *testing.T) {
+		repo := &pipeline.MockRepository{
+			ReplaceFilesAndGroupFunc: func(_ context.Context, id, _ string, kind pipeline.Kind, name string, files []pipeline.File) (pipeline.Proposal, error) {
+				return pipeline.Proposal{ID: id, Kind: kind, Name: name, Files: files}, nil
+			},
+		}
+
+		rec := do(t, newHandler(repo), http.MethodPut, "/v1/proposals/p1/layout", adminToken, body)
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Contains(t, rec.Body.String(), `"go.md"`)
+		assert.Contains(t, rec.Body.String(), `"rule"`)
+	})
+
+	t.Run("writer token is 403", func(t *testing.T) {
+		rec := do(t, newHandler(&pipeline.MockRepository{}), http.MethodPut, "/v1/proposals/p1/layout", writerToken, body)
+
+		assert.Equal(t, http.StatusForbidden, rec.Code)
+	})
+
+	t.Run("status that does not allow it is 409", func(t *testing.T) {
+		repo := &pipeline.MockRepository{
+			ReplaceFilesAndGroupFunc: func(_ context.Context, _, _ string, _ pipeline.Kind, _ string, _ []pipeline.File) (pipeline.Proposal, error) {
+				return pipeline.Proposal{}, domain.Error(domain.ErrConflict, "applying")
+			},
+		}
+
+		rec := do(t, newHandler(repo), http.MethodPut, "/v1/proposals/p1/layout", adminToken, body)
+
+		assert.Equal(t, http.StatusConflict, rec.Code)
+	})
+
+	t.Run("empty files rejected by annotation", func(t *testing.T) {
+		rec := do(t, newHandler(&pipeline.MockRepository{}), http.MethodPut, "/v1/proposals/p1/layout", adminToken, `{"actor":"a","files":[]}`)
+
+		assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
+	})
+}
+
 func TestRetry(t *testing.T) {
 	t.Run("returns approved proposal", func(t *testing.T) {
 		rec := do(t, newHandler(transitionRepo()), http.MethodPost, "/v1/proposals/p1/retry", adminToken, `{"actor":"alice"}`)
@@ -465,6 +507,38 @@ func TestApplied(t *testing.T) {
 
 	t.Run("empty sha rejected by annotation", func(t *testing.T) {
 		rec := do(t, newHandler(transitionRepo()), http.MethodPost, "/v1/proposals/p1/applied", writerToken, `{"actor":"w","sha":""}`)
+		assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
+	})
+}
+
+func TestMarkExpired(t *testing.T) {
+	body := `{"actor":"synth","note":"layout changed"}`
+
+	t.Run("returns expired proposal with the note", func(t *testing.T) {
+		repo := transitionRepo()
+
+		rec := do(t, newHandler(repo), http.MethodPost, "/v1/proposals/p1/expired", adminToken, body)
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Contains(t, rec.Body.String(), `"expired"`)
+		assert.Equal(t, "layout changed", *repo.TransitionCalls()[0].T.Note)
+	})
+
+	t.Run("writer token is 403", func(t *testing.T) {
+		rec := do(t, newHandler(transitionRepo()), http.MethodPost, "/v1/proposals/p1/expired", writerToken, body)
+
+		assert.Equal(t, http.StatusForbidden, rec.Code)
+	})
+
+	t.Run("not pending is 409", func(t *testing.T) {
+		rec := do(t, newHandler(conflictRepo()), http.MethodPost, "/v1/proposals/p1/expired", adminToken, body)
+
+		assert.Equal(t, http.StatusConflict, rec.Code)
+	})
+
+	t.Run("empty note rejected by annotation", func(t *testing.T) {
+		rec := do(t, newHandler(transitionRepo()), http.MethodPost, "/v1/proposals/p1/expired", adminToken, `{"actor":"synth","note":""}`)
+
 		assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
 	})
 }

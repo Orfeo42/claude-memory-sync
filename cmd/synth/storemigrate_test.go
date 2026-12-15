@@ -2,8 +2,10 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"log/slog"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -12,11 +14,18 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"claude-memory-sync/internal/domain"
+	"claude-memory-sync/internal/flows/prompts"
 	"claude-memory-sync/internal/gitserver"
 	"claude-memory-sync/internal/gitutil/gittest"
 	"claude-memory-sync/internal/layout"
+	"claude-memory-sync/internal/machinelayout"
 	"claude-memory-sync/internal/machinestore"
+	"claude-memory-sync/internal/pipeline"
+	"claude-memory-sync/internal/pipeline/client"
+	"claude-memory-sync/internal/settings"
 	"claude-memory-sync/internal/storemigrate"
+	"claude-memory-sync/internal/synthsettings"
 	"claude-memory-sync/internal/tooladapter/supported"
 	"claude-memory-sync/internal/workrepo"
 )
@@ -25,6 +34,7 @@ const (
 	legacyInstructionsPath = "global/CLAUDE.md"
 	unplacedLegacyPath     = "global/commands/x.md"
 	strayFileMode          = 0o600
+	unchangedPrompt        = "dream-facts-judge"
 )
 
 func newStoreConfig(t *testing.T, files map[string]string) config {
@@ -115,5 +125,112 @@ func TestMigrateStore(t *testing.T) {
 		err := migrateStore(t.Context(), cfg, converter)
 
 		require.ErrorIs(t, err, storemigrate.ErrDirtyWorkTree)
+	})
+}
+
+func TestMigrateProposals(t *testing.T) {
+	converter := machinestore.New(supported.Registry())
+	legacyRule := path.Join(machinelayout.RulesDir(), "a.md")
+	listed := func(_ context.Context, params client.ListParams) ([]pipeline.Proposal, error) {
+		if *params.Status != pipeline.StatusPending {
+			return []pipeline.Proposal{}, nil
+		}
+		return []pipeline.Proposal{{ID: "p1", Status: pipeline.StatusPending, Files: []pipeline.File{{TargetPath: legacyRule, Content: "rule\n"}}}}, nil
+	}
+	newStore := func() *storemigrate.MockProposalStore {
+		return &storemigrate.MockProposalStore{
+			ListFunc: listed,
+			RelayoutFunc: func(_ context.Context, id string, _ client.RelayoutRequest) (pipeline.Proposal, error) {
+				return pipeline.Proposal{ID: id}, nil
+			},
+			RejectionsFunc: func(_ context.Context, _ *pipeline.Kind) ([]pipeline.Rejection, error) {
+				return []pipeline.Rejection{}, nil
+			},
+		}
+	}
+
+	t.Run("missing repository skips the pipeline entirely", func(t *testing.T) {
+		logs := captureLogs(t)
+		cfg := config{reposDir: filepath.Join(t.TempDir(), "repos")}
+		store := newStore()
+
+		require.NoError(t, migrateProposals(t.Context(), cfg, converter, store))
+
+		assert.Empty(t, store.RejectionsCalls())
+		assert.Empty(t, logs.String())
+	})
+
+	t.Run("converted proposals are logged once at info", func(t *testing.T) {
+		logs := captureLogs(t)
+		cfg := newStoreConfig(t, map[string]string{layout.Rule("a.md"): "stored\n"})
+
+		require.NoError(t, migrateProposals(t.Context(), cfg, converter, newStore()))
+
+		assert.Equal(t, 1, strings.Count(logs.String(), "\n"))
+		assert.Contains(t, logs.String(), `"level":"INFO"`)
+		assert.Contains(t, logs.String(), `"converted":["p1"]`)
+	})
+
+	t.Run("nothing to move logs nothing", func(t *testing.T) {
+		logs := captureLogs(t)
+		cfg := newStoreConfig(t, map[string]string{layout.Rule("a.md"): "stored\n"})
+		store := newStore()
+		store.ListFunc = func(_ context.Context, _ client.ListParams) ([]pipeline.Proposal, error) {
+			return []pipeline.Proposal{}, nil
+		}
+
+		require.NoError(t, migrateProposals(t.Context(), cfg, converter, store))
+
+		assert.Empty(t, logs.String())
+	})
+
+	t.Run("a pipeline failure is returned", func(t *testing.T) {
+		cfg := newStoreConfig(t, map[string]string{layout.Rule("a.md"): "stored\n"})
+		store := newStore()
+		store.RejectionsFunc = func(_ context.Context, _ *pipeline.Kind) ([]pipeline.Rejection, error) {
+			return nil, domain.Error(domain.ErrUpstream, "down")
+		}
+
+		require.ErrorIs(t, migrateProposals(t.Context(), cfg, converter, store), domain.ErrUpstream)
+	})
+}
+
+func TestResetPromptOverrides(t *testing.T) {
+	t.Run("a reset prompt is logged once at info", func(t *testing.T) {
+		logs := captureLogs(t)
+		def, err := prompts.Default(unchangedPrompt)
+		require.NoError(t, err)
+		store := &storemigrate.MockPromptSettings{
+			ListSettingsFunc: func(_ context.Context) ([]settings.Setting, error) {
+				return []settings.Setting{{Key: synthsettings.PromptKey(unchangedPrompt), Value: &def, Set: true}}, nil
+			},
+			DeleteSettingFunc: func(_ context.Context, _, _ string) error { return nil },
+		}
+
+		require.NoError(t, resetPromptOverrides(t.Context(), store))
+
+		assert.Equal(t, 1, strings.Count(logs.String(), "\n"))
+		assert.Contains(t, logs.String(), `"prompts":["`+unchangedPrompt+`"]`)
+	})
+
+	t.Run("no override logs nothing", func(t *testing.T) {
+		logs := captureLogs(t)
+		store := &storemigrate.MockPromptSettings{
+			ListSettingsFunc: func(_ context.Context) ([]settings.Setting, error) { return []settings.Setting{}, nil },
+		}
+
+		require.NoError(t, resetPromptOverrides(t.Context(), store))
+
+		assert.Empty(t, logs.String())
+	})
+
+	t.Run("a list failure is returned", func(t *testing.T) {
+		store := &storemigrate.MockPromptSettings{
+			ListSettingsFunc: func(_ context.Context) ([]settings.Setting, error) {
+				return nil, domain.Error(domain.ErrUpstream, "down")
+			},
+		}
+
+		require.ErrorIs(t, resetPromptOverrides(t.Context(), store), domain.ErrUpstream)
 	})
 }

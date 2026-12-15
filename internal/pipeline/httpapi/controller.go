@@ -72,6 +72,14 @@ type reviseInput struct {
 	}
 }
 
+type relayoutInput struct {
+	ID   string `path:"id" minLength:"1"`
+	Body struct {
+		Actor string          `json:"actor" minLength:"1"`
+		Files []pipeline.File `json:"files" minItems:"1"`
+	}
+}
+
 type actorInput struct {
 	ID   string `path:"id" minLength:"1"`
 	Body struct {
@@ -96,6 +104,14 @@ type appliedInput struct {
 	Body struct {
 		Actor string `json:"actor" minLength:"1"`
 		SHA   string `json:"sha" minLength:"1"`
+	}
+}
+
+type expiredInput struct {
+	ID   string `path:"id" minLength:"1"`
+	Body struct {
+		Actor string `json:"actor" minLength:"1"`
+		Note  string `json:"note" minLength:"1"`
 	}
 }
 
@@ -158,8 +174,10 @@ func registerOperations(api huma.API, c *controller) {
 	huma.Register(api, Operation("get-proposal", http.MethodGet, "/v1/proposals/{id}", RoleWriter, http.StatusOK), c.get)
 	huma.Register(api, Operation("decide-proposal", http.MethodPost, "/v1/proposals/{id}/decision", RoleAdmin, http.StatusOK), c.decide)
 	huma.Register(api, Operation("revise-proposal", http.MethodPut, "/v1/proposals/{id}/files", RoleAdmin, http.StatusOK), c.revise)
+	huma.Register(api, Operation("relayout-proposal", http.MethodPut, "/v1/proposals/{id}/layout", RoleAdmin, http.StatusOK), c.relayout)
 	huma.Register(api, Operation("retry-proposal", http.MethodPost, "/v1/proposals/{id}/retry", RoleAdmin, http.StatusOK), c.retry)
 	huma.Register(api, Operation("applied-proposal", http.MethodPost, "/v1/proposals/{id}/applied", RoleWriter, http.StatusOK), c.applied)
+	huma.Register(api, Operation("expired-proposal", http.MethodPost, "/v1/proposals/{id}/expired", RoleAdmin, http.StatusOK), c.expired)
 	huma.Register(api, Operation("failed-proposal", http.MethodPost, "/v1/proposals/{id}/failed", RoleWriter, http.StatusOK), c.failed)
 	huma.Register(api, Operation("list-rejections", http.MethodGet, "/v1/rejections", RoleWriter, http.StatusOK), c.rejections)
 	huma.Register(api, Operation("add-rejection", http.MethodPost, "/v1/rejections", RoleAdmin, http.StatusNoContent), c.addRejection)
@@ -238,6 +256,14 @@ func (c *controller) revise(ctx context.Context, in *reviseInput) (*proposalOutp
 	return &proposalOutput{Body: p}, nil
 }
 
+func (c *controller) relayout(ctx context.Context, in *relayoutInput) (*proposalOutput, error) {
+	p, err := c.svc.Relayout(ctx, in.ID, in.Body.Actor, in.Body.Files)
+	if err != nil {
+		return nil, ToHumaError(ctx, err)
+	}
+	return &proposalOutput{Body: p}, nil
+}
+
 func (c *controller) retry(ctx context.Context, in *actorInput) (*proposalOutput, error) {
 	p, err := c.svc.Retry(ctx, in.ID, in.Body.Actor)
 	if err != nil {
@@ -260,6 +286,14 @@ func (c *controller) claim(ctx context.Context, in *claimInput) (*claimOutput, e
 
 func (c *controller) applied(ctx context.Context, in *appliedInput) (*proposalOutput, error) {
 	p, err := c.svc.MarkApplied(ctx, in.ID, in.Body.Actor, in.Body.SHA)
+	if err != nil {
+		return nil, ToHumaError(ctx, err)
+	}
+	return &proposalOutput{Body: p}, nil
+}
+
+func (c *controller) expired(ctx context.Context, in *expiredInput) (*proposalOutput, error) {
+	p, err := c.svc.MarkExpired(ctx, in.ID, in.Body.Actor, in.Body.Note)
 	if err != nil {
 		return nil, ToHumaError(ctx, err)
 	}

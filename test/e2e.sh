@@ -10,6 +10,12 @@ MACHINES_FILE="/data/state/machines.json"
 
 SLUG_A="-home-e2e-a"
 SLUG_B="-home-e2e-b"
+SLUG_D="-home-e2e-d"
+OLD_SERVER_NAME="cms-e2e-old-server-${RUN_ID}"
+OLD_DATA_VOL="cms-e2e-old-data-${RUN_ID}"
+INDEX_STUB="# Memory index"
+SCOPED_RULE_FILE="scoped-rule.md"
+EXTRA_SKILL="extra"
 
 PASS=0
 FAIL=0
@@ -24,6 +30,8 @@ ENTRY_B="Entry B content from machine-b."
 cleanup() {
   docker rm -f "${SERVER_NAME}" >/dev/null 2>&1 || true
   docker volume rm "${SERVER_DATA_VOL}" >/dev/null 2>&1 || true
+  docker rm -f "${OLD_SERVER_NAME}" >/dev/null 2>&1 || true
+  docker volume rm "${OLD_DATA_VOL}" >/dev/null 2>&1 || true
   rm -rf "${WORKDIR}"
 }
 trap cleanup EXIT
@@ -79,6 +87,20 @@ assert_contains() {
     echo "  haystack: [${haystack}]"
     record 1 "${desc}"
   fi
+}
+
+assert_not_contains() {
+  local desc="$1" needle="$2" haystack="$3"
+  if grep -qF "${needle}" <<<"${haystack}"; then
+    echo "  unexpected: [${needle}]"
+    record 1 "${desc}"
+  else
+    record 0 "${desc}"
+  fi
+}
+
+store_path() {
+  "${WORKDIR}/memoryctl" store-path "$@"
 }
 
 build_server_image() {
@@ -166,8 +188,7 @@ make_stub_ops() {
 ---
 name: merged-entry
 description: stub merged entry from the synthesis pipeline
-metadata:
-  type: reference
+type: reference
 ---
 Stub merged content produced by the e2e test's ops stub.
 ===END===
@@ -187,7 +208,9 @@ run_agent() {
 }
 
 run_canonical_update() {
-  local logfile="$1"
+  local logfile="$1" notes_dir project_dir
+  notes_dir="$(store_path --kind notes-dir --project HOME)"
+  project_dir="$(store_path --kind project-dir --project HOME)"
   docker run --rm \
     -v "${SERVER_DATA_VOL}:/data" \
     -v "${WORKDIR}/memoryctl:/usr/local/bin/memoryctl:ro" \
@@ -199,14 +222,14 @@ run_canonical_update() {
       git config --global user.email e2e@example.com
       git config --global user.name e2e
       memoryctl ensure-work --repos-dir /data/repos --work-dir /data/work/canonical --lock /data/state/canonical.lock
-      memoryctl ops-apply --memory-dir /data/work/canonical/projects/HOME/memory < /stub-ops.txt
+      memoryctl ops-apply --memory-dir "/data/work/canonical/$1" < /stub-ops.txt
       memoryctl commit --work-dir /data/work/canonical \
         --lock /data/state/canonical.lock \
         --message "synthesize: merged entry (e2e)" \
-        --pathspec projects/HOME
+        --pathspec "$2"
       memoryctl push --work-dir /data/work/canonical --lock /data/state/canonical.lock
       echo "canonical update completed"
-    ' > "${logfile}" 2>&1
+    ' sh "${notes_dir}" "${project_dir}" > "${logfile}" 2>&1
 }
 
 http_status() {
@@ -264,17 +287,16 @@ assertions_git_protocol_gone() {
 }
 
 assertions_after_canonical_update() {
-  local log memory_tree
+  local log memory_tree notes_dir
+  notes_dir="$(store_path --kind notes-dir --project HOME)"
   log="$(cat "${WORKDIR}/canonical-update.log")"
   echo "${log}"
   assert_contains "7: canonical update completed" "canonical update completed" "${log}"
 
   memory_tree="$(git_ls_tree canonical.git)"
-  assert_contains "7: canonical has pipeline-produced projects/HOME/memory/merged-entry.md" "projects/HOME/memory/merged-entry.md" "${memory_tree}"
-
-  local memory_index
-  memory_index="$(git_show canonical.git main projects/HOME/memory/MEMORY.md)"
-  assert_eq "7: canonical MEMORY.md is the index stub" "# Memory index" "${memory_index}"
+  assert_contains "7: canonical has pipeline-produced merged-entry.md" \
+    "$(store_path --kind note --project HOME --file merged-entry.md)" "${memory_tree}"
+  assert_not_contains "7: canonical holds no notes index" "${notes_dir}/MEMORY.md" "${memory_tree}"
 }
 
 assertions_after_downsync_a() {
@@ -289,10 +311,177 @@ assertions_after_downsync_a() {
     "${CLAUDE_A}" "${claude_a_first_line}"
 }
 
+add_scoped_files_to_fixture_a() {
+  mkdir -p "${FIXTURE_A}/skills/${EXTRA_SKILL}"
+  printf -- '---\npaths:\n  - "src/**"\n---\nScoped rule body from machine-a.\n' > "${FIXTURE_A}/rules/${SCOPED_RULE_FILE}"
+  printf -- '---\nname: %s\ndescription: extra skill\n---\nExtra skill body from machine-a.\n' "${EXTRA_SKILL}" > "${FIXTURE_A}/skills/${EXTRA_SKILL}/SKILL.md"
+  printf 'helper file of the extra skill\n' > "${FIXTURE_A}/skills/${EXTRA_SKILL}/helper.md"
+}
+
+run_intake() {
+  local logfile="$1"
+  docker run --rm \
+    -v "${SERVER_DATA_VOL}:/data" \
+    -v "${WORKDIR}/memoryctl:/usr/local/bin/memoryctl:ro" \
+    --entrypoint sh \
+    alpine/git -c '
+      set -e
+      git config --global safe.directory "*"
+      git config --global user.email e2e@example.com
+      git config --global user.name e2e
+      memoryctl ensure-work --repos-dir /data/repos --work-dir /data/work/canonical --lock /data/state/canonical.lock
+      memoryctl clients-scan --repos-dir /data/repos > /tmp/scan.json
+      memoryctl config-merge --repos-dir /data/repos --work-dir /data/work/canonical < /tmp/scan.json
+      memoryctl commit --work-dir /data/work/canonical \
+        --lock /data/state/canonical.lock \
+        --message "intake: config (e2e)" \
+        --pathspec .
+      memoryctl push --work-dir /data/work/canonical --lock /data/state/canonical.lock
+      echo "intake completed"
+    ' > "${logfile}" 2>&1
+}
+
+assertions_after_intake() {
+  local log tree rule_path skill_path rule_content
+  log="$(cat "${WORKDIR}/intake.log")"
+  echo "${log}"
+  assert_contains "9: intake completed" "intake completed" "${log}"
+
+  rule_path="$(store_path --kind rule --file "${SCOPED_RULE_FILE}")"
+  skill_path="$(store_path --kind skill --name "${EXTRA_SKILL}")"
+  tree="$(git_ls_tree canonical.git)"
+  assert_contains "9: store holds the scoped rule at its store path" "${rule_path}" "${tree}"
+  assert_contains "9: store holds the skill at its store path" "${skill_path}" "${tree}"
+
+  rule_content="$(git_show canonical.git main "${rule_path}")"
+  assert_contains "9: stored rule frontmatter has applies_to" "applies_to:" "${rule_content}"
+  assert_not_contains "9: stored rule frontmatter has no paths" "paths:" "${rule_content}"
+}
+
+assertions_after_downsync_b() {
+  assert_true "10: machine B receives the rule byte-identical to machine A" \
+    cmp "${FIXTURE_A}/rules/${SCOPED_RULE_FILE}" "${FIXTURE_B}/rules/${SCOPED_RULE_FILE}"
+  assert_true "10: machine B receives SKILL.md byte-identical to machine A" \
+    cmp "${FIXTURE_A}/skills/${EXTRA_SKILL}/SKILL.md" "${FIXTURE_B}/skills/${EXTRA_SKILL}/SKILL.md"
+  assert_true "10: machine B receives the extra skill file byte-identical to machine A" \
+    cmp "${FIXTURE_A}/skills/${EXTRA_SKILL}/helper.md" "${FIXTURE_B}/skills/${EXTRA_SKILL}/helper.md"
+}
+
+make_legacy_fixture() {
+  local dir="${WORKDIR}/legacy-fixture"
+  mkdir -p "${dir}/global/rules" "${dir}/global/skills/old-skill" "${dir}/projects/HOME/memory"
+  printf '%s\n' "legacy claude content" > "${dir}/global/CLAUDE.md"
+  printf -- '---\npaths:\n  - "src/**"\n---\nLegacy rule body.\n' > "${dir}/global/rules/old-rule.md"
+  printf -- '---\nname: old-skill\ndescription: legacy skill\n---\nLegacy skill body.\n' > "${dir}/global/skills/old-skill/SKILL.md"
+  printf -- '---\nname: old-note\ndescription: legacy note\nmetadata:\n  type: reference\n---\nLegacy note body.\n' > "${dir}/projects/HOME/memory/old-note.md"
+  printf '# Memory index\n\n- [old-note](old-note.md) — legacy note\n' > "${dir}/projects/HOME/memory/MEMORY.md"
+}
+
+seed_legacy_store() {
+  docker volume create "${SERVER_DATA_VOL}" >/dev/null
+  docker run --rm \
+    -v "${SERVER_DATA_VOL}:/data" \
+    -v "${WORKDIR}/legacy-fixture:/fixture:ro" \
+    --entrypoint sh \
+    alpine/git -c '
+      set -e
+      git config --global safe.directory "*"
+      git config --global user.email e2e@example.com
+      git config --global user.name e2e
+      mkdir -p /data/repos
+      git init -q --bare -b main /data/repos/canonical.git
+      git init -q -b main /tmp/seed
+      cp -r /fixture/. /tmp/seed/
+      cd /tmp/seed
+      git add -A
+      git commit -q -m "seed legacy store"
+      git push -q /data/repos/canonical.git main
+      chown -R 1000:1000 /data
+    ' >/dev/null
+}
+
+run_store_migrate() {
+  local mode="$1"
+  docker run --rm \
+    -v "${SERVER_DATA_VOL}:/data" \
+    -v "${WORKDIR}/memoryctl:/usr/local/bin/memoryctl:ro" \
+    --entrypoint sh \
+    alpine/git -c '
+      set -e
+      git config --global safe.directory "*"
+      git config --global user.email e2e@example.com
+      git config --global user.name e2e
+      memoryctl ensure-work --repos-dir /data/repos --work-dir /data/work/canonical --lock /data/state/canonical.lock >/dev/null
+      memoryctl store-migrate --repos-dir /data/repos --work-dir /data/work/canonical --lock /data/state/canonical.lock "$1" 2>/dev/null
+    ' sh "${mode}"
+}
+
+git_commit_count() {
+  docker exec "${SERVER_NAME}" git --git-dir=/data/repos/canonical.git rev-list --count main 2>/dev/null || true
+}
+
+manifest_paths() {
+  local token="$1"
+  curl -s -H "Authorization: Bearer ${token}" "$(server_host_url)/v1/sync/manifest" | jq -r '.files[].path' | sort
+}
+
+scenario_old_store() {
+  local SERVER_NAME="${OLD_SERVER_NAME}" SERVER_DATA_VOL="${OLD_DATA_VOL}"
+  local token manifest_url old_head old_paths dry_run applied again new_tree
+
+  make_legacy_fixture
+  seed_legacy_store
+  start_server
+  wait_for_server
+  token="$(issue_token machine-old)"
+  manifest_url="$(server_host_url)/v1/sync/manifest"
+  old_head="$(git_ref canonical.git refs/heads/main)"
+  old_paths="$(git_ls_tree canonical.git | sort)"
+
+  assert_eq "11: manifest of an old store is refused" "503" \
+    "$(http_status -H "Authorization: Bearer ${token}" "${manifest_url}")"
+
+  dry_run="$(run_store_migrate --dry-run)"
+  assert_eq "11: dry run moves files" "true" "$(jq '.moved > 0' <<<"${dry_run}")"
+  assert_eq "11: dry run leaves nothing unplaced" "0" "$(jq '.unplaced | length' <<<"${dry_run}")"
+  assert_eq "11: dry run commits nothing" "${old_head}" "$(git_ref canonical.git refs/heads/main)"
+
+  applied="$(run_store_migrate --apply)"
+  assert_eq "11: apply reports migrated" "true" "$(jq '.migrated' <<<"${applied}")"
+  assert_eq "11: apply adds exactly one commit" "2" "$(git_commit_count)"
+  new_tree="$(git_ls_tree canonical.git)"
+  assert_contains "11: instructions are at the store path" "$(store_path --kind instructions)" "${new_tree}"
+  assert_contains "11: rule is at the store path" "$(store_path --kind rule --file old-rule.md)" "${new_tree}"
+  assert_contains "11: skill is at the store path" "$(store_path --kind skill --name old-skill)" "${new_tree}"
+  assert_contains "11: note is at the store path" "$(store_path --kind note --project HOME --file old-note.md)" "${new_tree}"
+  assert_not_contains "11: old instructions path is gone" "global/CLAUDE.md" "${new_tree}"
+  assert_not_contains "11: old note path is gone" "projects/HOME/memory/old-note.md" "${new_tree}"
+  assert_eq "11: manifest of the migrated store is served" "200" \
+    "$(http_status -H "Authorization: Bearer ${token}" "${manifest_url}")"
+  assert_eq "11: manifest lists the machine paths of the old tree" "${old_paths}" "$(manifest_paths "${token}")"
+
+  again="$(run_store_migrate --apply)"
+  assert_eq "11: second apply reports not migrated" "false" "$(jq '.migrated' <<<"${again}")"
+
+  run_store_migrate --revert >/dev/null
+  assert_eq "11: revert restores the old head" "${old_head}" "$(git_ref canonical.git refs/heads/main)"
+  assert_eq "11: manifest of the reverted store is refused again" "503" \
+    "$(http_status -H "Authorization: Bearer ${token}" "${manifest_url}")"
+}
+
+assertions_after_downsync_d() {
+  assert_eq "8: fresh machine D receives the derived MEMORY.md with the stub content" \
+    "${INDEX_STUB}" "$(cat "${FIXTURE_D}/projects/${SLUG_D}/memory/MEMORY.md" 2>/dev/null || true)"
+  assert_true "8: fresh machine D receives merged-entry.md" \
+    test -f "${FIXTURE_D}/projects/${SLUG_D}/memory/merged-entry.md"
+}
+
 FIXTURE_A="${WORKDIR}/fixture-a"
 FIXTURE_B="${WORKDIR}/fixture-b"
 STATE_A="${WORKDIR}/state-a"
 STATE_B="${WORKDIR}/state-b"
+FIXTURE_D="${WORKDIR}/fixture-d"
+STATE_D="${WORKDIR}/state-d"
 
 echo "== 1: build server image and binaries =="
 build_server_image
@@ -305,6 +494,7 @@ wait_for_server
 TOKEN_A="$(issue_token machine-a)"
 TOKEN_B="$(issue_token machine-b)"
 TOKEN_C="$(issue_token machine-c)"
+TOKEN_D="$(issue_token machine-d)"
 
 echo "== 3: agent A first run =="
 make_fixture_a
@@ -330,6 +520,22 @@ assertions_after_canonical_update
 echo "== 8: agent A down-sync picks up pipeline output =="
 run_agent "${TOKEN_A}" "${FIXTURE_A}" "${SLUG_A}" "${STATE_A}"
 assertions_after_downsync_a
+mkdir -p "${FIXTURE_D}"
+run_agent "${TOKEN_D}" "${FIXTURE_D}" "${SLUG_D}" "${STATE_D}"
+assertions_after_downsync_d
+
+echo "== 9: conversion on the way in =="
+add_scoped_files_to_fixture_a
+run_agent "${TOKEN_A}" "${FIXTURE_A}" "${SLUG_A}" "${STATE_A}"
+run_intake "${WORKDIR}/intake.log"
+assertions_after_intake
+
+echo "== 10: conversion on the way out =="
+run_agent "${TOKEN_B}" "${FIXTURE_B}" "${SLUG_B}" "${STATE_B}"
+assertions_after_downsync_b
+
+echo "== 11: old store is refused, migrated, reverted =="
+scenario_old_store
 
 echo "----"
 echo "PASS: ${PASS} FAIL: ${FAIL}"

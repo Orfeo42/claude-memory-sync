@@ -668,3 +668,9 @@ func TestServiceClaudeOAuthToken(t *testing.T) {
 		require.ErrorIs(t, err, errStore)
 	})
 }
+
+func TestPromptKey(t *testing.T) {
+	t.Run("prefixes the prompt name", func(t *testing.T) {
+		assert.Equal(t, "prompt.dream-plan", PromptKey("dream-plan"))
+	})
+}

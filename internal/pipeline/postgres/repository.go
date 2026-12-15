@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -104,6 +105,9 @@ SELECT status FROM proposal WHERE id = CAST(:id AS uuid) FOR UPDATE`
 
 const touchProposalQuery = `
 UPDATE proposal SET updated_at = now() WHERE id = CAST(:id AS uuid)`
+
+const updateGroupQuery = `
+UPDATE proposal SET kind = :kind, name = :name, updated_at = now() WHERE id = CAST(:id AS uuid)`
 
 const deleteFilesQuery = `
 DELETE FROM proposal_file WHERE proposal_id = CAST(:id AS uuid)`
@@ -443,21 +447,29 @@ func (r *Repository) ReplaceFiles(ctx context.Context, id, actor string, files [
 	return replaced, nil
 }
 
-func lockPending(ctx context.Context, tx *sqlx.Tx, id string) error {
+func lockStatus(ctx context.Context, tx *sqlx.Tx, id string) (pipeline.Status, error) {
 	query, args, err := tx.BindNamed(lockProposalQuery, idArgs{ID: id})
 	if err != nil {
-		return dbError(err, "bind lock proposal", slog.String("id", id))
+		return "", dbError(err, "bind lock proposal", slog.String("id", id))
 	}
 	var statuses []statusRow
 	if err := sqlx.SelectContext(ctx, tx, &statuses, query, args...); err != nil {
-		return dbError(err, "lock proposal", slog.String("id", id))
+		return "", dbError(err, "lock proposal", slog.String("id", id))
 	}
 	if len(statuses) == 0 {
-		return domain.Error(domain.ErrNotFound, "proposal not found", slog.String("id", id))
+		return "", domain.Error(domain.ErrNotFound, "proposal not found", slog.String("id", id))
 	}
-	if pipeline.Status(statuses[0].Status) != pipeline.StatusPending {
+	return pipeline.Status(statuses[0].Status), nil
+}
+
+func lockPending(ctx context.Context, tx *sqlx.Tx, id string) error {
+	status, err := lockStatus(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if status != pipeline.StatusPending {
 		return domain.Error(domain.ErrConflict, "proposal is not pending",
-			slog.String("id", id), slog.String("status", statuses[0].Status))
+			slog.String("id", id), slog.String("status", string(status)))
 	}
 	return nil
 }
@@ -487,6 +499,59 @@ func replaceFilesTx(ctx context.Context, tx *sqlx.Tx, id, actor string, files []
 	pending := string(pipeline.StatusPending)
 	note := "revised"
 	event := eventRow{ProposalID: id, FromStatus: &pending, ToStatus: pending, Actor: actor, Note: &note}
+	if err := insertEvent(ctx, tx, event); err != nil {
+		return pipeline.Proposal{}, err
+	}
+	return loadProposal(ctx, tx, id)
+}
+
+func (r *Repository) ReplaceFilesAndGroup(ctx context.Context, id, actor string, kind pipeline.Kind, name string, files []pipeline.File) (pipeline.Proposal, error) {
+	tx, err := r.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return pipeline.Proposal{}, dbError(err, "begin transaction")
+	}
+	replaced, err := replaceFilesAndGroupTx(ctx, tx, id, actor, groupArgs{ID: id, Kind: string(kind), Name: name}, files)
+	if err := finish(tx, err); err != nil {
+		return pipeline.Proposal{}, err
+	}
+	return replaced, nil
+}
+
+func replaceFilesAndGroupTx(ctx context.Context, tx *sqlx.Tx, id, actor string, group groupArgs, files []pipeline.File) (pipeline.Proposal, error) {
+	status, err := lockStatus(ctx, tx, id)
+	if err != nil {
+		return pipeline.Proposal{}, err
+	}
+	if !slices.Contains(pipeline.RelayoutStatuses(), status) {
+		return pipeline.Proposal{}, domain.Error(domain.ErrConflict, "proposal status does not allow a layout change",
+			slog.String("id", id), slog.String("status", string(status)))
+	}
+
+	if err := guardTargets(ctx, tx, files, id); err != nil {
+		return pipeline.Proposal{}, err
+	}
+
+	query, args, err := tx.BindNamed(deleteFilesQuery, idArgs{ID: id})
+	if err != nil {
+		return pipeline.Proposal{}, dbError(err, "bind replace files", slog.String("id", id))
+	}
+	if _, err := tx.ExecContext(ctx, query, args...); err != nil {
+		return pipeline.Proposal{}, dbError(err, "replace files", slog.String("id", id))
+	}
+	query, args, err = tx.BindNamed(updateGroupQuery, group)
+	if err != nil {
+		return pipeline.Proposal{}, dbError(err, "bind update group", slog.String("id", id))
+	}
+	if _, err := tx.ExecContext(ctx, query, args...); err != nil {
+		return pipeline.Proposal{}, dbError(err, "update group", slog.String("id", id))
+	}
+	if err := insertFiles(ctx, tx, id, files); err != nil {
+		return pipeline.Proposal{}, err
+	}
+
+	current := string(status)
+	note := "moved to the new layout"
+	event := eventRow{ProposalID: id, FromStatus: &current, ToStatus: current, Actor: actor, Note: &note}
 	if err := insertEvent(ctx, tx, event); err != nil {
 		return pipeline.Proposal{}, err
 	}

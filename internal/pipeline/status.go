@@ -49,3 +49,7 @@ func nextStatuses(from Status) []Status {
 func OpenStatuses() []Status {
 	return []Status{StatusPending, StatusApproved, StatusApplying}
 }
+
+func RelayoutStatuses() []Status {
+	return []Status{StatusPending, StatusApproved, StatusFailed}
+}

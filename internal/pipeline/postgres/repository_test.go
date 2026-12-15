@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"errors"
+	"path"
 	"sync"
 	"testing"
 	"time"
@@ -583,6 +584,76 @@ func TestReplaceFiles(t *testing.T) {
 		got, err := repo.Get(ctx, other.ID)
 		require.NoError(t, err)
 		assert.ElementsMatch(t, skillProposal("beta").Files, got.Files)
+	})
+}
+
+func TestReplaceFilesAndGroup(t *testing.T) {
+	ctx := t.Context()
+	instructions := []pipeline.File{{TargetPath: layout.Instructions(), Content: "new instructions"}}
+
+	t.Run("replaces files, kind and name and records a same-status event", func(t *testing.T) {
+		repo := setup(ctx, t)
+		created := mustCreate(ctx, t, repo, skillProposal("alpha"))
+
+		replaced, err := repo.ReplaceFilesAndGroup(ctx, created.ID, "synth", pipeline.KindGlobal, path.Base(layout.Instructions()), instructions)
+		require.NoError(t, err)
+		assert.Equal(t, pipeline.KindGlobal, replaced.Kind)
+		assert.Equal(t, path.Base(layout.Instructions()), replaced.Name)
+		assert.Equal(t, pipeline.StatusPending, replaced.Status)
+		assert.ElementsMatch(t, instructions, replaced.Files)
+
+		got, err := repo.Get(ctx, created.ID)
+		require.NoError(t, err)
+		assert.Equal(t, pipeline.KindGlobal, got.Kind)
+		assert.ElementsMatch(t, instructions, got.Files)
+
+		events, err := repo.Events(ctx, created.ID)
+		require.NoError(t, err)
+		require.Len(t, events, 2)
+		require.NotNil(t, events[1].FromStatus)
+		assert.Equal(t, pipeline.StatusPending, *events[1].FromStatus)
+		assert.Equal(t, pipeline.StatusPending, events[1].ToStatus)
+		assert.Equal(t, "synth", events[1].Actor)
+	})
+
+	t.Run("approved keeps its status", func(t *testing.T) {
+		repo := setup(ctx, t)
+		approved := mustApprove(ctx, t, repo, skillProposal("alpha"))
+
+		replaced, err := repo.ReplaceFilesAndGroup(ctx, approved.ID, "synth", pipeline.KindGlobal, path.Base(layout.Instructions()), instructions)
+		require.NoError(t, err)
+		assert.Equal(t, pipeline.StatusApproved, replaced.Status)
+	})
+
+	t.Run("applying is conflict", func(t *testing.T) {
+		repo := setup(ctx, t)
+		mustApprove(ctx, t, repo, skillProposal("alpha"))
+		claimed, err := repo.Claim(ctx, "worker", time.Minute)
+		require.NoError(t, err)
+
+		_, err = repo.ReplaceFilesAndGroup(ctx, claimed.ID, "synth", pipeline.KindGlobal, path.Base(layout.Instructions()), instructions)
+		require.ErrorIs(t, err, domain.ErrConflict)
+	})
+
+	t.Run("missing id is not found", func(t *testing.T) {
+		repo := setup(ctx, t)
+
+		_, err := repo.ReplaceFilesAndGroup(ctx, "00000000-0000-0000-0000-000000000000", "synth", pipeline.KindGlobal, path.Base(layout.Instructions()), instructions)
+		require.ErrorIs(t, err, domain.ErrNotFound)
+	})
+
+	t.Run("target held by another open proposal is conflict and changes nothing", func(t *testing.T) {
+		repo := setup(ctx, t)
+		mustCreate(ctx, t, repo, skillProposal("alpha"))
+		other := mustCreate(ctx, t, repo, ruleProposal("go"))
+
+		_, err := repo.ReplaceFilesAndGroup(ctx, other.ID, "synth", pipeline.KindSkill, "alpha", skillProposal("alpha").Files)
+		require.ErrorIs(t, err, domain.ErrConflict)
+
+		got, err := repo.Get(ctx, other.ID)
+		require.NoError(t, err)
+		assert.Equal(t, pipeline.KindRule, got.Kind)
+		assert.ElementsMatch(t, ruleProposal("go").Files, got.Files)
 	})
 }
 

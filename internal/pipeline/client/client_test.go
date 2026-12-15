@@ -208,6 +208,30 @@ func TestRevise(t *testing.T) {
 	})
 }
 
+func TestRelayout(t *testing.T) {
+	t.Run("puts actor and files to the layout route", func(t *testing.T) {
+		c, rec := fakeServer(t, http.StatusOK, proposalJSON)
+
+		got, err := c.Relayout(t.Context(), "p1", RelayoutRequest{
+			Actor: "me",
+			Files: []pipeline.File{{TargetPath: layout.Rule("x.md"), Content: "new"}},
+		})
+		require.NoError(t, err)
+		assert.Equal(t, "p1", got.ID)
+		assert.Equal(t, http.MethodPut, rec.method)
+		assert.Equal(t, "/v1/proposals/p1/layout", rec.path)
+		assert.Equal(t, "me", rec.body["actor"])
+		assert.Len(t, rec.body["files"], 1)
+	})
+
+	t.Run("conflict maps to the sentinel", func(t *testing.T) {
+		c, _ := fakeServer(t, http.StatusConflict, `{"detail":"applying"}`)
+
+		_, err := c.Relayout(t.Context(), "p1", RelayoutRequest{})
+		require.ErrorIs(t, err, domain.ErrConflict)
+	})
+}
+
 func TestRetry(t *testing.T) {
 	t.Run("posts actor", func(t *testing.T) {
 		c, rec := fakeServer(t, http.StatusOK, proposalJSON)
@@ -275,6 +299,19 @@ func TestMarkFailed(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "/v1/proposals/p1/failed", rec.path)
 		assert.Equal(t, "boom", rec.body["error"])
+	})
+}
+
+func TestMarkExpired(t *testing.T) {
+	t.Run("posts actor and note", func(t *testing.T) {
+		c, rec := fakeServer(t, http.StatusOK, proposalJSON)
+
+		_, err := c.MarkExpired(t.Context(), "p1", "synth", "layout changed")
+		require.NoError(t, err)
+		assert.Equal(t, http.MethodPost, rec.method)
+		assert.Equal(t, "/v1/proposals/p1/expired", rec.path)
+		assert.Equal(t, "synth", rec.body["actor"])
+		assert.Equal(t, "layout changed", rec.body["note"])
 	})
 }
 

@@ -65,6 +65,12 @@ type idArgs struct {
 	ID string `db:"id"`
 }
 
+type groupArgs struct {
+	ID   string `db:"id"`
+	Kind string `db:"kind"`
+	Name string `db:"name"`
+}
+
 type createArgs struct {
 	SourceFlow string `db:"source_flow"`
 	SourceRun  string `db:"source_run"`

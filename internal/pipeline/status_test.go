@@ -99,3 +99,9 @@ func TestOpenStatuses(t *testing.T) {
 		assert.Equal(t, []Status{StatusPending, StatusApproved, StatusApplying}, OpenStatuses())
 	})
 }
+
+func TestRelayoutStatuses(t *testing.T) {
+	t.Run("returns pending approved failed", func(t *testing.T) {
+		assert.Equal(t, []Status{StatusPending, StatusApproved, StatusFailed}, RelayoutStatuses())
+	})
+}

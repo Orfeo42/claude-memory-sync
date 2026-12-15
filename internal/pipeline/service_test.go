@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	pathpkg "path"
 	"strings"
 	"testing"
 	"time"
@@ -327,6 +328,53 @@ func TestServiceRevise(t *testing.T) {
 	})
 }
 
+func TestServiceRelayout(t *testing.T) {
+	t.Run("replaces files with kind and group derived from the new paths", func(t *testing.T) {
+		repo := &MockRepository{
+			ReplaceFilesAndGroupFunc: func(_ context.Context, id, _ string, kind Kind, name string, files []File) (Proposal, error) {
+				return Proposal{ID: id, Kind: kind, Name: name, Files: files}, nil
+			},
+		}
+
+		got, err := NewService(repo).Relayout(context.Background(), "p1", "alice", []File{{TargetPath: layout.Instructions(), Content: "x"}})
+
+		require.NoError(t, err)
+		assert.Equal(t, KindGlobal, got.Kind)
+		assert.Equal(t, pathpkg.Base(layout.Instructions()), got.Name)
+		assert.Equal(t, "alice", repo.ReplaceFilesAndGroupCalls()[0].Actor)
+	})
+
+	t.Run("rejects a path outside the layout before writing", func(t *testing.T) {
+		repo := &MockRepository{}
+
+		_, err := NewService(repo).Relayout(context.Background(), "p1", "alice", []File{{TargetPath: "global/rules/go.md", Content: "x"}})
+
+		require.ErrorIs(t, err, domain.ErrValidation)
+		assert.Empty(t, repo.ReplaceFilesAndGroupCalls())
+	})
+
+	t.Run("rejects content with a secret", func(t *testing.T) {
+		repo := &MockRepository{}
+
+		_, err := NewService(repo).Relayout(context.Background(), "p1", "alice", []File{{TargetPath: rulePath, Content: secretContent}})
+
+		require.ErrorIs(t, err, domain.ErrValidation)
+		assert.Empty(t, repo.ReplaceFilesAndGroupCalls())
+	})
+
+	t.Run("propagates a status conflict", func(t *testing.T) {
+		repo := &MockRepository{
+			ReplaceFilesAndGroupFunc: func(_ context.Context, _, _ string, _ Kind, _ string, _ []File) (Proposal, error) {
+				return Proposal{}, domain.Error(domain.ErrConflict, "applying")
+			},
+		}
+
+		_, err := NewService(repo).Relayout(context.Background(), "p1", "alice", []File{{TargetPath: rulePath, Content: "x"}})
+
+		require.ErrorIs(t, err, domain.ErrConflict)
+	})
+}
+
 func TestServiceRetry(t *testing.T) {
 	t.Run("moves failed to approved", func(t *testing.T) {
 		repo := transitionRepo()
@@ -346,6 +394,33 @@ func TestServiceRetry(t *testing.T) {
 		}
 
 		_, err := NewService(repo).Retry(context.Background(), "p1", "alice")
+
+		require.ErrorIs(t, err, domain.ErrConflict)
+	})
+}
+
+func TestServiceMarkExpired(t *testing.T) {
+	t.Run("moves pending to expired with the note", func(t *testing.T) {
+		repo := transitionRepo()
+
+		got, err := NewService(repo).MarkExpired(context.Background(), "p1", "synth", "layout changed")
+
+		require.NoError(t, err)
+		assert.Equal(t, StatusExpired, got.Status)
+		call := repo.TransitionCalls()[0].T
+		assert.Equal(t, StatusPending, call.From)
+		assert.Equal(t, "synth", call.Actor)
+		assert.Equal(t, "layout changed", *call.Note)
+	})
+
+	t.Run("propagates conflict", func(t *testing.T) {
+		repo := &MockRepository{
+			TransitionFunc: func(_ context.Context, _ Transition) (Proposal, error) {
+				return Proposal{}, domain.Error(domain.ErrConflict, "not pending")
+			},
+		}
+
+		_, err := NewService(repo).MarkExpired(context.Background(), "p1", "synth", "layout changed")
 
 		require.ErrorIs(t, err, domain.ErrConflict)
 	})

@@ -234,8 +234,30 @@ func (s *Service) Revise(ctx context.Context, id, actor string, files []File) (P
 	return p, nil
 }
 
+func (s *Service) Relayout(ctx context.Context, id, actor string, files []File) (Proposal, error) {
+	group, err := validateFiles(files)
+	if err != nil {
+		return Proposal{}, err
+	}
+
+	p, err := s.repo.ReplaceFilesAndGroup(ctx, id, actor, KindOf(files[0].TargetPath), group, files)
+	if err != nil {
+		return Proposal{}, domain.WrapError(err, slog.String("proposal_id", id))
+	}
+
+	slog.InfoContext(ctx, "proposal files moved to the new layout",
+		slog.String("proposal_id", id),
+		slog.String("actor", actor),
+	)
+	return p, nil
+}
+
 func (s *Service) Retry(ctx context.Context, id, actor string) (Proposal, error) {
 	return s.transition(ctx, StatusFailed, StatusApproved, Transition{ID: id, Actor: actor})
+}
+
+func (s *Service) MarkExpired(ctx context.Context, id, actor, note string) (Proposal, error) {
+	return s.transition(ctx, StatusPending, StatusExpired, Transition{ID: id, Actor: actor, Note: &note})
 }
 
 func (s *Service) MarkApplied(ctx context.Context, id, actor, sha string) (Proposal, error) {

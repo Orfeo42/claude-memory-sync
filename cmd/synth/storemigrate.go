@@ -6,6 +6,7 @@ import (
 
 	"claude-memory-sync/internal/gitserver"
 	"claude-memory-sync/internal/machinestore"
+	"claude-memory-sync/internal/pipeline/client"
 	"claude-memory-sync/internal/storemigrate"
 )
 
@@ -39,6 +40,45 @@ func migrateStore(ctx context.Context, cfg config, converter machinestore.Conver
 	}
 	if len(result.Unplaced) > 0 {
 		slog.WarnContext(ctx, "store has legacy files that no tool adapter places", slog.Int("unplaced", len(result.Unplaced)))
+	}
+	return nil
+}
+
+func migratePipelineState(ctx context.Context, cfg config, converter machinestore.Converter, pipe *client.Client) error {
+	if err := migrateProposals(ctx, cfg, converter, pipe); err != nil {
+		return err
+	}
+	return resetPromptOverrides(ctx, pipe)
+}
+
+func migrateProposals(ctx context.Context, cfg config, converter machinestore.Converter, proposals storemigrate.ProposalStore) error {
+	exists, err := gitserver.RepoExists(gitserver.CanonicalDir(cfg.reposDir))
+	if err != nil {
+		return err
+	}
+	if !exists {
+		return nil
+	}
+
+	result, err := storemigrate.MigrateProposals(ctx, proposals, storemigrate.ProposalOptions{ReposDir: cfg.reposDir, Converter: converter})
+	if err != nil {
+		return err
+	}
+	if len(result.Converted) > 0 || len(result.Expired) > 0 {
+		slog.InfoContext(ctx, "proposals moved to the tool-neutral layout",
+			slog.Any("converted", result.Converted),
+			slog.Any("expired", result.Expired))
+	}
+	return nil
+}
+
+func resetPromptOverrides(ctx context.Context, prompts storemigrate.PromptSettings) error {
+	reset, err := storemigrate.ResetUnchangedPromptOverrides(ctx, prompts)
+	if err != nil {
+		return err
+	}
+	if len(reset) > 0 {
+		slog.InfoContext(ctx, "prompt overrides equal to the old defaults removed", slog.Any("prompts", reset))
 	}
 	return nil
 }

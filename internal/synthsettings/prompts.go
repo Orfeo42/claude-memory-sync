@@ -19,6 +19,10 @@ func buildPrompt(name, def string, override settings.Setting, overridden bool) P
 	return Prompt{Name: name, Content: *override.Value, Default: def, Overridden: true, UpdatedAt: &updated, Warnings: prompts.LegacyTerms(*override.Value)}
 }
 
+func PromptKey(name string) string {
+	return promptPrefix + name
+}
+
 func (s *Service) Prompt(ctx context.Context, name string) (string, error) {
 	p, err := s.GetPrompt(ctx, name)
 	if err != nil {

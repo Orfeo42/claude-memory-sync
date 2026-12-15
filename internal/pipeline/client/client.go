@@ -49,6 +49,11 @@ type ReviseRequest struct {
 	Files []pipeline.File `json:"files"`
 }
 
+type RelayoutRequest struct {
+	Actor string          `json:"actor"`
+	Files []pipeline.File `json:"files"`
+}
+
 type actorRequest struct {
 	Actor string `json:"actor"`
 }
@@ -66,6 +71,11 @@ type appliedRequest struct {
 type failedRequest struct {
 	Actor string `json:"actor"`
 	Error string `json:"error"`
+}
+
+type expiredRequest struct {
+	Actor string `json:"actor"`
+	Note  string `json:"note"`
 }
 
 type expireRequest struct {
@@ -171,6 +181,14 @@ func (c *Client) Revise(ctx context.Context, id string, req ReviseRequest) (pipe
 	return c.proposalCall(ctx, "revise", http.MethodPut, proposalPath(id, "/files"), body)
 }
 
+func (c *Client) Relayout(ctx context.Context, id string, req RelayoutRequest) (pipeline.Proposal, error) {
+	body, err := json.Marshal(req)
+	if err != nil {
+		return pipeline.Proposal{}, domain.Error(err, "encode relayout request failed")
+	}
+	return c.proposalCall(ctx, "relayout", http.MethodPut, proposalPath(id, "/layout"), body)
+}
+
 func (c *Client) Retry(ctx context.Context, id, actor string) (pipeline.Proposal, error) {
 	body, err := json.Marshal(actorRequest{Actor: actor})
 	if err != nil {
@@ -214,6 +232,14 @@ func (c *Client) MarkFailed(ctx context.Context, id, actor, errText string) (pip
 		return pipeline.Proposal{}, domain.Error(err, "encode failed request failed")
 	}
 	return c.proposalCall(ctx, "mark_failed", http.MethodPost, proposalPath(id, "/failed"), body)
+}
+
+func (c *Client) MarkExpired(ctx context.Context, id, actor, note string) (pipeline.Proposal, error) {
+	body, err := json.Marshal(expiredRequest{Actor: actor, Note: note})
+	if err != nil {
+		return pipeline.Proposal{}, domain.Error(err, "encode expired request failed")
+	}
+	return c.proposalCall(ctx, "mark_expired", http.MethodPost, proposalPath(id, "/expired"), body)
 }
 
 func (c *Client) Expire(ctx context.Context, actor string, olderThanHours int) (int, error) {

@@ -59,11 +59,13 @@ func run(ctx context.Context) error {
 	}
 
 	converter := machinestore.New(supported.Registry())
+	pipe := client.New(client.Config{URL: cfg.pipeline, Token: cfg.token}, &http.Client{Timeout: pipelineTimeout})
 	if err := migrateStore(ctx, cfg, converter); err != nil {
 		return err
 	}
-
-	pipe := client.New(client.Config{URL: cfg.pipeline, Token: cfg.token}, &http.Client{Timeout: pipelineTimeout})
+	if err := migratePipelineState(ctx, cfg, converter, pipe); err != nil {
+		return err
+	}
 	settings := synthsettings.New(pipe, cfg.oauthToken)
 	runner := llm.New(settings)
 	graph := knowgraph.NewStore(cfg.workDir, cfg.graphFile, usage.Source{ReposDir: cfg.reposDir, Converter: converter})
