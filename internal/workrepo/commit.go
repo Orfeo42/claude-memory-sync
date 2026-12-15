@@ -29,28 +29,23 @@ func Commit(ctx context.Context, opts CommitOptions) (bool, error) {
 
 	err := gitutil.WithFileLock(opts.Lock, func() error {
 		var err error
-		committed, err = CommitPathspec(ctx, opts.WorkDir, opts.Message, opts.Pathspec)
+		committed, err = CommitPathspecs(ctx, opts.WorkDir, opts.Message, []string{opts.Pathspec})
 		return err
 	})
 
 	return committed, err
 }
 
-func CommitPathspec(ctx context.Context, workDir, message, pathspec string) (bool, error) {
-	if _, err := os.Stat(filepath.Join(workDir, pathspec)); err != nil {
-		if !os.IsNotExist(err) {
-			return false, domain.Error(err, "stat pathspec failed", slog.String("pathspec", pathspec))
-		}
-		tracked, lsErr := gitutil.RunOutput(ctx, workDir, "ls-files", "--", pathspec)
-		if lsErr != nil {
-			return false, domain.Error(lsErr, "list tracked pathspec files failed", slog.String("pathspec", pathspec))
-		}
-		if tracked == "" {
-			return false, nil
-		}
+func CommitPathspecs(ctx context.Context, workDir, message string, pathspecs []string) (bool, error) {
+	existing, err := existingPathspecs(ctx, workDir, pathspecs)
+	if err != nil {
+		return false, err
+	}
+	if len(existing) == 0 {
+		return false, nil
 	}
 
-	if err := gitutil.Run(ctx, workDir, "add", "-A", "--", pathspec); err != nil {
+	if err := gitutil.Run(ctx, workDir, append([]string{"add", "-A", "--"}, existing...)...); err != nil {
 		return false, domain.Error(err, "git add failed")
 	}
 
@@ -62,10 +57,30 @@ func CommitPathspec(ctx context.Context, workDir, message, pathspec string) (boo
 		return false, nil
 	}
 
-	if err := commitWithRetry(ctx, workDir, message, []string{pathspec}); err != nil {
+	if err := commitWithRetry(ctx, workDir, message, existing); err != nil {
 		return false, err
 	}
 	return true, nil
+}
+
+func existingPathspecs(ctx context.Context, workDir string, pathspecs []string) ([]string, error) {
+	existing := make([]string, 0, len(pathspecs))
+	for _, pathspec := range pathspecs {
+		if _, err := os.Stat(filepath.Join(workDir, pathspec)); err == nil {
+			existing = append(existing, pathspec)
+			continue
+		} else if !os.IsNotExist(err) {
+			return nil, domain.Error(err, "stat pathspec failed", slog.String("pathspec", pathspec))
+		}
+		tracked, err := gitutil.RunOutput(ctx, workDir, "ls-files", "--", pathspec)
+		if err != nil {
+			return nil, domain.Error(err, "list tracked pathspec files failed", slog.String("pathspec", pathspec))
+		}
+		if tracked != "" {
+			existing = append(existing, pathspec)
+		}
+	}
+	return existing, nil
 }
 
 func commitWithRetry(ctx context.Context, workDir, message string, paths []string) error {

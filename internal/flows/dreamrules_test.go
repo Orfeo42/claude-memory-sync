@@ -550,8 +550,8 @@ func TestRunnerDreamRules(t *testing.T) {
 		f.run(t)
 
 		require.Len(t, f.rules.planInputs, 1)
-		assert.Equal(t, 5, strings.Count(f.rules.planInputs[0], "--- global/rules/"))
-		assert.NotContains(t, f.rules.planInputs[0], "--- global/rules/f.md ---")
+		assert.Equal(t, 5, strings.Count(f.rules.planInputs[0], "--- "+layout.RulesDir()+"/"))
+		assert.NotContains(t, f.rules.planInputs[0], "--- "+layout.Rule("f.md")+" ---")
 	})
 
 	t.Run("a note in two topics is processed once, in the first topic", func(t *testing.T) {
@@ -581,8 +581,8 @@ func TestRunnerDreamRules(t *testing.T) {
 		f.run(t)
 
 		assert.Equal(t, []string{"bulk", "bulk"}, f.rules.planSlugs)
-		assert.Equal(t, 20, strings.Count(f.rules.planInputs[0], "--- projects/"))
-		assert.Equal(t, 5, strings.Count(f.rules.planInputs[1], "--- projects/"))
+		assert.Equal(t, 20, strings.Count(f.rules.planInputs[0], "--- "+layout.ProjectsDir()+"/"))
+		assert.Equal(t, 5, strings.Count(f.rules.planInputs[1], "--- "+layout.ProjectsDir()+"/"))
 	})
 
 	t.Run("a failed change record reverts the commit and fails the step", func(t *testing.T) {

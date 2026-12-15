@@ -372,7 +372,7 @@ func (r *Runner) dreamEntryDoc(rel string) (frontmatter.Document, error) {
 		return frontmatter.Document{}, domain.Error(err, "read memory entry failed", slog.String("path", rel))
 	}
 	doc, err := frontmatter.Parse(content)
-	if errors.Is(err, frontmatter.ErrMalformed) {
+	if errors.Is(err, frontmatter.ErrMalformed) || errors.Is(err, frontmatter.ErrToolShaped) {
 		return frontmatter.Document{}, nil
 	}
 	return doc, err

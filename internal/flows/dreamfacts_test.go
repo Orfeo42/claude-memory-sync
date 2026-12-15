@@ -297,8 +297,8 @@ func TestRunnerDreamFacts(t *testing.T) {
 		f.run(t)
 
 		require.Len(t, f.factInputs, 2)
-		assert.Equal(t, 20, strings.Count(f.factInputs[0], "\n--- projects/"))
-		assert.Equal(t, 5, strings.Count(f.factInputs[1], "\n--- projects/"))
+		assert.Equal(t, 20, strings.Count(f.factInputs[0], "\n--- "+layout.ProjectsDir()+"/"))
+		assert.Equal(t, 5, strings.Count(f.factInputs[1], "\n--- "+layout.ProjectsDir()+"/"))
 		assert.NotContains(t, f.factInputs[0], "big#1")
 		assert.Contains(t, f.factInputs[1], "big#1: Big fact.\n")
 		assert.Contains(t, f.read(t, layout.Topic("big")), "- Big fact. (sources: [["+entries[0]+"]], [["+entries[20]+"]])\n")

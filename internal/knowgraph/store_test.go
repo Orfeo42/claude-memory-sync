@@ -119,8 +119,8 @@ func TestStoreView(t *testing.T) {
 
 	t.Run("broken links sorted by source and target", func(t *testing.T) {
 		assert.Equal(t, []BrokenLink{
-			{Source: fixturePlainRule, Target: "alpha-only"},
 			{Source: fixtureA, Target: "nope"},
+			{Source: fixturePlainRule, Target: "alpha-only"},
 		}, full.BrokenLinks)
 		assert.Equal(t, 1, nodeByID(t, full, fixtureA).BrokenLinks)
 	})

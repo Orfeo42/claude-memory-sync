@@ -102,24 +102,29 @@ func TestGroupOf(t *testing.T) {
 	})
 }
 
-func TestPathspecOf(t *testing.T) {
+func TestPathspecsOf(t *testing.T) {
 	t.Run("project target", func(t *testing.T) {
-		assert.Equal(t, layout.ProjectDir("p"), PathspecOf(layout.Note("p", "note.md")))
+		files := []File{{TargetPath: layout.Note("p", "note.md")}}
+		assert.Equal(t, []string{layout.ProjectDir("p")}, PathspecsOf(files))
 	})
 
-	t.Run("rule target", func(t *testing.T) {
-		assert.Equal(t, layout.RulesDir(), PathspecOf(layout.Rule("go.md")))
+	t.Run("rule and agent", func(t *testing.T) {
+		files := []File{{TargetPath: layout.Rule("go.md")}, {TargetPath: layout.Agent("impl.md")}}
+		assert.Equal(t, []string{layout.AgentsDir(), layout.RulesDir()}, PathspecsOf(files))
 	})
 
-	t.Run("agent target", func(t *testing.T) {
-		assert.Equal(t, layout.AgentsDir(), PathspecOf(layout.Agent("impl.md")))
+	t.Run("two skills", func(t *testing.T) {
+		files := []File{{TargetPath: layout.Skill("foo")}, {TargetPath: layout.SkillFile("bar", "ref.md")}}
+		assert.Equal(t, []string{layout.SkillDir("bar"), layout.SkillDir("foo")}, PathspecsOf(files))
 	})
 
-	t.Run("skill target", func(t *testing.T) {
-		assert.Equal(t, layout.SkillsDir(), PathspecOf(layout.Skill("foo")))
+	t.Run("files of the same area are deduplicated", func(t *testing.T) {
+		files := []File{{TargetPath: layout.Rule("a.md")}, {TargetPath: layout.Rule("b.md")}}
+		assert.Equal(t, []string{layout.RulesDir()}, PathspecsOf(files))
 	})
 
 	t.Run("instructions target", func(t *testing.T) {
-		assert.Equal(t, layout.Instructions(), PathspecOf(layout.Instructions()))
+		files := []File{{TargetPath: layout.Instructions()}}
+		assert.Equal(t, []string{layout.Instructions()}, PathspecsOf(files))
 	})
 }

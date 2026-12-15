@@ -343,6 +343,77 @@ func TestApplyApproved(t *testing.T) {
 		_, statErr := os.Stat(filepath.Join(workDir, filepath.FromSlash(layout.Rule("a.md"))))
 		assert.True(t, os.IsNotExist(statErr))
 	})
+
+	t.Run("a rule and an agent are committed together", func(t *testing.T) {
+		fake, c := newFakePipeline(t)
+		_, workDir, lock := newWorkRepo(t)
+		fake.claims = []pipeline.Proposal{{
+			ID:   "p1",
+			Kind: pipeline.KindRule,
+			Name: "go.md",
+			Files: []pipeline.File{
+				{TargetPath: layout.Rule("go.md"), Content: "rule\n"},
+				{TargetPath: layout.Agent("impl.md"), Content: "agent\n"},
+			},
+		}}
+
+		result, err := ApplyApproved(t.Context(), c, ApplyApprovedOptions{WorkDir: workDir, Lock: lock, Worker: "w1"})
+		require.NoError(t, err)
+		assert.Equal(t, []string{"p1"}, result.Applied)
+
+		changed := gittest.RunGit(t, workDir, nil, "diff-tree", "--no-commit-id", "--name-status", "-r", "HEAD")
+		assert.Contains(t, changed, "A\t"+layout.Rule("go.md"))
+		assert.Contains(t, changed, "A\t"+layout.Agent("impl.md"))
+		assert.Empty(t, strings.TrimSpace(gittest.RunGit(t, workDir, nil, "status", "--porcelain")))
+	})
+
+	t.Run("two new skills are committed together", func(t *testing.T) {
+		fake, c := newFakePipeline(t)
+		_, workDir, lock := newWorkRepo(t)
+		fake.claims = []pipeline.Proposal{{
+			ID:   "p1",
+			Kind: pipeline.KindSkill,
+			Name: "a",
+			Files: []pipeline.File{
+				{TargetPath: layout.Skill("a"), Content: "one\n"},
+				{TargetPath: layout.Skill("b"), Content: "two\n"},
+			},
+		}}
+
+		result, err := ApplyApproved(t.Context(), c, ApplyApprovedOptions{WorkDir: workDir, Lock: lock, Worker: "w1"})
+		require.NoError(t, err)
+		assert.Equal(t, []string{"p1"}, result.Applied)
+
+		changed := gittest.RunGit(t, workDir, nil, "diff-tree", "--no-commit-id", "--name-status", "-r", "HEAD")
+		assert.Contains(t, changed, "A\t"+layout.Skill("a"))
+		assert.Contains(t, changed, "A\t"+layout.Skill("b"))
+		assert.Empty(t, strings.TrimSpace(gittest.RunGit(t, workDir, nil, "status", "--porcelain")))
+	})
+
+	t.Run("deleting the last file of a skill directory is committed", func(t *testing.T) {
+		fake, c := newFakePipeline(t)
+		_, workDir, lock := newWorkRepo(t)
+		gone := filepath.Join(workDir, filepath.FromSlash(layout.Skill("b")))
+		require.NoError(t, os.MkdirAll(filepath.Dir(gone), 0o750))
+		require.NoError(t, os.WriteFile(gone, []byte("old\n"), 0o600))
+		gittest.RunGit(t, workDir, nil, "add", "-A")
+		gittest.RunGit(t, workDir, nil, "commit", "-m", "add b")
+		base := pipeline.ContentSHA256([]byte("old\n"))
+		fake.claims = []pipeline.Proposal{{
+			ID:    "p1",
+			Kind:  pipeline.KindSkill,
+			Name:  "b",
+			Files: []pipeline.File{{TargetPath: layout.Skill("b"), BaseSHA256: &base, Delete: true}},
+		}}
+
+		result, err := ApplyApproved(t.Context(), c, ApplyApprovedOptions{WorkDir: workDir, Lock: lock, Worker: "w1"})
+		require.NoError(t, err)
+		assert.Equal(t, []string{"p1"}, result.Applied)
+
+		changed := gittest.RunGit(t, workDir, nil, "diff-tree", "--no-commit-id", "--name-status", "-r", "HEAD")
+		assert.Contains(t, changed, "D\t"+layout.Skill("b"))
+		assert.Empty(t, strings.TrimSpace(gittest.RunGit(t, workDir, nil, "status", "--porcelain")))
+	})
 }
 
 func strPtr(v string) *string {

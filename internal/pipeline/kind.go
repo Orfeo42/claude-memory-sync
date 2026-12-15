@@ -1,7 +1,9 @@
 package pipeline
 
 import (
+	"maps"
 	pathpkg "path"
+	"slices"
 	"strings"
 
 	"claude-memory-sync/internal/domain"
@@ -68,17 +70,26 @@ func GroupOf(target string) string {
 	return pathpkg.Base(target)
 }
 
-func PathspecOf(target string) string {
+func PathspecsOf(files []File) []string {
+	unique := map[string]struct{}{}
+	for _, f := range files {
+		unique[pathspecOfTarget(f.TargetPath)] = struct{}{}
+	}
+	return slices.Sorted(maps.Keys(unique))
+}
+
+func pathspecOfTarget(target string) string {
 	if project, ok := layout.Project(target); ok {
 		return layout.ProjectDir(project)
+	}
+	if name, ok := layout.SkillName(target); ok {
+		return layout.SkillDir(name)
 	}
 	switch {
 	case layout.Within(target, layout.RulesDir()):
 		return layout.RulesDir()
 	case layout.Within(target, layout.AgentsDir()):
 		return layout.AgentsDir()
-	case layout.Within(target, layout.SkillsDir()):
-		return layout.SkillsDir()
 	}
 	return target
 }

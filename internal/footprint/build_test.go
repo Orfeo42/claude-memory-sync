@@ -41,9 +41,8 @@ func TestBuild(t *testing.T) {
 		assert.Equal(t, 0, got.Global.InstructionsBytes)
 	})
 
-	t.Run("notes bytes sum the note files and exclude the index", func(t *testing.T) {
+	t.Run("notes bytes sum the note files", func(t *testing.T) {
 		root := t.TempDir()
-		write(t, root, layout.NotesIndex("alpha-project"), "index content")
 		write(t, root, layout.Note("alpha-project", "one.md"), "12345")
 		write(t, root, layout.Note("alpha-project", "two.md"), "123")
 		got, err := footprint.Build(root, now)
@@ -124,6 +123,7 @@ func TestBuild(t *testing.T) {
 		outside := t.TempDir()
 		write(t, outside, "secret.md", "outside content")
 		write(t, outside, layout.SkillFileName(), "x")
+		require.NoError(t, os.MkdirAll(filepath.Join(root, layout.InstructionsDir()), 0o755))
 		require.NoError(t, os.MkdirAll(filepath.Join(root, layout.RulesDir()), 0o755))
 		require.NoError(t, os.MkdirAll(filepath.Join(root, layout.SkillsDir()), 0o755))
 		require.NoError(t, os.MkdirAll(filepath.Join(root, layout.NotesDir("alpha-p")), 0o755))

@@ -82,7 +82,13 @@ func (f *dreamFixture) skillsStatePath() string {
 
 func (f *dreamFixture) addUsage(t *testing.T, counts map[string]map[string]int) {
 	t.Helper()
-	data, err := usage.File{Version: usage.FormatVersion, Since: "2020-01-01", Counts: counts}.Marshal()
+	machineCounts := map[string]map[string]int{}
+	for storePath, days := range counts {
+		machinePath, ok := f.cfg.Converter.StorePathToMachinePath(storePath)
+		require.True(t, ok)
+		machineCounts[machinePath] = days
+	}
+	data, err := usage.File{Version: usage.FormatVersion, Since: "2020-01-01", Counts: machineCounts}.Marshal()
 	require.NoError(t, err)
 	bare := filepath.Join(f.cfg.ReposDir, "clients", "c1.git")
 	gittest.InitBareRepo(t, bare)

@@ -88,4 +88,14 @@ func TestValidateFrontmatter(t *testing.T) {
 		require.Error(t, err)
 		assert.ErrorIs(t, err, guardrails.ErrNoFrontmatter)
 	})
+
+	t.Run("rejects tool-shaped metadata", func(t *testing.T) {
+		content := []byte("---\nname: My Entry\ndescription: Something useful\nmetadata:\n  type: fact\n---\n")
+		assert.ErrorIs(t, guardrails.ValidateFrontmatter(content), guardrails.ErrToolShapedFrontmatter)
+	})
+
+	t.Run("rejects tool-shaped paths", func(t *testing.T) {
+		content := []byte("---\nname: My Entry\ndescription: Something useful\ntype: fact\npaths: \"**/*.go\"\n---\n")
+		assert.ErrorIs(t, guardrails.ValidateFrontmatter(content), guardrails.ErrToolShapedFrontmatter)
+	})
 }

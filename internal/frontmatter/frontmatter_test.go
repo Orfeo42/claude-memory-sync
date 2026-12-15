@@ -8,8 +8,8 @@ import (
 )
 
 func TestParse(t *testing.T) {
-	t.Run("full memory file with metadata type", func(t *testing.T) {
-		doc, err := Parse([]byte("---\nname: Foo\ndescription: A foo\nmetadata:\n  type: feedback\n---\n# Body\n"))
+	t.Run("full memory file", func(t *testing.T) {
+		doc, err := Parse([]byte("---\nname: Foo\ndescription: A foo\ntype: feedback\n---\n# Body\n"))
 		require.NoError(t, err)
 		assert.True(t, doc.Present)
 		assert.Equal(t, "Foo", doc.Name)
@@ -17,24 +17,6 @@ func TestParse(t *testing.T) {
 		assert.Equal(t, "feedback", doc.Type)
 		assert.Nil(t, doc.AppliesTo)
 		assert.Equal(t, "# Body\n", doc.Body)
-	})
-
-	t.Run("top-level type", func(t *testing.T) {
-		doc, err := Parse([]byte("---\nname: Foo\ntype: project\n---\nbody"))
-		require.NoError(t, err)
-		assert.Equal(t, "project", doc.Type)
-	})
-
-	t.Run("metadata type wins over top-level type", func(t *testing.T) {
-		doc, err := Parse([]byte("---\ntype: project\nmetadata:\n  type: user\n---\nbody"))
-		require.NoError(t, err)
-		assert.Equal(t, "user", doc.Type)
-	})
-
-	t.Run("paths as list", func(t *testing.T) {
-		doc, err := Parse([]byte("---\npaths:\n  - \"**/*.go\"\n  - \"**/go.mod\"\n---\nbody"))
-		require.NoError(t, err)
-		assert.Equal(t, []string{"**/*.go", "**/go.mod"}, doc.AppliesTo)
 	})
 
 	t.Run("applies_to as list", func(t *testing.T) {
@@ -49,16 +31,16 @@ func TestParse(t *testing.T) {
 		assert.Equal(t, []string{"**/*.go"}, doc.AppliesTo)
 	})
 
-	t.Run("applies_to wins over paths", func(t *testing.T) {
-		doc, err := Parse([]byte("---\npaths: \"**/*.py\"\napplies_to: \"**/*.go\"\n---\nbody"))
-		require.NoError(t, err)
-		assert.Equal(t, []string{"**/*.go"}, doc.AppliesTo)
+	t.Run("top-level metadata is tool-shaped", func(t *testing.T) {
+		doc, err := Parse([]byte("---\nname: Foo\nmetadata:\n  type: user\n---\nbody\n"))
+		require.ErrorIs(t, err, ErrToolShaped)
+		assert.True(t, doc.Present)
+		assert.Equal(t, "body\n", doc.Body)
 	})
 
-	t.Run("paths as string", func(t *testing.T) {
-		doc, err := Parse([]byte("---\npaths: \"**/*.go\"\n---\nbody"))
-		require.NoError(t, err)
-		assert.Equal(t, []string{"**/*.go"}, doc.AppliesTo)
+	t.Run("top-level paths is tool-shaped", func(t *testing.T) {
+		_, err := Parse([]byte("---\npaths:\n  - \"**/*.go\"\n---\nbody"))
+		require.ErrorIs(t, err, ErrToolShaped)
 	})
 
 	t.Run("no frontmatter", func(t *testing.T) {

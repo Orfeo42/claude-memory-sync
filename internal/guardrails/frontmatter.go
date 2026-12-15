@@ -8,6 +8,9 @@ import (
 
 func ValidateFrontmatter(content []byte) error {
 	doc, err := frontmatter.Parse(content)
+	if errors.Is(err, frontmatter.ErrToolShaped) {
+		return ErrToolShapedFrontmatter
+	}
 	if err != nil {
 		return ErrNoFrontmatter
 	}

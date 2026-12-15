@@ -23,6 +23,7 @@ const (
 	ErrNoName        frontmatterError = "frontmatter has no name"
 	ErrNoDescription frontmatterError = "frontmatter has no description"
 	ErrNoType        frontmatterError = "frontmatter has no type"
+	ErrToolShaped    frontmatterError = "frontmatter is tool-shaped"
 )
 
 type Document struct {
@@ -35,14 +36,12 @@ type Document struct {
 }
 
 type rawDocument struct {
-	Name        string `yaml:"name"`
-	Description string `yaml:"description"`
-	Type        string `yaml:"type"`
-	Metadata    struct {
-		Type string `yaml:"type"`
-	} `yaml:"metadata"`
-	Paths     yaml.Node `yaml:"paths"`
-	AppliesTo yaml.Node `yaml:"applies_to"`
+	Name        string    `yaml:"name"`
+	Description string    `yaml:"description"`
+	Type        string    `yaml:"type"`
+	Metadata    yaml.Node `yaml:"metadata"`
+	Paths       yaml.Node `yaml:"paths"`
+	AppliesTo   yaml.Node `yaml:"applies_to"`
 }
 
 func Parse(content []byte) (Document, error) {
@@ -67,15 +66,13 @@ func Parse(content []byte) (Document, error) {
 
 	doc.Name = raw.Name
 	doc.Description = raw.Description
-	doc.Type = raw.Metadata.Type
-	if doc.Type == "" {
-		doc.Type = raw.Type
+	doc.Type = raw.Type
+
+	if raw.Metadata.Kind != 0 || raw.Paths.Kind != 0 {
+		return doc, domain.Error(ErrToolShaped, "frontmatter uses metadata or paths")
 	}
 
 	globs := raw.AppliesTo
-	if globs.Kind == 0 {
-		globs = raw.Paths
-	}
 
 	if globs.Kind == yaml.ScalarNode {
 		doc.AppliesTo = []string{globs.Value}

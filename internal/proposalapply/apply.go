@@ -149,7 +149,7 @@ func applyClaimed(ctx context.Context, workDir, lock string, proposal pipeline.P
 	if proposal.Reason != "" {
 		message += "\n\n" + wrapText(proposal.Reason, commitBodyWidth)
 	}
-	pathspec := pipeline.PathspecOf(proposal.Files[0].TargetPath)
+	pathspecs := pipeline.PathspecsOf(proposal.Files)
 	sha := ""
 
 	err = gitutil.WithFileLock(lock, func() error {
@@ -157,7 +157,7 @@ func applyClaimed(ctx context.Context, workDir, lock string, proposal pipeline.P
 			return err
 		}
 
-		if _, err := workrepo.CommitPathspec(ctx, workDir, message, pathspec); err != nil {
+		if _, err := workrepo.CommitPathspecs(ctx, workDir, message, pathspecs); err != nil {
 			return err
 		}
 
