@@ -11,6 +11,7 @@ import (
 
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/gitutil"
+	"claude-memory-sync/internal/machines"
 	"claude-memory-sync/internal/synclist"
 )
 
@@ -37,22 +38,69 @@ type Lists struct {
 	Roots    []Root `json:"roots"`
 }
 
+type Access struct {
+	ID        string     `json:"id"`
+	CreatedAt time.Time  `json:"created_at"`
+	RotatedAt *time.Time `json:"rotated_at"`
+	RevokedAt *time.Time `json:"revoked_at"`
+}
+
 type Machine struct {
-	ID           string    `json:"id"`
-	LastPush     time.Time `json:"last_push"`
-	HasLists     bool      `json:"has_lists"`
-	Lists        *Lists    `json:"lists,omitempty"`
-	Sent         int       `json:"sent"`
-	Unused       int       `json:"unused"`
-	UnusedSample []string  `json:"unused_sample"`
+	ID           string     `json:"id"`
+	LastPush     *time.Time `json:"last_push"`
+	HasLists     bool       `json:"has_lists"`
+	Lists        *Lists     `json:"lists,omitempty"`
+	Sent         int        `json:"sent"`
+	Unused       int        `json:"unused"`
+	UnusedSample []string   `json:"unused_sample"`
+	Access       *Access    `json:"access"`
 }
 
 type Source struct {
 	ReposDir string
+	Registry machines.Store
+}
+
+func AccessOf(machine machines.Machine) Access {
+	return Access{ID: machine.ID, CreatedAt: machine.CreatedAt, RotatedAt: machine.RotatedAt, RevokedAt: machine.RevokedAt}
 }
 
 func (s Source) Machines(ctx context.Context, rules synclist.Rules) ([]Machine, error) {
-	return Machines(ctx, s.ReposDir, rules)
+	repoMachines, err := Machines(ctx, s.ReposDir, rules)
+	if err != nil {
+		return nil, err
+	}
+	registered, err := s.Registry.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	indexByName := map[string]int{}
+	for i, machine := range repoMachines {
+		indexByName[machine.ID] = i
+	}
+	for _, entry := range registered {
+		index, found := indexByName[entry.Name]
+		if !found {
+			repoMachines = append(repoMachines, Machine{ID: entry.Name, UnusedSample: []string{}})
+			index = len(repoMachines) - 1
+			indexByName[entry.Name] = index
+		}
+		if repoMachines[index].Access == nil || accessPreferred(entry, *repoMachines[index].Access) {
+			access := AccessOf(entry)
+			repoMachines[index].Access = &access
+		}
+	}
+
+	slices.SortFunc(repoMachines, func(a, b Machine) int { return strings.Compare(a.ID, b.ID) })
+	return repoMachines, nil
+}
+
+func accessPreferred(entry machines.Machine, current Access) bool {
+	if (entry.RevokedAt == nil) != (current.RevokedAt == nil) {
+		return entry.RevokedAt == nil
+	}
+	return entry.CreatedAt.After(current.CreatedAt)
 }
 
 func Machines(ctx context.Context, reposDir string, rules synclist.Rules) ([]Machine, error) {
@@ -98,7 +146,8 @@ func readMachine(ctx context.Context, repoDir, id string, rules synclist.Rules) 
 	}
 
 	namespacePrefixes := []string{"global/", "projects/", "roots/"}
-	machine := Machine{ID: id, LastPush: time.Unix(unix, 0).UTC(), UnusedSample: []string{}}
+	lastPush := time.Unix(unix, 0).UTC()
+	machine := Machine{ID: id, LastPush: &lastPush, UnusedSample: []string{}}
 	for name := range strings.SplitSeq(listing, "\x00") {
 		if !slices.ContainsFunc(namespacePrefixes, func(prefix string) bool { return strings.HasPrefix(name, prefix) }) {
 			continue

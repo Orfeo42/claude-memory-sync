@@ -6,7 +6,7 @@ services:
     volumes:
       - memory-data:/data
     environment:
-      MEMORY_TOKEN: ${MEMORY_TOKEN:?}
+      MEMORY_MACHINES_FILE: /data/state/machines.json
     ports:
       - "8080:8080"
     restart: unless-stopped
@@ -59,6 +59,7 @@ services:
       PIPELINE_URL: http://pipeline-api:8090
       PIPELINE_TOKEN: ${PIPELINE_ADMIN_TOKEN:?}
       CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
+      MEMORY_MACHINES_FILE: /data/state/machines.json
       TZ: ${TZ:-Europe/Rome}
     ports:
       - "${SYNTH_BIND:-127.0.0.1}:8082:8082"

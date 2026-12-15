@@ -6,7 +6,7 @@ RUN_ID="$$"
 SERVER_NAME="cms-e2e-server-${RUN_ID}"
 SERVER_DATA_VOL="cms-e2e-server-data-${RUN_ID}"
 WORKDIR="$(mktemp -d)"
-TOKEN="e2e-token"
+MACHINES_FILE="/data/state/machines.json"
 
 SLUG_A="-home-e2e-a"
 SLUG_B="-home-e2e-b"
@@ -94,9 +94,22 @@ start_server() {
   docker volume create "${SERVER_DATA_VOL}" >/dev/null
   docker run -d --name "${SERVER_NAME}" \
     -p 127.0.0.1:0:8080 \
-    -e MEMORY_TOKEN="${TOKEN}" \
     -v "${SERVER_DATA_VOL}:/data" \
     memory-server:e2e >/dev/null
+}
+
+issue_token() {
+  local machine="$1"
+  docker run --rm \
+    -v "${SERVER_DATA_VOL}:/data" \
+    -v "${WORKDIR}/memoryctl:/usr/local/bin/memoryctl:ro" \
+    --entrypoint sh \
+    alpine/git -c '
+      set -e
+      mkdir -p /data/state
+      memoryctl machine-token --machines-file "$1" --name "$2"
+      chown -R 1000:1000 /data/state
+    ' sh "${MACHINES_FILE}" "${machine}"
 }
 
 wait_for_server() {
@@ -162,10 +175,9 @@ EOF
 }
 
 run_agent() {
-  local client_id="$1" fixture="$2" slug_prefix="$3" state_dir="$4"
+  local token="$1" fixture="$2" slug_prefix="$3" state_dir="$4"
   MEMORY_SERVER_URL="$(server_host_url)" \
-    MEMORY_TOKEN="${TOKEN}" \
-    MEMORY_CLIENT_ID="${client_id}" \
+    MEMORY_TOKEN="${token}" \
     MEMORY_SLUG_PREFIX="${slug_prefix}" \
     MEMORY_RUN_ONCE=true \
     MEMORY_CLAUDE_DIR="${fixture}" \
@@ -197,36 +209,18 @@ run_canonical_update() {
     ' > "${logfile}" 2>&1
 }
 
-push_invalid_sync_list() {
-  local repo_dir="${WORKDIR}/host-repo-invalid-list"
-  rm -rf "${repo_dir}"
-  mkdir -p "${repo_dir}"
-  printf 'conflict: sideways\n' > "${repo_dir}/sync.yaml"
-  git -C "${repo_dir}" init -q -b main
-  git -C "${repo_dir}" config user.email "e2e@example.com"
-  git -C "${repo_dir}" config user.name "e2e"
-  git -C "${repo_dir}" add -A
-  git -C "${repo_dir}" commit -q -m "evil"
-  local host_url
-  host_url="$(server_host_url)"
-  git -C "${repo_dir}" -c http.extraHeader="Authorization: Bearer ${TOKEN}" \
-    push "${host_url}/git/clients/machine-c.git" main
+http_status() {
+  curl -s -o /dev/null -w '%{http_code}' "$@" || true
 }
 
-push_to_canonical() {
-  local repo_dir="${WORKDIR}/host-repo-canonical"
-  rm -rf "${repo_dir}"
-  mkdir -p "${repo_dir}"
-  printf 'attempted direct canonical write\n' > "${repo_dir}/CLAUDE.md"
-  git -C "${repo_dir}" init -q -b main
-  git -C "${repo_dir}" config user.email "e2e@example.com"
-  git -C "${repo_dir}" config user.name "e2e"
-  git -C "${repo_dir}" add -A
-  git -C "${repo_dir}" commit -q -m "attempt"
+push_invalid_sync_list_status() {
   local host_url
   host_url="$(server_host_url)"
-  git -C "${repo_dir}" -c http.extraHeader="Authorization: Bearer ${TOKEN}" \
-    push "${host_url}/git/canonical.git" main
+  http_status -X POST \
+    -H "Authorization: Bearer ${TOKEN_C}" \
+    -H "Content-Type: application/json" \
+    --data '{"lists":"conflict: sideways\n","usage":"","deletions":"","files":[]}' \
+    "${host_url}/v1/sync/push"
 }
 
 assertions_after_agent_a() {
@@ -238,6 +232,7 @@ assertions_after_agent_a() {
   assert_contains "3: machine-a repo commit contains global/skills/demo/SKILL.md" "global/skills/demo/SKILL.md" "${tree}"
   assert_contains "3: machine-a repo commit contains usage.json" "usage.json" "${tree}"
   assert_contains "3: machine-a repo commit contains sync.yaml" "sync.yaml" "${tree}"
+  assert_contains "3: machine-a repo commit contains manifest.json" "manifest.json" "${tree}"
 }
 
 assertions_after_agent_b() {
@@ -247,15 +242,25 @@ assertions_after_agent_b() {
   assert_contains "4: machine-b repo commit contains projects/HOME/memory/entry-b.md" "projects/HOME/memory/entry-b.md" "${tree}"
 }
 
-assertions_sync_list_rejection() {
-  assert_false "5: push with an invalid sync.yaml is rejected" push_invalid_sync_list
+assertions_push_rejected() {
+  local host_url
+  host_url="$(server_host_url)"
+  assert_eq "5: manifest request without a token is rejected" "401" \
+    "$(http_status "${host_url}/v1/sync/manifest")"
+  assert_eq "5: manifest request with an unknown token is rejected" "401" \
+    "$(http_status -H "Authorization: Bearer cms_unknown-token-value" "${host_url}/v1/sync/manifest")"
+  assert_eq "5: push with an invalid sync.yaml is rejected" "422" \
+    "$(push_invalid_sync_list_status)"
   local main_ref
   main_ref="$(git_ref clients/machine-c.git refs/heads/main)"
   assert_eq "5: machine-c repo has no main ref after rejected push" "" "${main_ref}"
 }
 
-assertions_canonical_push_blocked() {
-  assert_false "6: push to canonical.git over http is rejected" push_to_canonical
+assertions_git_protocol_gone() {
+  local host_url status
+  host_url="$(server_host_url)"
+  status="$(http_status "${host_url}/git/canonical.git/info/refs?service=git-upload-pack")"
+  assert_false "6: git protocol endpoint does not answer 200" test "${status}" = "200"
 }
 
 assertions_after_canonical_update() {
@@ -293,25 +298,29 @@ echo "== 1: build server image and binaries =="
 build_server_image
 build_binaries
 
-echo "== 2: start server =="
+echo "== 2: start server and issue machine tokens =="
 start_server
 wait_for_server
 
+TOKEN_A="$(issue_token machine-a)"
+TOKEN_B="$(issue_token machine-b)"
+TOKEN_C="$(issue_token machine-c)"
+
 echo "== 3: agent A first run =="
 make_fixture_a
-run_agent machine-a "${FIXTURE_A}" "${SLUG_A}" "${STATE_A}"
+run_agent "${TOKEN_A}" "${FIXTURE_A}" "${SLUG_A}" "${STATE_A}"
 assertions_after_agent_a
 
 echo "== 4: agent B first run (same canonical project key) =="
 make_fixture_b
-run_agent machine-b "${FIXTURE_B}" "${SLUG_B}" "${STATE_B}"
+run_agent "${TOKEN_B}" "${FIXTURE_B}" "${SLUG_B}" "${STATE_B}"
 assertions_after_agent_b
 
-echo "== 5: invalid sync list rejected on client push =="
-assertions_sync_list_rejection
+echo "== 5: push rejected =="
+assertions_push_rejected
 
-echo "== 6: canonical push blocked over http =="
-assertions_canonical_push_blocked
+echo "== 6: git protocol is gone =="
+assertions_git_protocol_gone
 
 echo "== 7: canonical update via memoryctl (as the synth flows do) =="
 make_stub_ops
@@ -319,7 +328,7 @@ run_canonical_update "${WORKDIR}/canonical-update.log"
 assertions_after_canonical_update
 
 echo "== 8: agent A down-sync picks up pipeline output =="
-run_agent machine-a "${FIXTURE_A}" "${SLUG_A}" "${STATE_A}"
+run_agent "${TOKEN_A}" "${FIXTURE_A}" "${SLUG_A}" "${STATE_A}"
 assertions_after_downsync_a
 
 echo "----"

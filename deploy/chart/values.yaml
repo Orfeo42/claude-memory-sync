@@ -26,12 +26,8 @@ controllers:
           tag: "{{ .Chart.AppVersion }}"
           pullPolicy: IfNotPresent
         env:
-          MEMORY_TOKEN:
-            valueFrom:
-              secretKeyRef:
-                name: "{{ .Values.secretName }}"
-                key: memory-token
           MEMORY_STORAGE_DIR: /data
+          MEMORY_MACHINES_FILE: /data/state/machines.json
           MEMORY_PORT: "8080"
         securityContext: &appSecurityContext
           readOnlyRootFilesystem: true
@@ -220,6 +216,7 @@ controllers:
                 name: "{{ .Values.secretName }}"
                 key: claude-code-oauth-token
                 optional: true
+          MEMORY_MACHINES_FILE: /data/state/machines.json
           TZ: "{{ .Values.timezone }}"
         securityContext: *appSecurityContext
         probes:

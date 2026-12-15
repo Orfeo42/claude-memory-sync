@@ -2,7 +2,6 @@ package syncer
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -33,73 +32,63 @@ func writeSessionLog(t *testing.T, claudeDir, name string, ids ...string) string
 	return path
 }
 
-func bareShow(t *testing.T, gitDir, relPath string) string {
-	t.Helper()
-	return runGit(t, "", "--git-dir", gitDir, "show", "main:"+relPath)
-}
-
 func TestRunCycleUsage(t *testing.T) {
 	today := time.Now().UTC().Format(usage.DayLayout)
 
-	t.Run("pushes usage.json with canonical counts", func(t *testing.T) {
-		cfg, base := newTestConfig(t, "host-a", "-home-alice")
+	t.Run("pushes the usage text with canonical counts", func(t *testing.T) {
+		cfg, srv := newTestConfig(t, "-home-alice")
 		writeClaudeMD(t, cfg.ClaudeDir, "hello")
 		writeSessionLog(t, cfg.ClaudeDir, "s.jsonl", "t1", "t2")
 
 		require.NoError(t, New(cfg).RunCycle(context.Background()))
 
-		clientDir := clientBareDir(base, "host-a")
-		tree := bareLsTree(t, clientDir)
-		assert.Contains(t, tree, usage.FileName)
-		assert.NotContains(t, tree, "projects/"+usageTestSlug+"/s.jsonl")
-
-		var got usage.File
-		require.NoError(t, json.Unmarshal([]byte(bareShow(t, clientDir, usage.FileName)), &got))
-		parsed, err := usage.Parse([]byte(bareShow(t, clientDir, usage.FileName)))
+		assert.Equal(t, []string{"global/CLAUDE.md"}, srv.pushedPaths())
+		parsed, err := usage.Parse([]byte(srv.usage))
 		require.NoError(t, err)
 		assert.Equal(t, 2, parsed.Counts["projects/HOME-proj/memory/note.md"][today])
 		assert.Equal(t, today, parsed.Since)
 	})
 
-	t.Run("second cycle without new log lines creates no commit", func(t *testing.T) {
-		cfg, base := newTestConfig(t, "host-a", "-home-alice")
+	t.Run("second cycle without new log lines sends no push", func(t *testing.T) {
+		cfg, srv := newTestConfig(t, "-home-alice")
 		writeSessionLog(t, cfg.ClaudeDir, "s.jsonl", "t1")
 
 		agent := New(cfg)
 		require.NoError(t, agent.RunCycle(context.Background()))
 		require.NoError(t, agent.RunCycle(context.Background()))
 
-		assert.Equal(t, 1, bareCommitCount(t, clientBareDir(base, "host-a")))
+		assert.Equal(t, 1, srv.pushCount())
 	})
 
-	t.Run("new log lines produce a commit touching only usage.json", func(t *testing.T) {
-		cfg, base := newTestConfig(t, "host-a", "-home-alice")
+	t.Run("new log lines push a changed usage text and no changed file", func(t *testing.T) {
+		cfg, srv := newTestConfig(t, "-home-alice")
 		writeSessionLog(t, cfg.ClaudeDir, "s.jsonl", "t1")
 
 		agent := New(cfg)
 		require.NoError(t, agent.RunCycle(context.Background()))
+		first := srv.usage
 		writeSessionLog(t, cfg.ClaudeDir, "s2.jsonl", "t9")
 		require.NoError(t, agent.RunCycle(context.Background()))
 
-		clientDir := clientBareDir(base, "host-a")
-		assert.Equal(t, 2, bareCommitCount(t, clientDir))
-		assert.Equal(t, []string{usage.FileName}, bareHeadDiffPaths(t, clientDir))
+		assert.Equal(t, 2, srv.pushCount())
+		assert.NotEqual(t, first, srv.usage)
+		assert.Empty(t, srv.lastChange())
 	})
 
-	t.Run("empty logs still write a valid file", func(t *testing.T) {
-		cfg, base := newTestConfig(t, "host-a", "-home-alice")
+	t.Run("empty logs still send a valid usage text", func(t *testing.T) {
+		cfg, srv := newTestConfig(t, "-home-alice")
 
 		require.NoError(t, New(cfg).RunCycle(context.Background()))
 
-		parsed, err := usage.Parse([]byte(bareShow(t, clientBareDir(base, "host-a"), usage.FileName)))
+		parsed, err := usage.Parse([]byte(srv.usage))
 		require.NoError(t, err)
 		assert.Equal(t, today, parsed.Since)
 		assert.Empty(t, parsed.Counts)
 	})
 
-	t.Run("usage.json is not in the manifest and down-sync leaves it alone", func(t *testing.T) {
-		cfg, base := newTestConfig(t, "host-a", "-home-alice")
-		seedBareFile(t, canonicalBareDir(base), "global/rules/example.md", "rule")
+	t.Run("usage is not in the manifest and down-sync leaves it alone", func(t *testing.T) {
+		cfg, srv := newTestConfig(t, "-home-alice")
+		srv.seed("global/rules/example.md", "rule")
 
 		require.NoError(t, New(cfg).RunCycle(context.Background()))
 
@@ -111,7 +100,7 @@ func TestRunCycleUsage(t *testing.T) {
 	})
 
 	t.Run("scan failure still syncs memory files and returns the error", func(t *testing.T) {
-		cfg, base := newTestConfig(t, "host-a", "-home-alice")
+		cfg, srv := newTestConfig(t, "-home-alice")
 		writeClaudeMD(t, cfg.ClaudeDir, "hello")
 		bad := writeSessionLog(t, cfg.ClaudeDir, "s.jsonl", "t1")
 		require.NoError(t, os.Chmod(bad, 0))
@@ -119,14 +108,13 @@ func TestRunCycleUsage(t *testing.T) {
 		err := New(cfg).RunCycle(context.Background())
 		require.Error(t, err)
 
-		tree := bareLsTree(t, clientBareDir(base, "host-a"))
-		assert.Contains(t, tree, "global/CLAUDE.md")
-		assert.NotContains(t, tree, usage.FileName)
+		assert.Contains(t, srv.pushedPaths(), "global/CLAUDE.md")
+		assert.Empty(t, srv.usage)
 	})
 }
 
 func TestUsageFile(t *testing.T) {
-	cfg, _ := newTestConfig(t, "host-a", "-home-alice")
+	cfg, _ := newTestConfig(t, "-home-alice")
 	agent := New(cfg)
 	day := "2026-12-05"
 

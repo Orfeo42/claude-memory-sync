@@ -12,7 +12,7 @@ Run in this directory: `makepkg -si`. The PKGBUILD downloads the release tarball
 2. Run `systemctl enable --now claude-memory-agent@<user>.service`.
 3. Read logs with `journalctl -u claude-memory-agent@<user>.service`.
 
-The agent keeps its state in `/var/lib/claude-memory-agent/<user>` (set by `StateDirectory=`). `MEMORY_CLAUDE_DIR` is only the seed for the `path` of the `claude` root when the config file is first created (empty means `~/.claude`); after that the config file is the only source of root paths. `MEMORY_KNOWLEDGE_MIRROR=true` (default off) copies the server's topic pages into the `knowledge/` folder of the `claude` root (`~/.claude/knowledge/` by default); with it off the agent removes a `knowledge/` folder it created earlier.
+The agent talks to the server over its HTTP API with `MEMORY_TOKEN`, this machine's own token issued in the Settings page of the server, and does not use git. It keeps its state in `/var/lib/claude-memory-agent/<user>` (set by `StateDirectory=`); files left there by older versions (`staging/`, `canonical-mirror/`) are removed on the first cycle. `MEMORY_CLAUDE_DIR` is only the seed for the `path` of the `claude` root when the config file is first created (empty means `~/.claude`); after that the config file is the only source of root paths. `MEMORY_KNOWLEDGE_MIRROR=true` (default off) copies the server's topic pages into the `knowledge/` folder of the `claude` root (`~/.claude/knowledge/` by default); with it off the agent removes a `knowledge/` folder it created earlier.
 
 ## Sync lists
 
@@ -68,5 +68,5 @@ The AUR git repository for `claude-memory-agent` needs exactly these files: `PKG
 
 1. Stop and remove the agent container and its state volume (`docker compose down -v` in the old client directory).
 2. Install the package.
-3. Create the env file with the same `MEMORY_CLIENT_ID` and `MEMORY_SLUG_PREFIX` as before.
+3. Create the env file with the same `MEMORY_SLUG_PREFIX` as before and `MEMORY_TOKEN` set to this machine's own token, issued in the Settings page of the server.
 4. Enable the unit. The agent rebuilds its local state on the first cycle.

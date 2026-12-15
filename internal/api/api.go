@@ -10,15 +10,15 @@ import (
 const (
 	apiTitle   = "memory-sync"
 	apiVersion = "1.0.0"
+	syncPrefix = "/v1/sync/"
 )
 
-func New(token string, gitHandler http.Handler) http.Handler {
+func New(syncHandler http.Handler) http.Handler {
 	mux := http.NewServeMux()
 	humaAPI := humago.New(mux, huma.DefaultConfig(apiTitle, apiVersion))
 
-	humaAPI.UseMiddleware(authMiddleware(humaAPI, token))
 	registerOperations(humaAPI)
-	mux.Handle("/git/", requireBearerToken(token, gitHandler))
+	mux.Handle(syncPrefix, syncHandler)
 
 	return mux
 }

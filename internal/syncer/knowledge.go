@@ -9,11 +9,11 @@ import (
 	"log/slog"
 	"os"
 	"path"
-	"path/filepath"
 	"regexp"
 	"strings"
 
 	"claude-memory-sync/internal/domain"
+	"claude-memory-sync/internal/syncwire"
 	"claude-memory-sync/internal/topics"
 )
 
@@ -24,7 +24,7 @@ var knowledgeProtocol []byte
 
 var noteLink = regexp.MustCompile(`\[\[(projects/[^\]\n]+)\]\]`)
 
-func (a *Agent) syncKnowledge(ctx context.Context, roots rootSet) error {
+func (a *Agent) syncKnowledge(ctx context.Context, roots rootSet, remote syncwire.ManifestResponse) error {
 	claudeDir, ok := roots.claudeDir()
 	if !ok {
 		return nil
@@ -33,19 +33,16 @@ func (a *Agent) syncKnowledge(ctx context.Context, roots rootSet) error {
 		return a.removeKnowledge(ctx, claudeDir)
 	}
 
-	topicsDir := filepath.Join(mirrorDir(a.cfg), topics.Dir)
-	index, err := os.ReadFile(filepath.Join(topicsDir, topics.IndexFile))
-	if os.IsNotExist(err) {
+	paths, hasIndex := topicPaths(remote)
+	if !hasIndex {
 		return nil
 	}
-	if err != nil {
-		return domain.Error(err, "read canonical topic index", slog.String("path", topicsDir))
-	}
 
-	desired, err := a.desiredKnowledge(topicsDir, claudeDir, index)
+	contents, err := a.download(ctx, remote, paths)
 	if err != nil {
 		return err
 	}
+	desired := a.desiredKnowledge(claudeDir, contents)
 
 	claudeRoot, err := os.OpenRoot(claudeDir)
 	if err != nil {
@@ -63,6 +60,20 @@ func (a *Agent) syncKnowledge(ctx context.Context, roots rootSet) error {
 		return err
 	}
 	return writeKnowledge(root, desired)
+}
+
+func topicPaths(remote syncwire.ManifestResponse) ([]string, bool) {
+	var paths []string
+	hasIndex := false
+	for _, entry := range remote.Files {
+		name, ok := strings.CutPrefix(entry.Path, topics.Dir+"/")
+		if !ok || strings.Contains(name, "/") || !strings.HasSuffix(name, ".md") {
+			continue
+		}
+		hasIndex = hasIndex || name == topics.IndexFile
+		paths = append(paths, entry.Path)
+	}
+	return paths, hasIndex
 }
 
 func (a *Agent) removeKnowledge(ctx context.Context, claudeDir string) error {
@@ -109,28 +120,17 @@ func agentMadeKnowledge(claudeRoot *os.Root) (bool, error) {
 	return err == nil && bytes.Equal(protocol, knowledgeProtocol), nil
 }
 
-func (a *Agent) desiredKnowledge(topicsDir, claudeDir string, index []byte) (map[string][]byte, error) {
+func (a *Agent) desiredKnowledge(claudeDir string, contents map[string][]byte) map[string][]byte {
 	desired := map[string][]byte{
 		"PROTOCOL.md":    knowledgeProtocol,
-		topics.IndexFile: index,
+		topics.IndexFile: contents[topics.Dir+"/"+topics.IndexFile],
 	}
-
-	entries, err := os.ReadDir(topicsDir)
-	if err != nil {
-		return nil, domain.Error(err, "list canonical topic pages", slog.String("path", topicsDir))
-	}
-	for _, entry := range entries {
-		name := entry.Name()
-		if !entry.Type().IsRegular() || !strings.HasSuffix(name, ".md") || name == topics.IndexFile {
-			continue
+	for path, page := range contents {
+		if path != topics.Dir+"/"+topics.IndexFile {
+			desired[path] = a.rewriteNoteLinks(page, claudeDir)
 		}
-		page, err := os.ReadFile(filepath.Join(topicsDir, name))
-		if err != nil {
-			return nil, domain.Error(err, "read canonical topic page", slog.String("path", name))
-		}
-		desired[topics.Dir+"/"+name] = a.rewriteNoteLinks(page, claudeDir)
 	}
-	return desired, nil
+	return desired
 }
 
 func (a *Agent) rewriteNoteLinks(page []byte, claudeDir string) []byte {

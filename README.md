@@ -3,10 +3,10 @@
 Centralize Claude Code memory (`CLAUDE.md`, `rules/`, per-project
 `memory/`) across an open-ended number of personal machines. Hub model:
 a Go server container on an always-on home box is the single sync
-point, hosting bare git repos served over smart-HTTP; each machine runs
-a native agent (an Arch package, run by systemd) that
-commits its listed `~/.claude` state to a local staging repo and
-pushes the difference. An async intake pass (the `synth` service) decides what enters the
+point, keeping the knowledge base in bare git repos behind an HTTP JSON API;
+each machine runs a native agent (an Arch package, run by systemd)
+that authenticates with its own access token and pushes the
+difference of its listed `~/.claude` state. An async intake pass (the `synth` service) decides what enters the
 shared knowledge base (`canonical`); agents poll it back down.
 
 **This repo is CODE ONLY** (server, agent, deploy, docs). Memory
@@ -37,9 +37,9 @@ Releases are cut by publishing a GitHub release `vX.Y.Z`. This publishes the thr
 
 ## Ground rules (apply to every phase)
 
-- Hub-based: sync goes through the home-box server (git
-  smart-HTTP since v2, see .docs/08); the per-machine dependencies
-  are the agent package and git. GitHub is never the sync path — backup pushes happen
+- Hub-based: sync goes through the home-box server (HTTP JSON API,
+  one access token per machine issued in the server's Settings page
+  or with `memoryctl machine-token`; the agent needs no git). GitHub is never the sync path — backup pushes happen
   server-side only. (Replaced the original "local-first P2P" rule,
   2026-07-19 — see .docs/01.)
 - Opt-in by config, not a blacklist: the agent's config file

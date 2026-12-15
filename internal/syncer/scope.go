@@ -2,9 +2,6 @@ package syncer
 
 import (
 	"errors"
-	"log/slog"
-	"os"
-	"path/filepath"
 
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/manifest"
@@ -40,21 +37,15 @@ func (s scope) filter(m manifest.Manifest) manifest.Manifest {
 	return result
 }
 
-func (a *Agent) loadScope(roots rootSet) (scope, error) {
+func loadScope(roots rootSet, lists string) (scope, error) {
 	sc := scope{roots: roots}
-
-	path := filepath.Join(mirrorDir(a.cfg), synclist.FileName)
-	data, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
+	if lists == "" {
 		return sc, nil
 	}
-	if err != nil {
-		return scope{}, domain.Error(err, "read server sync list", slog.String("path", path))
-	}
 
-	rules, err := synclist.ParseServer(data)
+	rules, err := synclist.ParseServer([]byte(lists))
 	if err != nil {
-		return scope{}, domain.Error(err, "parse server sync list", slog.String("path", path))
+		return scope{}, domain.Error(err, "parse server sync list")
 	}
 	sc.server = &rules
 	return sc, nil

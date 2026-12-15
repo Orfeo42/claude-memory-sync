@@ -170,5 +170,6 @@ export const makeSyncMachine = (
   sent: 12,
   unused: 0,
   unused_sample: [],
+  access: null,
   ...overrides,
 });

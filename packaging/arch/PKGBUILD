@@ -6,7 +6,6 @@ pkgdesc='Per-machine agent that syncs Claude Code memory files with a claude-mem
 arch=('x86_64' 'aarch64')
 url='https://github.com/Orfeo42/claude-memory-sync'
 license=('MIT')
-depends=('git')
 makedepends=('go')
 install="$pkgname.install"
 source=("$pkgname-$pkgver.tar.gz::https://github.com/Orfeo42/claude-memory-sync/archive/refs/tags/v$pkgver.tar.gz"

@@ -3,6 +3,7 @@ package main
 import (
 	"log/slog"
 	"os"
+	"path/filepath"
 
 	"claude-memory-sync/internal/domain"
 )
@@ -17,6 +18,7 @@ type config struct {
 	lock       string
 	oauthToken string
 	graphFile  string
+	machines   string
 }
 
 func loadConfig() (config, error) {
@@ -31,6 +33,7 @@ func loadConfig() (config, error) {
 		oauthToken: os.Getenv("CLAUDE_CODE_OAUTH_TOKEN"),
 		graphFile:  envOr("SYNTH_GRAPH_FILE", "/data/state/graph.json"),
 	}
+	cfg.machines = envOr("MEMORY_MACHINES_FILE", filepath.Join(filepath.Dir(cfg.reposDir), "state", "machines.json"))
 	if cfg.pipeline == "" {
 		return config{}, domain.Error(domain.ErrValidation, "missing required env var", slog.String("var", "PIPELINE_URL"))
 	}

@@ -7,22 +7,17 @@ import (
 	"testing"
 
 	"claude-memory-sync/internal/api"
+	"claude-memory-sync/internal/syncwire"
 
 	"github.com/stretchr/testify/assert"
 )
 
-const testToken = "test-token"
-
-var stubGitHandler = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-	w.WriteHeader(http.StatusOK)
+var stubSyncHandler = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	w.WriteHeader(http.StatusTeapot)
 })
 
-func doRequest(t *testing.T, handler http.Handler, path, token string) *httptest.ResponseRecorder {
-	t.Helper()
-	req := httptest.NewRequest(http.MethodGet, path, strings.NewReader(""))
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
-	}
+func doRequest(handler http.Handler, method, path string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, path, strings.NewReader(""))
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 	return rec
@@ -30,32 +25,27 @@ func doRequest(t *testing.T, handler http.Handler, path, token string) *httptest
 
 func TestHealthz(t *testing.T) {
 	t.Run("requires no auth", func(t *testing.T) {
-		handler := api.New(testToken, stubGitHandler)
+		handler := api.New(stubSyncHandler)
 
-		rec := doRequest(t, handler, "/v1/healthz", "")
+		rec := doRequest(handler, http.MethodGet, "/v1/healthz")
 		assert.Equal(t, http.StatusOK, rec.Code)
 	})
 }
 
-func TestGitRouteMounting(t *testing.T) {
-	t.Run("rejects missing token", func(t *testing.T) {
-		handler := api.New(testToken, stubGitHandler)
+func TestSyncRouteMounting(t *testing.T) {
+	t.Run("delegates sync paths to the sync handler", func(t *testing.T) {
+		handler := api.New(stubSyncHandler)
 
-		rec := doRequest(t, handler, "/git/canonical.git/info/refs", "")
-		assert.Equal(t, http.StatusUnauthorized, rec.Code)
+		for _, path := range []string{syncwire.PathPush, syncwire.PathManifest, syncwire.PathFiles} {
+			rec := doRequest(handler, http.MethodPost, path)
+			assert.Equal(t, http.StatusTeapot, rec.Code, path)
+		}
 	})
 
-	t.Run("rejects wrong token", func(t *testing.T) {
-		handler := api.New(testToken, stubGitHandler)
+	t.Run("does not serve the git protocol", func(t *testing.T) {
+		handler := api.New(stubSyncHandler)
 
-		rec := doRequest(t, handler, "/git/canonical.git/info/refs", "wrong")
-		assert.Equal(t, http.StatusUnauthorized, rec.Code)
-	})
-
-	t.Run("delegates to git handler with valid token", func(t *testing.T) {
-		handler := api.New(testToken, stubGitHandler)
-
-		rec := doRequest(t, handler, "/git/canonical.git/info/refs", testToken)
-		assert.Equal(t, http.StatusOK, rec.Code)
+		rec := doRequest(handler, http.MethodGet, "/git/canonical.git/info/refs")
+		assert.Equal(t, http.StatusNotFound, rec.Code)
 	})
 }

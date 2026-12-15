@@ -17,6 +17,7 @@ import (
 	"claude-memory-sync/internal/knowgraph"
 	"claude-memory-sync/internal/library"
 	"claude-memory-sync/internal/llm"
+	"claude-memory-sync/internal/machines"
 	"claude-memory-sync/internal/notify"
 	"claude-memory-sync/internal/pipeline/client"
 	"claude-memory-sync/internal/syncstatus"
@@ -77,6 +78,7 @@ func run(ctx context.Context) error {
 		Usage:    usage.Source{ReposDir: cfg.reposDir},
 		Options:  library.Options{WorkDir: cfg.workDir, ReposDir: cfg.reposDir, Lock: cfg.lock},
 	}
+	registry := machines.Store{Path: cfg.machines}
 	srv := &http.Server{
 		Addr: cfg.addr,
 		Handler: synthapi.New(synthapi.Deps{
@@ -91,7 +93,8 @@ func run(ctx context.Context) error {
 			Changes:    pipe,
 			ChangeUndo: undoer,
 			Library:    lib,
-			Sync:       syncstatus.Source{ReposDir: cfg.reposDir},
+			Sync:       syncstatus.Source{ReposDir: cfg.reposDir, Registry: registry},
+			Registry:   registry,
 			WorkDir:    cfg.workDir,
 			WebDir:     cfg.webDir,
 		}),

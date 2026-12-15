@@ -1,6 +1,10 @@
 # memory-server deploy
 
-Set `MEMORY_TOKEN` and start: `docker compose up -d memory-server`.
+Start: `docker compose up -d memory-server`. Each machine has its own access token, stored hashed in the registry file `/data/state/machines.json` (`MEMORY_MACHINES_FILE`); there is no shared server token.
+
+## Machine tokens
+
+Issue a token per machine in the Settings page of the synth UI, or without the UI (bootstrap, scripts) with `memoryctl machine-token --machines-file /data/state/machines.json --name <machine>`, which prints only the token. The token is shown once. Set it as `MEMORY_TOKEN` in the agent environment of that machine (`MEMORY_SERVER_URL` points at the server). Issuing a token for an existing machine name rotates it. The registry must be readable and writable by uid 1000 (server and synth): when `memoryctl` runs as another user, `chown 1000:1000` the file and its directory.
 
 ## Release and deployment
 

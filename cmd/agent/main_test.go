@@ -85,7 +85,6 @@ func TestLoadConfig(t *testing.T) {
 		t.Helper()
 		t.Setenv("MEMORY_SERVER_URL", "http://localhost:1")
 		t.Setenv("MEMORY_TOKEN", "t")
-		t.Setenv("MEMORY_CLIENT_ID", "c")
 		t.Setenv("MEMORY_SLUG_PREFIX", "-home-x")
 	}
 

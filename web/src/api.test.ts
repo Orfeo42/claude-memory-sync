@@ -8,10 +8,12 @@ import {
   getGraphReport,
   getRun,
   getSettings,
+  issueMachineToken,
   listChanges,
   listFlows,
   listProposals,
   listRuns,
+  revokeMachineAccess,
   runFlow,
   saveToken,
   savePrompt,
@@ -252,6 +254,39 @@ describe("api", () => {
       expect(url).not.toContain("secret-token");
       expect(init.method).toBe("PUT");
       expect(init.body).toBe(JSON.stringify({ token: "secret-token" }));
+    });
+
+    it("posts the machine name in the body to issue a token", async () => {
+      fetchMock.mockResolvedValue(
+        json({
+          access: {
+            id: "9f0c",
+            created_at: "2026-12-01T08:00:00Z",
+            rotated_at: null,
+            revoked_at: null,
+          },
+          token: "cms_test-token",
+        }),
+      );
+      const result = await issueMachineToken("alpha-pc");
+      expect(result.token).toBe("cms_test-token");
+      const { url, init } = lastCall();
+      expect(url).toBe("/api/sync/machines/token");
+      expect(init.method).toBe("POST");
+      expect(init.body).toBe(JSON.stringify({ name: "alpha-pc" }));
+    });
+
+    it("rejects a malformed issued token response", async () => {
+      fetchMock.mockResolvedValue(json({ token: "cms_test-token" }));
+      await expect(issueMachineToken("alpha-pc")).rejects.toThrow("Malformed");
+    });
+
+    it("deletes the access by id and accepts an empty response", async () => {
+      fetchMock.mockResolvedValue(new Response(null, { status: 204 }));
+      await expect(revokeMachineAccess("9f0c")).resolves.toBeUndefined();
+      const { url, init } = lastCall();
+      expect(url).toBe("/api/sync/machines/access/9f0c");
+      expect(init.method).toBe("DELETE");
     });
 
     it("encodes path parameters", async () => {

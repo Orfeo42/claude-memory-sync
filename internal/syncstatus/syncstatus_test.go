@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"claude-memory-sync/internal/gitutil/gittest"
+	"claude-memory-sync/internal/machines"
 	"claude-memory-sync/internal/synclist"
 
 	"github.com/stretchr/testify/assert"
@@ -47,6 +48,7 @@ func TestMachines(t *testing.T) {
 		require.Len(t, machines, 1)
 		got := machines[0]
 		assert.Equal(t, "alpha-pc", got.ID)
+		require.NotNil(t, got.LastPush)
 		assert.True(t, got.LastPush.Equal(seedTime))
 		assert.True(t, got.HasLists)
 		require.NotNil(t, got.Lists)
@@ -168,5 +170,121 @@ func TestMachines(t *testing.T) {
 		require.Len(t, machines, 2)
 		assert.Equal(t, "alpha-pc", machines[0].ID)
 		assert.Equal(t, "zeta-pc", machines[1].ID)
+	})
+}
+
+func TestSourceMachines(t *testing.T) {
+	rules := synclist.Rules{Include: []string{"global/skills"}, Exclude: []string{}}
+	issuedAt := time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
+
+	t.Run("repo only has no access", func(t *testing.T) {
+		reposDir := t.TempDir()
+		seedClient(t, reposDir, "alpha-pc", map[string]string{"global/skills/a.md": "a"})
+		source := Source{ReposDir: reposDir, Registry: machines.Store{Path: filepath.Join(t.TempDir(), "machines.json")}}
+
+		got, err := source.Machines(t.Context(), rules)
+
+		require.NoError(t, err)
+		require.Len(t, got, 1)
+		assert.Equal(t, "alpha-pc", got[0].ID)
+		assert.NotNil(t, got[0].LastPush)
+		assert.Nil(t, got[0].Access)
+	})
+
+	t.Run("registry only has no last push", func(t *testing.T) {
+		store := machines.Store{Path: filepath.Join(t.TempDir(), "machines.json")}
+		_, err := store.Issue(t.Context(), "beta-laptop", issuedAt)
+		require.NoError(t, err)
+		source := Source{ReposDir: t.TempDir(), Registry: store}
+
+		got, err := source.Machines(t.Context(), rules)
+
+		require.NoError(t, err)
+		require.Len(t, got, 1)
+		assert.Equal(t, "beta-laptop", got[0].ID)
+		assert.Nil(t, got[0].LastPush)
+		assert.False(t, got[0].HasLists)
+		assert.Equal(t, []string{}, got[0].UnusedSample)
+		require.NotNil(t, got[0].Access)
+		assert.True(t, got[0].Access.CreatedAt.Equal(issuedAt))
+		assert.Nil(t, got[0].Access.RevokedAt)
+	})
+
+	t.Run("repo and registry are joined by name and sorted", func(t *testing.T) {
+		reposDir := t.TempDir()
+		seedClient(t, reposDir, "gamma-pc", map[string]string{"global/skills/a.md": "a"})
+		seedClient(t, reposDir, "alpha-pc", map[string]string{"global/skills/a.md": "a"})
+		store := machines.Store{Path: filepath.Join(t.TempDir(), "machines.json")}
+		_, err := store.Issue(t.Context(), "gamma-pc", issuedAt)
+		require.NoError(t, err)
+		_, err = store.Issue(t.Context(), "beta-laptop", issuedAt)
+		require.NoError(t, err)
+		source := Source{ReposDir: reposDir, Registry: store}
+
+		got, err := source.Machines(t.Context(), rules)
+
+		require.NoError(t, err)
+		require.Len(t, got, 3)
+		assert.Equal(t, "alpha-pc", got[0].ID)
+		assert.Nil(t, got[0].Access)
+		assert.Equal(t, "beta-laptop", got[1].ID)
+		assert.Nil(t, got[1].LastPush)
+		assert.Equal(t, "gamma-pc", got[2].ID)
+		assert.NotNil(t, got[2].LastPush)
+		assert.NotNil(t, got[2].Access)
+	})
+
+	t.Run("revoked entry followed by a newer active one picks the active one", func(t *testing.T) {
+		store := machines.Store{Path: filepath.Join(t.TempDir(), "machines.json")}
+		first, err := store.Issue(t.Context(), "alpha-pc", issuedAt)
+		require.NoError(t, err)
+		require.NoError(t, store.Revoke(t.Context(), first.Machine.ID, issuedAt.Add(time.Hour)))
+		second, err := store.Issue(t.Context(), "alpha-pc", issuedAt.Add(2*time.Hour))
+		require.NoError(t, err)
+		source := Source{ReposDir: t.TempDir(), Registry: store}
+
+		got, err := source.Machines(t.Context(), rules)
+
+		require.NoError(t, err)
+		require.Len(t, got, 1)
+		require.NotNil(t, got[0].Access)
+		assert.Equal(t, second.Machine.ID, got[0].Access.ID)
+		assert.Nil(t, got[0].Access.RevokedAt)
+	})
+
+	t.Run("only revoked entries picks the most recently created", func(t *testing.T) {
+		store := machines.Store{Path: filepath.Join(t.TempDir(), "machines.json")}
+		first, err := store.Issue(t.Context(), "alpha-pc", issuedAt)
+		require.NoError(t, err)
+		require.NoError(t, store.Revoke(t.Context(), first.Machine.ID, issuedAt.Add(time.Hour)))
+		second, err := store.Issue(t.Context(), "alpha-pc", issuedAt.Add(2*time.Hour))
+		require.NoError(t, err)
+		require.NoError(t, store.Revoke(t.Context(), second.Machine.ID, issuedAt.Add(3*time.Hour)))
+		source := Source{ReposDir: t.TempDir(), Registry: store}
+
+		got, err := source.Machines(t.Context(), rules)
+
+		require.NoError(t, err)
+		require.Len(t, got, 1)
+		require.NotNil(t, got[0].Access)
+		assert.Equal(t, second.Machine.ID, got[0].Access.ID)
+		assert.NotNil(t, got[0].Access.RevokedAt)
+	})
+
+	t.Run("rotated token shows the rotation date", func(t *testing.T) {
+		store := machines.Store{Path: filepath.Join(t.TempDir(), "machines.json")}
+		_, err := store.Issue(t.Context(), "alpha-pc", issuedAt)
+		require.NoError(t, err)
+		_, err = store.Issue(t.Context(), "alpha-pc", issuedAt.Add(time.Hour))
+		require.NoError(t, err)
+		source := Source{ReposDir: t.TempDir(), Registry: store}
+
+		got, err := source.Machines(t.Context(), rules)
+
+		require.NoError(t, err)
+		require.Len(t, got, 1)
+		require.NotNil(t, got[0].Access)
+		require.NotNil(t, got[0].Access.RotatedAt)
+		assert.True(t, got[0].Access.RotatedAt.Equal(issuedAt.Add(time.Hour)))
 	})
 }

@@ -32,6 +32,7 @@ func subcommands() map[string]subcommandFunc {
 		"proposal-apply":  cmdProposalApply,
 		"corpus":          cmdCorpus,
 		"proposal":        cmdProposal,
+		"machine-token":   cmdMachineToken,
 	}
 }
 

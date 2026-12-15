@@ -74,7 +74,6 @@ func loadConfig() syncer.Config {
 	cfg := syncer.Config{
 		ServerURL:  requireEnv("MEMORY_SERVER_URL"),
 		Token:      requireEnv("MEMORY_TOKEN"),
-		ClientID:   requireEnv("MEMORY_CLIENT_ID"),
 		SlugPrefix: requireEnv("MEMORY_SLUG_PREFIX"),
 		ClaudeDir:  os.Getenv("MEMORY_CLAUDE_DIR"),
 		StateDir:   os.Getenv("MEMORY_STATE_DIR"),
@@ -149,7 +148,6 @@ func main() {
 	slog.Info("starting memory-agent",
 		slog.String("version", version),
 		slog.String("server_url", cfg.ServerURL),
-		slog.String("client_id", cfg.ClientID),
 		slog.String("slug_prefix", cfg.SlugPrefix),
 		slog.Duration("interval", cfg.Interval),
 	)

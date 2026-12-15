@@ -9,8 +9,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"claude-memory-sync/internal/synclist"
 )
 
 const (
@@ -18,19 +16,17 @@ const (
 	testPage  = "# keycloak\n\nParent: [[security]]\n\n- see [[projects/HOME-dev-app/memory/auth.md]] and [[projects/HOME-dev-lib/memory/sub/x.md]]\n- also [[archive/projects/HOME-dev-app/memory/old.md]] and [[projects/OTHER/memory/y.md]]\n"
 )
 
-func seedKnowledgeCanonical(t *testing.T, base string) {
-	t.Helper()
-	canonical := canonicalBareDir(base)
-	seedBareFile(t, canonical, "topics/INDEX.md", testIndex)
-	seedBareFile(t, canonical, "topics/keycloak.md", testPage)
+func seedKnowledgeCanonical(srv *fakeServer) {
+	srv.seed("topics/INDEX.md", testIndex)
+	srv.seed("topics/keycloak.md", testPage)
 }
 
-func newKnowledgeAgent(t *testing.T) (*Agent, string, string) {
+func newKnowledgeAgent(t *testing.T) (*Agent, string, *fakeServer) {
 	t.Helper()
-	cfg, base := newTestConfig(t, "host-a", "-home-alice")
-	seedKnowledgeCanonical(t, base)
+	cfg, srv := newTestConfig(t, "-home-alice")
+	seedKnowledgeCanonical(srv)
 	cfg.KnowledgeMirror = true
-	return New(cfg), cfg.ClaudeDir, base
+	return New(cfg), cfg.ClaudeDir, srv
 }
 
 func readFile(t *testing.T, path string) string {
@@ -93,14 +89,14 @@ func TestSyncKnowledge(t *testing.T) {
 	})
 
 	t.Run("added files, stale topics and empty dirs are removed", func(t *testing.T) {
-		agent, claudeDir, base := newKnowledgeAgent(t)
+		agent, claudeDir, srv := newKnowledgeAgent(t)
 		require.NoError(t, agent.RunCycle(ctx))
 
 		root := filepath.Join(claudeDir, "knowledge")
 		require.NoError(t, os.WriteFile(filepath.Join(root, "notes.txt"), []byte("x"), 0o600))
 		require.NoError(t, os.WriteFile(filepath.Join(root, "topics", "extra.md"), []byte("x"), 0o600))
 		require.NoError(t, os.MkdirAll(filepath.Join(root, "empty", "deeper"), 0o750))
-		removeBareFile(t, canonicalBareDir(base), "topics/keycloak.md")
+		srv.remove("topics/keycloak.md")
 		require.NoError(t, agent.RunCycle(ctx))
 
 		assert.NoFileExists(t, filepath.Join(root, "notes.txt"))
@@ -138,8 +134,8 @@ func TestSyncKnowledge(t *testing.T) {
 	})
 
 	t.Run("missing index leaves the folder as it is", func(t *testing.T) {
-		cfg, base := newTestConfig(t, "host-a", "-home-alice")
-		seedBareFile(t, canonicalBareDir(base), "global/rules/example.md", "rule")
+		cfg, srv := newTestConfig(t, "-home-alice")
+		srv.seed("global/rules/example.md", "rule")
 		root := filepath.Join(cfg.ClaudeDir, "knowledge")
 		require.NoError(t, os.MkdirAll(root, 0o750))
 		keep := filepath.Join(root, "old.md")
@@ -152,8 +148,8 @@ func TestSyncKnowledge(t *testing.T) {
 	})
 
 	t.Run("missing index and missing folder writes nothing", func(t *testing.T) {
-		cfg, base := newTestConfig(t, "host-a", "-home-alice")
-		seedBareFile(t, canonicalBareDir(base), "global/rules/example.md", "rule")
+		cfg, srv := newTestConfig(t, "-home-alice")
+		srv.seed("global/rules/example.md", "rule")
 
 		require.NoError(t, New(cfg).RunCycle(ctx))
 
@@ -161,7 +157,7 @@ func TestSyncKnowledge(t *testing.T) {
 	})
 
 	t.Run("knowledge folder is never scanned or pushed", func(t *testing.T) {
-		agent, claudeDir, base := newKnowledgeAgent(t)
+		agent, claudeDir, srv := newKnowledgeAgent(t)
 		writeClaudeMD(t, claudeDir, "hello")
 		require.NoError(t, agent.RunCycle(ctx))
 		require.NoError(t, agent.RunCycle(ctx))
@@ -172,14 +168,15 @@ func TestSyncKnowledge(t *testing.T) {
 			assert.NotContains(t, path, "knowledge")
 			assert.NotContains(t, path, "keycloak")
 		}
-		tree := bareLsTree(t, clientBareDir(base, "host-a"))
-		assert.Equal(t, []string{"global/CLAUDE.md", synclist.FileName, "usage.json"}, tree)
+		assert.Equal(t, []string{"global/CLAUDE.md"}, srv.pushedPaths())
+		assert.NotEmpty(t, srv.lists)
+		assert.NotEmpty(t, srv.usage)
 	})
 }
 
 func TestRunCycleKnowledgeError(t *testing.T) {
 	t.Run("knowledge error is joined with usage error and sync still runs", func(t *testing.T) {
-		agent, claudeDir, base := newKnowledgeAgent(t)
+		agent, claudeDir, srv := newKnowledgeAgent(t)
 		writeClaudeMD(t, claudeDir, "hello")
 		bad := writeSessionLog(t, claudeDir, "s.jsonl", "t1")
 		require.NoError(t, os.Chmod(bad, 0))
@@ -192,7 +189,7 @@ func TestRunCycleKnowledgeError(t *testing.T) {
 
 		require.ErrorContains(t, err, "scan usage logs")
 		require.ErrorContains(t, err, "knowledge")
-		assert.Contains(t, bareLsTree(t, clientBareDir(base, "host-a")), "global/CLAUDE.md")
+		assert.Contains(t, srv.pushedPaths(), "global/CLAUDE.md")
 	})
 }
 
@@ -201,8 +198,8 @@ func TestRemoveKnowledgeWhenMirrorOff(t *testing.T) {
 
 	newOffAgent := func(t *testing.T) (*Agent, string) {
 		t.Helper()
-		cfg, base := newTestConfig(t, "host-a", "-home-alice")
-		seedKnowledgeCanonical(t, base)
+		cfg, srv := newTestConfig(t, "-home-alice")
+		seedKnowledgeCanonical(srv)
 		return New(cfg), cfg.ClaudeDir
 	}
 

@@ -218,14 +218,27 @@ export type SyncLists = {
   roots: SyncRoot[];
 };
 
+export type SyncAccess = {
+  id: string;
+  created_at: string;
+  rotated_at: string | null;
+  revoked_at: string | null;
+};
+
+export type IssuedToken = {
+  access: SyncAccess;
+  token: string;
+};
+
 export type SyncMachine = {
   id: string;
-  last_push: string;
+  last_push: string | null;
   has_lists: boolean;
   lists?: SyncLists;
   sent: number;
   unused: number;
   unused_sample: string[];
+  access: SyncAccess | null;
 };
 
 export type SyncMachines = {
@@ -659,15 +672,28 @@ const isSyncLists = (value: unknown): value is SyncLists =>
   (value.conflict === "local" || value.conflict === "remote") &&
   isArrayOf(value.roots, isSyncRoot);
 
+export const isSyncAccess = (value: unknown): value is SyncAccess =>
+  isRecord(value) &&
+  typeof value.id === "string" &&
+  typeof value.created_at === "string" &&
+  isStringOrNull(value.rotated_at) &&
+  isStringOrNull(value.revoked_at);
+
+export const isIssuedToken = (value: unknown): value is IssuedToken =>
+  isRecord(value) &&
+  isSyncAccess(value.access) &&
+  typeof value.token === "string";
+
 const isSyncMachine = (value: unknown): value is SyncMachine =>
   isRecord(value) &&
   typeof value.id === "string" &&
-  typeof value.last_push === "string" &&
+  isStringOrNull(value.last_push) &&
   typeof value.has_lists === "boolean" &&
   (value.lists === undefined || isSyncLists(value.lists)) &&
   typeof value.sent === "number" &&
   typeof value.unused === "number" &&
-  isStringArray(value.unused_sample);
+  isStringArray(value.unused_sample) &&
+  (value.access === null || isSyncAccess(value.access));
 
 export const isSyncMachines = (value: unknown): value is SyncMachines =>
   isRecord(value) &&

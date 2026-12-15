@@ -7,6 +7,8 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 )
 
+const healthzPath = "/v1/healthz"
+
 type emptyInput struct{}
 
 type emptyOutput struct{}

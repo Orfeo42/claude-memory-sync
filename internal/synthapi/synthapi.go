@@ -28,7 +28,7 @@ const (
 	apiPrefix  = "/api/"
 )
 
-//go:generate go tool moq -out synthapi_mock.go . Pipeline:MockPipeline Settings:MockSettings Flows:MockFlows Scheduler:MockScheduler LLM:MockLLM Graph:MockGraph Changes:MockChanges ChangeUndo:MockChangeUndo Library:MockLibrary SyncStatus:MockSyncStatus
+//go:generate go tool moq -out synthapi_mock.go . Pipeline:MockPipeline Settings:MockSettings Flows:MockFlows Scheduler:MockScheduler LLM:MockLLM Graph:MockGraph Changes:MockChanges ChangeUndo:MockChangeUndo Library:MockLibrary SyncStatus:MockSyncStatus MachineRegistry:MockMachineRegistry
 
 type Pipeline interface {
 	List(ctx context.Context, params client.ListParams) ([]pipeline.Proposal, error)
@@ -124,6 +124,7 @@ type Deps struct {
 	ChangeUndo ChangeUndo
 	Library    Library
 	Sync       SyncStatus
+	Registry   MachineRegistry
 	WorkDir    string
 	WebDir     string
 }

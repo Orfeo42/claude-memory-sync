@@ -2,31 +2,45 @@ package syncer
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/manifest"
 	"claude-memory-sync/internal/synclist"
+	"claude-memory-sync/internal/syncwire"
 	"claude-memory-sync/internal/usage"
 	"claude-memory-sync/internal/usagescan"
 )
 
 const usageStateFile = "usage-scan.json"
 
+const (
+	legacyStagingDir = "staging"
+	legacyMirrorDir  = "canonical-mirror"
+)
+
 type Agent struct {
 	cfg Config
+	api *apiClient
 }
 
 func New(cfg Config) *Agent {
-	return &Agent{cfg: cfg}
+	return &Agent{cfg: cfg, api: newAPIClient(cfg)}
 }
 
 func (a *Agent) RunCycle(ctx context.Context) error {
+	if err := a.removeLegacyState(ctx); err != nil {
+		return err
+	}
+
 	client, err := a.loadClientConfig(ctx)
 	if err != nil {
 		return err
@@ -57,16 +71,38 @@ func (a *Agent) RunCycle(ctx context.Context) error {
 		return domain.Error(err, "up-sync")
 	}
 
-	state, err := processedState(ctx, stagingDir(a.cfg))
+	remote, err := a.api.manifest(ctx)
 	if err != nil {
-		return domain.Error(err, "read intake marker")
+		return domain.Error(err, "fetch manifest")
 	}
 
-	if err := a.downSync(ctx, scanned.receive, state, roots); err != nil {
+	if err := a.downSync(ctx, scanned.receive, remote, roots); err != nil {
 		return domain.Error(err, "down-sync")
 	}
 
-	return errors.Join(usageErr, a.syncKnowledge(ctx, roots))
+	return errors.Join(usageErr, a.syncKnowledge(ctx, roots, remote))
+}
+
+func (a *Agent) removeLegacyState(ctx context.Context) error {
+	var removed []string
+	for _, name := range []string{legacyStagingDir, legacyMirrorDir} {
+		path := filepath.Join(a.cfg.StateDir, name)
+		_, err := os.Lstat(path)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return domain.Error(err, "stat legacy state dir", slog.String("path", path))
+		}
+		if err := os.RemoveAll(path); err != nil {
+			return domain.Error(err, "remove legacy state dir", slog.String("path", path))
+		}
+		removed = append(removed, name)
+	}
+	if len(removed) > 0 {
+		slog.InfoContext(ctx, "removed leftovers of the old git transport", slog.String("dirs", strings.Join(removed, ",")))
+	}
+	return nil
 }
 
 func (a *Agent) scanUsage(claudeDir string) ([]byte, error) {
@@ -139,55 +175,153 @@ func (a *Agent) canonicalBasePath() string {
 	return filepath.Join(a.cfg.StateDir, canonicalBaseFile)
 }
 
+func attachContent(file *syncwire.File, src string) error {
+	content, err := os.ReadFile(src)
+	if err != nil {
+		return domain.Error(err, "read local source file", slog.String("path", src))
+	}
+	file.Content = &content
+	file.SHA256 = syncwire.Sum(content)
+	return nil
+}
+
+func requestDigest(req syncwire.PushRequest) (string, error) {
+	files := make([]syncwire.File, 0, len(req.Files))
+	for _, file := range req.Files {
+		files = append(files, syncwire.File{Path: file.Path, SHA256: file.SHA256})
+	}
+	req.Files = files
+	data, err := json.Marshal(req)
+	if err != nil {
+		return "", domain.Error(err, "encode push digest")
+	}
+	return syncwire.Sum(data), nil
+}
+
+func buildFiles(scanned scanResult, sent sentList) ([]syncwire.File, error) {
+	files := make([]syncwire.File, 0, len(scanned.send))
+	for _, entry := range scanned.send {
+		file := syncwire.File{Path: entry.Path, SHA256: entry.SHA256}
+		if sent.files[entry.Path] != entry.SHA256 {
+			if err := attachContent(&file, scanned.paths[entry.Path]); err != nil {
+				return nil, err
+			}
+		}
+		files = append(files, file)
+	}
+	return files, nil
+}
+
+func (a *Agent) sendPush(ctx context.Context, req syncwire.PushRequest, scanned scanResult) (syncwire.PushResponse, error) {
+	resp, err := a.api.push(ctx, req)
+	var missing *missingContentError
+	if !errors.As(err, &missing) {
+		return resp, err
+	}
+
+	for _, path := range missing.paths {
+		index := slices.IndexFunc(req.Files, func(f syncwire.File) bool { return f.Path == path })
+		if index < 0 {
+			return syncwire.PushResponse{}, domain.Error(domain.ErrUpstream, "memory server asked for a file that was not sent", slog.String("path", path))
+		}
+		if err := attachContent(&req.Files[index], scanned.paths[path]); err != nil {
+			return syncwire.PushResponse{}, err
+		}
+	}
+	resp, err = a.api.push(ctx, req)
+	if errors.As(err, &missing) {
+		return syncwire.PushResponse{}, domain.Error(domain.ErrConflict, "memory server still lacks file content", slog.String("paths", strings.Join(missing.paths, ",")))
+	}
+	return resp, err
+}
+
 func (a *Agent) upSync(ctx context.Context, scanned scanResult, roots rootSet, usageContent, syncContent []byte) error {
 	sentPath := filepath.Join(a.cfg.StateDir, sentPathsFile)
 	sent, err := loadSentList(sentPath)
 	if err != nil {
 		return err
 	}
-	if err := ensureStagingRepo(ctx, a.cfg); err != nil {
-		return err
-	}
-	dir := stagingDir(a.cfg)
-	if err := syncWorktree(dir, scanned.send, scanned.paths); err != nil {
-		return err
-	}
 
 	recorded, nextSent := roots.planDeletions(ctx, scanned.send, sent)
-	if err := stageDeletions(ctx, dir, scanned.send, recorded); err != nil {
+	deletionsText, err := updateDeletions(ctx, a.cfg.StateDir, scanned.send, recorded)
+	if err != nil {
 		return err
+	}
+	files, err := buildFiles(scanned, sent)
+	if err != nil {
+		return err
+	}
+	req := syncwire.PushRequest{Lists: string(syncContent), Usage: string(usageContent), Deletions: deletionsText, Files: files}
+
+	unchanged, err := a.pushUnchanged(req, sent.known)
+	if err != nil {
+		return err
+	}
+	if unchanged {
+		return nil
 	}
 
-	if usageContent != nil {
-		usagePath := filepath.Join(dir, usage.FileName)
-		if err := os.WriteFile(usagePath, usageContent, 0o600); err != nil {
-			return domain.Error(err, "write staging usage file", slog.String("path", usagePath))
-		}
+	resp, err := a.sendPush(ctx, req, scanned)
+	if err != nil {
+		return domain.Error(err, "push")
 	}
-	syncPath := filepath.Join(dir, synclist.FileName)
-	if err := os.WriteFile(syncPath, syncContent, 0o600); err != nil {
-		return domain.Error(err, "write staging sync list", slog.String("path", syncPath))
-	}
-	if err := commitAndPush(ctx, dir); err != nil {
-		return err
-	}
-	return savePathSet(sentPath, nextSent)
+	return a.recordPush(ctx, req, resp, nextSent)
 }
 
-func (a *Agent) downSync(ctx context.Context, receive manifest.Manifest, state processed, roots rootSet) error {
-	if err := ensureCanonicalMirror(ctx, a.cfg); err != nil {
+func (a *Agent) pushUnchanged(req syncwire.PushRequest, sentKnown bool) (bool, error) {
+	digest, err := requestDigest(req)
+	if err != nil {
+		return false, err
+	}
+	last, err := os.ReadFile(filepath.Join(a.cfg.StateDir, pushDigestFile))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return false, domain.Error(err, "read push digest", slog.String("path", pushDigestFile))
+	}
+	return sentKnown && string(last) == digest, nil
+}
+
+func (a *Agent) recordPush(ctx context.Context, req syncwire.PushRequest, resp syncwire.PushResponse, nextSent map[string]string) error {
+	for _, file := range req.Files {
+		nextSent[file.Path] = file.SHA256
+	}
+	if err := saveSentFiles(filepath.Join(a.cfg.StateDir, sentPathsFile), nextSent); err != nil {
 		return err
 	}
+	digest, err := requestDigest(req)
+	if err != nil {
+		return err
+	}
+	if err := writeStateFile(a.cfg.StateDir, pushDigestFile, []byte(digest)); err != nil {
+		return err
+	}
+	if resp.Changed > 0 {
+		slog.InfoContext(ctx, "pushed sync files", slog.Int("changed_paths", resp.Changed))
+	}
+	return nil
+}
 
-	sc, err := a.loadScope(roots)
+func wantedPaths(diff map[string]manifest.ChangeType, remoteMap map[string]manifest.Entry, roots rootSet) []string {
+	var wanted []string
+	for path, change := range diff {
+		_, inRemote := remoteMap[path]
+		if change == manifest.RemoteOnlyChange || (change == manifest.BothChanged && roots.client.Conflict == synclist.ConflictRemote && inRemote) {
+			wanted = append(wanted, path)
+		}
+	}
+	return wanted
+}
+
+func (a *Agent) downSync(ctx context.Context, receive manifest.Manifest, remote syncwire.ManifestResponse, roots rootSet) error {
+	if remote.Version == "" {
+		return nil
+	}
+
+	sc, err := loadScope(roots, remote.Lists)
 	if err != nil {
 		return err
 	}
 
-	canonicalCurrent, err := canonicalManifest(a.cfg)
-	if err != nil {
-		return err
-	}
+	canonicalCurrent := canonicalManifest(remote)
 	canonicalBase, err := loadManifest(a.canonicalBasePath())
 	if err != nil {
 		return domain.Error(err, "load canonical base")
@@ -196,14 +330,19 @@ func (a *Agent) downSync(ctx context.Context, receive manifest.Manifest, state p
 	local := sc.filter(receive)
 	scopedCurrent := sc.filter(canonicalCurrent)
 	diff := manifest.Diff(local, sc.filter(canonicalBase), scopedCurrent)
-	if state.known && canonicalMainRefExists(ctx, mirrorDir(a.cfg)) {
-		settleProcessed(diff, local, scopedCurrent, state.pending, roots)
+	if remote.Processed {
+		settleProcessed(diff, local, scopedCurrent, pendingSet(remote.Pending), roots)
 	}
 
 	localMap := local.Map()
 	remoteMap := scopedCurrent.Map()
+	contents, err := a.download(ctx, remote, wantedPaths(diff, remoteMap, roots))
+	if err != nil {
+		return err
+	}
+
 	for path, change := range diff {
-		if err := a.applyCanonicalChange(ctx, path, change, localMap, remoteMap, roots); err != nil {
+		if err := a.applyCanonicalChange(ctx, path, change, localMap, remoteMap, contents, roots); err != nil {
 			return err
 		}
 	}
@@ -212,6 +351,14 @@ func (a *Agent) downSync(ctx context.Context, receive manifest.Manifest, state p
 		return domain.Error(err, "save canonical base")
 	}
 	return nil
+}
+
+func pendingSet(paths []string) map[string]bool {
+	pending := make(map[string]bool, len(paths))
+	for _, path := range paths {
+		pending[path] = true
+	}
+	return pending
 }
 
 func settleProcessed(diff map[string]manifest.ChangeType, local, remote manifest.Manifest, pending map[string]bool, roots rootSet) {
@@ -252,10 +399,10 @@ func localUnchanged(ctx context.Context, localMap map[string]manifest.Entry, pat
 	return false
 }
 
-func (a *Agent) applyCanonicalChange(ctx context.Context, path string, change manifest.ChangeType, localMap, remoteMap map[string]manifest.Entry, roots rootSet) error {
+func (a *Agent) applyCanonicalChange(ctx context.Context, path string, change manifest.ChangeType, localMap, remoteMap map[string]manifest.Entry, contents map[string][]byte, roots rootSet) error {
 	switch change {
 	case manifest.RemoteOnlyChange:
-		_, err := a.applyRemoteFile(ctx, path, localMap, roots)
+		_, err := a.applyRemoteFile(ctx, path, localMap, contents, roots)
 		return err
 	case manifest.RemoteDelete:
 		_, err := a.applyRemoteDelete(ctx, path, localMap, roots)
@@ -265,15 +412,15 @@ func (a *Agent) applyCanonicalChange(ctx context.Context, path string, change ma
 			slog.WarnContext(ctx, "local wins, skipping canonical update", slog.String("path", path))
 			return nil
 		}
-		return a.applyRemoteWins(ctx, path, localMap, remoteMap, roots)
+		return a.applyRemoteWins(ctx, path, localMap, remoteMap, contents, roots)
 	default:
 		return nil
 	}
 }
 
-func (a *Agent) applyRemoteWins(ctx context.Context, path string, localMap, remoteMap map[string]manifest.Entry, roots rootSet) error {
+func (a *Agent) applyRemoteWins(ctx context.Context, path string, localMap, remoteMap map[string]manifest.Entry, contents map[string][]byte, roots rootSet) error {
 	if _, inRemote := remoteMap[path]; inRemote {
-		applied, err := a.applyRemoteFile(ctx, path, localMap, roots)
+		applied, err := a.applyRemoteFile(ctx, path, localMap, contents, roots)
 		if err != nil {
 			return err
 		}
@@ -292,7 +439,7 @@ func (a *Agent) applyRemoteWins(ctx context.Context, path string, localMap, remo
 	return nil
 }
 
-func (a *Agent) applyRemoteFile(ctx context.Context, path string, localMap map[string]manifest.Entry, roots rootSet) (bool, error) {
+func (a *Agent) applyRemoteFile(ctx context.Context, path string, localMap map[string]manifest.Entry, contents map[string][]byte, roots rootSet) (bool, error) {
 	t, err := roots.target(path)
 	if err != nil {
 		slog.WarnContext(ctx, "skipping canonical file with unmappable path",
@@ -307,9 +454,9 @@ func (a *Agent) applyRemoteFile(ctx context.Context, path string, localMap map[s
 		return false, nil
 	}
 
-	content, err := os.ReadFile(filepath.Join(mirrorDir(a.cfg), filepath.FromSlash(path)))
-	if err != nil {
-		return false, domain.Error(err, "read canonical mirror file", slog.String("path", path))
+	content, ok := contents[path]
+	if !ok {
+		return false, domain.Error(domain.ErrInternal, "downloaded content is missing", slog.String("path", path))
 	}
 
 	if err := writeUnderRoot(t.dir, t.rel, content); err != nil {

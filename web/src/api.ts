@@ -26,6 +26,7 @@ import {
   isRunDetail,
   isRunList,
   isSettings,
+  isIssuedToken,
   isSyncMachines,
   isTokenStatus,
 } from "./types";
@@ -54,6 +55,7 @@ import type {
   Run,
   RunDetail,
   Settings,
+  IssuedToken,
   SyncMachines,
   TokenStatus,
 } from "./types";
@@ -70,6 +72,8 @@ export class ApiError extends Error {
 
 export const errorMessage = (error: unknown): string =>
   error instanceof Error ? error.message : "Unexpected error";
+
+const NO_CONTENT = 204;
 
 type Method = "GET" | "POST" | "PUT" | "DELETE";
 
@@ -111,6 +115,9 @@ const request = async (
   }
   if (!response.ok) {
     throw new ApiError(await problemMessage(response), response.status);
+  }
+  if (response.status === NO_CONTENT) {
+    return null;
   }
   try {
     return await response.json();
@@ -377,6 +384,18 @@ export const getSyncMachines = async (
     throw malformed("sync machines");
   }
   return data;
+};
+
+export const issueMachineToken = async (name: string): Promise<IssuedToken> => {
+  const data = await request("POST", "/sync/machines/token", { name });
+  if (!isIssuedToken(data)) {
+    throw malformed("machine token");
+  }
+  return data;
+};
+
+export const revokeMachineAccess = async (id: string): Promise<void> => {
+  await request("DELETE", `/sync/machines/access/${enc(id)}`);
 };
 
 export const getFootprint = async (signal?: AbortSignal): Promise<Footprint> => {

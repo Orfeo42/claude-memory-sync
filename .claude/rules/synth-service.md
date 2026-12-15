@@ -46,6 +46,9 @@ paths:
 - `internal/footprint` computes the memory footprint report on demand (`/api/report/footprint`): per-project `MEMORY.md` lines/bytes against the harness limit, and the global CLAUDE.md and rules split into unconditional and path-scoped.
 - `sync_include` and `sync_exclude` (kind `lines`, one pattern per line, parsed with `synclist.ParseLines`) are the server sync lists in namespace paths (`global/skills`, `projects/*/memory`).
 - `GET /api/sync/machines` (`internal/synthapi/sync.go`) returns the server lists and, per client repo with `refs/heads/main`, what `internal/syncstatus` reads from it: last push, the machine's own `sync.yaml` lists (absent for an old agent): the conflict setting and `roots`, an array sorted by root name (`[]` when the machine has none) of `{name, path, kind, send, receive}` with every include/exclude an array, files sent under `global/`, `projects/` and `roots/`, and how many of those the server lists do not match (`unused`, with a sample of 20 paths).
+- The list is the union of machines with a repository and machines in the access registry (`internal/machines`, file `MEMORY_MACHINES_FILE`, default `state/machines.json` next to the repos dir), joined by name in `syncstatus.Source`: `last_push` is `null` for a machine that never pushed, and `access` is `null` or `{id, created_at, rotated_at, revoked_at}` of the active registry entry, else the most recently created one.
+- `POST /api/sync/machines/token` (body `{"name"}`, name never in the path) issues or replaces that machine's token and answers `{access, token}`; invalid name is 422. The plaintext token appears only in this response and is never logged or listed.
+- `DELETE /api/sync/machines/access/{id}` (opaque registry id) revokes: 204, unknown id 404.
 
 ## MEMORY.md index
 
@@ -71,4 +74,4 @@ paths:
 ## Helper packages
 
 - `internal/frontmatter` is the YAML frontmatter parser (`go.yaml.in/yaml/v4`).
-- `internal/hiddentext` is the single source of the hidden-character guard (bidi controls, tag characters, zero-width characters, stray control characters), applied in the pre-receive hook, `ops-apply` and proposal create/revise.
+- `internal/hiddentext` is the single source of the hidden-character guard (bidi controls, tag characters, zero-width characters, stray control characters), applied in the sync push validation (`internal/syncapi`), `ops-apply` and proposal create/revise.

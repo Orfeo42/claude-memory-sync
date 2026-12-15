@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -18,31 +17,29 @@ import (
 
 func TestRunCycleUpSync(t *testing.T) {
 	t.Run("first cycle pushes the whole whitelist", func(t *testing.T) {
-		cfg, base := newTestConfig(t, "host-a", "-home-orfeo42")
+		cfg, srv := newTestConfig(t, "-home-orfeo42")
 		writeClaudeMD(t, cfg.ClaudeDir, "hello")
 
 		agent := New(cfg)
 		require.NoError(t, agent.RunCycle(context.Background()))
 
-		clientDir := clientBareDir(base, "host-a")
-		assert.Equal(t, 1, bareCommitCount(t, clientDir))
-		assert.Contains(t, bareLsTree(t, clientDir), "global/CLAUDE.md")
+		assert.Equal(t, 1, srv.pushCount())
+		assert.Contains(t, srv.pushedPaths(), "global/CLAUDE.md")
 	})
 
-	t.Run("second unchanged cycle produces no new commit", func(t *testing.T) {
-		cfg, base := newTestConfig(t, "host-a", "-home-orfeo42")
+	t.Run("second unchanged cycle sends no push", func(t *testing.T) {
+		cfg, srv := newTestConfig(t, "-home-orfeo42")
 		writeClaudeMD(t, cfg.ClaudeDir, "hello")
 
 		agent := New(cfg)
 		require.NoError(t, agent.RunCycle(context.Background()))
 		require.NoError(t, agent.RunCycle(context.Background()))
 
-		clientDir := clientBareDir(base, "host-a")
-		assert.Equal(t, 1, bareCommitCount(t, clientDir))
+		assert.Equal(t, 1, srv.pushCount())
 	})
 
-	t.Run("editing local file produces a new commit with the changed path", func(t *testing.T) {
-		cfg, base := newTestConfig(t, "host-a", "-home-orfeo42")
+	t.Run("editing a local file pushes the changed path", func(t *testing.T) {
+		cfg, srv := newTestConfig(t, "-home-orfeo42")
 		writeClaudeMD(t, cfg.ClaudeDir, "hello")
 
 		agent := New(cfg)
@@ -51,13 +48,12 @@ func TestRunCycleUpSync(t *testing.T) {
 		writeClaudeMD(t, cfg.ClaudeDir, "hello updated")
 		require.NoError(t, agent.RunCycle(context.Background()))
 
-		clientDir := clientBareDir(base, "host-a")
-		assert.Equal(t, 2, bareCommitCount(t, clientDir))
-		assert.Contains(t, bareHeadDiffPaths(t, clientDir), "global/CLAUDE.md")
+		assert.Equal(t, 2, srv.pushCount())
+		assert.Contains(t, srv.lastChange(), "global/CLAUDE.md")
 	})
 
 	t.Run("deleting local file removes it from client tree", func(t *testing.T) {
-		cfg, base := newTestConfig(t, "host-a", "-home-orfeo42")
+		cfg, srv := newTestConfig(t, "-home-orfeo42")
 		writeClaudeMD(t, cfg.ClaudeDir, "hello")
 
 		agent := New(cfg)
@@ -66,16 +62,15 @@ func TestRunCycleUpSync(t *testing.T) {
 		require.NoError(t, os.Remove(filepath.Join(cfg.ClaudeDir, "CLAUDE.md")))
 		require.NoError(t, agent.RunCycle(context.Background()))
 
-		clientDir := clientBareDir(base, "host-a")
-		assert.NotContains(t, bareLsTree(t, clientDir), "global/CLAUDE.md")
+		assert.NotContains(t, srv.pushedPaths(), "global/CLAUDE.md")
 	})
 }
 
 func TestRunCycleDownSync(t *testing.T) {
 	t.Run("applies canonical file to mapped local path", func(t *testing.T) {
-		cfg, base := newTestConfig(t, "host-a", "-home-orfeo42")
+		cfg, srv := newTestConfig(t, "-home-orfeo42")
 
-		seedBareFile(t, canonicalBareDir(base), "global/rules/example.md", "rule content")
+		srv.seed("global/rules/example.md", "rule content")
 
 		agent := New(cfg)
 		require.NoError(t, agent.RunCycle(context.Background()))
@@ -86,9 +81,9 @@ func TestRunCycleDownSync(t *testing.T) {
 	})
 
 	t.Run("propagates canonical delete to local", func(t *testing.T) {
-		cfg, base := newTestConfig(t, "host-a", "-home-orfeo42")
+		cfg, srv := newTestConfig(t, "-home-orfeo42")
 
-		seedBareFile(t, canonicalBareDir(base), "global/rules/example.md", "rule content")
+		srv.seed("global/rules/example.md", "rule content")
 
 		agent := New(cfg)
 		require.NoError(t, agent.RunCycle(context.Background()))
@@ -96,7 +91,7 @@ func TestRunCycleDownSync(t *testing.T) {
 		localPath := filepath.Join(cfg.ClaudeDir, "rules", "example.md")
 		require.FileExists(t, localPath)
 
-		removeBareFile(t, canonicalBareDir(base), "global/rules/example.md")
+		srv.remove("global/rules/example.md")
 		require.NoError(t, agent.RunCycle(context.Background()))
 
 		_, statErr := os.Stat(localPath)
@@ -104,16 +99,16 @@ func TestRunCycleDownSync(t *testing.T) {
 	})
 
 	t.Run("local wins when both local and canonical changed", func(t *testing.T) {
-		cfg, base := newTestConfig(t, "host-a", "-home-orfeo42")
+		cfg, srv := newTestConfig(t, "-home-orfeo42")
 
-		seedBareFile(t, canonicalBareDir(base), "global/rules/example.md", "rule content")
+		srv.seed("global/rules/example.md", "rule content")
 
 		agent := New(cfg)
 		require.NoError(t, agent.RunCycle(context.Background()))
 
 		localPath := filepath.Join(cfg.ClaudeDir, "rules", "example.md")
 		require.NoError(t, os.WriteFile(localPath, []byte("local edit"), 0o644))
-		seedBareFile(t, canonicalBareDir(base), "global/rules/example.md", "remote edit")
+		srv.seed("global/rules/example.md", "remote edit")
 
 		require.NoError(t, agent.RunCycle(context.Background()))
 
@@ -125,7 +120,7 @@ func TestRunCycleDownSync(t *testing.T) {
 
 func TestRunCycleEmptyCanonical(t *testing.T) {
 	t.Run("succeeds with nothing applied when canonical has no commits yet", func(t *testing.T) {
-		cfg, _ := newTestConfig(t, "host-a", "-home-orfeo42")
+		cfg, _ := newTestConfig(t, "-home-orfeo42")
 		writeClaudeMD(t, cfg.ClaudeDir, "hello")
 
 		agent := New(cfg)
@@ -136,12 +131,6 @@ func TestRunCycleEmptyCanonical(t *testing.T) {
 		assert.Len(t, entries, 1)
 		assert.Equal(t, "CLAUDE.md", entries[0].Name())
 	})
-}
-
-func advanceMarker(t *testing.T, clientDir string) {
-	t.Helper()
-	sha := strings.TrimSpace(runGit(t, "", "--git-dir", clientDir, "rev-parse", "main"))
-	runGit(t, "", "--git-dir", clientDir, "update-ref", intakeMarkerRef, sha)
 }
 
 func writeRule(t *testing.T, claudeDir, content string) string {
@@ -156,26 +145,26 @@ func TestRunCycleCanonicalAuthority(t *testing.T) {
 	ctx := context.Background()
 
 	t.Run("processed local-only file absent from canonical is deleted", func(t *testing.T) {
-		cfg, base := newTestConfig(t, "host-a", "-home-alice")
+		cfg, srv := newTestConfig(t, "-home-alice")
 		localFile := writeRule(t, cfg.ClaudeDir, "mine")
 		agent := New(cfg)
 		require.NoError(t, agent.RunCycle(ctx))
 
-		seedBareFile(t, canonicalBareDir(base), "global/rules/other.md", "other")
-		advanceMarker(t, clientBareDir(base, "host-a"))
+		srv.seed("global/rules/other.md", "other")
+		srv.advanceMarker()
 		require.NoError(t, agent.RunCycle(ctx))
 
 		assert.NoFileExists(t, localFile)
 	})
 
 	t.Run("processed file takes the canonical content", func(t *testing.T) {
-		cfg, base := newTestConfig(t, "host-a", "-home-alice")
+		cfg, srv := newTestConfig(t, "-home-alice")
 		localFile := writeRule(t, cfg.ClaudeDir, "mine")
 		agent := New(cfg)
 		require.NoError(t, agent.RunCycle(ctx))
 
-		seedBareFile(t, canonicalBareDir(base), "global/rules/example.md", "merged")
-		advanceMarker(t, clientBareDir(base, "host-a"))
+		srv.seed("global/rules/example.md", "merged")
+		srv.advanceMarker()
 		require.NoError(t, agent.RunCycle(ctx))
 
 		content, err := os.ReadFile(localFile)
@@ -184,14 +173,14 @@ func TestRunCycleCanonicalAuthority(t *testing.T) {
 	})
 
 	t.Run("file changed after the marker keeps local wins", func(t *testing.T) {
-		cfg, base := newTestConfig(t, "host-a", "-home-alice")
+		cfg, srv := newTestConfig(t, "-home-alice")
 		localFile := writeRule(t, cfg.ClaudeDir, "mine")
 		agent := New(cfg)
 		require.NoError(t, agent.RunCycle(ctx))
-		advanceMarker(t, clientBareDir(base, "host-a"))
+		srv.advanceMarker()
 
 		writeRule(t, cfg.ClaudeDir, "edited after intake")
-		seedBareFile(t, canonicalBareDir(base), "global/rules/example.md", "merged")
+		srv.seed("global/rules/example.md", "merged")
 		require.NoError(t, agent.RunCycle(ctx))
 
 		content, err := os.ReadFile(localFile)
@@ -200,12 +189,12 @@ func TestRunCycleCanonicalAuthority(t *testing.T) {
 	})
 
 	t.Run("without a marker ref local wins as before", func(t *testing.T) {
-		cfg, base := newTestConfig(t, "host-a", "-home-alice")
+		cfg, srv := newTestConfig(t, "-home-alice")
 		localFile := writeRule(t, cfg.ClaudeDir, "mine")
 		agent := New(cfg)
 		require.NoError(t, agent.RunCycle(ctx))
 
-		seedBareFile(t, canonicalBareDir(base), "global/rules/other.md", "other")
+		srv.seed("global/rules/other.md", "other")
 		require.NoError(t, agent.RunCycle(ctx))
 
 		content, err := os.ReadFile(localFile)
@@ -214,14 +203,14 @@ func TestRunCycleCanonicalAuthority(t *testing.T) {
 	})
 
 	t.Run("file deleted locally is not re-created from canonical", func(t *testing.T) {
-		cfg, base := newTestConfig(t, "host-a", "-home-alice")
-		seedBareFile(t, canonicalBareDir(base), "global/rules/example.md", "canonical")
+		cfg, srv := newTestConfig(t, "-home-alice")
+		srv.seed("global/rules/example.md", "canonical")
 		agent := New(cfg)
 		require.NoError(t, agent.RunCycle(ctx))
 		localFile := filepath.Join(cfg.ClaudeDir, "rules", "example.md")
 		require.FileExists(t, localFile)
 		require.NoError(t, agent.RunCycle(ctx))
-		advanceMarker(t, clientBareDir(base, "host-a"))
+		srv.advanceMarker()
 
 		require.NoError(t, os.Remove(localFile))
 		require.NoError(t, agent.RunCycle(ctx))
@@ -230,12 +219,12 @@ func TestRunCycleCanonicalAuthority(t *testing.T) {
 	})
 
 	t.Run("processed file is kept when canonical has no commits", func(t *testing.T) {
-		cfg, base := newTestConfig(t, "host-a", "-home-alice")
+		cfg, srv := newTestConfig(t, "-home-alice")
 		localFile := writeRule(t, cfg.ClaudeDir, "mine")
 		agent := New(cfg)
 		require.NoError(t, agent.RunCycle(ctx))
 
-		advanceMarker(t, clientBareDir(base, "host-a"))
+		srv.advanceMarker()
 		require.NoError(t, agent.RunCycle(ctx))
 
 		content, err := os.ReadFile(localFile)
@@ -312,7 +301,7 @@ func TestApplyCanonicalChangeRemoteWins(t *testing.T) {
 
 	newConflict := func(t *testing.T) (*Agent, rootSet, string) {
 		t.Helper()
-		cfg, _ := newTestConfig(t, "host-a", "-home-alice")
+		cfg, _ := newTestConfig(t, "-home-alice")
 		client := claudeClient(cfg.ClaudeDir)
 		client.Conflict = synclist.ConflictRemote
 		return New(cfg), newRootSet(t, client, "-home-alice"), filepath.Join(cfg.ClaudeDir, "rules", "a.md")
@@ -328,7 +317,7 @@ func TestApplyCanonicalChangeRemoteWins(t *testing.T) {
 		slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
 		t.Cleanup(func() { slog.SetDefault(previous) })
 
-		require.NoError(t, agent.applyCanonicalChange(context.Background(), path, manifest.BothChanged, localMap, remoteMap, roots))
+		require.NoError(t, agent.applyCanonicalChange(context.Background(), path, manifest.BothChanged, localMap, remoteMap, nil, roots))
 
 		assert.Contains(t, logs.String(), "changed during cycle")
 		assert.NotContains(t, logs.String(), "remote wins")
@@ -344,7 +333,7 @@ func TestApplyCanonicalChangeRemoteWins(t *testing.T) {
 		slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
 		t.Cleanup(func() { slog.SetDefault(previous) })
 
-		require.NoError(t, agent.applyCanonicalChange(context.Background(), path, manifest.BothChanged, localMap, map[string]manifest.Entry{}, roots))
+		require.NoError(t, agent.applyCanonicalChange(context.Background(), path, manifest.BothChanged, localMap, map[string]manifest.Entry{}, nil, roots))
 
 		assert.NotContains(t, logs.String(), "remote wins")
 		assert.FileExists(t, local)

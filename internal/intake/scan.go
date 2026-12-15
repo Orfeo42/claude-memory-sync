@@ -106,7 +106,7 @@ func scanClientRepo(ctx context.Context, reposDir, dirName string, rules synclis
 		return nil, errClientHeadMissing
 	}
 
-	marker, _ := gitRevParse(ctx, repoDir, "refs/intake/last-processed")
+	marker, _ := gitRevParse(ctx, repoDir, MarkerRef)
 
 	headTime, err := gitCommitTimestamp(ctx, repoDir, head, "")
 	if err != nil {
