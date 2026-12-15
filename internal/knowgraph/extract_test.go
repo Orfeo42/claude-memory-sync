@@ -53,40 +53,6 @@ func TestClassify(t *testing.T) {
 	})
 }
 
-func TestWikiLinks(t *testing.T) {
-	t.Run("plain alias and heading forms", func(t *testing.T) {
-		assert.Equal(t, []string{"a", "b", "c"}, wikiLinks("[[a]] [[b|alias]] [[c#heading]]\n"))
-	})
-
-	t.Run("spaces trimmed and empty ignored", func(t *testing.T) {
-		assert.Equal(t, []string{"a"}, wikiLinks("[[  a  ]] [[ ]] [[#only-heading]] [[|alias]]\n"))
-	})
-
-	t.Run("deduped in first seen order", func(t *testing.T) {
-		assert.Equal(t, []string{"b", "a"}, wikiLinks("[[b]] [[a]] [[b|x]] [[a#h]]\n"))
-	})
-
-	t.Run("backtick fence ignored", func(t *testing.T) {
-		assert.Equal(t, []string{"after"}, wikiLinks("```go\n[[inside]]\n```\n[[after]]\n"))
-	})
-
-	t.Run("tilde fence ignored", func(t *testing.T) {
-		assert.Equal(t, []string{"after"}, wikiLinks("~~~\n[[inside]]\n~~~\n[[after]]\n"))
-	})
-
-	t.Run("other fence marker does not close fence", func(t *testing.T) {
-		assert.Empty(t, wikiLinks("```\n~~~\n[[inside]]\n"))
-	})
-
-	t.Run("inline code ignored", func(t *testing.T) {
-		assert.Equal(t, []string{"real"}, wikiLinks("`[[code]]` and ``[[double]]`` and [[real]]\n"))
-	})
-
-	t.Run("unclosed backtick keeps text", func(t *testing.T) {
-		assert.Equal(t, []string{"a"}, wikiLinks("tick ` [[a]]\n"))
-	})
-}
-
 func TestCountLines(t *testing.T) {
 	t.Run("empty", func(t *testing.T) {
 		assert.Equal(t, 0, countLines(nil))

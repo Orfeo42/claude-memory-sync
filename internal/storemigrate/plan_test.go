@@ -1,6 +1,8 @@
 package storemigrate_test
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"slices"
@@ -111,6 +113,33 @@ func TestPlanTree(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, "no header\n", string(moveTo(t, unchanged, layout.ArchivedNote("alpha-project", "old.md")).Content))
 	})
+	t.Run("archive detail naming a machine path becomes the store path", func(t *testing.T) {
+		move := archivedMove(t, "global/rules/go.md")
+		require.Contains(t, string(move.Content), "\ndetail: "+layout.Rule("go.md")+"\n")
+		require.True(t, strings.HasPrefix(string(move.Content), "<!-- archived\nreason: lifted\n"))
+		require.Contains(t, string(move.Content), "\nrun: run-1\nat: 2026-12-06T03:00:00Z\nsha256: ")
+		_, err := archive.Body(move.Content)
+		require.NoError(t, err)
+	})
+	t.Run("archive detail naming a note file stays", func(t *testing.T) {
+		require.Contains(t, string(archivedMove(t, "new.md").Content), "\ndetail: new.md\n")
+	})
+	t.Run("archive detail with free text stays", func(t *testing.T) {
+		require.Contains(t, string(archivedMove(t, "no longer true").Content), "\ndetail: no longer true\n")
+	})
+	t.Run("archive detail that no adapter places stays", func(t *testing.T) {
+		require.Contains(t, string(archivedMove(t, "global/unknown/x.md").Content), "\ndetail: global/unknown/x.md\n")
+	})
+	t.Run("archive detail empty stays", func(t *testing.T) {
+		require.Contains(t, string(archivedMove(t, "").Content), "\ndetail: \n")
+	})
+	t.Run("migrated archive with an old detail path is not pending", func(t *testing.T) {
+		content := "<!-- archived\nreason: lifted\ndetail: global/rules/go.md\nrun: run-1\nat: 2026-12-06T03:00:00Z\nsha256: abc\n-->\nbody\n"
+		files := bytesOf(map[string]string{layout.ArchivedNote("alpha-project", "old.md"): content})
+		migrated, err := storemigrate.PlanTree(files, newConverter())
+		require.NoError(t, err)
+		require.False(t, migrated.Pending())
+	})
 	t.Run("unplaceable files stay unplaced", func(t *testing.T) {
 		files := bytesOf(map[string]string{
 			"global/commands/x.md":          "command\n",
@@ -153,4 +182,15 @@ func TestPlanTree(t *testing.T) {
 		require.Equal(t, []string{"global/commands/x.md"}, again.Unplaced)
 		require.Len(t, again.Kept, len(plan.Moves)+len(plan.Kept))
 	})
+}
+
+func archivedMove(t *testing.T, detail string) storemigrate.Move {
+	t.Helper()
+	sum := sha256.Sum256([]byte(archivedBody))
+	content := "<!-- archived\nreason: lifted\ndetail: " + detail + "\nrun: run-1\nat: 2026-12-06T03:00:00Z\nsha256: " +
+		hex.EncodeToString(sum[:]) + "\n-->\n" + archivedBody
+	files := bytesOf(map[string]string{"archive/projects/alpha-project/memory/old.md": content})
+	plan, err := storemigrate.PlanTree(files, newConverter())
+	require.NoError(t, err)
+	return moveTo(t, plan, layout.ArchivedNote("alpha-project", "old.md"))
 }

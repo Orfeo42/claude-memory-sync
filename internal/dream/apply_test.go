@@ -153,8 +153,9 @@ func TestApply(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "unused", applied.Reason)
 		assert.Equal(t, "archived old.md in HOME-dev-app: unused", applied.Summary)
-		assert.Equal(t, []string{layout.ArchivedNote("HOME-dev-app", "old.md"), memory + "old.md"}, applied.Paths)
-		assert.Contains(t, readFile(t, workDir, memory+"c.md"), "see [[old]]")
+		assert.Equal(t, []string{layout.ArchivedNote("HOME-dev-app", "old.md"), memory + "c.md", memory + "old.md"}, applied.Paths)
+		assert.Contains(t, readFile(t, workDir, memory+"c.md"), "see old")
+		assert.NotContains(t, readFile(t, workDir, memory+"c.md"), "[[old]]")
 	})
 
 	t.Run("archive of a missing entry is not found", func(t *testing.T) {

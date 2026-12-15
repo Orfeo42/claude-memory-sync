@@ -171,18 +171,41 @@ func convertArchived(p, rest string, content []byte, converter machinestore.Conv
 		return nil
 	}
 	moved := Move{From: p, To: layout.ArchivedNote(note.Project, note.File), Content: content}
+	if _, err := archive.Body(content); err != nil {
+		return []Move{moved}
+	}
+	moved.Content = archivedDetailToStorePath(archivedBodyToStore(content, note, converter), converter)
+	return []Move{moved}
+}
+
+func archivedBodyToStore(content []byte, note machinelayout.NotePath, converter machinestore.Converter) []byte {
 	body, err := archive.Body(content)
 	if err != nil {
-		return []Move{moved}
+		return content
 	}
 	entries, err := converter.MachineFileToStoreEntries(synclist.DefaultClient(), machinelayout.Note(note.Project, note.File), body)
 	if err != nil || len(entries) != 1 {
-		return []Move{moved}
+		return content
 	}
 	rebuilt, err := archive.WithBody(content, entries[0].Content)
 	if err != nil {
-		return []Move{moved}
+		return content
 	}
-	moved.Content = rebuilt
-	return []Move{moved}
+	return rebuilt
+}
+
+func archivedDetailToStorePath(content []byte, converter machinestore.Converter) []byte {
+	rec, err := archive.Read(content)
+	if err != nil {
+		return content
+	}
+	storePath, placed := converter.MachinePathToStorePath(synclist.DefaultClient(), rec.Detail)
+	if !placed {
+		return content
+	}
+	rebuilt, err := archive.WithDetail(content, storePath)
+	if err != nil {
+		return content
+	}
+	return rebuilt
 }

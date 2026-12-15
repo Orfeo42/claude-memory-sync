@@ -24,9 +24,11 @@ func archiveEntry(t *testing.T, workDir, file, content string) {
 	dir := filepath.Join(workDir, filepath.FromSlash(layout.NotesDir(archiveProject)))
 	require.NoError(t, os.MkdirAll(dir, 0o750))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, file), []byte(content), 0o600))
-	require.NoError(t, archive.Move(workDir, archive.Record{
+	moved, err := archive.Move(workDir, archive.Record{
 		Project: archiveProject, File: file, Reason: archive.ReasonUnused, RunID: "r", At: time.Now(),
-	}))
+	})
+	require.NoError(t, err)
+	require.Empty(t, moved)
 }
 
 func TestCandidateReaderStoreContent(t *testing.T) {

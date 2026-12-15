@@ -43,60 +43,65 @@ const (
 	headerStart = "<!-- archived\n"
 	headerEnd   = "-->\n"
 	shaPrefix   = "sha256: "
+
+	reasonPrefix = "reason: "
+	detailPrefix = "detail: "
+	runPrefix    = "run: "
+	atPrefix     = "at: "
 )
 
 func Path(project, file string) string {
 	return layout.ArchivedNote(project, file)
 }
 
-func Move(workDir string, rec Record) error {
+func Move(workDir string, rec Record) ([]string, error) {
 	if err := validate(rec); err != nil {
-		return err
+		return nil, err
 	}
 
 	source := filepath.Join(workDir, filepath.FromSlash(layout.Note(rec.Project, rec.File)))
 	info, err := os.Lstat(source)
 	if os.IsNotExist(err) {
-		return domain.Error(domain.ErrNotFound, "memory entry to archive missing", slog.String("path", source))
+		return nil, domain.Error(domain.ErrNotFound, "memory entry to archive missing", slog.String("path", source))
 	}
 	if err != nil {
-		return domain.Error(err, "stat memory entry failed")
+		return nil, domain.Error(err, "stat memory entry failed")
 	}
 	if !info.Mode().IsRegular() {
-		return domain.Error(domain.ErrNotFound, "memory entry to archive is not a regular file", slog.String("path", source))
+		return nil, domain.Error(domain.ErrNotFound, "memory entry to archive is not a regular file", slog.String("path", source))
 	}
 
 	content, err := os.ReadFile(source)
 	if err != nil {
-		return domain.Error(err, "read memory entry failed")
+		return nil, domain.Error(err, "read memory entry failed")
 	}
 
 	sum := sha256.Sum256(content)
 	header := headerStart +
-		"reason: " + string(rec.Reason) + "\n" +
-		"detail: " + oneLine(rec.Detail) + "\n" +
-		"run: " + oneLine(rec.RunID) + "\n" +
-		"at: " + rec.At.UTC().Format(time.RFC3339) + "\n" +
+		reasonPrefix + string(rec.Reason) + "\n" +
+		detailPrefix + oneLine(rec.Detail) + "\n" +
+		runPrefix + oneLine(rec.RunID) + "\n" +
+		atPrefix + rec.At.UTC().Format(time.RFC3339) + "\n" +
 		shaPrefix + hex.EncodeToString(sum[:]) + "\n" +
 		headerEnd
 
 	root, err := os.OpenRoot(workDir)
 	if err != nil {
-		return domain.Error(err, "open work tree failed")
+		return nil, domain.Error(err, "open work tree failed")
 	}
 	defer root.Close()
 
 	target := Path(rec.Project, rec.File)
 	if err := root.MkdirAll(path.Dir(target), 0o750); err != nil {
-		return domain.Error(err, "create archive directory failed")
+		return nil, domain.Error(err, "create archive directory failed")
 	}
 	if err := root.WriteFile(target, append([]byte(header), content...), 0o600); err != nil {
-		return domain.Error(err, "write archive entry failed")
+		return nil, domain.Error(err, "write archive entry failed")
 	}
 	if err := os.Remove(source); err != nil {
-		return domain.Error(err, "remove archived source failed")
+		return nil, domain.Error(err, "remove archived source failed")
 	}
-	return nil
+	return rewriteLinks(workDir, rec)
 }
 
 func Known(workDir, project, file string, content []byte) (bool, error) {
@@ -157,6 +162,48 @@ func WithBody(data, body []byte) ([]byte, error) {
 		}
 	}
 	return append([]byte(strings.Join(lines, "\n")), body...), nil
+}
+
+func WithDetail(data []byte, detail string) ([]byte, error) {
+	header, body, err := splitHeader(string(data))
+	if err != nil {
+		return nil, err
+	}
+	lines := strings.Split(header, "\n")
+	for i, line := range lines {
+		if strings.HasPrefix(line, detailPrefix) {
+			lines[i] = detailPrefix + oneLine(detail)
+			break
+		}
+	}
+	return []byte(strings.Join(lines, "\n") + body), nil
+}
+
+func Read(data []byte) (Record, error) {
+	header, _, err := splitHeader(string(data))
+	if err != nil {
+		return Record{}, err
+	}
+	var rec Record
+	for _, line := range strings.Split(header, "\n") {
+		if value, found := strings.CutPrefix(line, reasonPrefix); found {
+			rec.Reason = Reason(value)
+		}
+		if value, found := strings.CutPrefix(line, detailPrefix); found {
+			rec.Detail = value
+		}
+		if value, found := strings.CutPrefix(line, runPrefix); found {
+			rec.RunID = value
+		}
+		if value, found := strings.CutPrefix(line, atPrefix); found {
+			at, err := time.Parse(time.RFC3339, value)
+			if err != nil {
+				return Record{}, domain.Error(ErrMalformedHeader, "parse archive time failed", slog.String("value", value))
+			}
+			rec.At = at
+		}
+	}
+	return rec, nil
 }
 
 func headerSHA(data string) (string, error) {

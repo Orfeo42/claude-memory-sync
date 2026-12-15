@@ -12,6 +12,10 @@ paths:
 ## Archive and undo
 
 - `internal/archive` moves a forgotten entry to `layout.ArchivedNote(project, file)` (`knowledge/archive/projects/<key>/notes/<file>`) with a header carrying reason and content hash. Agents never map `archive/**` to local files.
+- Archiving a note never leaves links to it: `archive.Move(workDir, record)` itself rewrites the `[[link]]` of every other note of the project and returns their paths, which join the commit and the change record of the operation (`dream.Apply` archive, `lift.Apply`).
+- A link to a note archived as `superseded` or `duplicate` whose `Detail` names a note file that exists in the same project is retargeted to that note (label and anchor kept; a note that would link to itself is unlinked); every other reason, or a missing replacement, turns the link into its plain visible text.
+- Links inside code fences and inline code, links to other notes and notes of other projects are untouched, and a live note with the same slug keeps its links. Link syntax and its recognition live in `internal/notelinks`, shared with `internal/knowgraph`.
+- `archive.RewriteAllLinks` applies the same rewrite to every archive record of the store; the dream flow runs it as the step `unlink_archived` before `replay`, commits `dream: unlink archived notes` and records one change of kind `rewritten` only when something changed.
 - Intake's `drop_archived` step drops client candidates byte-identical to an archived entry, so an unsynced machine cannot bring one back.
 - `internal/changeundo` undoes a recorded change under the lock (`workrepo.Revert` = `git revert`, push, mark undone; a conflicting revert is refused). It is served at `/api/changes`, `/api/changes/{id}`, `/api/changes/{id}/undo`.
 
@@ -31,6 +35,7 @@ paths:
 
 ## The flow (`internal/flows/dream.go`)
 
+- It first runs `unlink_archived` (`internal/flows/dreamunlink.go`) under the lock, which removes links to already archived notes.
 - It asks the `dream-plan` prompt per project.
 - The three markers (`refs/dream/last-processed`, `facts-processed`, `rules-processed`, listed by `dream.MarkerRefs`) are refs of `canonical.git`; `internal/storemigrate` repoints them when it moves the store.
 - It adds the graph's unused entries as `unused` archives without a model call.

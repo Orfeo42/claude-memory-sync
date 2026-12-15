@@ -93,6 +93,10 @@ func (r *Runner) dream(ctx context.Context, x *run) error {
 		return err
 	}
 
+	if err := r.dreamUnlinkArchived(ctx, x); err != nil {
+		return err
+	}
+
 	var scope dreamScope
 	err = x.step(ctx, "replay", func(ctx context.Context) (string, error) {
 		computed, err := r.dreamReplay(ctx)

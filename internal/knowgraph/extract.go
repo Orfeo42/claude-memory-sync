@@ -2,19 +2,17 @@ package knowgraph
 
 import (
 	"path"
-	"regexp"
 	"strings"
 
 	"claude-memory-sync/internal/frontmatter"
 	"claude-memory-sync/internal/layout"
+	"claude-memory-sync/internal/notelinks"
 	"claude-memory-sync/internal/topics"
 )
 
 const (
 	typeTopic = "topic"
 )
-
-var wikiLinkRe = regexp.MustCompile(`\[\[([^\[\]\n]*)\]\]`)
 
 func nodeKindOf(kind layout.Kind) (NodeKind, bool) {
 	switch kind {
@@ -123,7 +121,7 @@ func extract(loc location, content []byte, skillBytes int) fileFacts {
 		Bytes:       len(content),
 		Lines:       countLines(content),
 		Scoped:      loc.kind == KindRule && len(doc.AppliesTo) > 0,
-		Links:       wikiLinks(doc.Body),
+		Links:       notelinks.Targets(doc.Body),
 	}
 	if facts.Name == "" {
 		facts.Name = stem(loc.id)
@@ -132,59 +130,4 @@ func extract(loc location, content []byte, skillBytes int) fileFacts {
 		facts.Bytes = skillBytes
 	}
 	return facts
-}
-
-func wikiLinks(body string) []string {
-	var links []string
-	seen := map[string]bool{}
-	var fence byte
-	for line := range strings.SplitSeq(body, "\n") {
-		trimmed := strings.TrimLeft(line, " \t")
-		if fence != 0 {
-			if strings.HasPrefix(trimmed, strings.Repeat(string(fence), 3)) {
-				fence = 0
-			}
-			continue
-		}
-		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
-			fence = trimmed[0]
-			continue
-		}
-		for _, match := range wikiLinkRe.FindAllStringSubmatch(stripInlineCode(line), -1) {
-			target, _, _ := strings.Cut(match[1], "|")
-			target, _, _ = strings.Cut(target, "#")
-			target = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(target), `\`))
-			if target == "" || seen[target] {
-				continue
-			}
-			seen[target] = true
-			links = append(links, target)
-		}
-	}
-	return links
-}
-
-func stripInlineCode(line string) string {
-	var out strings.Builder
-	for i := 0; i < len(line); {
-		if line[i] != '`' {
-			out.WriteByte(line[i])
-			i++
-			continue
-		}
-		run := 1
-		for i+run < len(line) && line[i+run] == '`' {
-			run++
-		}
-		ticks := line[i : i+run]
-		end := strings.Index(line[i+run:], ticks)
-		if end < 0 {
-			out.WriteString(ticks)
-			i += run
-			continue
-		}
-		out.WriteByte(' ')
-		i += run + end + run
-	}
-	return out.String()
 }

@@ -147,9 +147,11 @@ func TestRunnerIntake(t *testing.T) {
 		entryDir := filepath.Join(scratch, filepath.FromSlash(layout.NotesDir("proj1")))
 		require.NoError(t, os.MkdirAll(entryDir, 0o750))
 		require.NoError(t, os.WriteFile(filepath.Join(entryDir, "foo.md"), []byte(intakeEntry), 0o600))
-		require.NoError(t, archive.Move(scratch, archive.Record{
+		moved, err := archive.Move(scratch, archive.Record{
 			Project: "proj1", File: "foo.md", Reason: archive.ReasonExpired, RunID: "r", At: time.Now(),
-		}))
+		})
+		require.NoError(t, err)
+		require.Empty(t, moved)
 		archived, err := os.ReadFile(filepath.Join(scratch, filepath.FromSlash(archive.Path("proj1", "foo.md"))))
 		require.NoError(t, err)
 		gittest.CommitFiles(t, f.canon, map[string]string{

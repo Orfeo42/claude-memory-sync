@@ -176,7 +176,7 @@ Plan (`PlanTree`). It reads every file of the `canonical.git` head. A path whose
 - `global/...` and `projects/<key>/memory/<file>.md`: converted with the Claude adapter and the default client config; the store path comes from the adapter.
 - `topics/<slug>.md` and `topics/INDEX.md`: converted with the Claude adapter, including note links inside the page.
 - `roots/<name>/<rel>`: moved to `plain/<name>/<rel>` unchanged.
-- `archive/projects/<key>/memory/<file>.md`: moved to `knowledge/archive/projects/<key>/notes/<file>.md`; the archive header is kept and only the body is converted.
+- `archive/projects/<key>/memory/<file>.md`: moved to `knowledge/archive/projects/<key>/notes/<file>.md`; the archive header is kept and only the body is converted, plus the `detail:` value when it is an old machine path the converter places, which becomes the store path.
 - A file no adapter places, or whose content cannot be converted, is "unplaced": it stays where it is, untouched, is reported, and is not served to machines.
 
 Two files that map to the same store path fail the plan with `ErrConflictingTargets`.

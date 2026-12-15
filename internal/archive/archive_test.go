@@ -37,12 +37,17 @@ func TestPath(t *testing.T) {
 	})
 }
 
+func moveError(workDir string, rec Record) error {
+	_, err := Move(workDir, rec)
+	return err
+}
+
 func TestMove(t *testing.T) {
 	t.Run("archives with header and original bytes", func(t *testing.T) {
 		original := "---\nname: a\n---\nbody\n"
 		workDir := seed(t, original)
 
-		require.NoError(t, Move(workDir, record("p", "a.md")))
+		archiveNote(t, workDir, record("p", "a.md"))
 
 		_, err := os.Stat(filepath.Join(workDir, filepath.FromSlash(layout.Note("p", "a.md"))))
 		assert.True(t, os.IsNotExist(err))
@@ -55,36 +60,36 @@ func TestMove(t *testing.T) {
 	})
 
 	t.Run("missing source is not found", func(t *testing.T) {
-		err := Move(t.TempDir(), record("p", "a.md"))
+		_, err := Move(t.TempDir(), record("p", "a.md"))
 		require.ErrorIs(t, err, domain.ErrNotFound)
 	})
 
 	t.Run("directory source is not found", func(t *testing.T) {
 		workDir := t.TempDir()
 		require.NoError(t, os.MkdirAll(filepath.Join(workDir, filepath.FromSlash(layout.Note("p", "a.md"))), 0o750))
-		err := Move(workDir, record("p", "a.md"))
+		_, err := Move(workDir, record("p", "a.md"))
 		require.ErrorIs(t, err, domain.ErrNotFound)
 	})
 
 	t.Run("invalid project", func(t *testing.T) {
 		workDir := seed(t, "x")
-		require.ErrorIs(t, Move(workDir, record("", "a.md")), domain.ErrValidation)
-		require.ErrorIs(t, Move(workDir, record("..", "a.md")), domain.ErrValidation)
-		require.ErrorIs(t, Move(workDir, record("a/b", "a.md")), domain.ErrValidation)
+		require.ErrorIs(t, moveError(workDir, record("", "a.md")), domain.ErrValidation)
+		require.ErrorIs(t, moveError(workDir, record("..", "a.md")), domain.ErrValidation)
+		require.ErrorIs(t, moveError(workDir, record("a/b", "a.md")), domain.ErrValidation)
 	})
 
 	t.Run("invalid file", func(t *testing.T) {
 		workDir := seed(t, "x")
-		require.ErrorIs(t, Move(workDir, record("p", "")), domain.ErrValidation)
-		require.ErrorIs(t, Move(workDir, record("p", "../a.md")), domain.ErrValidation)
-		require.ErrorIs(t, Move(workDir, record("p", "a.txt")), domain.ErrValidation)
+		require.ErrorIs(t, moveError(workDir, record("p", "")), domain.ErrValidation)
+		require.ErrorIs(t, moveError(workDir, record("p", "../a.md")), domain.ErrValidation)
+		require.ErrorIs(t, moveError(workDir, record("p", "a.txt")), domain.ErrValidation)
 	})
 
 	t.Run("invalid reason", func(t *testing.T) {
 		workDir := seed(t, "x")
 		rec := record("p", "a.md")
 		rec.Reason = "bogus"
-		require.ErrorIs(t, Move(workDir, rec), domain.ErrValidation)
+		require.ErrorIs(t, moveError(workDir, rec), domain.ErrValidation)
 	})
 
 	t.Run("detail is sanitised to one line without comment end", func(t *testing.T) {
@@ -92,7 +97,7 @@ func TestMove(t *testing.T) {
 		rec := record("p", "a.md")
 		rec.Detail = "line one\nline two --> evil"
 
-		require.NoError(t, Move(workDir, rec))
+		archiveNote(t, workDir, rec)
 
 		data, err := os.ReadFile(filepath.Join(workDir, filepath.FromSlash(layout.ArchivedNote("p", "a.md"))))
 		require.NoError(t, err)
@@ -102,10 +107,10 @@ func TestMove(t *testing.T) {
 
 	t.Run("overwrites existing archive file", func(t *testing.T) {
 		workDir := seed(t, "first")
-		require.NoError(t, Move(workDir, record("p", "a.md")))
+		archiveNote(t, workDir, record("p", "a.md"))
 		require.NoError(t, os.WriteFile(filepath.Join(workDir, filepath.FromSlash(layout.Note("p", "a.md"))), []byte("second"), 0o600))
 
-		require.NoError(t, Move(workDir, record("p", "a.md")))
+		archiveNote(t, workDir, record("p", "a.md"))
 
 		known, err := Known(workDir, "p", "a.md", []byte("second"))
 		require.NoError(t, err)
@@ -116,7 +121,7 @@ func TestMove(t *testing.T) {
 func TestKnown(t *testing.T) {
 	t.Run("identical bytes are known", func(t *testing.T) {
 		workDir := seed(t, "content")
-		require.NoError(t, Move(workDir, record("p", "a.md")))
+		archiveNote(t, workDir, record("p", "a.md"))
 
 		known, err := Known(workDir, "p", "a.md", []byte("content"))
 		require.NoError(t, err)
@@ -125,7 +130,7 @@ func TestKnown(t *testing.T) {
 
 	t.Run("changed bytes are not known", func(t *testing.T) {
 		workDir := seed(t, "content")
-		require.NoError(t, Move(workDir, record("p", "a.md")))
+		archiveNote(t, workDir, record("p", "a.md"))
 
 		known, err := Known(workDir, "p", "a.md", []byte("content changed"))
 		require.NoError(t, err)
@@ -152,7 +157,7 @@ func TestKnown(t *testing.T) {
 func archivedFile(t *testing.T, content string) []byte {
 	t.Helper()
 	workDir := seed(t, content)
-	require.NoError(t, Move(workDir, record("p", "a.md")))
+	archiveNote(t, workDir, record("p", "a.md"))
 	data, err := os.ReadFile(filepath.Join(workDir, filepath.FromSlash(Path("p", "a.md"))))
 	require.NoError(t, err)
 	return data

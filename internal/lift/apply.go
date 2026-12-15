@@ -37,7 +37,8 @@ func Apply(opts ApplyOptions, op Op) ([]string, error) {
 			return nil, domain.Error(domain.ErrValidation, "invalid cover path", slog.String("cover", cover))
 		}
 		record := archive.Record{Project: key, File: file, Reason: archive.ReasonLifted, Detail: op.Target, RunID: opts.RunID, At: opts.Now}
-		if err := archive.Move(opts.WorkDir, record); err != nil {
+		rewritten, err := archive.Move(opts.WorkDir, record)
+		if err != nil {
 			return nil, domain.WrapError(err, slog.String("cover", cover))
 		}
 		repathed, err := topics.Repath(opts.WorkDir, cover, "")
@@ -45,6 +46,7 @@ func Apply(opts ApplyOptions, op Op) ([]string, error) {
 			return nil, domain.WrapError(err, slog.String("cover", cover))
 		}
 		changed = append(changed, cover, archive.Path(key, file))
+		changed = append(changed, rewritten...)
 		changed = append(changed, repathed...)
 	}
 

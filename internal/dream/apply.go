@@ -49,7 +49,7 @@ func Apply(opts ApplyOptions, change Change) (Applied, error) {
 	case KindMove:
 		applied, err = applyMove(root, opts, change)
 	case KindArchive:
-		applied, err = applyArchive(root, opts, change)
+		applied, err = applyArchive(opts, change)
 	default:
 		err = domain.Error(domain.ErrValidation, "unknown change kind")
 	}
@@ -265,23 +265,17 @@ func applyMove(root *os.Root, opts ApplyOptions, change Change) (Applied, error)
 	}, nil
 }
 
-func applyArchive(root *os.Root, opts ApplyOptions, change Change) (Applied, error) {
+func applyArchive(opts ApplyOptions, change Change) (Applied, error) {
 	memoryDir := layout.NotesDir(opts.Project)
 	sourcePath := path.Join(memoryDir, change.File)
 	paths := []string{sourcePath, archive.Path(opts.Project, change.File)}
 
-	if change.Reason == archive.ReasonSuperseded {
-		rewritten, err := rewriteSuperseded(root, memoryDir, change)
-		if err != nil {
-			return Applied{}, err
-		}
-		paths = append(paths, rewritten...)
-	}
-
 	record := archive.Record{Project: opts.Project, File: change.File, Reason: change.Reason, Detail: change.Ref, RunID: opts.RunID, At: opts.Now}
-	if err := archive.Move(opts.WorkDir, record); err != nil {
+	rewritten, err := archive.Move(opts.WorkDir, record)
+	if err != nil {
 		return Applied{}, err
 	}
+	paths = append(paths, rewritten...)
 
 	newPath := ""
 	if change.Reason == archive.ReasonSuperseded {
@@ -298,16 +292,4 @@ func applyArchive(root *os.Root, opts ApplyOptions, change Change) (Applied, err
 		summary += " (" + change.Ref + ")"
 	}
 	return Applied{Kind: changes.KindArchived, Reason: string(change.Reason), Summary: summary, Paths: paths}, nil
-}
-
-func rewriteSuperseded(root *os.Root, memoryDir string, change Change) ([]string, error) {
-	old, err := root.ReadFile(path.Join(memoryDir, change.File))
-	if err != nil {
-		return nil, domain.Error(err, "read memory entry failed")
-	}
-	replacement, err := root.ReadFile(path.Join(memoryDir, change.Ref))
-	if err != nil {
-		return nil, domain.Error(err, "read superseding entry failed", slog.String("ref", change.Ref))
-	}
-	return rewriteLinks(root, memoryDir, []string{change.File}, slugsOf(old, change.File), slugOf(replacement, change.Ref))
 }

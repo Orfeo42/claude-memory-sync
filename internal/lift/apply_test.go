@@ -155,3 +155,20 @@ func TestApplyNoCovers(t *testing.T) {
 		t.Error("source note touched")
 	}
 }
+
+func TestApplyUnlinksCoveredNotes(t *testing.T) {
+	dir := newWorkDir(t)
+	writeFile(t, dir, noteApp2, "see [[deploy]] first\n")
+	op := ruleOp("go.md", "new\n", noteApp)
+
+	got, err := Apply(opts(dir), op)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(got, noteApp2) {
+		t.Errorf("paths = %v, want %s", got, noteApp2)
+	}
+	if readFile(t, dir, noteApp2) != "see deploy first\n" {
+		t.Errorf("link to the covered note left: %q", readFile(t, dir, noteApp2))
+	}
+}
