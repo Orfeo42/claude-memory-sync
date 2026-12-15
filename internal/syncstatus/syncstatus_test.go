@@ -34,7 +34,7 @@ func TestMachines(t *testing.T) {
 	t.Run("repo with lists", func(t *testing.T) {
 		reposDir := t.TempDir()
 		seedClient(t, reposDir, "alpha-pc", map[string]string{
-			"sync.yaml":                  "conflict: remote\nsend:\n  include: [skills]\n  exclude: []\nreceive:\n  include: [rules]\n",
+			"sync.yaml":                  "conflict: remote\nroots:\n  claude:\n    path: ~/.claude\n    kind: claude\n    send:\n      include: [skills]\n      exclude: []\n    receive:\n      include: [rules]\n",
 			"global/skills/a/SKILL.md":   "a",
 			"projects/p1/memory/note.md": "n",
 			"global/rules/x.md":          "x",
@@ -51,12 +51,62 @@ func TestMachines(t *testing.T) {
 		assert.True(t, got.HasLists)
 		require.NotNil(t, got.Lists)
 		assert.Equal(t, "remote", got.Lists.Conflict)
-		assert.Equal(t, []string{"skills"}, got.Lists.Send.Include)
-		assert.Equal(t, []string{}, got.Lists.Send.Exclude)
-		assert.Equal(t, []string{"rules"}, got.Lists.Receive.Include)
+		require.Len(t, got.Lists.Roots, 1)
+		root := got.Lists.Roots[0]
+		assert.Equal(t, "claude", root.Name)
+		assert.Equal(t, "~/.claude", root.Path)
+		assert.Equal(t, "claude", root.Kind)
+		assert.Equal(t, []string{"skills"}, root.Send.Include)
+		assert.Equal(t, []string{}, root.Send.Exclude)
+		assert.Equal(t, []string{"rules"}, root.Receive.Include)
+		assert.Equal(t, []string{}, root.Receive.Exclude)
 		assert.Equal(t, 4, got.Sent)
 		assert.Equal(t, 2, got.Unused)
 		assert.Equal(t, []string{"global/rules/x.md", "projects/p1/other/y.md"}, got.UnusedSample)
+	})
+
+	t.Run("roots are returned sorted by name", func(t *testing.T) {
+		reposDir := t.TempDir()
+		seedClient(t, reposDir, "alpha-pc", map[string]string{
+			"sync.yaml": "roots:\n  tool:\n    path: ~/.tool\n  claude:\n    path: ~/.claude\n    kind: claude\n",
+		})
+
+		machines, err := Machines(t.Context(), reposDir, rules)
+
+		require.NoError(t, err)
+		require.Len(t, machines, 1)
+		require.NotNil(t, machines[0].Lists)
+		require.Len(t, machines[0].Lists.Roots, 2)
+		assert.Equal(t, "claude", machines[0].Lists.Roots[0].Name)
+		assert.Equal(t, "tool", machines[0].Lists.Roots[1].Name)
+		assert.Equal(t, "plain", machines[0].Lists.Roots[1].Kind)
+		assert.Equal(t, "~/.tool", machines[0].Lists.Roots[1].Path)
+	})
+
+	t.Run("machine with no roots has an empty roots array", func(t *testing.T) {
+		reposDir := t.TempDir()
+		seedClient(t, reposDir, "alpha-pc", map[string]string{"sync.yaml": "roots: {}\n"})
+
+		machines, err := Machines(t.Context(), reposDir, rules)
+
+		require.NoError(t, err)
+		require.Len(t, machines, 1)
+		assert.True(t, machines[0].HasLists)
+		require.NotNil(t, machines[0].Lists)
+		assert.Equal(t, []Root{}, machines[0].Lists.Roots)
+	})
+
+	t.Run("files under roots are counted and unused when the server rules do not match", func(t *testing.T) {
+		reposDir := t.TempDir()
+		seedClient(t, reposDir, "alpha-pc", map[string]string{"roots/tool/x": "x", "global/skills/a.md": "a"})
+
+		machines, err := Machines(t.Context(), reposDir, rules)
+
+		require.NoError(t, err)
+		require.Len(t, machines, 1)
+		assert.Equal(t, 2, machines[0].Sent)
+		assert.Equal(t, 1, machines[0].Unused)
+		assert.Equal(t, []string{"roots/tool/x"}, machines[0].UnusedSample)
 	})
 
 	t.Run("repo without lists and unparseable lists", func(t *testing.T) {

@@ -42,13 +42,16 @@ Releases are cut by publishing a GitHub release `vX.Y.Z`. This publishes the thr
   are the agent package and git. GitHub is never the sync path — backup pushes happen
   server-side only. (Replaced the original "local-first P2P" rule,
   2026-07-19 — see .docs/01.)
-- Opt-in by config, not a blacklist: only paths named in a machine's `send`
-  list leave `~/.claude`, the machine applies only paths named in its
-  `receive` list, and the server uses only paths named in its own list. The
-  lists live in the agent's config file
+- Opt-in by config, not a blacklist: the agent's config file
   (`~/.config/claude-memory-agent/config.yaml`, created with defaults when
-  missing) and in the server settings. A future Claude Code update adding
-  new files under `~/.claude` is not synced unless a list names it.
+  missing) names the roots to sync. Each root has a path, a kind and its own
+  `send` and `receive` lists; only paths named in `send` leave the machine
+  and only paths named in `receive` are written to it. The server uses only
+  paths named in its own list (server settings). No folder is assumed: the
+  default config holds one root, `claude` at `~/.claude`.
+- A root's kind is the mapping between its folder and the server's store:
+  `claude` (Claude Code layout, stored under `global/` and `projects/`) or
+  `plain` (any other tool's folder, stored as is under `roots/<name>/`).
 - No path list or deny list is hardcoded: the default lists are the only
   protection. Do not add `sessions/`, `ide/`, `daemon/`,
   `.credentials.json`, `cache/`, `paste-cache/`, `telemetry/`,

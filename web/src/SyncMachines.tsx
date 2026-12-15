@@ -2,7 +2,12 @@ import { useEffect, useState } from "react";
 import type { JSX } from "react";
 import { errorMessage, getSyncMachines } from "./api";
 import { formatTime } from "./format";
-import type { SyncMachine, SyncMachines as SyncMachinesData, SyncPatterns } from "./types";
+import type {
+  SyncMachine,
+  SyncMachines as SyncMachinesData,
+  SyncPatterns,
+  SyncRoot,
+} from "./types";
 
 type Props = {
   reloadKey: number;
@@ -33,6 +38,17 @@ const PatternList = ({
             <code key={pattern}>{pattern} </code>
           ))}
     </p>
+  </div>
+);
+
+const RootBlock = ({ root }: { root: SyncRoot }): JSX.Element => (
+  <div>
+    <strong>{root.name}</strong>
+    <p>
+      Kind: {root.kind} — Path: <code>{root.path}</code>
+    </p>
+    <PatternList title="Send" patterns={root.send} />
+    <PatternList title="Receive" patterns={root.receive} />
   </div>
 );
 
@@ -129,8 +145,12 @@ export const SyncMachinesTable = ({ reloadKey }: Props): JSX.Element => {
               machine.lists !== undefined && (
                 <details key={machine.id}>
                   <summary>{`${machine.id} lists`}</summary>
-                  <PatternList title="Send" patterns={machine.lists.send} />
-                  <PatternList title="Receive" patterns={machine.lists.receive} />
+                  {machine.lists.roots.length === 0 && (
+                    <p className="hint">No roots configured</p>
+                  )}
+                  {machine.lists.roots.map((root) => (
+                    <RootBlock key={root.name} root={root} />
+                  ))}
                 </details>
               ),
           )}

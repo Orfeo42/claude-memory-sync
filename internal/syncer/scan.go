@@ -20,37 +20,42 @@ type scanResult struct {
 }
 
 type scanner struct {
-	claudeDir  string
+	name       string
+	dir        string
+	root       synclist.Root
 	slugPrefix string
-	client     synclist.Client
-	result     scanResult
+	result     *scanResult
 }
 
-func scanLocal(claudeDir, slugPrefix string, client synclist.Client) (scanResult, error) {
-	s := &scanner{
-		claudeDir:  claudeDir,
-		slugPrefix: slugPrefix,
-		client:     client,
-		result:     scanResult{send: manifest.Manifest{}, receive: manifest.Manifest{}, paths: map[string]string{}},
+func scanLocal(roots rootSet) (scanResult, error) {
+	result := scanResult{send: manifest.Manifest{}, receive: manifest.Manifest{}, paths: map[string]string{}}
+	for _, name := range roots.client.RootNames() {
+		s := &scanner{
+			name:       name,
+			dir:        roots.paths[name],
+			root:       roots.client.Roots[name],
+			slugPrefix: roots.slugPrefix,
+			result:     &result,
+		}
+		if _, err := os.Lstat(s.dir); errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err := filepath.WalkDir(s.dir, s.visit); err != nil {
+			return scanResult{}, fmt.Errorf("scan %s: %w", s.dir, err)
+		}
 	}
-	if _, err := os.Lstat(claudeDir); errors.Is(err, fs.ErrNotExist) {
-		return s.result, nil
-	}
-	if err := filepath.WalkDir(claudeDir, s.visit); err != nil {
-		return scanResult{}, fmt.Errorf("scan %s: %w", claudeDir, err)
-	}
-	return s.result, nil
+	return result, nil
 }
 
 func (s *scanner) visit(path string, d fs.DirEntry, err error) error {
 	if err != nil {
 		return err
 	}
-	if path == s.claudeDir {
+	if path == s.dir {
 		return nil
 	}
 
-	rel, err := filepath.Rel(s.claudeDir, path)
+	rel, err := filepath.Rel(s.dir, path)
 	if err != nil {
 		return err
 	}
@@ -72,12 +77,15 @@ func (s *scanner) visit(path string, d fs.DirEntry, err error) error {
 }
 
 func (s *scanner) mayContain(rel string) bool {
-	return s.client.Send.MayContain(rel) || s.client.Receive.MayContain(rel)
+	return s.root.Send.MayContain(rel) || s.root.Receive.MayContain(rel)
 }
 
 func (s *scanner) visitDir(rel string) error {
 	if !s.mayContain(rel) {
 		return fs.SkipDir
+	}
+	if s.root.Kind != synclist.KindClaude {
+		return nil
 	}
 
 	slug, isProjectDir := strings.CutPrefix(rel, projectsPrefix)
@@ -95,15 +103,19 @@ func (s *scanner) visitDir(rel string) error {
 }
 
 func (s *scanner) visitFile(path, rel string, d fs.DirEntry) error {
-	inSend := s.client.Send.Match(rel)
-	inReceive := s.client.Receive.Match(rel)
+	inSend := s.root.Send.Match(rel)
+	inReceive := s.root.Receive.Match(rel)
 	if !inSend && !inReceive {
 		return nil
 	}
 
-	nsPath, ok := namespacePath(rel, s.slugPrefix)
-	if !ok {
-		return nil
+	nsPath := synclist.Namespace(s.name, synclist.KindPlain, rel)
+	if s.root.Kind == synclist.KindClaude {
+		claudePath, ok := namespacePath(rel, s.slugPrefix)
+		if !ok {
+			return nil
+		}
+		nsPath = claudePath
 	}
 
 	info, err := d.Info()

@@ -22,14 +22,6 @@ const (
 
 var version = "dev"
 
-func defaultClaudeDir() (string, error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(home, ".claude"), nil
-}
-
 func defaultStateDir() (string, error) {
 	if v := os.Getenv("STATE_DIRECTORY"); v != "" {
 		first, _, _ := strings.Cut(v, ":")
@@ -89,14 +81,6 @@ func loadConfig() syncer.Config {
 		Interval:   defaultInterval,
 	}
 
-	if cfg.ClaudeDir == "" {
-		dir, err := defaultClaudeDir()
-		if err != nil {
-			slog.Error("cannot resolve claude dir", slog.String("error", err.Error()))
-			os.Exit(1)
-		}
-		cfg.ClaudeDir = dir
-	}
 	if cfg.StateDir == "" {
 		dir, err := defaultStateDir()
 		if err != nil {

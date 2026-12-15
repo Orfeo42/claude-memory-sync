@@ -26,15 +26,6 @@ func TestRunOnceEnabled(t *testing.T) {
 	})
 }
 
-func TestDefaultClaudeDir(t *testing.T) {
-	t.Run("is .claude under the home directory", func(t *testing.T) {
-		t.Setenv("HOME", "/home/someone")
-		got, err := defaultClaudeDir()
-		require.NoError(t, err)
-		assert.Equal(t, "/home/someone/.claude", got)
-	})
-}
-
 func TestDefaultStateDir(t *testing.T) {
 	t.Run("uses the first STATE_DIRECTORY path", func(t *testing.T) {
 		t.Setenv("STATE_DIRECTORY", "/var/lib/a/x:/var/lib/b")
@@ -98,7 +89,7 @@ func TestLoadConfig(t *testing.T) {
 		t.Setenv("MEMORY_SLUG_PREFIX", "-home-x")
 	}
 
-	t.Run("defaults resolve from home and create the state dir with 0700", func(t *testing.T) {
+	t.Run("defaults resolve from home, leave the claude dir empty and create the state dir with 0700", func(t *testing.T) {
 		setRequired(t)
 		home := t.TempDir()
 		t.Setenv("HOME", home)
@@ -112,7 +103,7 @@ func TestLoadConfig(t *testing.T) {
 		cfg := loadConfig()
 
 		assert.Equal(t, filepath.Join(home, ".config", "claude-memory-agent", "config.yaml"), cfg.ConfigPath)
-		assert.Equal(t, filepath.Join(home, ".claude"), cfg.ClaudeDir)
+		assert.Empty(t, cfg.ClaudeDir)
 		stateDir := filepath.Join(home, ".local", "state", "claude-memory-agent")
 		assert.Equal(t, stateDir, cfg.StateDir)
 		info, err := os.Stat(stateDir)

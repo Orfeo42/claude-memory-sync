@@ -39,6 +39,11 @@ func (a *Agent) loadClientConfig(ctx context.Context) (synclist.Client, error) {
 	}
 
 	client := synclist.DefaultClient()
+	if a.cfg.ClaudeDir != "" {
+		root := client.Roots[synclist.DefaultRootName]
+		root.Path = a.cfg.ClaudeDir
+		client.Roots[synclist.DefaultRootName] = root
+	}
 	defaults, err := client.Marshal()
 	if err != nil {
 		return synclist.Client{}, domain.Error(err, "marshal default sync config", slog.String("path", path))

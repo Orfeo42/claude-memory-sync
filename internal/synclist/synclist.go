@@ -5,7 +5,9 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"maps"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -28,10 +30,32 @@ const (
 	ConflictRemote Conflict = "remote"
 )
 
+type Kind string
+
+const (
+	KindPlain  Kind = "plain"
+	KindClaude Kind = "claude"
+)
+
+const DefaultRootName = "claude"
+
+var rootNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
+
+type Root struct {
+	Path    string `yaml:"path"`
+	Kind    Kind   `yaml:"kind"`
+	Send    Rules  `yaml:"send"`
+	Receive Rules  `yaml:"receive"`
+}
+
 type Client struct {
-	Conflict Conflict `yaml:"conflict"`
-	Send     Rules    `yaml:"send"`
-	Receive  Rules    `yaml:"receive"`
+	Conflict Conflict        `yaml:"conflict"`
+	Roots    map[string]Root `yaml:"roots"`
+}
+
+type Location struct {
+	Root string
+	Path string
 }
 
 type rawRules struct {
@@ -39,10 +63,16 @@ type rawRules struct {
 	Exclude *[]string `yaml:"exclude"`
 }
 
+type rawRoot struct {
+	Path    *string  `yaml:"path"`
+	Kind    *string  `yaml:"kind"`
+	Send    rawRules `yaml:"send"`
+	Receive rawRules `yaml:"receive"`
+}
+
 type rawClient struct {
-	Conflict *string  `yaml:"conflict"`
-	Send     rawRules `yaml:"send"`
-	Receive  rawRules `yaml:"receive"`
+	Conflict *string             `yaml:"conflict"`
+	Roots    *map[string]rawRoot `yaml:"roots"`
 }
 
 func normalise(pattern string) string {
@@ -144,7 +174,17 @@ func defaultRules(prefix string) Rules {
 }
 
 func DefaultClient() Client {
-	return Client{Conflict: ConflictLocal, Send: defaultRules(""), Receive: defaultRules("")}
+	return Client{
+		Conflict: ConflictLocal,
+		Roots: map[string]Root{
+			DefaultRootName: {
+				Path:    "~/.claude",
+				Kind:    KindClaude,
+				Send:    defaultRules(""),
+				Receive: defaultRules(""),
+			},
+		},
+	}
 }
 
 func DefaultServer() Rules {
@@ -177,28 +217,72 @@ func decode(data []byte, out any) error {
 	return nil
 }
 
+func (c Client) RootNames() []string {
+	names := make([]string, 0, len(c.Roots))
+	for name := range c.Roots {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	return names
+}
+
+func parseRoot(name string, raw rawRoot) (Root, error) {
+	if !rootNamePattern.MatchString(name) {
+		return Root{}, domain.Error(domain.ErrValidation, "invalid sync root name", slog.String("root", name))
+	}
+	if raw.Path == nil || strings.TrimSpace(*raw.Path) == "" {
+		return Root{}, domain.Error(domain.ErrValidation, "sync root path is required", slog.String("root", name))
+	}
+	root := Root{
+		Path:    *raw.Path,
+		Kind:    KindPlain,
+		Send:    resolveRules(raw.Send, Rules{Include: []string{}, Exclude: []string{}}),
+		Receive: resolveRules(raw.Receive, Rules{Include: []string{}, Exclude: []string{}}),
+	}
+	if raw.Kind != nil {
+		root.Kind = Kind(*raw.Kind)
+	}
+	if root.Kind != KindPlain && root.Kind != KindClaude {
+		return Root{}, domain.Error(domain.ErrValidation, "invalid sync root kind", slog.String("root", name), slog.String("kind", string(root.Kind)))
+	}
+	if err := root.Send.Validate(); err != nil {
+		return Root{}, domain.WrapError(err, slog.String("root", name), slog.String("section", "send"))
+	}
+	if err := root.Receive.Validate(); err != nil {
+		return Root{}, domain.WrapError(err, slog.String("root", name), slog.String("section", "receive"))
+	}
+	return root, nil
+}
+
 func ParseClient(data []byte) (Client, error) {
 	var raw rawClient
 	if err := decode(data, &raw); err != nil {
 		return Client{}, err
 	}
-	defaults := DefaultClient()
-	client := Client{
-		Conflict: defaults.Conflict,
-		Send:     resolveRules(raw.Send, defaults.Send),
-		Receive:  resolveRules(raw.Receive, defaults.Receive),
-	}
+	client := DefaultClient()
 	if raw.Conflict != nil {
 		client.Conflict = Conflict(*raw.Conflict)
 	}
 	if client.Conflict != ConflictLocal && client.Conflict != ConflictRemote {
 		return Client{}, domain.Error(domain.ErrValidation, "invalid sync conflict", slog.String("conflict", string(client.Conflict)))
 	}
-	if err := client.Send.Validate(); err != nil {
-		return Client{}, domain.WrapError(err, slog.String("section", "send"))
+	if raw.Roots == nil {
+		return client, nil
 	}
-	if err := client.Receive.Validate(); err != nil {
-		return Client{}, domain.WrapError(err, slog.String("section", "receive"))
+	client.Roots = make(map[string]Root, len(*raw.Roots))
+	claudeRoot := ""
+	for _, name := range slices.Sorted(maps.Keys(*raw.Roots)) {
+		root, err := parseRoot(name, (*raw.Roots)[name])
+		if err != nil {
+			return Client{}, err
+		}
+		if root.Kind == KindClaude {
+			if claudeRoot != "" {
+				return Client{}, domain.Error(domain.ErrValidation, "more than one claude sync root", slog.String("root", name), slog.String("other_root", claudeRoot))
+			}
+			claudeRoot = name
+		}
+		client.Roots[name] = root
 	}
 	return client, nil
 }
@@ -215,13 +299,69 @@ func explicit(r Rules) Rules {
 }
 
 func (c Client) Marshal() ([]byte, error) {
-	c.Send = explicit(c.Send)
-	c.Receive = explicit(c.Receive)
+	roots := make(map[string]Root, len(c.Roots))
+	for name, root := range c.Roots {
+		root.Send = explicit(root.Send)
+		root.Receive = explicit(root.Receive)
+		roots[name] = root
+	}
+	c.Roots = roots
 	data, err := yaml.Marshal(c)
 	if err != nil {
 		return nil, domain.Error(domain.ErrInternal, "marshal sync list failed", slog.String("cause", err.Error()))
 	}
 	return data, nil
+}
+
+func Namespace(rootName string, kind Kind, localPath string) string {
+	if kind == KindClaude {
+		if strings.HasPrefix(localPath, "projects/") {
+			return localPath
+		}
+		return "global/" + localPath
+	}
+	return "roots/" + rootName + "/" + localPath
+}
+
+func (c Client) claudeRoot() (string, bool) {
+	for _, name := range c.RootNames() {
+		if c.Roots[name].Kind == KindClaude {
+			return name, true
+		}
+	}
+	return "", false
+}
+
+func (c Client) Locate(nsPath string) (Location, bool) {
+	if rest, ok := strings.CutPrefix(nsPath, "global/"); ok && rest != "" {
+		name, found := c.claudeRoot()
+		return Location{Root: name, Path: rest}, found
+	}
+	if rest, ok := strings.CutPrefix(nsPath, "projects/"); ok && rest != "" {
+		name, found := c.claudeRoot()
+		return Location{Root: name, Path: nsPath}, found
+	}
+	rest, ok := strings.CutPrefix(nsPath, "roots/")
+	if !ok {
+		return Location{}, false
+	}
+	name, localPath, ok := strings.Cut(rest, "/")
+	if !ok || localPath == "" {
+		return Location{}, false
+	}
+	root, exists := c.Roots[name]
+	if !exists || root.Kind != KindPlain {
+		return Location{}, false
+	}
+	return Location{Root: name, Path: localPath}, true
+}
+
+func (c Client) Sends(nsPath string) bool {
+	location, ok := c.Locate(nsPath)
+	if !ok {
+		return false
+	}
+	return c.Roots[location.Root].Send.Match(location.Path)
 }
 
 func ParseServer(data []byte) (Rules, error) {

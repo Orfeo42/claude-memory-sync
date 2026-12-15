@@ -1,6 +1,7 @@
 package syncer
 
 import (
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -11,20 +12,22 @@ import (
 )
 
 type scope struct {
-	client     synclist.Client
-	server     *synclist.Rules
-	slugPrefix string
+	roots  rootSet
+	server *synclist.Rules
 }
 
 func (s scope) contains(nsPath string) bool {
-	rel, err := localRel(nsPath, s.slugPrefix)
+	t, err := s.roots.target(nsPath)
+	if errors.Is(err, errNoLocalRoot) {
+		return false
+	}
 	if err != nil {
 		return true
 	}
 	if s.server != nil && !s.server.Match(nsPath) {
 		return false
 	}
-	return s.client.Receive.Match(rel)
+	return s.roots.client.Roots[t.root].Receive.Match(t.rel)
 }
 
 func (s scope) filter(m manifest.Manifest) manifest.Manifest {
@@ -37,8 +40,8 @@ func (s scope) filter(m manifest.Manifest) manifest.Manifest {
 	return result
 }
 
-func (a *Agent) loadScope(client synclist.Client) (scope, error) {
-	sc := scope{client: client, slugPrefix: a.cfg.SlugPrefix}
+func (a *Agent) loadScope(roots rootSet) (scope, error) {
+	sc := scope{roots: roots}
 
 	path := filepath.Join(mirrorDir(a.cfg), synclist.FileName)
 	data, err := os.ReadFile(path)

@@ -205,10 +205,17 @@ export type SyncPatterns = {
   exclude: string[];
 };
 
-export type SyncLists = {
-  conflict: "local" | "remote";
+export type SyncRoot = {
+  name: string;
+  path: string;
+  kind: "plain" | "claude";
   send: SyncPatterns;
   receive: SyncPatterns;
+};
+
+export type SyncLists = {
+  conflict: "local" | "remote";
+  roots: SyncRoot[];
 };
 
 export type SyncMachine = {
@@ -639,11 +646,18 @@ const isSyncPatterns = (value: unknown): value is SyncPatterns =>
   isStringArray(value.include) &&
   isStringArray(value.exclude);
 
+const isSyncRoot = (value: unknown): value is SyncRoot =>
+  isRecord(value) &&
+  typeof value.name === "string" &&
+  typeof value.path === "string" &&
+  (value.kind === "plain" || value.kind === "claude") &&
+  isSyncPatterns(value.send) &&
+  isSyncPatterns(value.receive);
+
 const isSyncLists = (value: unknown): value is SyncLists =>
   isRecord(value) &&
   (value.conflict === "local" || value.conflict === "remote") &&
-  isSyncPatterns(value.send) &&
-  isSyncPatterns(value.receive);
+  isArrayOf(value.roots, isSyncRoot);
 
 const isSyncMachine = (value: unknown): value is SyncMachine =>
   isRecord(value) &&

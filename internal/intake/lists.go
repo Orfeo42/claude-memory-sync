@@ -3,6 +3,7 @@ package intake
 import (
 	"context"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,10 +16,7 @@ import (
 	"claude-memory-sync/internal/synclist"
 )
 
-const (
-	listsGateWindow = 30 * 24 * time.Hour
-	globalDir       = "global"
-)
+const listsGateWindow = 30 * 24 * time.Hour
 
 type ListsResult struct {
 	Changed  bool     `json:"changed"`
@@ -117,7 +115,20 @@ func waitingClients(scan ScanResult, now time.Time) []string {
 }
 
 func listsToRemove(workDir string, rules synclist.Rules) ([]string, error) {
-	root := filepath.Join(workDir, globalDir)
+	paths := []string{}
+	for _, area := range ConfigAreas() {
+		found, err := listAreaToRemove(workDir, area, rules)
+		if err != nil {
+			return nil, err
+		}
+		paths = append(paths, found...)
+	}
+	slices.Sort(paths)
+	return paths, nil
+}
+
+func listAreaToRemove(workDir, area string, rules synclist.Rules) ([]string, error) {
+	root := filepath.Join(workDir, area)
 	paths := []string{}
 	if _, err := os.Stat(root); os.IsNotExist(err) {
 		return paths, nil
@@ -140,9 +151,8 @@ func listsToRemove(workDir string, rules synclist.Rules) ([]string, error) {
 		return nil
 	})
 	if err != nil {
-		return nil, domain.Error(err, "walk canonical global directory failed")
+		return nil, domain.Error(err, "walk canonical config directory failed", slog.String("area", area))
 	}
-	slices.Sort(paths)
 	return paths, nil
 }
 
@@ -151,7 +161,8 @@ func removeManagedFile(workDir, path string) error {
 	if err := os.Remove(full); err != nil {
 		return domain.Error(err, "remove unmanaged file failed")
 	}
-	root := filepath.Join(workDir, globalDir)
+	area, _ := configArea(path)
+	root := filepath.Join(workDir, area)
 	dir := filepath.Dir(full)
 	for dir != root && os.Remove(dir) == nil {
 		dir = filepath.Dir(dir)
@@ -183,7 +194,8 @@ func restoreManaged(ctx context.Context, reposDir, workDir string, rules, previo
 
 func collectRestorable(ctx context.Context, reposDir, workDir string, rules, previous synclist.Rules, client ClientScan, winners map[string]restoreCandidate) error {
 	repoDir := filepath.Join(reposDir, "clients", client.ID+".git")
-	out, err := gitutil.RunInput(ctx, repoDir, nil, "ls-tree", "-r", "-z", "--name-only", client.Head, "--", globalDir)
+	args := append([]string{"ls-tree", "-r", "-z", "--name-only", client.Head, "--"}, ConfigAreas()...)
+	out, err := gitutil.RunInput(ctx, repoDir, nil, args...)
 	if err != nil {
 		return domain.Error(err, "git ls-tree failed")
 	}

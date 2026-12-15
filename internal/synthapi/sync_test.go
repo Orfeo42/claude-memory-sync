@@ -29,10 +29,16 @@ func TestGetSyncMachines(t *testing.T) {
 	t.Run("builds rules from the params and returns machines", func(t *testing.T) {
 		status := &MockSyncStatus{MachinesFunc: func(_ context.Context, _ synclist.Rules) ([]syncstatus.Machine, error) {
 			return []syncstatus.Machine{{
-				ID:           "alpha-pc",
-				LastPush:     time.Date(2026, 11, 20, 9, 30, 0, 0, time.UTC),
-				HasLists:     true,
-				Lists:        &syncstatus.Lists{Conflict: "local", Send: syncstatus.Patterns{Include: []string{"skills"}, Exclude: []string{}}, Receive: syncstatus.Patterns{Include: []string{}, Exclude: []string{}}},
+				ID:       "alpha-pc",
+				LastPush: time.Date(2026, 11, 20, 9, 30, 0, 0, time.UTC),
+				HasLists: true,
+				Lists: &syncstatus.Lists{Conflict: "local", Roots: []syncstatus.Root{{
+					Name:    "claude",
+					Path:    "~/.claude",
+					Kind:    "claude",
+					Send:    syncstatus.Patterns{Include: []string{"skills"}, Exclude: []string{}},
+					Receive: syncstatus.Patterns{Include: []string{}, Exclude: []string{}},
+				}}},
 				Sent:         3,
 				Unused:       1,
 				UnusedSample: []string{"global/rules/x.md"},
@@ -46,7 +52,7 @@ func TestGetSyncMachines(t *testing.T) {
 		assert.JSONEq(t, `{
 			"server":{"include":["global/skills","projects/*/memory"],"exclude":["global/skills/.trash"]},
 			"machines":[
-				{"id":"alpha-pc","last_push":"2026-11-20T09:30:00Z","has_lists":true,"lists":{"conflict":"local","send":{"include":["skills"],"exclude":[]},"receive":{"include":[],"exclude":[]}},"sent":3,"unused":1,"unused_sample":["global/rules/x.md"]},
+				{"id":"alpha-pc","last_push":"2026-11-20T09:30:00Z","has_lists":true,"lists":{"conflict":"local","roots":[{"name":"claude","path":"~/.claude","kind":"claude","send":{"include":["skills"],"exclude":[]},"receive":{"include":[],"exclude":[]}}]},"sent":3,"unused":1,"unused_sample":["global/rules/x.md"]},
 				{"id":"beta-laptop","last_push":"2026-11-21T09:30:00Z","has_lists":false,"sent":0,"unused":0,"unused_sample":[]}
 			]}`, rec.Body.String())
 	})

@@ -277,7 +277,7 @@ func TestValidate(t *testing.T) {
 		bareDir := newBareRepo(t)
 		workDir := newWorkTree(t)
 		execGit(t, workDir, "remote", "add", "origin", bareDir)
-		commitFile(t, workDir, "sync.yaml", "conflict: local\nsend:\n  include: [CLAUDE.md]\n  exclude: []\n")
+		commitFile(t, workDir, "sync.yaml", "conflict: local\nroots:\n  claude:\n    path: ~/.claude\n    kind: claude\n    send:\n      include: [CLAUDE.md]\n      exclude: []\n")
 
 		oldSHA, newSHA := pushCommit(t, workDir, bareDir)
 

@@ -9,7 +9,24 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"claude-memory-sync/internal/synclist"
 )
+
+func claudeClient(claudeDir string) synclist.Client {
+	client := synclist.DefaultClient()
+	root := client.Roots[synclist.DefaultRootName]
+	root.Path = claudeDir
+	client.Roots[synclist.DefaultRootName] = root
+	return client
+}
+
+func newRootSet(t *testing.T, client synclist.Client, slugPrefix string) rootSet {
+	t.Helper()
+	roots, err := resolveRoots(client, slugPrefix)
+	require.NoError(t, err)
+	return roots
+}
 
 func newTestConfig(t *testing.T, clientID, slugPrefix string) (Config, string) {
 	t.Helper()

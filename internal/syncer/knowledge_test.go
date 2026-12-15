@@ -166,7 +166,7 @@ func TestSyncKnowledge(t *testing.T) {
 		require.NoError(t, agent.RunCycle(ctx))
 		require.NoError(t, agent.RunCycle(ctx))
 
-		scanned, err := scanLocal(claudeDir, agent.cfg.SlugPrefix, synclist.DefaultClient())
+		scanned, err := scanLocal(newRootSet(t, claudeClient(claudeDir), agent.cfg.SlugPrefix))
 		require.NoError(t, err)
 		for path := range scanned.send.Map() {
 			assert.NotContains(t, path, "knowledge")

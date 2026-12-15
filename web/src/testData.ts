@@ -157,8 +157,15 @@ export const makeSyncMachine = (
   has_lists: true,
   lists: {
     conflict: "local",
-    send: { include: ["global/skills"], exclude: [] },
-    receive: { include: ["global/rules"], exclude: ["global/skills/.trash"] },
+    roots: [
+      {
+        name: "claude",
+        path: "~/.claude",
+        kind: "claude",
+        send: { include: ["global/skills"], exclude: [] },
+        receive: { include: ["global/rules"], exclude: ["global/skills/.trash"] },
+      },
+    ],
   },
   sent: 12,
   unused: 0,

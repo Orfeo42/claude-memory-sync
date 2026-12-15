@@ -54,6 +54,27 @@ func TestMergeConfig(t *testing.T) {
 		assert.Equal(t, "from b", string(content))
 	})
 
+	t.Run("roots candidate lands in canonical under the same path", func(t *testing.T) {
+		reposDir := filepath.Join(t.TempDir(), "repos")
+		workDir := t.TempDir()
+		repo := filepath.Join(reposDir, "clients", "alpha-pc.git")
+		gittest.InitBareRepo(t, repo)
+		head := gittest.CommitFiles(t, repo, map[string]string{"roots/tool/a.md": "tool note"}, "seed", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+		scan := ScanResult{Clients: []ClientScan{{
+			ID:     "alpha-pc",
+			Head:   head,
+			Config: []ConfigCandidate{{Path: "roots/tool/a.md", Timestamp: 1000}},
+		}}}
+
+		result, err := MergeConfig(context.Background(), reposDir, workDir, scan)
+
+		require.NoError(t, err)
+		assert.Equal(t, []string{"roots/tool/a.md"}, result.Changed)
+		content, err := os.ReadFile(filepath.Join(workDir, "roots", "tool", "a.md"))
+		require.NoError(t, err)
+		assert.Equal(t, "tool note", string(content))
+	})
+
 	t.Run("trailing newlines are preserved byte for byte", func(t *testing.T) {
 		reposDir := filepath.Join(t.TempDir(), "repos")
 		workDir := t.TempDir()

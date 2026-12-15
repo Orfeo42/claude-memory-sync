@@ -12,39 +12,47 @@ Run in this directory: `makepkg -si`. The PKGBUILD downloads the release tarball
 2. Run `systemctl enable --now claude-memory-agent@<user>.service`.
 3. Read logs with `journalctl -u claude-memory-agent@<user>.service`.
 
-The agent keeps its state in `/var/lib/claude-memory-agent/<user>` (set by `StateDirectory=`). `MEMORY_CLAUDE_DIR` defaults to `~/.claude` of the unit's user. `MEMORY_KNOWLEDGE_MIRROR=true` (default off) copies the server's topic pages into `~/.claude/knowledge/`; with it off the agent removes a `knowledge/` folder it created earlier.
+The agent keeps its state in `/var/lib/claude-memory-agent/<user>` (set by `StateDirectory=`). `MEMORY_CLAUDE_DIR` is only the seed for the `path` of the `claude` root when the config file is first created (empty means `~/.claude`); after that the config file is the only source of root paths. `MEMORY_KNOWLEDGE_MIRROR=true` (default off) copies the server's topic pages into the `knowledge/` folder of the `claude` root (`~/.claude/knowledge/` by default); with it off the agent removes a `knowledge/` folder it created earlier.
 
 ## Sync lists
 
-The agent sends and receives only the paths named in a config file, re-read on every cycle. It lives at `$MEMORY_CONFIG`, else `$XDG_CONFIG_HOME/claude-memory-agent/config.yaml`, else `~/.config/claude-memory-agent/config.yaml` of the unit's user, and is created with these defaults when missing (an existing file is never overwritten, an invalid one fails the cycle):
+The agent syncs every root named in a config file, and sends and receives only the paths that file lists; it is re-read on every cycle. It lives at `$MEMORY_CONFIG`, else `$XDG_CONFIG_HOME/claude-memory-agent/config.yaml`, else `~/.config/claude-memory-agent/config.yaml` of the unit's user, and is created with these defaults when missing (an existing file is never overwritten, an invalid one fails the cycle). The `path` of the default `claude` root is `MEMORY_CLAUDE_DIR` when that is set at creation time:
 
 ```yaml
 conflict: local
-send:
-    include:
-        - CLAUDE.md
-        - rules/*.md
-        - skills
-        - agents
-        - projects/*/memory
-    exclude:
-        - skills/synced
-        - skills/.trash
-receive:
-    include:
-        - CLAUDE.md
-        - rules/*.md
-        - skills
-        - agents
-        - projects/*/memory
-    exclude:
-        - skills/synced
-        - skills/.trash
+roots:
+    claude:
+        path: ~/.claude
+        kind: claude
+        send:
+            include:
+                - CLAUDE.md
+                - rules/*.md
+                - skills
+                - agents
+                - projects/*/memory
+            exclude:
+                - skills/synced
+                - skills/.trash
+        receive:
+            include:
+                - CLAUDE.md
+                - rules/*.md
+                - skills
+                - agents
+                - projects/*/memory
+            exclude:
+                - skills/synced
+                - skills/.trash
 ```
 
-- `send` lists what leaves the machine, `receive` what the server may write into `~/.claude`; each has `include` and `exclude` patterns relative to `~/.claude`, matched per path segment, and a pattern also covers everything below a matching directory (exclude wins).
+- `roots.<name>` declares one synced directory with `path`, `kind`, `send` and `receive`. A name is lowercase letters, digits and dashes (at most 32, starting with a letter or digit). A `path` is absolute or starts with `~` or `~/` (the unit user's home); a relative path fails the cycle. A directory that does not exist is treated as empty. Omitting `roots` gives the default above; once `roots` is present only the roots named there are synced, and a root without `send` or `receive` sends or receives nothing.
+- `kind: claude` is a Claude Code home: project memory folders are renamed with the machine slug (`MEMORY_SLUG_PREFIX`) and its files live on the server under `global/` and `projects/`. At most one root may have this kind. `kind: plain` (the default) is any other directory; its files live on the server under `roots/<name>/`, with no project handling.
+- `send` lists what leaves the machine, `receive` what the server may write into the root; each has `include` and `exclude` patterns relative to the root `path`, matched per path segment, and a pattern also covers everything below a matching directory (exclude wins). Writes and deletes never leave the root directory.
+- A server path under `roots/<name>/` for a root this machine does not have is ignored.
+- Usage counts upload and the knowledge mirror work only on the `claude` root; without a `claude` root both are skipped.
 - `conflict: local` keeps the local file when both sides changed, `conflict: remote` replaces it with the server version (or deletes it when the server removed it).
-- A key left out falls back to its default.
+- A key left out of `conflict` falls back to its default.
 
 ## Release
 

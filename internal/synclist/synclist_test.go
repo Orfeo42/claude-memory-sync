@@ -1,6 +1,7 @@
 package synclist_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -111,37 +112,11 @@ func TestParseClient(t *testing.T) {
 		assert.Equal(t, defaults, got)
 	})
 
-	t.Run("partial file", func(t *testing.T) {
-		got, err := synclist.ParseClient([]byte("send:\n  exclude:\n    - skills/private\n"))
-		require.NoError(t, err)
-		want := defaults
-		want.Send.Exclude = []string{"skills/private"}
-		assert.Equal(t, want, got)
-	})
-
-	t.Run("empty include stays empty", func(t *testing.T) {
-		got, err := synclist.ParseClient([]byte("receive:\n  include: []\n"))
-		require.NoError(t, err)
-		assert.Empty(t, got.Receive.Include)
-		assert.NotNil(t, got.Receive.Include)
-		assert.Equal(t, defaults.Receive.Exclude, got.Receive.Exclude)
-		assert.Equal(t, defaults.Send, got.Send)
-	})
-
-	t.Run("conflict remote", func(t *testing.T) {
+	t.Run("conflict only keeps default roots", func(t *testing.T) {
 		got, err := synclist.ParseClient([]byte("conflict: remote\n"))
 		require.NoError(t, err)
 		assert.Equal(t, synclist.ConflictRemote, got.Conflict)
-	})
-
-	t.Run("unknown key", func(t *testing.T) {
-		_, err := synclist.ParseClient([]byte("bogus: 1\n"))
-		assert.ErrorIs(t, err, domain.ErrValidation)
-	})
-
-	t.Run("unknown nested key", func(t *testing.T) {
-		_, err := synclist.ParseClient([]byte("send:\n  bogus: []\n"))
-		assert.ErrorIs(t, err, domain.ErrValidation)
+		assert.Equal(t, defaults.Roots, got.Roots)
 	})
 
 	t.Run("bad conflict", func(t *testing.T) {
@@ -149,13 +124,131 @@ func TestParseClient(t *testing.T) {
 		assert.ErrorIs(t, err, domain.ErrValidation)
 	})
 
-	t.Run("bad pattern", func(t *testing.T) {
-		_, err := synclist.ParseClient([]byte("send:\n  include:\n    - /abs\n"))
+	t.Run("empty roots map", func(t *testing.T) {
+		got, err := synclist.ParseClient([]byte("roots: {}\n"))
+		require.NoError(t, err)
+		assert.NotNil(t, got.Roots)
+		assert.Empty(t, got.Roots)
+		assert.Equal(t, synclist.ConflictLocal, got.Conflict)
+	})
+
+	t.Run("roots replace defaults", func(t *testing.T) {
+		got, err := synclist.ParseClient([]byte("roots:\n  notes:\n    path: ~/.other-tool\n"))
+		require.NoError(t, err)
+		assert.Equal(t, []string{"notes"}, got.RootNames())
+	})
+
+	t.Run("only send include leaves every other list empty", func(t *testing.T) {
+		got, err := synclist.ParseClient([]byte("roots:\n  notes:\n    path: ~/.other-tool\n    send:\n      include:\n        - docs\n"))
+		require.NoError(t, err)
+		root := got.Roots["notes"]
+		assert.Equal(t, []string{"docs"}, root.Send.Include)
+		assert.NotNil(t, root.Send.Exclude)
+		assert.Empty(t, root.Send.Exclude)
+		assert.NotNil(t, root.Receive.Include)
+		assert.Empty(t, root.Receive.Include)
+		assert.NotNil(t, root.Receive.Exclude)
+		assert.Empty(t, root.Receive.Exclude)
+	})
+
+	t.Run("path kept verbatim", func(t *testing.T) {
+		got, err := synclist.ParseClient([]byte("roots:\n  notes:\n    path: ~/.other-tool/\n"))
+		require.NoError(t, err)
+		assert.Equal(t, "~/.other-tool/", got.Roots["notes"].Path)
+	})
+
+	t.Run("kind defaults to plain", func(t *testing.T) {
+		got, err := synclist.ParseClient([]byte("roots:\n  notes:\n    path: ~/.other-tool\n"))
+		require.NoError(t, err)
+		assert.Equal(t, synclist.KindPlain, got.Roots["notes"].Kind)
+	})
+
+	t.Run("kind claude", func(t *testing.T) {
+		got, err := synclist.ParseClient([]byte("roots:\n  main:\n    path: ~/.claude\n    kind: claude\n"))
+		require.NoError(t, err)
+		assert.Equal(t, synclist.KindClaude, got.Roots["main"].Kind)
+	})
+
+	t.Run("unknown kind", func(t *testing.T) {
+		_, err := synclist.ParseClient([]byte("roots:\n  notes:\n    path: ~/.other-tool\n    kind: other\n"))
+		assert.ErrorIs(t, err, domain.ErrValidation)
+	})
+
+	t.Run("missing path", func(t *testing.T) {
+		_, err := synclist.ParseClient([]byte("roots:\n  notes:\n    kind: plain\n"))
+		assert.ErrorIs(t, err, domain.ErrValidation)
+	})
+
+	t.Run("blank path", func(t *testing.T) {
+		_, err := synclist.ParseClient([]byte("roots:\n  notes:\n    path: \"  \"\n"))
+		assert.ErrorIs(t, err, domain.ErrValidation)
+	})
+
+	t.Run("two claude roots", func(t *testing.T) {
+		_, err := synclist.ParseClient([]byte("roots:\n  a:\n    path: ~/.claude\n    kind: claude\n  b:\n    path: ~/.other-tool\n    kind: claude\n"))
+		assert.ErrorIs(t, err, domain.ErrValidation)
+	})
+
+	t.Run("root name uppercase", func(t *testing.T) {
+		_, err := synclist.ParseClient([]byte("roots:\n  Notes:\n    path: ~/.other-tool\n"))
+		assert.ErrorIs(t, err, domain.ErrValidation)
+	})
+
+	t.Run("root name leading dash", func(t *testing.T) {
+		_, err := synclist.ParseClient([]byte("roots:\n  -notes:\n    path: ~/.other-tool\n"))
+		assert.ErrorIs(t, err, domain.ErrValidation)
+	})
+
+	t.Run("root name with slash", func(t *testing.T) {
+		_, err := synclist.ParseClient([]byte("roots:\n  a/b:\n    path: ~/.other-tool\n"))
+		assert.ErrorIs(t, err, domain.ErrValidation)
+	})
+
+	t.Run("root name too long", func(t *testing.T) {
+		name := strings.Repeat("a", 33)
+		_, err := synclist.ParseClient([]byte("roots:\n  " + name + ":\n    path: ~/.other-tool\n"))
+		assert.ErrorIs(t, err, domain.ErrValidation)
+	})
+
+	t.Run("root name max length and dash", func(t *testing.T) {
+		name := "a-" + strings.Repeat("b", 30)
+		got, err := synclist.ParseClient([]byte("roots:\n  " + name + ":\n    path: ~/.other-tool\n"))
+		require.NoError(t, err)
+		assert.Equal(t, []string{name}, got.RootNames())
+	})
+
+	t.Run("unknown top-level key", func(t *testing.T) {
+		_, err := synclist.ParseClient([]byte("bogus: 1\n"))
+		assert.ErrorIs(t, err, domain.ErrValidation)
+	})
+
+	t.Run("old top-level send is unknown", func(t *testing.T) {
+		_, err := synclist.ParseClient([]byte("send:\n  include: []\n"))
+		assert.ErrorIs(t, err, domain.ErrValidation)
+	})
+
+	t.Run("unknown root key", func(t *testing.T) {
+		_, err := synclist.ParseClient([]byte("roots:\n  notes:\n    path: ~/.other-tool\n    bogus: 1\n"))
+		assert.ErrorIs(t, err, domain.ErrValidation)
+	})
+
+	t.Run("unknown rules key", func(t *testing.T) {
+		_, err := synclist.ParseClient([]byte("roots:\n  notes:\n    path: ~/.other-tool\n    send:\n      bogus: []\n"))
+		assert.ErrorIs(t, err, domain.ErrValidation)
+	})
+
+	t.Run("bad send pattern", func(t *testing.T) {
+		_, err := synclist.ParseClient([]byte("roots:\n  notes:\n    path: ~/.other-tool\n    send:\n      include:\n        - /abs\n"))
+		assert.ErrorIs(t, err, domain.ErrValidation)
+	})
+
+	t.Run("bad receive pattern", func(t *testing.T) {
+		_, err := synclist.ParseClient([]byte("roots:\n  notes:\n    path: ~/.other-tool\n    receive:\n      exclude:\n        - a//b\n"))
 		assert.ErrorIs(t, err, domain.ErrValidation)
 	})
 
 	t.Run("bad yaml", func(t *testing.T) {
-		_, err := synclist.ParseClient([]byte("send: [\n"))
+		_, err := synclist.ParseClient([]byte("roots: [\n"))
 		assert.ErrorIs(t, err, domain.ErrValidation)
 	})
 }
@@ -195,17 +288,71 @@ func TestRoundTrip(t *testing.T) {
 		assert.Equal(t, client, got)
 	})
 
-	t.Run("client empty lists", func(t *testing.T) {
+	t.Run("client two roots", func(t *testing.T) {
 		client := synclist.Client{
 			Conflict: synclist.ConflictRemote,
-			Send:     synclist.Rules{Include: []string{}, Exclude: []string{}},
-			Receive:  synclist.Rules{Include: []string{"a"}, Exclude: []string{}},
+			Roots: map[string]synclist.Root{
+				"claude": {
+					Path:    "~/.claude",
+					Kind:    synclist.KindClaude,
+					Send:    synclist.Rules{Include: []string{"CLAUDE.md"}, Exclude: []string{"skills/.trash"}},
+					Receive: synclist.Rules{Include: []string{"rules/*.md"}, Exclude: []string{}},
+				},
+				"notes": {
+					Path:    "~/.other-tool",
+					Kind:    synclist.KindPlain,
+					Send:    synclist.Rules{Include: []string{"docs"}, Exclude: []string{}},
+					Receive: synclist.Rules{Include: []string{"docs"}, Exclude: []string{"docs/tmp"}},
+				},
+			},
 		}
 		data, err := client.Marshal()
 		require.NoError(t, err)
 		got, err := synclist.ParseClient(data)
 		require.NoError(t, err)
 		assert.Equal(t, client, got)
+	})
+
+	t.Run("client empty lists", func(t *testing.T) {
+		client := synclist.Client{
+			Conflict: synclist.ConflictLocal,
+			Roots: map[string]synclist.Root{
+				"notes": {
+					Path:    "~/.other-tool",
+					Kind:    synclist.KindPlain,
+					Send:    synclist.Rules{Include: []string{}, Exclude: []string{}},
+					Receive: synclist.Rules{Include: []string{}, Exclude: []string{}},
+				},
+			},
+		}
+		data, err := client.Marshal()
+		require.NoError(t, err)
+		got, err := synclist.ParseClient(data)
+		require.NoError(t, err)
+		assert.Equal(t, client, got)
+	})
+
+	t.Run("client no roots", func(t *testing.T) {
+		client := synclist.Client{Conflict: synclist.ConflictLocal, Roots: map[string]synclist.Root{}}
+		data, err := client.Marshal()
+		require.NoError(t, err)
+		got, err := synclist.ParseClient(data)
+		require.NoError(t, err)
+		assert.Equal(t, client, got)
+	})
+
+	t.Run("client marshal writes every key", func(t *testing.T) {
+		client := synclist.Client{
+			Conflict: synclist.ConflictLocal,
+			Roots:    map[string]synclist.Root{"notes": {Path: "~/.other-tool", Kind: synclist.KindPlain}},
+		}
+		data, err := client.Marshal()
+		require.NoError(t, err)
+		text := string(data)
+		assert.Contains(t, text, "send:")
+		assert.Contains(t, text, "receive:")
+		assert.Contains(t, text, "include: []")
+		assert.Contains(t, text, "exclude: []")
 	})
 
 	t.Run("server defaults", func(t *testing.T) {
@@ -230,8 +377,13 @@ func TestDefaults(t *testing.T) {
 	t.Run("client values", func(t *testing.T) {
 		got := synclist.DefaultClient()
 		assert.Equal(t, synclist.ConflictLocal, got.Conflict)
-		assert.Equal(t, []string{"CLAUDE.md", "rules/*.md", "skills", "agents", "projects/*/memory"}, got.Send.Include)
-		assert.Equal(t, []string{"skills/synced", "skills/.trash"}, got.Receive.Exclude)
+		assert.Equal(t, []string{synclist.DefaultRootName}, got.RootNames())
+		root := got.Roots[synclist.DefaultRootName]
+		assert.Equal(t, "~/.claude", root.Path)
+		assert.Equal(t, synclist.KindClaude, root.Kind)
+		assert.Equal(t, []string{"CLAUDE.md", "rules/*.md", "skills", "agents", "projects/*/memory"}, root.Send.Include)
+		assert.Equal(t, []string{"skills/synced", "skills/.trash"}, root.Send.Exclude)
+		assert.Equal(t, root.Send, root.Receive)
 	})
 
 	t.Run("server values", func(t *testing.T) {
@@ -242,12 +394,20 @@ func TestDefaults(t *testing.T) {
 
 	t.Run("independent slices", func(t *testing.T) {
 		first := synclist.DefaultClient()
-		first.Send.Include[0] = "changed"
-		first.Receive.Exclude = append(first.Receive.Exclude, "x")
+		root := first.Roots[synclist.DefaultRootName]
+		root.Send.Include[0] = "changed"
+		root.Receive.Exclude = append(root.Receive.Exclude, "x")
+		first.Roots["extra"] = synclist.Root{Path: "~/.other-tool"}
 		second := synclist.DefaultClient()
-		assert.Equal(t, "CLAUDE.md", second.Send.Include[0])
-		assert.Len(t, second.Receive.Exclude, 2)
-		assert.Equal(t, "CLAUDE.md", second.Receive.Include[0])
+		secondRoot := second.Roots[synclist.DefaultRootName]
+		assert.Equal(t, "CLAUDE.md", secondRoot.Send.Include[0])
+		assert.Len(t, secondRoot.Receive.Exclude, 2)
+		assert.Equal(t, "CLAUDE.md", secondRoot.Receive.Include[0])
+		assert.Len(t, second.Roots, 1)
+		secondRoot.Send.Include[1] = "changed"
+		assert.Equal(t, "rules/*.md", synclist.DefaultClient().Roots[synclist.DefaultRootName].Receive.Include[1])
+		secondRoot.Receive.Include[2] = "changed"
+		assert.Equal(t, "skills", synclist.DefaultClient().Roots[synclist.DefaultRootName].Send.Include[2])
 
 		server := synclist.DefaultServer()
 		server.Include[0] = "changed"
@@ -270,5 +430,190 @@ func TestLines(t *testing.T) {
 	t.Run("join", func(t *testing.T) {
 		assert.Equal(t, "a\nb", synclist.JoinLines([]string{"a", "b"}))
 		assert.Empty(t, synclist.JoinLines(nil))
+	})
+}
+
+func TestRootNames(t *testing.T) {
+	t.Run("sorted", func(t *testing.T) {
+		client := synclist.Client{Roots: map[string]synclist.Root{"zeta": {}, "alpha": {}, "mid": {}}}
+		assert.Equal(t, []string{"alpha", "mid", "zeta"}, client.RootNames())
+	})
+
+	t.Run("none", func(t *testing.T) {
+		assert.Empty(t, synclist.Client{}.RootNames())
+	})
+}
+
+func TestNamespace(t *testing.T) {
+	t.Run("claude global file", func(t *testing.T) {
+		assert.Equal(t, "global/CLAUDE.md", synclist.Namespace("claude", synclist.KindClaude, "CLAUDE.md"))
+	})
+
+	t.Run("claude nested file", func(t *testing.T) {
+		assert.Equal(t, "global/skills/a/SKILL.md", synclist.Namespace("claude", synclist.KindClaude, "skills/a/SKILL.md"))
+	})
+
+	t.Run("claude projects unchanged", func(t *testing.T) {
+		assert.Equal(t, "projects/abc/memory/n.md", synclist.Namespace("claude", synclist.KindClaude, "projects/abc/memory/n.md"))
+	})
+
+	t.Run("claude name is ignored", func(t *testing.T) {
+		assert.Equal(t, "global/CLAUDE.md", synclist.Namespace("main", synclist.KindClaude, "CLAUDE.md"))
+	})
+
+	t.Run("plain", func(t *testing.T) {
+		assert.Equal(t, "roots/notes/docs/a.md", synclist.Namespace("notes", synclist.KindPlain, "docs/a.md"))
+	})
+
+	t.Run("plain projects prefix is not special", func(t *testing.T) {
+		assert.Equal(t, "roots/notes/projects/a.md", synclist.Namespace("notes", synclist.KindPlain, "projects/a.md"))
+	})
+}
+
+func locateClient() synclist.Client {
+	return synclist.Client{
+		Conflict: synclist.ConflictLocal,
+		Roots: map[string]synclist.Root{
+			"main": {
+				Path:    "~/.claude",
+				Kind:    synclist.KindClaude,
+				Send:    synclist.Rules{Include: []string{"CLAUDE.md", "projects/*/memory"}, Exclude: []string{}},
+				Receive: synclist.Rules{Include: []string{}, Exclude: []string{}},
+			},
+			"notes": {
+				Path:    "~/.other-tool",
+				Kind:    synclist.KindPlain,
+				Send:    synclist.Rules{Include: []string{"docs"}, Exclude: []string{"docs/private"}},
+				Receive: synclist.Rules{Include: []string{}, Exclude: []string{}},
+			},
+		},
+	}
+}
+
+func TestLocate(t *testing.T) {
+	client := locateClient()
+
+	t.Run("global", func(t *testing.T) {
+		got, ok := client.Locate("global/skills/a/SKILL.md")
+		require.True(t, ok)
+		assert.Equal(t, synclist.Location{Root: "main", Path: "skills/a/SKILL.md"}, got)
+	})
+
+	t.Run("projects", func(t *testing.T) {
+		got, ok := client.Locate("projects/abc/memory/n.md")
+		require.True(t, ok)
+		assert.Equal(t, synclist.Location{Root: "main", Path: "projects/abc/memory/n.md"}, got)
+	})
+
+	t.Run("plain root", func(t *testing.T) {
+		got, ok := client.Locate("roots/notes/docs/a.md")
+		require.True(t, ok)
+		assert.Equal(t, synclist.Location{Root: "notes", Path: "docs/a.md"}, got)
+	})
+
+	t.Run("unknown root", func(t *testing.T) {
+		_, ok := client.Locate("roots/other/docs/a.md")
+		assert.False(t, ok)
+	})
+
+	t.Run("claude root under roots prefix", func(t *testing.T) {
+		_, ok := client.Locate("roots/main/x")
+		assert.False(t, ok)
+	})
+
+	t.Run("roots without remainder", func(t *testing.T) {
+		_, ok := client.Locate("roots/notes")
+		assert.False(t, ok)
+	})
+
+	t.Run("roots with empty remainder", func(t *testing.T) {
+		_, ok := client.Locate("roots/notes/")
+		assert.False(t, ok)
+	})
+
+	t.Run("global without remainder", func(t *testing.T) {
+		_, ok := client.Locate("global/")
+		assert.False(t, ok)
+	})
+
+	t.Run("projects without remainder", func(t *testing.T) {
+		_, ok := client.Locate("projects/")
+		assert.False(t, ok)
+	})
+
+	t.Run("no claude root", func(t *testing.T) {
+		plainOnly := synclist.Client{Roots: map[string]synclist.Root{"notes": client.Roots["notes"]}}
+		_, ok := plainOnly.Locate("global/CLAUDE.md")
+		assert.False(t, ok)
+		_, ok = plainOnly.Locate("projects/abc/memory/n.md")
+		assert.False(t, ok)
+		got, ok := plainOnly.Locate("roots/notes/docs/a.md")
+		require.True(t, ok)
+		assert.Equal(t, "notes", got.Root)
+	})
+
+	t.Run("root level file", func(t *testing.T) {
+		_, ok := client.Locate("README.md")
+		assert.False(t, ok)
+	})
+
+	t.Run("topics", func(t *testing.T) {
+		_, ok := client.Locate("topics/x")
+		assert.False(t, ok)
+	})
+
+	t.Run("archive", func(t *testing.T) {
+		_, ok := client.Locate("archive/x")
+		assert.False(t, ok)
+	})
+
+	t.Run("empty", func(t *testing.T) {
+		_, ok := client.Locate("")
+		assert.False(t, ok)
+	})
+
+	t.Run("round trip with namespace", func(t *testing.T) {
+		got, ok := client.Locate(synclist.Namespace("notes", synclist.KindPlain, "docs/a.md"))
+		require.True(t, ok)
+		assert.Equal(t, synclist.Location{Root: "notes", Path: "docs/a.md"}, got)
+		got, ok = client.Locate(synclist.Namespace("main", synclist.KindClaude, "CLAUDE.md"))
+		require.True(t, ok)
+		assert.Equal(t, synclist.Location{Root: "main", Path: "CLAUDE.md"}, got)
+	})
+}
+
+func TestSends(t *testing.T) {
+	client := locateClient()
+
+	t.Run("claude file in send list", func(t *testing.T) {
+		assert.True(t, client.Sends("global/CLAUDE.md"))
+	})
+
+	t.Run("claude file not in send list", func(t *testing.T) {
+		assert.False(t, client.Sends("global/agents/a.md"))
+	})
+
+	t.Run("project memory", func(t *testing.T) {
+		assert.True(t, client.Sends("projects/abc/memory/n.md"))
+	})
+
+	t.Run("project outside memory", func(t *testing.T) {
+		assert.False(t, client.Sends("projects/abc/other/n.md"))
+	})
+
+	t.Run("plain file in send list", func(t *testing.T) {
+		assert.True(t, client.Sends("roots/notes/docs/a.md"))
+	})
+
+	t.Run("plain file excluded", func(t *testing.T) {
+		assert.False(t, client.Sends("roots/notes/docs/private/a.md"))
+	})
+
+	t.Run("unlocatable", func(t *testing.T) {
+		assert.False(t, client.Sends("topics/x"))
+	})
+
+	t.Run("unknown root", func(t *testing.T) {
+		assert.False(t, client.Sends("roots/other/docs/a.md"))
 	})
 }

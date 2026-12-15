@@ -305,6 +305,54 @@ describe("SettingsPage", () => {
       expect(screen.queryByText("beta-laptop lists")).not.toBeInTheDocument();
     });
 
+    it("shows one block per root with its kind, path and lists", async () => {
+      vi.mocked(api.getSyncMachines).mockResolvedValue({
+        server: { include: [], exclude: [] },
+        machines: [
+          makeSyncMachine({
+            lists: {
+              conflict: "remote",
+              roots: [
+                {
+                  name: "claude",
+                  path: "~/.claude",
+                  kind: "claude",
+                  send: { include: ["skills"], exclude: [] },
+                  receive: { include: [], exclude: [] },
+                },
+                {
+                  name: "tool",
+                  path: "~/.tool",
+                  kind: "plain",
+                  send: { include: ["notes"], exclude: ["notes/tmp"] },
+                  receive: { include: ["shared"], exclude: [] },
+                },
+              ],
+            },
+          }),
+        ],
+      });
+      render(<SettingsPage />);
+      expect(await screen.findByText("claude")).toBeInTheDocument();
+      expect(screen.getByText("tool")).toBeInTheDocument();
+      expect(screen.getByText("~/.claude")).toBeInTheDocument();
+      expect(screen.getByText("~/.tool")).toBeInTheDocument();
+      expect(screen.getByText(/Kind: plain/)).toBeInTheDocument();
+      expect(screen.getByText("notes/tmp")).toBeInTheDocument();
+      expect(screen.getByText("shared")).toBeInTheDocument();
+      expect(screen.getByText("remote")).toBeInTheDocument();
+      expect(screen.queryByText("No roots configured")).not.toBeInTheDocument();
+    });
+
+    it("shows a text when a machine has lists but no roots", async () => {
+      vi.mocked(api.getSyncMachines).mockResolvedValue({
+        server: { include: [], exclude: [] },
+        machines: [makeSyncMachine({ lists: { conflict: "local", roots: [] } })],
+      });
+      render(<SettingsPage />);
+      expect(await screen.findByText("No roots configured")).toBeInTheDocument();
+    });
+
     it("shows no more line when the sample is complete", async () => {
       vi.mocked(api.getSyncMachines).mockResolvedValue({
         server: { include: [], exclude: [] },

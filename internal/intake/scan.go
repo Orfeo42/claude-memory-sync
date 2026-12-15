@@ -16,6 +16,10 @@ const emptyTreeSHA = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 
 const memoryIndexFile = "MEMORY.md"
 
+func ConfigAreas() []string {
+	return []string{"global", "roots"}
+}
+
 type intakeError string
 
 func (e intakeError) Error() string { return string(e) }
@@ -179,7 +183,7 @@ func classifyDiffLine(ctx context.Context, repoDir, head string, line diffLine, 
 			result.Unmanaged++
 			return nil
 		}
-		if deleted && lists != nil && !lists.Send.Match(strings.TrimPrefix(line.Path, "global/")) {
+		if deleted && lists != nil && !lists.Sends(line.Path) {
 			return nil
 		}
 		cand, err := buildConfigCandidate(ctx, repoDir, head, line)
@@ -209,8 +213,18 @@ func parseDiffStatusLine(line string) diffLine {
 	return diffLine{Status: fields[0], Path: fields[1], Valid: true}
 }
 
+func configArea(path string) (string, bool) {
+	for _, area := range ConfigAreas() {
+		if strings.HasPrefix(path, area+"/") {
+			return area, true
+		}
+	}
+	return "", false
+}
+
 func isConfigPath(path string) bool {
-	return strings.HasPrefix(path, "global/")
+	_, ok := configArea(path)
+	return ok
 }
 
 func parseMemoryPath(path string) memoryPathInfo {

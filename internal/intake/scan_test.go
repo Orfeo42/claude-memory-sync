@@ -13,6 +13,17 @@ import (
 	"claude-memory-sync/internal/synclist"
 )
 
+func clientListsYAML(claudeSend, toolSend string) string {
+	return "conflict: local\n" +
+		"roots:\n" +
+		"  claude:\n    path: ~/.claude\n    kind: claude\n" +
+		"    send: {include: [" + claudeSend + "], exclude: []}\n" +
+		"    receive: {include: [" + claudeSend + "], exclude: []}\n" +
+		"  tool:\n    path: ~/.tool\n    kind: plain\n" +
+		"    send: {include: [" + toolSend + "], exclude: []}\n" +
+		"    receive: {include: [" + toolSend + "], exclude: []}\n"
+}
+
 func TestScan(t *testing.T) {
 	t.Run("marker unset classifies config and memory candidates", func(t *testing.T) {
 		reposDir := filepath.Join(t.TempDir(), "repos")
@@ -212,8 +223,8 @@ func TestScan(t *testing.T) {
 		withLists := filepath.Join(reposDir, "clients", "alpha-pc.git")
 		stillSends := filepath.Join(reposDir, "clients", "beta-laptop.git")
 		noLists := filepath.Join(reposDir, "clients", "gamma-box.git")
-		sendsRules := "send:\n  include: [rules]\n  exclude: []\n"
-		stopsRules := "send:\n  include: [CLAUDE.md]\n  exclude: []\n"
+		sendsRules := clientListsYAML("rules", "a.md")
+		stopsRules := clientListsYAML("CLAUDE.md", "a.md")
 		for _, repo := range []string{withLists, stillSends, noLists} {
 			gittest.InitBareRepo(t, repo)
 		}
@@ -242,6 +253,61 @@ func TestScan(t *testing.T) {
 		assert.True(t, byID["beta-laptop"].Config[0].Deleted)
 		require.Len(t, byID["gamma-box"].Config, 1)
 		assert.True(t, byID["gamma-box"].Config[0].Deleted)
+	})
+
+	t.Run("roots path is a config candidate when the server rules match it", func(t *testing.T) {
+		reposDir := filepath.Join(t.TempDir(), "repos")
+		clientRepo := filepath.Join(reposDir, "clients", "alpha-pc.git")
+		gittest.InitBareRepo(t, clientRepo)
+		gittest.CommitFiles(t, clientRepo, map[string]string{"roots/tool/a.md": "a"}, "seed", time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC))
+		rules := synclist.Rules{Include: []string{"roots/tool"}, Exclude: []string{}}
+
+		result, err := Scan(context.Background(), reposDir, rules)
+
+		require.NoError(t, err)
+		require.Len(t, result.Clients[0].Config, 1)
+		assert.Equal(t, "roots/tool/a.md", result.Clients[0].Config[0].Path)
+		assert.Zero(t, result.Clients[0].Unmanaged)
+	})
+
+	t.Run("roots path without a matching server rule is unmanaged", func(t *testing.T) {
+		reposDir := filepath.Join(t.TempDir(), "repos")
+		clientRepo := filepath.Join(reposDir, "clients", "alpha-pc.git")
+		gittest.InitBareRepo(t, clientRepo)
+		gittest.CommitFiles(t, clientRepo, map[string]string{"roots/tool/a.md": "a"}, "seed", time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC))
+
+		result, err := Scan(context.Background(), reposDir, synclist.DefaultServer())
+
+		require.NoError(t, err)
+		assert.Empty(t, result.Clients[0].Config)
+		assert.Equal(t, 1, result.Clients[0].Unmanaged)
+	})
+
+	t.Run("stopped sending a roots path is not a deletion", func(t *testing.T) {
+		reposDir := filepath.Join(t.TempDir(), "repos")
+		stops := filepath.Join(reposDir, "clients", "alpha-pc.git")
+		stillSends := filepath.Join(reposDir, "clients", "beta-laptop.git")
+		rules := synclist.Rules{Include: []string{"roots/tool"}, Exclude: []string{}}
+		seed := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+		gone := time.Date(2026, 1, 2, 12, 0, 0, 0, time.UTC)
+		for repo, lists := range map[string]string{stops: clientListsYAML("CLAUDE.md", "b.md"), stillSends: clientListsYAML("CLAUDE.md", "a.md")} {
+			gittest.InitBareRepo(t, repo)
+			head := gittest.CommitFiles(t, repo, map[string]string{"roots/tool/a.md": "a"}, "seed", seed)
+			gittest.RunGit(t, "", nil, "-C", repo, "update-ref", "refs/intake/last-processed", head)
+			gittest.CommitFiles(t, repo, map[string]string{"sync.yaml": lists}, "lists", seed)
+			gittest.RemoveFiles(t, repo, []string{"roots/tool/a.md"}, "remove", gone)
+		}
+
+		result, err := Scan(context.Background(), reposDir, rules)
+
+		require.NoError(t, err)
+		byID := map[string]ClientScan{}
+		for _, client := range result.Clients {
+			byID[client.ID] = client
+		}
+		assert.Empty(t, byID["alpha-pc"].Config)
+		require.Len(t, byID["beta-laptop"].Config, 1)
+		assert.True(t, byID["beta-laptop"].Config[0].Deleted)
 	})
 
 	t.Run("lists and head time are filled when marker equals head", func(t *testing.T) {

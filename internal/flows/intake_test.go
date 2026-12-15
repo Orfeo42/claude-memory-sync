@@ -243,4 +243,32 @@ func TestRunnerIntake(t *testing.T) {
 		assert.Contains(t, counted, "lists_restored")
 		assert.Contains(t, counted, "lists_waiting")
 	})
+
+	t.Run("roots files are merged and committed when the server lists name them", func(t *testing.T) {
+		f := newIntakeFixture(t, "", nil)
+		f.params[ParamSyncInclude] += "\nroots/tool"
+		gittest.CommitFiles(t, f.client, map[string]string{
+			"sync.yaml":       "conflict: local\n",
+			"roots/tool/a.md": "tool note",
+		}, "client change", time.Now())
+
+		_, err := f.runner.Run(ctx, Intake, runs.TriggerManual)
+
+		require.NoError(t, err)
+		content, err := os.ReadFile(filepath.Join(f.workDir, "roots", "tool", "a.md"))
+		require.NoError(t, err)
+		assert.Equal(t, "tool note", string(content))
+		tree := gittest.RunGit(t, f.canon, nil, "ls-tree", "-r", "--name-only", "main")
+		assert.Contains(t, tree, "roots/tool/a.md")
+	})
+
+	t.Run("a missing roots directory does not fail the commits", func(t *testing.T) {
+		f := newIntakeFixture(t, "", nil)
+		gittest.CommitFiles(t, f.client, map[string]string{"global/CLAUDE.md": "claude"}, "client change", time.Now())
+
+		_, err := f.runner.Run(ctx, Intake, runs.TriggerManual)
+
+		require.NoError(t, err)
+		assert.NoDirExists(t, filepath.Join(f.workDir, "roots"))
+	})
 }

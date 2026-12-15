@@ -205,4 +205,37 @@ func TestApplyLists(t *testing.T) {
 		assert.Equal(t, []string{"global/skills/b/SKILL.md"}, result.Restored)
 		assert.NoFileExists(t, filepath.Join(f.workDir, "global", "skills", "a", "SKILL.md"))
 	})
+
+	t.Run("newly excluded roots files are removed and empty directories cleaned", func(t *testing.T) {
+		f := newListsFixture(t)
+		withTool := synclist.Rules{Include: append([]string{"roots/tool"}, defaults.Include...), Exclude: defaults.Exclude}
+		f.writeLists(t, withTool)
+		f.writeWork(t, "roots/tool/sub/a.md", "drop")
+		f.writeWork(t, "roots/tool/b.md", "drop too")
+
+		result, err := ApplyLists(ctx, f.reposDir, f.workDir, defaults, ScanResult{}, f.now)
+
+		require.NoError(t, err)
+		assert.True(t, result.Changed)
+		assert.Equal(t, []string{"roots/tool/b.md", "roots/tool/sub/a.md"}, result.Removed)
+		assert.NoDirExists(t, filepath.Join(f.workDir, "roots", "tool"))
+		assert.DirExists(t, filepath.Join(f.workDir, "roots"))
+	})
+
+	t.Run("newly included roots files are restored from the client", func(t *testing.T) {
+		f := newListsFixture(t)
+		withTool := synclist.Rules{Include: append([]string{"roots/tool"}, defaults.Include...), Exclude: defaults.Exclude}
+		f.addClient(t, "alpha-pc", map[string]string{"roots/tool/a.md": "from client", "sync.yaml": "conflict: local\n"}, f.now.Add(-24*time.Hour))
+		f.writeLists(t, defaults)
+		scan, err := Scan(ctx, f.reposDir, withTool)
+		require.NoError(t, err)
+
+		result, err := ApplyLists(ctx, f.reposDir, f.workDir, withTool, scan, f.now)
+
+		require.NoError(t, err)
+		assert.Equal(t, []string{"roots/tool/a.md"}, result.Restored)
+		content, err := os.ReadFile(filepath.Join(f.workDir, "roots", "tool", "a.md"))
+		require.NoError(t, err)
+		assert.Equal(t, "from client", string(content))
+	})
 }

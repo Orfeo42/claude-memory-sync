@@ -39,7 +39,7 @@ func TestScanLocal(t *testing.T) {
 		writeFile(t, filepath.Join(claudeDir, "projects", "-home-alice-dev-app", "memory", "sub", "a.md"), "app notes")
 		writeFile(t, filepath.Join(claudeDir, "projects", "-home-alice", "session.jsonl"), "session")
 
-		result, err := scanLocal(claudeDir, "-home-alice", synclist.DefaultClient())
+		result, err := scanLocal(newRootSet(t, claudeClient(claudeDir), "-home-alice"))
 		require.NoError(t, err)
 
 		want := []string{
@@ -61,7 +61,7 @@ func TestScanLocal(t *testing.T) {
 		path := filepath.Join(claudeDir, "CLAUDE.md")
 		writeFile(t, path, "global claude")
 
-		result, err := scanLocal(claudeDir, "-home-alice", synclist.DefaultClient())
+		result, err := scanLocal(newRootSet(t, claudeClient(claudeDir), "-home-alice"))
 		require.NoError(t, err)
 
 		wantSum, err := manifest.HashFile(path)
@@ -74,7 +74,7 @@ func TestScanLocal(t *testing.T) {
 		claudeDir := t.TempDir()
 		writeFile(t, filepath.Join(claudeDir, "projects", "C--Users-x-project", "memory", "notes.md"), "notes")
 
-		result, err := scanLocal(claudeDir, "-home-alice", synclist.DefaultClient())
+		result, err := scanLocal(newRootSet(t, claudeClient(claudeDir), "-home-alice"))
 		require.NoError(t, err)
 		assert.Empty(t, result.send)
 	})
@@ -89,7 +89,7 @@ func TestScanLocal(t *testing.T) {
 		require.NoError(t, os.Symlink(filepath.Join(external, "real.md"), filepath.Join(claudeDir, "rules", "go.md")))
 		require.NoError(t, os.Symlink(filepath.Join(external, "dir"), filepath.Join(claudeDir, "skills")))
 
-		result, err := scanLocal(claudeDir, "-home-alice", synclist.DefaultClient())
+		result, err := scanLocal(newRootSet(t, claudeClient(claudeDir), "-home-alice"))
 		require.NoError(t, err)
 		assert.Empty(t, result.send)
 		assert.Empty(t, result.receive)
@@ -97,12 +97,12 @@ func TestScanLocal(t *testing.T) {
 
 	t.Run("handles a missing claude dir and empty dirs", func(t *testing.T) {
 		missing := filepath.Join(t.TempDir(), "absent")
-		result, err := scanLocal(missing, "-home-alice", synclist.DefaultClient())
+		result, err := scanLocal(newRootSet(t, claudeClient(missing), "-home-alice"))
 		require.NoError(t, err)
 		assert.Empty(t, result.send)
 		assert.Empty(t, result.paths)
 
-		result, err = scanLocal(t.TempDir(), "-home-alice", synclist.DefaultClient())
+		result, err = scanLocal(newRootSet(t, claudeClient(t.TempDir()), "-home-alice"))
 		require.NoError(t, err)
 		assert.Empty(t, result.send)
 	})
@@ -115,7 +115,7 @@ func TestScanLocal(t *testing.T) {
 		require.NoError(t, os.Chmod(blocked, 0))
 		t.Cleanup(func() { require.NoError(t, os.Chmod(blocked, 0o755)) })
 
-		result, err := scanLocal(claudeDir, "-home-alice", synclist.DefaultClient())
+		result, err := scanLocal(newRootSet(t, claudeClient(claudeDir), "-home-alice"))
 		require.NoError(t, err)
 		assert.Equal(t, []string{"global/CLAUDE.md"}, entryPaths(result.send))
 	})
@@ -125,11 +125,13 @@ func TestScanLocal(t *testing.T) {
 		writeFile(t, filepath.Join(claudeDir, "CLAUDE.md"), "hello")
 		writeFile(t, filepath.Join(claudeDir, "rules", "a.md"), "rule")
 		writeFile(t, filepath.Join(claudeDir, "agents", "a.md"), "agent")
-		client := synclist.DefaultClient()
-		client.Send.Include = []string{"CLAUDE.md", "rules"}
-		client.Receive.Include = []string{"CLAUDE.md", "agents"}
+		client := claudeClient(claudeDir)
+		root := client.Roots[synclist.DefaultRootName]
+		root.Send.Include = []string{"CLAUDE.md", "rules"}
+		root.Receive.Include = []string{"CLAUDE.md", "agents"}
+		client.Roots[synclist.DefaultRootName] = root
 
-		result, err := scanLocal(claudeDir, "-home-alice", client)
+		result, err := scanLocal(newRootSet(t, client, "-home-alice"))
 		require.NoError(t, err)
 
 		assert.ElementsMatch(t, []string{"global/CLAUDE.md", "global/rules/a.md"}, entryPaths(result.send))
@@ -142,10 +144,12 @@ func TestScanLocal(t *testing.T) {
 		claudeDir := t.TempDir()
 		writeFile(t, filepath.Join(claudeDir, "commands", "x.md"), "cmd")
 		writeFile(t, filepath.Join(claudeDir, "projects", "-home-alice", "notes", "n.md"), "n")
-		client := synclist.DefaultClient()
-		client.Send.Include = []string{"commands", "projects/*/notes"}
+		client := claudeClient(claudeDir)
+		root := client.Roots[synclist.DefaultRootName]
+		root.Send.Include = []string{"commands", "projects/*/notes"}
+		client.Roots[synclist.DefaultRootName] = root
 
-		result, err := scanLocal(claudeDir, "-home-alice", client)
+		result, err := scanLocal(newRootSet(t, client, "-home-alice"))
 		require.NoError(t, err)
 
 		assert.ElementsMatch(t, []string{"global/commands/x.md", "projects/HOME/notes/n.md"}, entryPaths(result.send))

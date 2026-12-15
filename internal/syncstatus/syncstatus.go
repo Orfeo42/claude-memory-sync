@@ -15,10 +15,8 @@ import (
 )
 
 const (
-	mainRef      = "refs/heads/main"
-	sampleLimit  = 20
-	globalPrefix = "global/"
-	projectsDir  = "projects/"
+	mainRef     = "refs/heads/main"
+	sampleLimit = 20
 )
 
 type Patterns struct {
@@ -26,10 +24,17 @@ type Patterns struct {
 	Exclude []string `json:"exclude"`
 }
 
+type Root struct {
+	Name    string   `json:"name"`
+	Path    string   `json:"path"`
+	Kind    string   `json:"kind"`
+	Send    Patterns `json:"send"`
+	Receive Patterns `json:"receive"`
+}
+
 type Lists struct {
-	Conflict string   `json:"conflict"`
-	Send     Patterns `json:"send"`
-	Receive  Patterns `json:"receive"`
+	Conflict string `json:"conflict"`
+	Roots    []Root `json:"roots"`
 }
 
 type Machine struct {
@@ -92,9 +97,10 @@ func readMachine(ctx context.Context, repoDir, id string, rules synclist.Rules) 
 		return Machine{}, false, domain.Error(err, "list client files failed")
 	}
 
+	namespacePrefixes := []string{"global/", "projects/", "roots/"}
 	machine := Machine{ID: id, LastPush: time.Unix(unix, 0).UTC(), UnusedSample: []string{}}
 	for name := range strings.SplitSeq(listing, "\x00") {
-		if !strings.HasPrefix(name, globalPrefix) && !strings.HasPrefix(name, projectsDir) {
+		if !slices.ContainsFunc(namespacePrefixes, func(prefix string) bool { return strings.HasPrefix(name, prefix) }) {
 			continue
 		}
 		machine.Sent++
@@ -125,9 +131,16 @@ func readLists(ctx context.Context, repoDir string) *Lists {
 	if err != nil {
 		return nil
 	}
-	return &Lists{
-		Conflict: string(client.Conflict),
-		Send:     Patterns{Include: client.Send.Include, Exclude: client.Send.Exclude},
-		Receive:  Patterns{Include: client.Receive.Include, Exclude: client.Receive.Exclude},
+	lists := &Lists{Conflict: string(client.Conflict), Roots: []Root{}}
+	for _, name := range client.RootNames() {
+		root := client.Roots[name]
+		lists.Roots = append(lists.Roots, Root{
+			Name:    name,
+			Path:    root.Path,
+			Kind:    string(root.Kind),
+			Send:    Patterns{Include: root.Send.Include, Exclude: root.Send.Exclude},
+			Receive: Patterns{Include: root.Receive.Include, Exclude: root.Receive.Exclude},
+		})
 	}
+	return lists
 }

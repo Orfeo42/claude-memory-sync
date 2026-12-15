@@ -140,14 +140,16 @@ func (r *Runner) intakeConfigMerge(ctx context.Context, scan intake.ScanResult) 
 	if err != nil {
 		return "", err
 	}
-	_, err = workrepo.Commit(ctx, workrepo.CommitOptions{
-		WorkDir:  r.cfg.WorkDir,
-		Lock:     r.cfg.Lock,
-		Message:  "intake: config",
-		Pathspec: "global",
-	})
-	if err != nil {
-		return "", err
+	for _, area := range intake.ConfigAreas() {
+		_, err = workrepo.Commit(ctx, workrepo.CommitOptions{
+			WorkDir:  r.cfg.WorkDir,
+			Lock:     r.cfg.Lock,
+			Message:  "intake: config",
+			Pathspec: area,
+		})
+		if err != nil {
+			return "", err
+		}
 	}
 	out, err := json.Marshal(merged)
 	if err != nil {
@@ -201,7 +203,7 @@ func (r *Runner) intakeSyncLists(ctx context.Context, x *run, rules synclist.Rul
 	x.count("lists_removed", len(applied.Removed))
 	x.count("lists_restored", len(applied.Restored))
 	x.count("lists_waiting", len(applied.Waiting))
-	for _, pathspec := range []string{"global", synclist.FileName} {
+	for _, pathspec := range append(intake.ConfigAreas(), synclist.FileName) {
 		_, err = workrepo.Commit(ctx, workrepo.CommitOptions{
 			WorkDir:  r.cfg.WorkDir,
 			Lock:     r.cfg.Lock,

@@ -1,7 +1,9 @@
 package syncer
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -250,31 +252,31 @@ func TestSettleProcessed(t *testing.T) {
 		prefix = "-home-alice"
 	)
 	entry := func(path string) manifest.Entry { return manifest.Entry{Path: path, SHA256: path} }
-	send := synclist.DefaultClient().Send
+	roots := newRootSet(t, claudeClient("/claude"), prefix)
 
 	t.Run("both changed, present locally, not pending, in canonical becomes remote only", func(t *testing.T) {
 		diff := map[string]manifest.ChangeType{a: manifest.BothChanged}
-		settleProcessed(diff, manifest.Manifest{entry(a)}, manifest.Manifest{entry(a)}, map[string]bool{}, send, prefix)
+		settleProcessed(diff, manifest.Manifest{entry(a)}, manifest.Manifest{entry(a)}, map[string]bool{}, roots)
 		assert.Equal(t, manifest.RemoteOnlyChange, diff[a])
 	})
 
 	t.Run("local only, not pending, absent from canonical becomes remote delete", func(t *testing.T) {
 		diff := map[string]manifest.ChangeType{a: manifest.LocalOnlyChange}
-		settleProcessed(diff, manifest.Manifest{entry(a)}, manifest.Manifest{}, map[string]bool{}, send, prefix)
+		settleProcessed(diff, manifest.Manifest{entry(a)}, manifest.Manifest{}, map[string]bool{}, roots)
 		assert.Equal(t, manifest.RemoteDelete, diff[a])
 	})
 
 	t.Run("pending paths keep local wins", func(t *testing.T) {
 		diff := map[string]manifest.ChangeType{a: manifest.BothChanged, b: manifest.LocalOnlyChange}
 		local := manifest.Manifest{entry(a), entry(b)}
-		settleProcessed(diff, local, manifest.Manifest{entry(a)}, map[string]bool{a: true, b: true}, send, prefix)
+		settleProcessed(diff, local, manifest.Manifest{entry(a)}, map[string]bool{a: true, b: true}, roots)
 		assert.Equal(t, manifest.BothChanged, diff[a])
 		assert.Equal(t, manifest.LocalOnlyChange, diff[b])
 	})
 
 	t.Run("paths missing locally are untouched", func(t *testing.T) {
 		diff := map[string]manifest.ChangeType{a: manifest.LocalDelete, b: manifest.BothChanged}
-		settleProcessed(diff, manifest.Manifest{}, manifest.Manifest{entry(a), entry(b)}, map[string]bool{}, send, prefix)
+		settleProcessed(diff, manifest.Manifest{}, manifest.Manifest{entry(a), entry(b)}, map[string]bool{}, roots)
 		assert.Equal(t, manifest.LocalDelete, diff[a])
 		assert.Equal(t, manifest.BothChanged, diff[b])
 	})
@@ -286,7 +288,7 @@ func TestSettleProcessed(t *testing.T) {
 			c: manifest.Unchanged,
 		}
 		local := manifest.Manifest{entry(a), entry(b), entry(c)}
-		settleProcessed(diff, local, manifest.Manifest{entry(a), entry(c)}, map[string]bool{}, send, prefix)
+		settleProcessed(diff, local, manifest.Manifest{entry(a), entry(c)}, map[string]bool{}, roots)
 		assert.Equal(t, manifest.RemoteOnlyChange, diff[a])
 		assert.Equal(t, manifest.RemoteDelete, diff[b])
 		assert.Equal(t, manifest.Unchanged, diff[c])
@@ -294,10 +296,57 @@ func TestSettleProcessed(t *testing.T) {
 
 	t.Run("paths the machine does not send are untouched", func(t *testing.T) {
 		diff := map[string]manifest.ChangeType{a: manifest.LocalOnlyChange, b: manifest.BothChanged}
-		noSend := synclist.Rules{Include: []string{"CLAUDE.md"}, Exclude: []string{}}
+		noSendClient := claudeClient("/claude")
+		noSendRoot := noSendClient.Roots[synclist.DefaultRootName]
+		noSendRoot.Send = synclist.Rules{Include: []string{"CLAUDE.md"}, Exclude: []string{}}
+		noSendClient.Roots[synclist.DefaultRootName] = noSendRoot
 		local := manifest.Manifest{entry(a), entry(b)}
-		settleProcessed(diff, local, manifest.Manifest{entry(b)}, map[string]bool{}, noSend, prefix)
+		settleProcessed(diff, local, manifest.Manifest{entry(b)}, map[string]bool{}, newRootSet(t, noSendClient, prefix))
 		assert.Equal(t, manifest.LocalOnlyChange, diff[a])
 		assert.Equal(t, manifest.BothChanged, diff[b])
+	})
+}
+
+func TestApplyCanonicalChangeRemoteWins(t *testing.T) {
+	const path = "global/rules/a.md"
+
+	newConflict := func(t *testing.T) (*Agent, rootSet, string) {
+		t.Helper()
+		cfg, _ := newTestConfig(t, "host-a", "-home-alice")
+		client := claudeClient(cfg.ClaudeDir)
+		client.Conflict = synclist.ConflictRemote
+		return New(cfg), newRootSet(t, client, "-home-alice"), filepath.Join(cfg.ClaudeDir, "rules", "a.md")
+	}
+
+	t.Run("a file changed during the cycle is skipped without the remote wins line", func(t *testing.T) {
+		agent, roots, local := newConflict(t)
+		writeFile(t, local, "edited during the cycle")
+		localMap := map[string]manifest.Entry{path: {Path: path, SHA256: "stale"}}
+		remoteMap := map[string]manifest.Entry{path: {Path: path}}
+		var logs bytes.Buffer
+		previous := slog.Default()
+		slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+		t.Cleanup(func() { slog.SetDefault(previous) })
+
+		require.NoError(t, agent.applyCanonicalChange(context.Background(), path, manifest.BothChanged, localMap, remoteMap, roots))
+
+		assert.Contains(t, logs.String(), "changed during cycle")
+		assert.NotContains(t, logs.String(), "remote wins")
+		assert.Equal(t, "edited during the cycle", readFile(t, local))
+	})
+
+	t.Run("a skipped delete is not reported as a deletion", func(t *testing.T) {
+		agent, roots, local := newConflict(t)
+		writeFile(t, local, "edited during the cycle")
+		localMap := map[string]manifest.Entry{path: {Path: path, SHA256: "stale"}}
+		var logs bytes.Buffer
+		previous := slog.Default()
+		slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+		t.Cleanup(func() { slog.SetDefault(previous) })
+
+		require.NoError(t, agent.applyCanonicalChange(context.Background(), path, manifest.BothChanged, localMap, map[string]manifest.Entry{}, roots))
+
+		assert.NotContains(t, logs.String(), "remote wins")
+		assert.FileExists(t, local)
 	})
 }
