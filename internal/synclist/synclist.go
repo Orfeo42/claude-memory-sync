@@ -19,8 +19,8 @@ import (
 const FileName = "sync.yaml"
 
 type Rules struct {
-	Include []string `yaml:"include"`
-	Exclude []string `yaml:"exclude"`
+	Include []string `json:"include" yaml:"include"`
+	Exclude []string `json:"exclude" yaml:"exclude"`
 }
 
 type Conflict string
@@ -42,15 +42,15 @@ const DefaultRootName = "claude"
 var rootNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
 
 type Root struct {
-	Path    string `yaml:"path"`
-	Kind    Kind   `yaml:"kind"`
-	Send    Rules  `yaml:"send"`
-	Receive Rules  `yaml:"receive"`
+	Path    string `json:"path"    yaml:"path"`
+	Kind    Kind   `json:"kind"    yaml:"kind"`
+	Send    Rules  `json:"send"    yaml:"send"`
+	Receive Rules  `json:"receive" yaml:"receive"`
 }
 
 type Client struct {
-	Conflict Conflict        `yaml:"conflict"`
-	Roots    map[string]Root `yaml:"roots"`
+	Conflict Conflict        `json:"conflict" yaml:"conflict"`
+	Roots    map[string]Root `json:"roots"    yaml:"roots"`
 }
 
 type Location struct {
