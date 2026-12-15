@@ -3,7 +3,6 @@ package topics
 import (
 	"cmp"
 	"fmt"
-	"path"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -167,10 +166,11 @@ func (a *applier) entryPath(entry string) (string, string) {
 	if a.project == "" {
 		return "", reasonNoProject
 	}
-	if !strings.HasSuffix(entry, ".md") || entry == layout.NotesIndexName() || entry != path.Base(entry) || strings.Contains(entry, "\\") {
+	entryPath := layout.Note(a.project, entry)
+	place := layout.Classify(entryPath)
+	if place.Kind != layout.KindNote || place.File != entry || strings.Contains(entry, "\\") {
 		return "", reasonEntryName
 	}
-	entryPath := layout.Note(a.project, entry)
 	if !a.exists(entryPath) {
 		return "", reasonNoEntry
 	}

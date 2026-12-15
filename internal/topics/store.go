@@ -11,6 +11,7 @@ import (
 
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/frontmatter"
+	"claude-memory-sync/internal/layout"
 )
 
 type store struct {
@@ -73,7 +74,7 @@ func (s *store) write(filePath string, content []byte) (bool, error) {
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return false, domain.Error(err, "read topic file failed", slog.String("path", filePath))
 	}
-	if err := s.root.MkdirAll(Dir, 0o750); err != nil {
+	if err := s.root.MkdirAll(layout.TopicsDir(), 0o750); err != nil {
 		return false, domain.Error(err, "create topics directory failed")
 	}
 	if err := s.root.WriteFile(filePath, content, 0o600); err != nil {

@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
-	"path"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -146,7 +145,8 @@ func (r *Runner) applyCleanup(ctx context.Context, x *run, proposals []proposala
 }
 
 func (r *Runner) applyCleanupSkill(ctx context.Context, x *run, target string) (int, error) {
-	if ok, _ := path.Match(layout.SkillsDir()+"/*/"+layout.SkillFileName(), target); !ok {
+	place := layout.Classify(target)
+	if place.Kind != layout.KindSkill {
 		return 0, nil
 	}
 	skill, err := os.ReadFile(filepath.Join(r.cfg.WorkDir, filepath.FromSlash(target)))
@@ -156,7 +156,7 @@ func (r *Runner) applyCleanupSkill(ctx context.Context, x *run, target string) (
 	if err != nil {
 		return 0, domain.Error(err, "read promoted skill failed", slog.String("target", target))
 	}
-	group := strings.Split(target, "/")[2]
+	group := place.Name
 
 	refs := applyEvidenceRefs(string(skill))
 	keys := make([]string, 0, len(refs))

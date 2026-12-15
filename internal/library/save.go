@@ -7,7 +7,6 @@ import (
 	"errors"
 	"log/slog"
 	"os"
-	"path"
 	"path/filepath"
 	"strings"
 
@@ -70,7 +69,7 @@ func validate(p, content string) error {
 	if err := guardrails.ScanHidden(raw); err != nil {
 		return domain.Error(domain.ErrValidation, err.Error())
 	}
-	if !layout.Within(p, layout.ProjectsDir()) || !strings.Contains(p, "/"+path.Base(layout.NotesDir(p))+"/") {
+	if kind := layout.Classify(p).Kind; kind != layout.KindNote && kind != layout.KindNotesIndex {
 		return nil
 	}
 	if err := guardrails.ValidateFrontmatter(raw); err != nil {

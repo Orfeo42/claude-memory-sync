@@ -62,17 +62,15 @@ func KindOf(target string) Kind {
 }
 
 func GroupOf(target string) string {
-	if layout.Within(target, layout.SkillsDir()) {
-		name, _, _ := strings.Cut(target[len(layout.SkillsDir())+1:], "/")
+	if name, ok := layout.SkillName(target); ok {
 		return name
 	}
 	return pathpkg.Base(target)
 }
 
 func PathspecOf(target string) string {
-	parts := strings.Split(target, "/")
-	if parts[0] == layout.ProjectsDir() && len(parts) > 1 {
-		return layout.ProjectsDir() + "/" + parts[1]
+	if project, ok := layout.Project(target); ok {
+		return layout.ProjectDir(project)
 	}
 	return layout.SharedDir()
 }

@@ -212,14 +212,15 @@ func describe(p, content string) Entry {
 }
 
 func kindOf(p string) Kind {
+	_, inSkill := layout.SkillName(p)
 	switch {
 	case p == layout.Instructions():
 		return KindClaudeMD
 	case layout.Within(p, layout.RulesDir()) && strings.HasSuffix(p, markdownExt):
 		return KindRule
-	case layout.Within(p, layout.SkillsDir()) && path.Base(p) == layout.SkillFileName() && strings.Count(p, "/") == strings.Count(layout.Skill("x"), "/"):
+	case layout.Classify(p).Kind == layout.KindSkill:
 		return KindSkill
-	case layout.Within(p, layout.SkillsDir()):
+	case inSkill:
 		return KindSkillFile
 	case layout.Within(p, layout.AgentsDir()):
 		return KindAgent

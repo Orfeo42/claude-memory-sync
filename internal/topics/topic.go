@@ -17,8 +17,6 @@ import (
 )
 
 const (
-	Dir        = "topics"
-	IndexFile  = "INDEX.md"
 	typeTopic  = "topic"
 	maxSlugLen = 60
 	parentLine = "Parent: [["
@@ -326,7 +324,7 @@ func Load(workDir string) (map[string]Topic, error) {
 
 func loadRoot(root *os.Root) (map[string]Topic, error) {
 	topics := map[string]Topic{}
-	dirEntries, err := fs.ReadDir(root.FS(), Dir)
+	dirEntries, err := fs.ReadDir(root.FS(), layout.TopicsDir())
 	if errors.Is(err, fs.ErrNotExist) {
 		return topics, nil
 	}
@@ -335,7 +333,7 @@ func loadRoot(root *os.Root) (map[string]Topic, error) {
 	}
 
 	for _, dirEntry := range dirEntries {
-		filePath := path.Join(Dir, dirEntry.Name())
+		filePath := path.Join(layout.TopicsDir(), dirEntry.Name())
 		place := layout.Classify(filePath)
 		if place.Kind != layout.KindTopic || !dirEntry.Type().IsRegular() {
 			continue

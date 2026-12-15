@@ -15,7 +15,7 @@ type pageBuilder struct {
 func (p pageBuilder) ref(id string) PageRef {
 	node, ok := p.byID[id]
 	if !ok {
-		return PageRef{ID: id, Name: stem(id, KindMemory)}
+		return PageRef{ID: id, Name: stem(id)}
 	}
 	return PageRef{ID: id, Name: node.Name, Project: node.Project, Description: node.Description}
 }

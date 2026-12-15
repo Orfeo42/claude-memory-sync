@@ -10,7 +10,6 @@ import (
 	"maps"
 	"math"
 	"os"
-	"path"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -262,7 +261,7 @@ func (r *Runner) dreamReplay(ctx context.Context) (dreamScope, error) {
 		visit[key] = true
 	}
 	for _, node := range candidates {
-		scope.unused[node.Project] = append(scope.unused[node.Project], path.Base(node.ID))
+		scope.unused[node.Project] = append(scope.unused[node.Project], layout.Classify(node.ID).File)
 		visit[node.Project] = true
 	}
 	scope.visit = slices.Sorted(maps.Keys(visit))

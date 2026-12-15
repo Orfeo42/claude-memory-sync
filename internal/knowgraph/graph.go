@@ -31,7 +31,7 @@ func newLookup(files map[string]fileFacts, ids []string) lookup {
 			continue
 		}
 		add(l.byName, facts.Project, facts.Name, id)
-		add(l.byStem, facts.Project, stem(id, facts.Kind), id)
+		add(l.byStem, facts.Project, stem(id), id)
 		if facts.Project != "" {
 			projects[facts.Project] = true
 		}

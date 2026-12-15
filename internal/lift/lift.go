@@ -1,11 +1,6 @@
 package lift
 
-import (
-	"path"
-	"strings"
-
-	"claude-memory-sync/internal/layout"
-)
+import "claude-memory-sync/internal/layout"
 
 type Kind string
 
@@ -32,17 +27,12 @@ func splitCover(cover string) (string, string, bool) {
 }
 
 func targetName(target string) (string, Kind, bool) {
-	if path.Clean(target) != target {
-		return "", "", false
+	place := layout.Classify(target)
+	if place.Kind == layout.KindRule {
+		return place.Name, KindRule, true
 	}
-	if rest, ok := strings.CutPrefix(target, layout.RulesDir()+"/"); ok {
-		name, hasSuffix := strings.CutSuffix(rest, ".md")
-		return name, KindRule, hasSuffix && !strings.Contains(name, "/")
+	if place.Kind == layout.KindSkill {
+		return place.Name, KindSkill, true
 	}
-	rest, ok := strings.CutPrefix(target, layout.SkillsDir()+"/")
-	if !ok {
-		return "", "", false
-	}
-	name, file := path.Split(rest)
-	return strings.TrimSuffix(name, "/"), KindSkill, file == layout.SkillFileName() && name != ""
+	return "", "", false
 }

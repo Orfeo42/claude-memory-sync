@@ -139,9 +139,9 @@ func (p *planParser) parseBlock(start int, kind Kind, body string) (Op, error) {
 		return Op{}, err
 	}
 
-	target := layout.RulesDir() + "/" + name
+	target := layout.Rule(name)
 	if kind == KindSkill {
-		target = layout.SkillsDir() + "/" + name + "/" + layout.SkillFileName()
+		target = layout.Skill(name)
 	}
 	return Op{Kind: kind, Target: target, Content: []byte(content), Sources: sources, Covers: covers}, nil
 }

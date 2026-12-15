@@ -20,6 +20,28 @@ var (
 	schemeRe    = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9+.-]*:`)
 )
 
+func nodeKindOf(kind layout.Kind) (NodeKind, bool) {
+	switch kind {
+	case layout.KindInstructions:
+		return KindClaudeMD, true
+	case layout.KindSkill, layout.KindSkillFile:
+		return KindSkill, true
+	case layout.KindRule:
+		return KindRule, true
+	case layout.KindAgent:
+		return KindAgent, true
+	case layout.KindTopic:
+		return KindTopic, true
+	case layout.KindNotesIndex:
+		return KindIndex, true
+	case layout.KindNote:
+		return KindMemory, true
+	case layout.KindTopicsIndex, layout.KindArchivedNote, layout.KindPlain, layout.KindOther:
+		return "", false
+	}
+	return "", false
+}
+
 type location struct {
 	id      string
 	kind    NodeKind
@@ -49,57 +71,20 @@ type fileFacts struct {
 }
 
 func classify(p string) (location, bool) {
-	if p == layout.Instructions() {
-		return location{id: p, kind: KindClaudeMD}, true
-	}
-	parts := strings.Split(p, "/")
-	switch {
-	case layout.Within(p, layout.SharedDir()):
-		return classifyGlobal(p, parts)
-	case layout.Within(p, layout.ProjectsDir()):
-		return classifyProject(p, parts)
-	case parts[0] == topics.Dir:
-		return classifyTopic(p, parts)
-	}
-	return location{}, false
-}
-
-func classifyGlobal(p string, parts []string) (location, bool) {
-	if layout.Within(p, layout.SkillsDir()) && len(parts) >= 4 && parts[2] != "" {
-		return location{id: layout.Skill(parts[2]), kind: KindSkill}, true
-	}
-	if len(parts) != 3 || !strings.HasSuffix(p, ".md") {
+	place := layout.Classify(p)
+	kind, ok := nodeKindOf(place.Kind)
+	if !ok {
 		return location{}, false
 	}
-	switch path.Dir(p) {
-	case layout.RulesDir():
-		return location{id: p, kind: KindRule}, true
-	case layout.AgentsDir():
-		return location{id: p, kind: KindAgent}, true
-	}
-	return location{}, false
-}
-
-func classifyTopic(p string, parts []string) (location, bool) {
-	if len(parts) != 2 || !strings.HasSuffix(p, ".md") || p == topics.IndexPath() {
-		return location{}, false
-	}
-	return location{id: p, kind: KindTopic}, true
-}
-
-func classifyProject(p string, parts []string) (location, bool) {
-	if len(parts) != 4 || parts[1] == "" || path.Dir(p) != layout.NotesDir(parts[1]) || !strings.HasSuffix(p, ".md") {
-		return location{}, false
-	}
-	if parts[3] == layout.NotesIndexName() {
-		return location{id: p, kind: KindIndex, project: parts[1]}, true
-	}
-	return location{id: p, kind: KindMemory, project: parts[1]}, true
-}
-
-func stem(id string, kind NodeKind) string {
 	if kind == KindSkill {
-		return path.Base(path.Dir(id))
+		return location{id: layout.Skill(place.Name), kind: kind}, true
+	}
+	return location{id: p, kind: kind, project: place.Project}, true
+}
+
+func stem(id string) string {
+	if name := layout.Classify(id).Name; name != "" {
+		return name
 	}
 	return strings.TrimSuffix(path.Base(id), ".md")
 }
@@ -113,7 +98,7 @@ func countLines(content []byte) int {
 }
 
 func extractTopic(loc location, content []byte) fileFacts {
-	slug := stem(loc.id, loc.kind)
+	slug := stem(loc.id)
 	facts := fileFacts{Kind: KindTopic, Name: slug, Type: typeTopic, Bytes: len(content), Lines: countLines(content)}
 	topic, err := topics.Parse(slug, content)
 	if err != nil {
@@ -149,14 +134,14 @@ func extract(loc location, content []byte, skillBytes int) fileFacts {
 		Links:       wikiLinks(doc.Body),
 	}
 	if facts.Name == "" {
-		facts.Name = stem(loc.id, loc.kind)
+		facts.Name = stem(loc.id)
 	}
 	if loc.kind == KindSkill {
 		facts.Bytes = skillBytes
 	}
 	if loc.kind == KindIndex {
 		facts.Name = loc.project
-		facts.IndexTargets = indexTargets(string(content), path.Dir(loc.id))
+		facts.IndexTargets = indexTargets(string(content), layout.NotesDir(loc.project))
 	}
 	return facts
 }
@@ -232,7 +217,8 @@ func indexTargets(content, dir string) []string {
 			continue
 		}
 		resolved := path.Join(dir, target)
-		if path.Dir(resolved) != dir || path.Base(resolved) == layout.NotesIndexName() || seen[resolved] {
+		place := layout.Classify(resolved)
+		if place.Kind != layout.KindNote || layout.NotesDir(place.Project) != dir || seen[resolved] {
 			continue
 		}
 		seen[resolved] = true

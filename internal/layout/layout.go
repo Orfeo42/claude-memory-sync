@@ -269,6 +269,22 @@ func classifyArchive(segments []string) Place {
 	}
 }
 
+func SkillName(p string) (string, bool) {
+	place := Classify(p)
+	if place.Kind != KindSkill && place.Kind != KindSkillFile {
+		return "", false
+	}
+	return place.Name, true
+}
+
+func Project(p string) (string, bool) {
+	place := Classify(p)
+	if place.Project == "" || place.Kind == KindArchivedNote {
+		return "", false
+	}
+	return place.Project, true
+}
+
 func Within(path, dir string) bool {
 	return strings.HasPrefix(path, dir+"/")
 }

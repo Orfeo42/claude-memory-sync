@@ -11,10 +11,11 @@ func Format(op Op) string {
 		return "===COVERED: " + op.Target + " <= " + strings.Join(op.Covers, ", ") + "===\n"
 	}
 
-	name := strings.TrimPrefix(op.Target, layout.RulesDir()+"/")
+	place := layout.Classify(op.Target)
+	name := place.File
 	marker := "===RULE: "
 	if op.Kind == KindSkill {
-		name = strings.TrimSuffix(strings.TrimPrefix(op.Target, layout.SkillsDir()+"/"), "/"+layout.SkillFileName())
+		name = place.Name
 		marker = "===SKILL: "
 	}
 

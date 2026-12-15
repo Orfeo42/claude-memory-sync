@@ -2,7 +2,6 @@ package knowgraph
 
 import (
 	"cmp"
-	"path"
 	"slices"
 	"strings"
 
@@ -60,7 +59,7 @@ func (g *Graph) addProjects() {
 }
 
 func projectDetail(nodes []Node, id string) (NodeDetail, bool) {
-	if id != layout.ProjectDir(path.Base(id)) {
+	if project, ok := layout.Project(id); !ok || id != layout.ProjectDir(project) {
 		return NodeDetail{}, false
 	}
 	projectNodes, edges := projectOverlay(nodes)

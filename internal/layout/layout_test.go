@@ -269,3 +269,88 @@ func TestConfigArea(t *testing.T) {
 		require.False(t, ok)
 	})
 }
+
+func TestSkillName(t *testing.T) {
+	t.Run("skill file", func(t *testing.T) {
+		name, ok := SkillName(Skill("x"))
+		require.True(t, ok)
+		require.Equal(t, "x", name)
+	})
+
+	t.Run("nested file of the skill", func(t *testing.T) {
+		name, ok := SkillName(SkillFile("x", "bin/deep/run"))
+		require.True(t, ok)
+		require.Equal(t, "x", name)
+	})
+
+	t.Run("skills directory itself", func(t *testing.T) {
+		_, ok := SkillName(SkillsDir())
+		require.False(t, ok)
+	})
+
+	t.Run("skill directory itself", func(t *testing.T) {
+		_, ok := SkillName(SkillDir("x"))
+		require.False(t, ok)
+	})
+
+	t.Run("file directly in the skills directory", func(t *testing.T) {
+		_, ok := SkillName(SkillsDir() + "/README.md")
+		require.False(t, ok)
+	})
+
+	t.Run("malformed path", func(t *testing.T) {
+		_, ok := SkillName(SkillsDir() + "/x/../y/SKILL.md")
+		require.False(t, ok)
+	})
+
+	t.Run("rule is not a skill", func(t *testing.T) {
+		_, ok := SkillName(Rule("git.md"))
+		require.False(t, ok)
+	})
+}
+
+func TestProject(t *testing.T) {
+	t.Run("note", func(t *testing.T) {
+		key, ok := Project(Note("k", "n.md"))
+		require.True(t, ok)
+		require.Equal(t, "k", key)
+	})
+
+	t.Run("notes index", func(t *testing.T) {
+		key, ok := Project(NotesIndex("k"))
+		require.True(t, ok)
+		require.Equal(t, "k", key)
+	})
+
+	t.Run("deeper path", func(t *testing.T) {
+		key, ok := Project(Note("k", "sub/n.md"))
+		require.True(t, ok)
+		require.Equal(t, "k", key)
+	})
+
+	t.Run("project directory", func(t *testing.T) {
+		key, ok := Project(ProjectDir("k"))
+		require.True(t, ok)
+		require.Equal(t, "k", key)
+	})
+
+	t.Run("projects directory itself", func(t *testing.T) {
+		_, ok := Project(ProjectsDir())
+		require.False(t, ok)
+	})
+
+	t.Run("malformed path", func(t *testing.T) {
+		_, ok := Project(ProjectsDir() + "/../k/x.md")
+		require.False(t, ok)
+	})
+
+	t.Run("archived note is not inside a project", func(t *testing.T) {
+		_, ok := Project(ArchivedNote("k", "n.md"))
+		require.False(t, ok)
+	})
+
+	t.Run("shared file", func(t *testing.T) {
+		_, ok := Project(Rule("git.md"))
+		require.False(t, ok)
+	})
+}

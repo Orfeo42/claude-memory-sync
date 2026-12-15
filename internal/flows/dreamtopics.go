@@ -240,7 +240,7 @@ func (r *Runner) dreamTopicsCurateDue(ctx context.Context, scope dreamScope, com
 	if err != nil {
 		return false, err
 	}
-	return slices.ContainsFunc(changed, func(p string) bool { return strings.HasPrefix(p, topics.Dir+"/") }), nil
+	return slices.ContainsFunc(changed, func(p string) bool { return layout.Within(p, layout.TopicsDir()) }), nil
 }
 
 func (r *Runner) dreamTopicsCurateFailed(ctx context.Context, x *run, cause error) error {
