@@ -300,7 +300,7 @@ func TestServiceParams(t *testing.T) {
 		require.NoError(t, err)
 		assert.Len(t, store.ListSettingsCalls(), 1)
 		assert.Empty(t, store.GetSettingCalls())
-		require.Len(t, got, 6)
+		require.Len(t, got, 8)
 		assert.Equal(t, flows.ParamSynthModel, got[0].Key)
 		assert.Equal(t, flows.ParamFidelityModel, got[1].Key)
 		assert.Equal(t, flows.ParamDreamArchiveMaxPercent, got[2].Key)

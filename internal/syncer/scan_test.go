@@ -5,10 +5,11 @@ import (
 	"path/filepath"
 	"testing"
 
-	"claude-memory-sync/internal/manifest"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"claude-memory-sync/internal/manifest"
+	"claude-memory-sync/internal/synclist"
 )
 
 func writeFile(t *testing.T, path, content string) {
@@ -17,134 +18,136 @@ func writeFile(t *testing.T, path, content string) {
 	require.NoError(t, os.WriteFile(path, []byte(content), 0o644))
 }
 
+func entryPaths(m manifest.Manifest) []string {
+	paths := make([]string, 0, len(m))
+	for _, e := range m {
+		paths = append(paths, e.Path)
+	}
+	return paths
+}
+
 func TestScanLocal(t *testing.T) {
-	t.Run("includes CLAUDE.md, rules, skills, agents, and mapped project memory files", func(t *testing.T) {
+	t.Run("default lists give the old whitelist", func(t *testing.T) {
 		claudeDir := t.TempDir()
 		writeFile(t, filepath.Join(claudeDir, "CLAUDE.md"), "global claude")
-		writeFile(t, filepath.Join(claudeDir, "rules", "go.md"), "go rules")
-		writeFile(t, filepath.Join(claudeDir, "skills", "pr-description", "SKILL.md"), "skill content")
-		writeFile(t, filepath.Join(claudeDir, "agents", "implementer.md"), "agent content")
-		writeFile(t, filepath.Join(claudeDir, "projects", "-home-orfeo42", "memory", "notes.md"), "home notes")
-		writeFile(t, filepath.Join(claudeDir, "projects", "-home-orfeo42-my-project", "memory", "sub", "a.md"), "project a notes")
+		writeFile(t, filepath.Join(claudeDir, "rules", "a.md"), "rule a")
+		writeFile(t, filepath.Join(claudeDir, "rules", "sub", "b.md"), "rule b")
+		writeFile(t, filepath.Join(claudeDir, "skills", "x", "SKILL.md"), "skill")
+		writeFile(t, filepath.Join(claudeDir, "skills", "synced", "y"), "synced")
+		writeFile(t, filepath.Join(claudeDir, "agents", "a.md"), "agent")
+		writeFile(t, filepath.Join(claudeDir, "projects", "-home-alice", "memory", "n.md"), "home notes")
+		writeFile(t, filepath.Join(claudeDir, "projects", "-home-alice-dev-app", "memory", "sub", "a.md"), "app notes")
+		writeFile(t, filepath.Join(claudeDir, "projects", "-home-alice", "session.jsonl"), "session")
 
-		result, paths, err := scanLocal(claudeDir, "-home-orfeo42")
+		result, err := scanLocal(claudeDir, "-home-alice", synclist.DefaultClient())
 		require.NoError(t, err)
 
-		gotPaths := make([]string, 0, len(result))
-		for _, e := range result {
-			gotPaths = append(gotPaths, e.Path)
-		}
-
-		assert.ElementsMatch(t, []string{
+		want := []string{
 			"global/CLAUDE.md",
-			"global/rules/go.md",
-			"global/skills/pr-description/SKILL.md",
-			"global/agents/implementer.md",
-			"projects/HOME/memory/notes.md",
-			"projects/HOME-my-project/memory/sub/a.md",
-		}, gotPaths)
-
-		assert.Equal(t, filepath.Join(claudeDir, "CLAUDE.md"), paths["global/CLAUDE.md"])
-		assert.Equal(t, filepath.Join(claudeDir, "skills", "pr-description", "SKILL.md"), paths["global/skills/pr-description/SKILL.md"])
-		assert.Equal(t, filepath.Join(claudeDir, "agents", "implementer.md"), paths["global/agents/implementer.md"])
-		assert.Equal(t, filepath.Join(claudeDir, "projects", "-home-orfeo42-my-project", "memory", "sub", "a.md"), paths["projects/HOME-my-project/memory/sub/a.md"])
+			"global/rules/a.md",
+			"global/skills/x/SKILL.md",
+			"global/agents/a.md",
+			"projects/HOME/memory/n.md",
+			"projects/HOME-dev-app/memory/sub/a.md",
+		}
+		assert.ElementsMatch(t, want, entryPaths(result.send))
+		assert.ElementsMatch(t, want, entryPaths(result.receive))
+		assert.Equal(t, filepath.Join(claudeDir, "skills", "x", "SKILL.md"), result.paths["global/skills/x/SKILL.md"])
+		assert.Equal(t, filepath.Join(claudeDir, "projects", "-home-alice-dev-app", "memory", "sub", "a.md"), result.paths["projects/HOME-dev-app/memory/sub/a.md"])
 	})
 
-	t.Run("excludes session jsonl files next to memory dir", func(t *testing.T) {
+	t.Run("hashes the file content", func(t *testing.T) {
 		claudeDir := t.TempDir()
-		writeFile(t, filepath.Join(claudeDir, "projects", "-home-orfeo42", "memory", "notes.md"), "notes")
-		writeFile(t, filepath.Join(claudeDir, "projects", "-home-orfeo42", "sessions", "abc.jsonl"), "session data")
-		writeFile(t, filepath.Join(claudeDir, "projects", "-home-orfeo42", "history.jsonl"), "history data")
+		path := filepath.Join(claudeDir, "CLAUDE.md")
+		writeFile(t, path, "global claude")
 
-		result, _, err := scanLocal(claudeDir, "-home-orfeo42")
+		result, err := scanLocal(claudeDir, "-home-alice", synclist.DefaultClient())
 		require.NoError(t, err)
 
-		gotPaths := make([]string, 0, len(result))
-		for _, e := range result {
-			gotPaths = append(gotPaths, e.Path)
-		}
-
-		assert.ElementsMatch(t, []string{"projects/HOME/memory/notes.md"}, gotPaths)
+		wantSum, err := manifest.HashFile(path)
+		require.NoError(t, err)
+		require.Len(t, result.send, 1)
+		assert.Equal(t, wantSum, result.send[0].SHA256)
 	})
 
 	t.Run("skips project slugs not matching the configured prefix", func(t *testing.T) {
 		claudeDir := t.TempDir()
 		writeFile(t, filepath.Join(claudeDir, "projects", "C--Users-x-project", "memory", "notes.md"), "notes")
 
-		result, _, err := scanLocal(claudeDir, "-home-orfeo42")
+		result, err := scanLocal(claudeDir, "-home-alice", synclist.DefaultClient())
 		require.NoError(t, err)
-		assert.Empty(t, result)
+		assert.Empty(t, result.send)
 	})
 
-	t.Run("skips symlinked CLAUDE.md", func(t *testing.T) {
+	t.Run("skips symlinked files and directories", func(t *testing.T) {
 		claudeDir := t.TempDir()
-		realFile := filepath.Join(t.TempDir(), "real-claude.md")
-		writeFile(t, realFile, "real content")
-		require.NoError(t, os.Symlink(realFile, filepath.Join(claudeDir, "CLAUDE.md")))
-
-		result, _, err := scanLocal(claudeDir, "-home-orfeo42")
-		require.NoError(t, err)
-		assert.Empty(t, result)
-	})
-
-	t.Run("skips symlinked rule files", func(t *testing.T) {
-		claudeDir := t.TempDir()
+		external := t.TempDir()
+		writeFile(t, filepath.Join(external, "real.md"), "real")
+		writeFile(t, filepath.Join(external, "dir", "SKILL.md"), "skill")
+		require.NoError(t, os.Symlink(filepath.Join(external, "real.md"), filepath.Join(claudeDir, "CLAUDE.md")))
 		require.NoError(t, os.MkdirAll(filepath.Join(claudeDir, "rules"), 0o755))
-		realFile := filepath.Join(t.TempDir(), "real-rule.md")
-		writeFile(t, realFile, "rule content")
-		require.NoError(t, os.Symlink(realFile, filepath.Join(claudeDir, "rules", "go.md")))
+		require.NoError(t, os.Symlink(filepath.Join(external, "real.md"), filepath.Join(claudeDir, "rules", "go.md")))
+		require.NoError(t, os.Symlink(filepath.Join(external, "dir"), filepath.Join(claudeDir, "skills")))
 
-		result, _, err := scanLocal(claudeDir, "-home-orfeo42")
+		result, err := scanLocal(claudeDir, "-home-alice", synclist.DefaultClient())
 		require.NoError(t, err)
-		assert.Empty(t, result)
+		assert.Empty(t, result.send)
+		assert.Empty(t, result.receive)
 	})
 
-	t.Run("handles missing CLAUDE.md, rules, and projects gracefully", func(t *testing.T) {
-		claudeDir := t.TempDir()
-
-		result, paths, err := scanLocal(claudeDir, "-home-orfeo42")
+	t.Run("handles a missing claude dir and empty dirs", func(t *testing.T) {
+		missing := filepath.Join(t.TempDir(), "absent")
+		result, err := scanLocal(missing, "-home-alice", synclist.DefaultClient())
 		require.NoError(t, err)
-		assert.Empty(t, result)
-		assert.Empty(t, paths)
-	})
-}
+		assert.Empty(t, result.send)
+		assert.Empty(t, result.paths)
 
-func TestScanGlobalTree(t *testing.T) {
-	t.Run("scans nested files under dir with correct namespace path and hash", func(t *testing.T) {
-		claudeDir := t.TempDir()
-		skillPath := filepath.Join(claudeDir, "skills", "pr-description", "SKILL.md")
-		writeFile(t, skillPath, "skill content")
-
-		result, paths, err := scanGlobalTree(claudeDir, "skills", "global/skills/")
+		result, err = scanLocal(t.TempDir(), "-home-alice", synclist.DefaultClient())
 		require.NoError(t, err)
-
-		wantSum, err := manifest.HashFile(skillPath)
-		require.NoError(t, err)
-
-		require.Len(t, result, 1)
-		assert.Equal(t, "global/skills/pr-description/SKILL.md", result[0].Path)
-		assert.Equal(t, wantSum, result[0].SHA256)
-		assert.Equal(t, skillPath, paths["global/skills/pr-description/SKILL.md"])
+		assert.Empty(t, result.send)
 	})
 
-	t.Run("returns nil for missing dir", func(t *testing.T) {
+	t.Run("does not walk a directory outside every include", func(t *testing.T) {
 		claudeDir := t.TempDir()
+		writeFile(t, filepath.Join(claudeDir, "CLAUDE.md"), "hello")
+		blocked := filepath.Join(claudeDir, "paste-cache")
+		writeFile(t, filepath.Join(blocked, "big.txt"), "data")
+		require.NoError(t, os.Chmod(blocked, 0))
+		t.Cleanup(func() { require.NoError(t, os.Chmod(blocked, 0o755)) })
 
-		result, paths, err := scanGlobalTree(claudeDir, "skills", "global/skills/")
+		result, err := scanLocal(claudeDir, "-home-alice", synclist.DefaultClient())
 		require.NoError(t, err)
-		assert.Nil(t, result)
-		assert.Nil(t, paths)
+		assert.Equal(t, []string{"global/CLAUDE.md"}, entryPaths(result.send))
 	})
 
-	t.Run("skips symlinked dir", func(t *testing.T) {
+	t.Run("send and receive sets differ", func(t *testing.T) {
 		claudeDir := t.TempDir()
-		realDir := t.TempDir()
-		writeFile(t, filepath.Join(realDir, "SKILL.md"), "skill content")
-		require.NoError(t, os.Symlink(realDir, filepath.Join(claudeDir, "skills")))
+		writeFile(t, filepath.Join(claudeDir, "CLAUDE.md"), "hello")
+		writeFile(t, filepath.Join(claudeDir, "rules", "a.md"), "rule")
+		writeFile(t, filepath.Join(claudeDir, "agents", "a.md"), "agent")
+		client := synclist.DefaultClient()
+		client.Send.Include = []string{"CLAUDE.md", "rules"}
+		client.Receive.Include = []string{"CLAUDE.md", "agents"}
 
-		result, paths, err := scanGlobalTree(claudeDir, "skills", "global/skills/")
+		result, err := scanLocal(claudeDir, "-home-alice", client)
 		require.NoError(t, err)
-		assert.Nil(t, result)
-		assert.Nil(t, paths)
+
+		assert.ElementsMatch(t, []string{"global/CLAUDE.md", "global/rules/a.md"}, entryPaths(result.send))
+		assert.ElementsMatch(t, []string{"global/CLAUDE.md", "global/agents/a.md"}, entryPaths(result.receive))
+		assert.Contains(t, result.paths, "global/rules/a.md")
+		assert.Contains(t, result.paths, "global/agents/a.md")
+	})
+
+	t.Run("a file outside the old whitelist is scanned when listed", func(t *testing.T) {
+		claudeDir := t.TempDir()
+		writeFile(t, filepath.Join(claudeDir, "commands", "x.md"), "cmd")
+		writeFile(t, filepath.Join(claudeDir, "projects", "-home-alice", "notes", "n.md"), "n")
+		client := synclist.DefaultClient()
+		client.Send.Include = []string{"commands", "projects/*/notes"}
+
+		result, err := scanLocal(claudeDir, "-home-alice", client)
+		require.NoError(t, err)
+
+		assert.ElementsMatch(t, []string{"global/commands/x.md", "projects/HOME/notes/n.md"}, entryPaths(result.send))
 	})
 }

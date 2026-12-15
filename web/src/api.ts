@@ -26,6 +26,7 @@ import {
   isRunDetail,
   isRunList,
   isSettings,
+  isSyncMachines,
   isTokenStatus,
 } from "./types";
 import type {
@@ -53,6 +54,7 @@ import type {
   Run,
   RunDetail,
   Settings,
+  SyncMachines,
   TokenStatus,
 } from "./types";
 
@@ -363,6 +365,16 @@ export const clearToken = async (): Promise<TokenStatus> => {
   const data = await request("DELETE", "/settings/token");
   if (!isTokenStatus(data)) {
     throw malformed("token");
+  }
+  return data;
+};
+
+export const getSyncMachines = async (
+  signal?: AbortSignal,
+): Promise<SyncMachines> => {
+  const data = await request("GET", "/sync/machines", undefined, signal);
+  if (!isSyncMachines(data)) {
+    throw malformed("sync machines");
   }
   return data;
 };

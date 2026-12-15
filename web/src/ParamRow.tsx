@@ -66,6 +66,20 @@ const Control = ({
       />
     );
   }
+  if (param.kind === "lines") {
+    return (
+      <textarea
+        className="editor"
+        rows={6}
+        aria-label={param.key}
+        value={draft}
+        disabled={disabled}
+        onChange={(event) => {
+          onChange(event.target.value);
+        }}
+      />
+    );
+  }
   return (
     <input
       type="number"

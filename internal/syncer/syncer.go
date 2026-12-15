@@ -11,6 +11,7 @@ import (
 
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/manifest"
+	"claude-memory-sync/internal/synclist"
 	"claude-memory-sync/internal/usage"
 	"claude-memory-sync/internal/usagescan"
 )
@@ -26,14 +27,24 @@ func New(cfg Config) *Agent {
 }
 
 func (a *Agent) RunCycle(ctx context.Context) error {
-	local, localPaths, err := scanLocal(a.cfg.ClaudeDir, a.cfg.SlugPrefix)
+	client, err := a.loadClientConfig(ctx)
+	if err != nil {
+		return err
+	}
+
+	scanned, err := scanLocal(a.cfg.ClaudeDir, a.cfg.SlugPrefix, client)
 	if err != nil {
 		return domain.Error(err, "scan local")
 	}
 
+	syncContent, err := client.Marshal()
+	if err != nil {
+		return domain.Error(err, "marshal sync list")
+	}
+
 	usageContent, usageErr := a.scanUsage()
 
-	if err := a.upSync(ctx, local, localPaths, usageContent); err != nil {
+	if err := a.upSync(ctx, scanned, usageContent, syncContent); err != nil {
 		return domain.Error(err, "up-sync")
 	}
 
@@ -42,7 +53,7 @@ func (a *Agent) RunCycle(ctx context.Context) error {
 		return domain.Error(err, "read intake marker")
 	}
 
-	if err := a.downSync(ctx, local, state); err != nil {
+	if err := a.downSync(ctx, scanned.receive, state, client); err != nil {
 		return domain.Error(err, "down-sync")
 	}
 
@@ -119,11 +130,11 @@ func (a *Agent) canonicalBasePath() string {
 	return filepath.Join(a.cfg.StateDir, canonicalBaseFile)
 }
 
-func (a *Agent) upSync(ctx context.Context, local manifest.Manifest, localPaths map[string]string, usageContent []byte) error {
+func (a *Agent) upSync(ctx context.Context, scanned scanResult, usageContent, syncContent []byte) error {
 	if err := ensureStagingRepo(ctx, a.cfg); err != nil {
 		return err
 	}
-	if err := syncWorktree(stagingDir(a.cfg), local, localPaths); err != nil {
+	if err := syncWorktree(stagingDir(a.cfg), scanned.send, scanned.paths); err != nil {
 		return err
 	}
 	if usageContent != nil {
@@ -132,13 +143,23 @@ func (a *Agent) upSync(ctx context.Context, local manifest.Manifest, localPaths 
 			return domain.Error(err, "write staging usage file", slog.String("path", usagePath))
 		}
 	}
+	syncPath := filepath.Join(stagingDir(a.cfg), synclist.FileName)
+	if err := os.WriteFile(syncPath, syncContent, 0o600); err != nil {
+		return domain.Error(err, "write staging sync list", slog.String("path", syncPath))
+	}
 	return commitAndPush(ctx, stagingDir(a.cfg))
 }
 
-func (a *Agent) downSync(ctx context.Context, local manifest.Manifest, state processed) error {
+func (a *Agent) downSync(ctx context.Context, receive manifest.Manifest, state processed, client synclist.Client) error {
 	if err := ensureCanonicalMirror(ctx, a.cfg); err != nil {
 		return err
 	}
+
+	sc, err := a.loadScope(client)
+	if err != nil {
+		return err
+	}
+
 	canonicalCurrent, err := canonicalManifest(a.cfg)
 	if err != nil {
 		return err
@@ -148,14 +169,17 @@ func (a *Agent) downSync(ctx context.Context, local manifest.Manifest, state pro
 		return domain.Error(err, "load canonical base")
 	}
 
-	diff := manifest.Diff(local, canonicalBase, canonicalCurrent)
+	local := sc.filter(receive)
+	scopedCurrent := sc.filter(canonicalCurrent)
+	diff := manifest.Diff(local, sc.filter(canonicalBase), scopedCurrent)
 	if state.known && canonicalMainRefExists(ctx, mirrorDir(a.cfg)) {
-		settleProcessed(diff, local, canonicalCurrent, state.pending)
+		settleProcessed(diff, local, scopedCurrent, state.pending, client.Send, a.cfg.SlugPrefix)
 	}
 
 	localMap := local.Map()
+	remoteMap := scopedCurrent.Map()
 	for path, change := range diff {
-		if err := a.applyCanonicalChange(ctx, path, change, localMap); err != nil {
+		if err := a.applyCanonicalChange(ctx, path, change, localMap, remoteMap, client.Conflict); err != nil {
 			return err
 		}
 	}
@@ -166,7 +190,7 @@ func (a *Agent) downSync(ctx context.Context, local manifest.Manifest, state pro
 	return nil
 }
 
-func settleProcessed(diff map[string]manifest.ChangeType, local, remote manifest.Manifest, pending map[string]bool) {
+func settleProcessed(diff map[string]manifest.ChangeType, local, remote manifest.Manifest, pending map[string]bool, send synclist.Rules, slugPrefix string) {
 	localMap := local.Map()
 	remoteMap := remote.Map()
 
@@ -175,6 +199,10 @@ func settleProcessed(diff map[string]manifest.ChangeType, local, remote manifest
 			continue
 		}
 		if _, inLocal := localMap[path]; !inLocal || pending[path] {
+			continue
+		}
+		rel, err := localRel(path, slugPrefix)
+		if err != nil || !send.Match(rel) {
 			continue
 		}
 		if _, inRemote := remoteMap[path]; inRemote {
@@ -200,14 +228,28 @@ func localUnchanged(ctx context.Context, localMap map[string]manifest.Entry, pat
 	return false
 }
 
-func (a *Agent) applyCanonicalChange(ctx context.Context, path string, change manifest.ChangeType, localMap map[string]manifest.Entry) error {
+func (a *Agent) applyCanonicalChange(ctx context.Context, path string, change manifest.ChangeType, localMap, remoteMap map[string]manifest.Entry, conflict synclist.Conflict) error {
 	switch change {
 	case manifest.RemoteOnlyChange:
 		return a.applyRemoteFile(ctx, path, localMap)
 	case manifest.RemoteDelete:
 		return a.applyRemoteDelete(ctx, path, localMap)
 	case manifest.BothChanged:
-		slog.WarnContext(ctx, "local wins, skipping canonical update", slog.String("path", path))
+		if conflict != synclist.ConflictRemote {
+			slog.WarnContext(ctx, "local wins, skipping canonical update", slog.String("path", path))
+			return nil
+		}
+		if _, inRemote := remoteMap[path]; inRemote {
+			if err := a.applyRemoteFile(ctx, path, localMap); err != nil {
+				return err
+			}
+			slog.InfoContext(ctx, "remote wins, replaced local file", slog.String("path", path))
+			return nil
+		}
+		if err := a.applyRemoteDelete(ctx, path, localMap); err != nil {
+			return err
+		}
+		slog.InfoContext(ctx, "remote wins, deleted local file", slog.String("path", path))
 		return nil
 	default:
 		return nil

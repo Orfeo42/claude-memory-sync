@@ -16,6 +16,7 @@ import (
 
 const (
 	stateDirName    = "claude-memory-agent"
+	configFileName  = "config.yaml"
 	defaultInterval = 15 * time.Minute
 )
 
@@ -42,6 +43,20 @@ func defaultStateDir() (string, error) {
 		return "", err
 	}
 	return filepath.Join(home, ".local", "state", stateDirName), nil
+}
+
+func configPath() (string, error) {
+	if v := os.Getenv("MEMORY_CONFIG"); v != "" {
+		return v, nil
+	}
+	if v := os.Getenv("XDG_CONFIG_HOME"); v != "" {
+		return filepath.Join(v, stateDirName, configFileName), nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".config", stateDirName, configFileName), nil
 }
 
 func requireEnv(name string) string {
@@ -90,6 +105,12 @@ func loadConfig() syncer.Config {
 		}
 		cfg.StateDir = dir
 	}
+	path, err := configPath()
+	if err != nil {
+		slog.Error("cannot resolve config path", slog.String("error", err.Error()))
+		os.Exit(1)
+	}
+	cfg.ConfigPath = path
 	if err := os.MkdirAll(cfg.StateDir, 0o700); err != nil {
 		slog.Error("cannot create state dir", slog.String("dir", cfg.StateDir), slog.String("error", err.Error()))
 		os.Exit(1)

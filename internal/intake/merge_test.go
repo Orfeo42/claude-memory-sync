@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"claude-memory-sync/internal/gitutil/gittest"
+	"claude-memory-sync/internal/synclist"
 )
 
 func TestMergeConfig(t *testing.T) {
@@ -167,7 +168,7 @@ func TestMergeConfig(t *testing.T) {
 		require.NoError(t, os.MkdirAll(filepath.Dir(oldPath), 0o750))
 		require.NoError(t, os.WriteFile(oldPath, []byte(body), 0o600))
 
-		scan, err := Scan(context.Background(), reposDir)
+		scan, err := Scan(context.Background(), reposDir, synclist.DefaultServer())
 		require.NoError(t, err)
 
 		result, err := MergeConfig(context.Background(), reposDir, workDir, scan)

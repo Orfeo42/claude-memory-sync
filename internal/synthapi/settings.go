@@ -21,7 +21,7 @@ type paramKeyInput struct {
 type putParamInput struct {
 	Key  string `path:"key" minLength:"1" maxLength:"100"`
 	Body struct {
-		Value string `json:"value" maxLength:"1000"`
+		Value string `json:"value" maxLength:"8000"`
 	}
 }
 

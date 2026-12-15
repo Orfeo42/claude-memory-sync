@@ -154,6 +154,10 @@ linters:
       - path: internal/gitserver/protocol\.go
         linters:
           - gosec
+      - path: internal/gitserver/repo\.go
+        text: "G301|G306"
+        linters:
+          - gosec
 
 formatters:
   enable:

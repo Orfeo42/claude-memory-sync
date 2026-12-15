@@ -179,7 +179,7 @@ export type PromptVersion = {
   created_by: string;
 };
 
-export type ParamKind = "model" | "bool" | "int" | "url";
+export type ParamKind = "model" | "bool" | "int" | "url" | "lines";
 
 export type Param = {
   key: string;
@@ -198,6 +198,32 @@ export type TokenStatus = {
 export type Settings = {
   params: Param[];
   token: TokenStatus;
+};
+
+export type SyncPatterns = {
+  include: string[];
+  exclude: string[];
+};
+
+export type SyncLists = {
+  conflict: "local" | "remote";
+  send: SyncPatterns;
+  receive: SyncPatterns;
+};
+
+export type SyncMachine = {
+  id: string;
+  last_push: string;
+  has_lists: boolean;
+  lists?: SyncLists;
+  sent: number;
+  unused: number;
+  unused_sample: string[];
+};
+
+export type SyncMachines = {
+  server: SyncPatterns;
+  machines: SyncMachine[];
 };
 
 export type ChangeKind =
@@ -593,7 +619,8 @@ export const isParam = (value: unknown): value is Param =>
   (value.kind === "model" ||
     value.kind === "bool" ||
     value.kind === "int" ||
-    value.kind === "url") &&
+    value.kind === "url" ||
+    value.kind === "lines") &&
   typeof value.description === "string" &&
   typeof value.overridden === "boolean";
 
@@ -606,6 +633,32 @@ export const isSettings = (value: unknown): value is Settings =>
   isRecord(value) &&
   isArrayOf(value.params, isParam) &&
   isTokenStatus(value.token);
+
+const isSyncPatterns = (value: unknown): value is SyncPatterns =>
+  isRecord(value) &&
+  isStringArray(value.include) &&
+  isStringArray(value.exclude);
+
+const isSyncLists = (value: unknown): value is SyncLists =>
+  isRecord(value) &&
+  (value.conflict === "local" || value.conflict === "remote") &&
+  isSyncPatterns(value.send) &&
+  isSyncPatterns(value.receive);
+
+const isSyncMachine = (value: unknown): value is SyncMachine =>
+  isRecord(value) &&
+  typeof value.id === "string" &&
+  typeof value.last_push === "string" &&
+  typeof value.has_lists === "boolean" &&
+  (value.lists === undefined || isSyncLists(value.lists)) &&
+  typeof value.sent === "number" &&
+  typeof value.unused === "number" &&
+  isStringArray(value.unused_sample);
+
+export const isSyncMachines = (value: unknown): value is SyncMachines =>
+  isRecord(value) &&
+  isSyncPatterns(value.server) &&
+  isArrayOf(value.machines, isSyncMachine);
 
 const isChangeKind = (value: unknown): value is ChangeKind =>
   value === "merged" ||

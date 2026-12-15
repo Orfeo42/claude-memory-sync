@@ -42,8 +42,10 @@ paths:
 - The huma v2 API under `/api` (`internal/synthapi`) covers proposals (decision, retry, chat, revision), flows (list, run-now, schedules), runs, prompts, settings and params, the token, the library, changes, the graph and the footprint report. It fronts pipeline-api so the admin token stays server-side.
 - The SPA from `web/` is served from `SYNTH_WEB_DIR`.
 - There is no auth: anyone who reaches the port can approve proposals into `global/**` and replace the token. The compose port is therefore bound to `127.0.0.1` by default (`SYNTH_BIND`); on the cluster synth sits behind a Traefik basic-auth middleware.
-- `internal/synthsettings` layers prompt overrides (with history and reset to the embedded defaults in `internal/flows/prompts/*.md`), params (`synth_model`, `fidelity_model`, `dream_archive_max_percent`, `skill_review_days`, `knowledge_pages`, `notify_url`), schedules and the write-only token over the pipeline-api settings domain.
+- `internal/synthsettings` layers prompt overrides (with history and reset to the embedded defaults in `internal/flows/prompts/*.md`), params (`synth_model`, `fidelity_model`, `dream_archive_max_percent`, `skill_review_days`, `knowledge_pages`, `notify_url`, and the `lines` kind params `sync_include` and `sync_exclude`), schedules and the write-only token over the pipeline-api settings domain.
 - `internal/footprint` computes the memory footprint report on demand (`/api/report/footprint`): per-project `MEMORY.md` lines/bytes against the harness limit, and the global CLAUDE.md and rules split into unconditional and path-scoped.
+- `sync_include` and `sync_exclude` (kind `lines`, one pattern per line, parsed with `synclist.ParseLines`) are the server sync lists in namespace paths (`global/skills`, `projects/*/memory`).
+- `GET /api/sync/machines` (`internal/synthapi/sync.go`) returns the server lists and, per client repo with `refs/heads/main`, what `internal/syncstatus` reads from it: last push, the machine's own `sync.yaml` lists (absent for an old agent), files sent under `global/` and `projects/`, and how many of those the server lists do not match (`unused`, with a sample of 20 paths).
 
 ## MEMORY.md index
 

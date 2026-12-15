@@ -170,6 +170,7 @@ run_agent() {
     MEMORY_RUN_ONCE=true \
     MEMORY_CLAUDE_DIR="${fixture}" \
     MEMORY_STATE_DIR="${state_dir}" \
+    MEMORY_CONFIG="${state_dir}/config.yaml" \
     "${WORKDIR}/agent"
 }
 
@@ -196,11 +197,11 @@ run_canonical_update() {
     ' > "${logfile}" 2>&1
 }
 
-push_disallowed_path() {
-  local repo_dir="${WORKDIR}/host-repo-disallowed"
+push_invalid_sync_list() {
+  local repo_dir="${WORKDIR}/host-repo-invalid-list"
   rm -rf "${repo_dir}"
-  mkdir -p "${repo_dir}/sessions"
-  printf 'decoy session data\n' > "${repo_dir}/sessions/evil.jsonl"
+  mkdir -p "${repo_dir}"
+  printf 'conflict: sideways\n' > "${repo_dir}/sync.yaml"
   git -C "${repo_dir}" init -q -b main
   git -C "${repo_dir}" config user.email "e2e@example.com"
   git -C "${repo_dir}" config user.name "e2e"
@@ -236,6 +237,7 @@ assertions_after_agent_a() {
   assert_contains "3: machine-a repo commit contains global/rules/test-rule.md" "global/rules/test-rule.md" "${tree}"
   assert_contains "3: machine-a repo commit contains global/skills/demo/SKILL.md" "global/skills/demo/SKILL.md" "${tree}"
   assert_contains "3: machine-a repo commit contains usage.json" "usage.json" "${tree}"
+  assert_contains "3: machine-a repo commit contains sync.yaml" "sync.yaml" "${tree}"
 }
 
 assertions_after_agent_b() {
@@ -245,8 +247,8 @@ assertions_after_agent_b() {
   assert_contains "4: machine-b repo commit contains projects/HOME/memory/entry-b.md" "projects/HOME/memory/entry-b.md" "${tree}"
 }
 
-assertions_whitelist_rejection() {
-  assert_false "5: push with disallowed path (sessions/evil.jsonl) is rejected" push_disallowed_path
+assertions_sync_list_rejection() {
+  assert_false "5: push with an invalid sync.yaml is rejected" push_invalid_sync_list
   local main_ref
   main_ref="$(git_ref clients/machine-c.git refs/heads/main)"
   assert_eq "5: machine-c repo has no main ref after rejected push" "" "${main_ref}"
@@ -267,7 +269,7 @@ assertions_after_canonical_update() {
 
   local memory_index
   memory_index="$(git_show canonical.git main projects/HOME/memory/MEMORY.md)"
-  assert_contains "7: canonical MEMORY.md rebuilt with merged-entry reference" "merged-entry.md" "${memory_index}"
+  assert_eq "7: canonical MEMORY.md is the index stub" "# Memory index" "${memory_index}"
 }
 
 assertions_after_downsync_a() {
@@ -305,8 +307,8 @@ make_fixture_b
 run_agent machine-b "${FIXTURE_B}" "${SLUG_B}" "${STATE_B}"
 assertions_after_agent_b
 
-echo "== 5: whitelist rejection on client push =="
-assertions_whitelist_rejection
+echo "== 5: invalid sync list rejected on client push =="
+assertions_sync_list_rejection
 
 echo "== 6: canonical push blocked over http =="
 assertions_canonical_push_blocked

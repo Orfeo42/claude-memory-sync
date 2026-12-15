@@ -16,6 +16,7 @@ import (
 	"claude-memory-sync/internal/gitutil/gittest"
 	"claude-memory-sync/internal/llm"
 	"claude-memory-sync/internal/runs"
+	"claude-memory-sync/internal/synclist"
 )
 
 const intakeEntry = "---\n" +
@@ -34,6 +35,7 @@ type intakeFixture struct {
 	workDir  string
 	canon    string
 	client   string
+	params   map[string]string
 }
 
 func newIntakeFixture(t *testing.T, llmOutput string, llmErr error) *intakeFixture {
@@ -43,6 +45,10 @@ func newIntakeFixture(t *testing.T, llmOutput string, llmErr error) *intakeFixtu
 	f := &intakeFixture{
 		reposDir: filepath.Join(base, "repos"),
 		workDir:  filepath.Join(base, "work"),
+		params: map[string]string{
+			ParamSyncInclude: synclist.JoinLines(synclist.DefaultServer().Include),
+			ParamSyncExclude: synclist.JoinLines(synclist.DefaultServer().Exclude),
+		},
 	}
 	f.canon = filepath.Join(f.reposDir, "canonical.git")
 	f.client = filepath.Join(f.reposDir, "clients", "c1.git")
@@ -60,7 +66,12 @@ func newIntakeFixture(t *testing.T, llmOutput string, llmErr error) *intakeFixtu
 	}
 	settings := &MockSettings{
 		PromptFunc: func(_ context.Context, _ string) (string, error) { return "judge prompt", nil },
-		ParamFunc:  func(_ context.Context, key string) (string, error) { return paramValue(key), nil },
+		ParamFunc: func(_ context.Context, key string) (string, error) {
+			if value, ok := f.params[key]; ok {
+				return value, nil
+			}
+			return paramValue(key), nil
+		},
 	}
 	f.runner = New(
 		Config{ReposDir: f.reposDir, WorkDir: f.workDir, Lock: filepath.Join(base, "state", "canonical.lock")},
@@ -94,8 +105,8 @@ func TestRunnerIntake(t *testing.T) {
 		assert.Empty(t, f.llm.RunCalls())
 		assert.Equal(t, runs.StatusSucceeded, f.finishStatus())
 		assert.Equal(t, []string{
-			"ensure_work:succeeded", "scan:succeeded", "drop_archived:succeeded", "config_merge:succeeded",
-			"project_keys:succeeded", "push:succeeded", "advance_markers:succeeded",
+			"sync_rules:succeeded", "ensure_work:succeeded", "scan:succeeded", "drop_archived:succeeded", "config_merge:succeeded",
+			"sync_lists:succeeded", "project_keys:succeeded", "push:succeeded", "advance_markers:succeeded",
 		}, f.stepNames())
 	})
 
@@ -163,10 +174,73 @@ func TestRunnerIntake(t *testing.T) {
 		require.Error(t, err)
 		assert.Equal(t, runs.StatusFailed, f.finishStatus())
 		assert.Equal(t, []string{
-			"ensure_work:succeeded", "scan:succeeded", "drop_archived:succeeded", "config_merge:succeeded",
-			"project_keys:succeeded", "judge:proj1:failed",
+			"sync_rules:succeeded", "ensure_work:succeeded", "scan:succeeded", "drop_archived:succeeded", "config_merge:succeeded",
+			"sync_lists:succeeded", "project_keys:succeeded", "judge:proj1:failed",
 		}, f.stepNames())
 		out := gittest.RunGit(t, f.client, nil, "for-each-ref", "refs/intake")
 		assert.Empty(t, strings.TrimSpace(out))
+	})
+
+	t.Run("recent client without lists holds the removal back", func(t *testing.T) {
+		f := newIntakeFixture(t, "", nil)
+		f.params[ParamSyncExclude] = "global/skills"
+		gittest.CommitFiles(t, f.client, map[string]string{"global/CLAUDE.md": "claude"}, "client change", time.Now())
+		gittest.CommitFiles(t, f.canon, map[string]string{
+			"sync.yaml":                  "include: [global]\nexclude: []\n",
+			"global/skills/old/SKILL.md": "old",
+		}, "canonical skill", time.Now())
+
+		_, err := f.runner.Run(ctx, Intake, runs.TriggerManual)
+
+		require.NoError(t, err)
+		assert.FileExists(t, filepath.Join(f.workDir, "global", "skills", "old", "SKILL.md"))
+		var counted map[string]int
+		finish := f.recorder.FinishCalls()
+		require.NoError(t, json.Unmarshal(finish[len(finish)-1].Summary, &counted))
+		assert.Equal(t, 1, counted["lists_waiting"])
+	})
+
+	t.Run("invalid sync setting fails at the first step", func(t *testing.T) {
+		f := newIntakeFixture(t, "", nil)
+		f.params[ParamSyncInclude] = "global/../x"
+
+		_, err := f.runner.Run(ctx, Intake, runs.TriggerManual)
+
+		require.Error(t, err)
+		assert.Equal(t, []string{"sync_rules:failed"}, f.stepNames())
+		assert.Equal(t, runs.StatusFailed, f.finishStatus())
+	})
+
+	t.Run("sync rules reach the scan and sync_lists removes unmanaged files", func(t *testing.T) {
+		f := newIntakeFixture(t, "", nil)
+		f.params[ParamSyncExclude] = "global/skills\nglobal/rules"
+		gittest.CommitFiles(t, f.client, map[string]string{
+			"sync.yaml":                "conflict: local\n",
+			"global/CLAUDE.md":         "claude",
+			"global/rules/a.md":        "rule",
+			"global/skills/s/SKILL.md": "skill",
+		}, "client change", time.Now())
+		gittest.CommitFiles(t, f.canon, map[string]string{
+			"global/skills/old/SKILL.md": "old",
+		}, "canonical skill", time.Now())
+
+		_, err := f.runner.Run(ctx, Intake, runs.TriggerManual)
+
+		require.NoError(t, err)
+		_, err = os.Stat(filepath.Join(f.workDir, "global", "CLAUDE.md"))
+		require.NoError(t, err)
+		assert.NoFileExists(t, filepath.Join(f.workDir, "global", "rules", "a.md"))
+		assert.NoFileExists(t, filepath.Join(f.workDir, "global", "skills", "s", "SKILL.md"))
+		assert.NoFileExists(t, filepath.Join(f.workDir, "global", "skills", "old", "SKILL.md"))
+		assert.FileExists(t, filepath.Join(f.workDir, synclist.FileName))
+		assert.Contains(t, f.stepNames(), "sync_lists:succeeded")
+		log := gittest.RunGit(t, f.canon, nil, "log", "--format=%s", "main")
+		assert.Contains(t, log, "intake: sync lists")
+		var counted map[string]int
+		finish := f.recorder.FinishCalls()
+		require.NoError(t, json.Unmarshal(finish[len(finish)-1].Summary, &counted))
+		assert.Equal(t, 1, counted["lists_removed"])
+		assert.Contains(t, counted, "lists_restored")
+		assert.Contains(t, counted, "lists_waiting")
 	})
 }

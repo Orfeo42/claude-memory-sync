@@ -12,6 +12,7 @@ vi.mock("./api", async (importOriginal) => ({
   listProposals: vi.fn(),
   getFootprint: vi.fn(),
   getSettings: vi.fn(),
+  getSyncMachines: vi.fn(),
   saveParam: vi.fn(),
   getGraph: vi.fn(),
   getGraphReport: vi.fn(),
@@ -32,6 +33,10 @@ describe("App", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     vi.mocked(api.listProposals).mockResolvedValue([]);
+    vi.mocked(api.getSyncMachines).mockResolvedValue({
+      server: { include: [], exclude: [] },
+      machines: [],
+    });
     vi.mocked(api.getSettings).mockResolvedValue({
       params: [],
       token: { set: false, updated_at: null },

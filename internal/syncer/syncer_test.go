@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"claude-memory-sync/internal/manifest"
+	"claude-memory-sync/internal/synclist"
 )
 
 func TestRunCycleUpSync(t *testing.T) {
@@ -242,45 +243,61 @@ func TestRunCycleCanonicalAuthority(t *testing.T) {
 }
 
 func TestSettleProcessed(t *testing.T) {
+	const (
+		a      = "global/rules/a.md"
+		b      = "global/rules/b.md"
+		c      = "global/rules/c.md"
+		prefix = "-home-alice"
+	)
 	entry := func(path string) manifest.Entry { return manifest.Entry{Path: path, SHA256: path} }
+	send := synclist.DefaultClient().Send
 
 	t.Run("both changed, present locally, not pending, in canonical becomes remote only", func(t *testing.T) {
-		diff := map[string]manifest.ChangeType{"a": manifest.BothChanged}
-		settleProcessed(diff, manifest.Manifest{entry("a")}, manifest.Manifest{entry("a")}, map[string]bool{})
-		assert.Equal(t, manifest.RemoteOnlyChange, diff["a"])
+		diff := map[string]manifest.ChangeType{a: manifest.BothChanged}
+		settleProcessed(diff, manifest.Manifest{entry(a)}, manifest.Manifest{entry(a)}, map[string]bool{}, send, prefix)
+		assert.Equal(t, manifest.RemoteOnlyChange, diff[a])
 	})
 
 	t.Run("local only, not pending, absent from canonical becomes remote delete", func(t *testing.T) {
-		diff := map[string]manifest.ChangeType{"a": manifest.LocalOnlyChange}
-		settleProcessed(diff, manifest.Manifest{entry("a")}, manifest.Manifest{}, map[string]bool{})
-		assert.Equal(t, manifest.RemoteDelete, diff["a"])
+		diff := map[string]manifest.ChangeType{a: manifest.LocalOnlyChange}
+		settleProcessed(diff, manifest.Manifest{entry(a)}, manifest.Manifest{}, map[string]bool{}, send, prefix)
+		assert.Equal(t, manifest.RemoteDelete, diff[a])
 	})
 
 	t.Run("pending paths keep local wins", func(t *testing.T) {
-		diff := map[string]manifest.ChangeType{"a": manifest.BothChanged, "b": manifest.LocalOnlyChange}
-		local := manifest.Manifest{entry("a"), entry("b")}
-		settleProcessed(diff, local, manifest.Manifest{entry("a")}, map[string]bool{"a": true, "b": true})
-		assert.Equal(t, manifest.BothChanged, diff["a"])
-		assert.Equal(t, manifest.LocalOnlyChange, diff["b"])
+		diff := map[string]manifest.ChangeType{a: manifest.BothChanged, b: manifest.LocalOnlyChange}
+		local := manifest.Manifest{entry(a), entry(b)}
+		settleProcessed(diff, local, manifest.Manifest{entry(a)}, map[string]bool{a: true, b: true}, send, prefix)
+		assert.Equal(t, manifest.BothChanged, diff[a])
+		assert.Equal(t, manifest.LocalOnlyChange, diff[b])
 	})
 
 	t.Run("paths missing locally are untouched", func(t *testing.T) {
-		diff := map[string]manifest.ChangeType{"a": manifest.LocalDelete, "b": manifest.BothChanged}
-		settleProcessed(diff, manifest.Manifest{}, manifest.Manifest{entry("a"), entry("b")}, map[string]bool{})
-		assert.Equal(t, manifest.LocalDelete, diff["a"])
-		assert.Equal(t, manifest.BothChanged, diff["b"])
+		diff := map[string]manifest.ChangeType{a: manifest.LocalDelete, b: manifest.BothChanged}
+		settleProcessed(diff, manifest.Manifest{}, manifest.Manifest{entry(a), entry(b)}, map[string]bool{}, send, prefix)
+		assert.Equal(t, manifest.LocalDelete, diff[a])
+		assert.Equal(t, manifest.BothChanged, diff[b])
 	})
 
 	t.Run("remote and unchanged kinds are untouched", func(t *testing.T) {
 		diff := map[string]manifest.ChangeType{
-			"a": manifest.RemoteOnlyChange,
-			"b": manifest.RemoteDelete,
-			"c": manifest.Unchanged,
+			a: manifest.RemoteOnlyChange,
+			b: manifest.RemoteDelete,
+			c: manifest.Unchanged,
 		}
-		local := manifest.Manifest{entry("a"), entry("b"), entry("c")}
-		settleProcessed(diff, local, manifest.Manifest{entry("a"), entry("c")}, map[string]bool{})
-		assert.Equal(t, manifest.RemoteOnlyChange, diff["a"])
-		assert.Equal(t, manifest.RemoteDelete, diff["b"])
-		assert.Equal(t, manifest.Unchanged, diff["c"])
+		local := manifest.Manifest{entry(a), entry(b), entry(c)}
+		settleProcessed(diff, local, manifest.Manifest{entry(a), entry(c)}, map[string]bool{}, send, prefix)
+		assert.Equal(t, manifest.RemoteOnlyChange, diff[a])
+		assert.Equal(t, manifest.RemoteDelete, diff[b])
+		assert.Equal(t, manifest.Unchanged, diff[c])
+	})
+
+	t.Run("paths the machine does not send are untouched", func(t *testing.T) {
+		diff := map[string]manifest.ChangeType{a: manifest.LocalOnlyChange, b: manifest.BothChanged}
+		noSend := synclist.Rules{Include: []string{"CLAUDE.md"}, Exclude: []string{}}
+		local := manifest.Manifest{entry(a), entry(b)}
+		settleProcessed(diff, local, manifest.Manifest{entry(b)}, map[string]bool{}, noSend, prefix)
+		assert.Equal(t, manifest.LocalOnlyChange, diff[a])
+		assert.Equal(t, manifest.BothChanged, diff[b])
 	})
 }

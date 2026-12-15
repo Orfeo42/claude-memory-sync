@@ -109,7 +109,7 @@ func TestValidate(t *testing.T) {
 		require.NoError(t, err)
 	})
 
-	t.Run("rejects non-whitelisted path", func(t *testing.T) {
+	t.Run("accepts a path outside the old whitelist", func(t *testing.T) {
 		bareDir := newBareRepo(t)
 		workDir := newWorkTree(t)
 		execGit(t, workDir, "remote", "add", "origin", bareDir)
@@ -118,8 +118,7 @@ func TestValidate(t *testing.T) {
 		oldSHA, newSHA := pushCommit(t, workDir, bareDir)
 
 		err := githook.Validate(t.Context(), bareDir, strings.NewReader(updateLine(oldSHA, newSHA, "refs/heads/main")))
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "notes.txt")
+		require.NoError(t, err)
 	})
 
 	t.Run("rejects wrong branch", func(t *testing.T) {
@@ -274,16 +273,41 @@ func TestValidate(t *testing.T) {
 		assert.Contains(t, err.Error(), "exceeds")
 	})
 
-	t.Run("rejects usage file in subdirectory", func(t *testing.T) {
+	t.Run("accepts valid sync list at root", func(t *testing.T) {
 		bareDir := newBareRepo(t)
 		workDir := newWorkTree(t)
 		execGit(t, workDir, "remote", "add", "origin", bareDir)
-		commitFile(t, workDir, "sub/usage.json", `{"version":1,"since":"2026-01-01","counts":{}}`)
+		commitFile(t, workDir, "sync.yaml", "conflict: local\nsend:\n  include: [CLAUDE.md]\n  exclude: []\n")
+
+		oldSHA, newSHA := pushCommit(t, workDir, bareDir)
+
+		err := githook.Validate(t.Context(), bareDir, strings.NewReader(updateLine(oldSHA, newSHA, "refs/heads/main")))
+		require.NoError(t, err)
+	})
+
+	t.Run("rejects invalid sync list", func(t *testing.T) {
+		bareDir := newBareRepo(t)
+		workDir := newWorkTree(t)
+		execGit(t, workDir, "remote", "add", "origin", bareDir)
+		commitFile(t, workDir, "sync.yaml", "conflict: sideways\n")
 
 		oldSHA, newSHA := pushCommit(t, workDir, bareDir)
 
 		err := githook.Validate(t.Context(), bareDir, strings.NewReader(updateLine(oldSHA, newSHA, "refs/heads/main")))
 		require.Error(t, err)
-		assert.Contains(t, err.Error(), "sub/usage.json")
+		assert.Contains(t, err.Error(), "sync.yaml")
+	})
+
+	t.Run("rejects oversize sync list", func(t *testing.T) {
+		bareDir := newBareRepo(t)
+		workDir := newWorkTree(t)
+		execGit(t, workDir, "remote", "add", "origin", bareDir)
+		commitFile(t, workDir, "sync.yaml", "conflict: local\n"+strings.Repeat("#", 64<<10))
+
+		oldSHA, newSHA := pushCommit(t, workDir, bareDir)
+
+		err := githook.Validate(t.Context(), bareDir, strings.NewReader(updateLine(oldSHA, newSHA, "refs/heads/main")))
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "exceeds")
 	})
 }

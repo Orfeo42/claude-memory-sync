@@ -1,0 +1,133 @@
+package syncstatus
+
+import (
+	"context"
+	"log/slog"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"claude-memory-sync/internal/domain"
+	"claude-memory-sync/internal/gitutil"
+	"claude-memory-sync/internal/synclist"
+)
+
+const (
+	mainRef      = "refs/heads/main"
+	sampleLimit  = 20
+	globalPrefix = "global/"
+	projectsDir  = "projects/"
+)
+
+type Patterns struct {
+	Include []string `json:"include"`
+	Exclude []string `json:"exclude"`
+}
+
+type Lists struct {
+	Conflict string   `json:"conflict"`
+	Send     Patterns `json:"send"`
+	Receive  Patterns `json:"receive"`
+}
+
+type Machine struct {
+	ID           string    `json:"id"`
+	LastPush     time.Time `json:"last_push"`
+	HasLists     bool      `json:"has_lists"`
+	Lists        *Lists    `json:"lists,omitempty"`
+	Sent         int       `json:"sent"`
+	Unused       int       `json:"unused"`
+	UnusedSample []string  `json:"unused_sample"`
+}
+
+type Source struct {
+	ReposDir string
+}
+
+func (s Source) Machines(ctx context.Context, rules synclist.Rules) ([]Machine, error) {
+	return Machines(ctx, s.ReposDir, rules)
+}
+
+func Machines(ctx context.Context, reposDir string, rules synclist.Rules) ([]Machine, error) {
+	dirs, err := gitutil.ClientRepoDirs(reposDir)
+	if err != nil {
+		return nil, err
+	}
+
+	machines := make([]Machine, 0, len(dirs))
+	for _, dir := range dirs {
+		id := strings.TrimSuffix(dir, ".git")
+		machine, found, err := readMachine(ctx, filepath.Join(reposDir, "clients", dir), id, rules)
+		if err != nil {
+			return nil, domain.WrapError(err, slog.String("client", id))
+		}
+		if found {
+			machines = append(machines, machine)
+		}
+	}
+
+	slices.SortFunc(machines, func(a, b Machine) int { return strings.Compare(a.ID, b.ID) })
+	return machines, nil
+}
+
+func readMachine(ctx context.Context, repoDir, id string, rules synclist.Rules) (Machine, bool, error) {
+	head, _ := gitutil.RunOutput(ctx, repoDir, "rev-parse", "--verify", "--quiet", mainRef)
+	if head == "" {
+		return Machine{}, false, nil
+	}
+
+	seconds, err := gitutil.RunOutput(ctx, repoDir, "log", "-1", "--format=%ct", mainRef)
+	if err != nil {
+		return Machine{}, false, domain.Error(err, "read head commit time failed")
+	}
+	unix, err := strconv.ParseInt(seconds, 10, 64)
+	if err != nil {
+		return Machine{}, false, domain.Error(err, "parse head commit time failed")
+	}
+
+	listing, err := gitutil.RunOutput(ctx, repoDir, "ls-tree", "-r", "-z", "--name-only", mainRef)
+	if err != nil {
+		return Machine{}, false, domain.Error(err, "list client files failed")
+	}
+
+	machine := Machine{ID: id, LastPush: time.Unix(unix, 0).UTC(), UnusedSample: []string{}}
+	for name := range strings.SplitSeq(listing, "\x00") {
+		if !strings.HasPrefix(name, globalPrefix) && !strings.HasPrefix(name, projectsDir) {
+			continue
+		}
+		machine.Sent++
+		if rules.Match(name) {
+			continue
+		}
+		machine.Unused++
+		machine.UnusedSample = append(machine.UnusedSample, name)
+	}
+	slices.Sort(machine.UnusedSample)
+	machine.UnusedSample = machine.UnusedSample[:min(len(machine.UnusedSample), sampleLimit)]
+
+	machine.Lists = readLists(ctx, repoDir)
+	machine.HasLists = machine.Lists != nil
+	return machine, true, nil
+}
+
+func readLists(ctx context.Context, repoDir string) *Lists {
+	blob, _ := gitutil.RunOutput(ctx, repoDir, "rev-parse", "--verify", "--quiet", mainRef+":"+synclist.FileName)
+	if blob == "" {
+		return nil
+	}
+	content, err := gitutil.RunOutput(ctx, repoDir, "cat-file", "blob", blob)
+	if err != nil {
+		return nil
+	}
+	client, err := synclist.ParseClient([]byte(content))
+	if err != nil {
+		return nil
+	}
+	return &Lists{
+		Conflict: string(client.Conflict),
+		Send:     Patterns{Include: client.Send.Include, Exclude: client.Send.Exclude},
+		Receive:  Patterns{Include: client.Receive.Include, Exclude: client.Receive.Exclude},
+	}
+}

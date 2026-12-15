@@ -8,6 +8,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"claude-memory-sync/internal/synclist"
 )
 
 func TestEnsureCanonicalMirror(t *testing.T) {
@@ -79,6 +81,18 @@ func TestCanonicalManifest(t *testing.T) {
 		seedBareFile(t, canonicalBareDir(base), "global/rules/example.md", "rule content")
 		seedBareFile(t, canonicalBareDir(base), "topics/keycloak.md", "page")
 		seedBareFile(t, canonicalBareDir(base), "topics/INDEX.md", "index")
+		require.NoError(t, ensureCanonicalMirror(context.Background(), cfg))
+
+		m, err := canonicalManifest(cfg)
+		require.NoError(t, err)
+		require.Len(t, m, 1)
+		assert.Equal(t, "global/rules/example.md", m[0].Path)
+	})
+
+	t.Run("leaves out the root sync.yaml", func(t *testing.T) {
+		cfg, base := newTestConfig(t, "host-d", "-home-alice")
+		seedBareFile(t, canonicalBareDir(base), "global/rules/example.md", "rule content")
+		seedBareFile(t, canonicalBareDir(base), synclist.FileName, "include: []\n")
 		require.NoError(t, ensureCanonicalMirror(context.Background(), cfg))
 
 		m, err := canonicalManifest(cfg)

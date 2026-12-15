@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"claude-memory-sync/internal/manifest"
+	"claude-memory-sync/internal/synclist"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -116,6 +117,16 @@ func TestSyncWorktree(t *testing.T) {
 
 		_, statErr := os.Stat(stalePath)
 		assert.True(t, os.IsNotExist(statErr))
+	})
+
+	t.Run("keeps the sync.yaml at the staging root", func(t *testing.T) {
+		dir := t.TempDir()
+		keepPath := filepath.Join(dir, synclist.FileName)
+		require.NoError(t, os.WriteFile(keepPath, []byte("send: {}"), 0o644))
+
+		require.NoError(t, syncWorktree(dir, manifest.Manifest{}, map[string]string{}))
+
+		assert.FileExists(t, keepPath)
 	})
 
 	t.Run("leaves the top-level .git directory untouched", func(t *testing.T) {

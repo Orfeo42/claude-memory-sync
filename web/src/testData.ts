@@ -8,6 +8,7 @@ import type {
   ProposalDetail,
   Run,
   Step,
+  SyncMachine,
 } from "./types";
 
 export const makeProposal = (overrides: Partial<Proposal> = {}): Proposal => ({
@@ -145,5 +146,22 @@ export const makeLibraryFile = (
   paths: [],
   uses: 0,
   pending_proposal: false,
+  ...overrides,
+});
+
+export const makeSyncMachine = (
+  overrides: Partial<SyncMachine> = {},
+): SyncMachine => ({
+  id: "alpha-pc",
+  last_push: "2026-11-20T09:30:00Z",
+  has_lists: true,
+  lists: {
+    conflict: "local",
+    send: { include: ["global/skills"], exclude: [] },
+    receive: { include: ["global/rules"], exclude: ["global/skills/.trash"] },
+  },
+  sent: 12,
+  unused: 0,
+  unused_sample: [],
   ...overrides,
 });

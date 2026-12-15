@@ -10,6 +10,7 @@ import (
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/gitutil"
 	"claude-memory-sync/internal/manifest"
+	"claude-memory-sync/internal/synclist"
 	"claude-memory-sync/internal/topics"
 )
 
@@ -72,7 +73,10 @@ func cloneCanonicalMirror(ctx context.Context, cfg Config, dir string) error {
 }
 
 func mappedToMachine(relPath string, d fs.DirEntry) bool {
-	return !d.IsDir() || (relPath != ".git" && relPath != topics.Dir)
+	if !d.IsDir() {
+		return relPath != synclist.FileName
+	}
+	return relPath != ".git" && relPath != topics.Dir
 }
 
 func canonicalManifest(cfg Config) (manifest.Manifest, error) {

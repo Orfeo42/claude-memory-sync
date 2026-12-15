@@ -1,0 +1,122 @@
+package syncstatus
+
+import (
+	"fmt"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"claude-memory-sync/internal/gitutil/gittest"
+	"claude-memory-sync/internal/synclist"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+var seedTime = time.Date(2026, 11, 20, 9, 30, 0, 0, time.UTC)
+
+func seedClient(t *testing.T, reposDir, id string, files map[string]string) {
+	t.Helper()
+	repo := filepath.Join(reposDir, "clients", id+".git")
+	gittest.InitBareRepo(t, repo)
+	gittest.CommitFiles(t, repo, files, "seed", seedTime)
+}
+
+func TestMachines(t *testing.T) {
+	rules := synclist.Rules{Include: []string{"global/skills", "projects/*/memory"}, Exclude: []string{"global/skills/.trash"}}
+
+	t.Run("no clients directory gives an empty list", func(t *testing.T) {
+		machines, err := Machines(t.Context(), t.TempDir(), rules)
+		require.NoError(t, err)
+		assert.Empty(t, machines)
+	})
+
+	t.Run("repo with lists", func(t *testing.T) {
+		reposDir := t.TempDir()
+		seedClient(t, reposDir, "alpha-pc", map[string]string{
+			"sync.yaml":                  "conflict: remote\nsend:\n  include: [skills]\n  exclude: []\nreceive:\n  include: [rules]\n",
+			"global/skills/a/SKILL.md":   "a",
+			"projects/p1/memory/note.md": "n",
+			"global/rules/x.md":          "x",
+			"projects/p1/other/y.md":     "y",
+		})
+
+		machines, err := Machines(t.Context(), reposDir, rules)
+
+		require.NoError(t, err)
+		require.Len(t, machines, 1)
+		got := machines[0]
+		assert.Equal(t, "alpha-pc", got.ID)
+		assert.True(t, got.LastPush.Equal(seedTime))
+		assert.True(t, got.HasLists)
+		require.NotNil(t, got.Lists)
+		assert.Equal(t, "remote", got.Lists.Conflict)
+		assert.Equal(t, []string{"skills"}, got.Lists.Send.Include)
+		assert.Equal(t, []string{}, got.Lists.Send.Exclude)
+		assert.Equal(t, []string{"rules"}, got.Lists.Receive.Include)
+		assert.Equal(t, 4, got.Sent)
+		assert.Equal(t, 2, got.Unused)
+		assert.Equal(t, []string{"global/rules/x.md", "projects/p1/other/y.md"}, got.UnusedSample)
+	})
+
+	t.Run("repo without lists and unparseable lists", func(t *testing.T) {
+		reposDir := t.TempDir()
+		seedClient(t, reposDir, "beta-laptop", map[string]string{"global/skills/a.md": "a"})
+		seedClient(t, reposDir, "gamma-pc", map[string]string{"sync.yaml": "conflict: sideways\n", "global/skills/a.md": "a"})
+
+		machines, err := Machines(t.Context(), reposDir, rules)
+
+		require.NoError(t, err)
+		require.Len(t, machines, 2)
+		for _, machine := range machines {
+			assert.False(t, machine.HasLists)
+			assert.Nil(t, machine.Lists)
+			assert.Equal(t, 1, machine.Sent)
+			assert.Equal(t, 0, machine.Unused)
+			assert.Equal(t, []string{}, machine.UnusedSample)
+		}
+	})
+
+	t.Run("files outside global and projects are not counted", func(t *testing.T) {
+		reposDir := t.TempDir()
+		seedClient(t, reposDir, "alpha-pc", map[string]string{"sync.yaml": "{}\n", "other/a.md": "a", "global/skills/a.md": "a"})
+
+		machines, err := Machines(t.Context(), reposDir, rules)
+
+		require.NoError(t, err)
+		require.Len(t, machines, 1)
+		assert.Equal(t, 1, machines[0].Sent)
+	})
+
+	t.Run("sample is capped at 20 and sorted", func(t *testing.T) {
+		reposDir := t.TempDir()
+		files := map[string]string{}
+		for i := range 25 {
+			files[fmt.Sprintf("global/rules/r%02d.md", i)] = "r"
+		}
+		seedClient(t, reposDir, "alpha-pc", files)
+
+		machines, err := Machines(t.Context(), reposDir, rules)
+
+		require.NoError(t, err)
+		require.Len(t, machines, 1)
+		assert.Equal(t, 25, machines[0].Unused)
+		require.Len(t, machines[0].UnusedSample, 20)
+		assert.Equal(t, "global/rules/r00.md", machines[0].UnusedSample[0])
+		assert.Equal(t, "global/rules/r19.md", machines[0].UnusedSample[19])
+	})
+
+	t.Run("sorted by id and repo without main is skipped", func(t *testing.T) {
+		reposDir := t.TempDir()
+		seedClient(t, reposDir, "zeta-pc", map[string]string{"global/skills/a.md": "a"})
+		seedClient(t, reposDir, "alpha-pc", map[string]string{"global/skills/a.md": "a"})
+		gittest.InitBareRepo(t, filepath.Join(reposDir, "clients", "empty-pc.git"))
+
+		machines, err := Machines(t.Context(), reposDir, rules)
+
+		require.NoError(t, err)
+		require.Len(t, machines, 2)
+		assert.Equal(t, "alpha-pc", machines[0].ID)
+		assert.Equal(t, "zeta-pc", machines[1].ID)
+	})
+}

@@ -93,12 +93,6 @@ func validateUpdate(ctx context.Context, gitDir string, update refUpdate) error 
 	}
 
 	for _, entry := range entries {
-		if err := checkWhitelist(entry.path); err != nil {
-			return err
-		}
-	}
-
-	for _, entry := range entries {
 		if entry.deleted {
 			continue
 		}

@@ -62,6 +62,33 @@ func TestDefaultStateDir(t *testing.T) {
 	})
 }
 
+func TestConfigPath(t *testing.T) {
+	t.Run("uses MEMORY_CONFIG when set", func(t *testing.T) {
+		t.Setenv("MEMORY_CONFIG", "/etc/agent.yaml")
+		t.Setenv("XDG_CONFIG_HOME", "/xdg")
+		got, err := configPath()
+		require.NoError(t, err)
+		assert.Equal(t, "/etc/agent.yaml", got)
+	})
+
+	t.Run("uses XDG_CONFIG_HOME when MEMORY_CONFIG is unset", func(t *testing.T) {
+		t.Setenv("MEMORY_CONFIG", "")
+		t.Setenv("XDG_CONFIG_HOME", "/xdg")
+		got, err := configPath()
+		require.NoError(t, err)
+		assert.Equal(t, "/xdg/claude-memory-agent/config.yaml", got)
+	})
+
+	t.Run("falls back to home .config", func(t *testing.T) {
+		t.Setenv("MEMORY_CONFIG", "")
+		t.Setenv("XDG_CONFIG_HOME", "")
+		t.Setenv("HOME", "/home/someone")
+		got, err := configPath()
+		require.NoError(t, err)
+		assert.Equal(t, "/home/someone/.config/claude-memory-agent/config.yaml", got)
+	})
+}
+
 func TestLoadConfig(t *testing.T) {
 	setRequired := func(t *testing.T) {
 		t.Helper()
@@ -79,9 +106,12 @@ func TestLoadConfig(t *testing.T) {
 		t.Setenv("MEMORY_STATE_DIR", "")
 		t.Setenv("STATE_DIRECTORY", "")
 		t.Setenv("XDG_STATE_HOME", "")
+		t.Setenv("MEMORY_CONFIG", "")
+		t.Setenv("XDG_CONFIG_HOME", "")
 
 		cfg := loadConfig()
 
+		assert.Equal(t, filepath.Join(home, ".config", "claude-memory-agent", "config.yaml"), cfg.ConfigPath)
 		assert.Equal(t, filepath.Join(home, ".claude"), cfg.ClaudeDir)
 		stateDir := filepath.Join(home, ".local", "state", "claude-memory-agent")
 		assert.Equal(t, stateDir, cfg.StateDir)

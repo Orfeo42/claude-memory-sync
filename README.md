@@ -5,7 +5,7 @@ Centralize Claude Code memory (`CLAUDE.md`, `rules/`, per-project
 a Go server container on an always-on home box is the single sync
 point, hosting bare git repos served over smart-HTTP; each machine runs
 a native agent (an Arch package, run by systemd) that
-commits its whitelisted `~/.claude` state to a local staging repo and
+commits its listed `~/.claude` state to a local staging repo and
 pushes the difference. An async intake pass (the `synth` service) decides what enters the
 shared knowledge base (`canonical`); agents poll it back down.
 
@@ -42,12 +42,21 @@ Releases are cut by publishing a GitHub release `vX.Y.Z`. This publishes the thr
   are the agent package and git. GitHub is never the sync path — backup pushes happen
   server-side only. (Replaced the original "local-first P2P" rule,
   2026-07-19 — see .docs/01.)
-- Whitelist, not blacklist: only explicitly-listed paths ever leave
-  `~/.claude`. A future Claude Code update adding new sensitive files under
-  `~/.claude` must not silently get swept into sync.
-- Never sync: `sessions/`, `ide/`, `daemon/`, `.credentials.json`, `cache/`,
-  `paste-cache/`, `telemetry/`, `history.jsonl`, `shell-snapshots/`,
-  `jobs/`, `tasks/`, `file-history/`.
+- Opt-in by config, not a blacklist: only paths named in a machine's `send`
+  list leave `~/.claude`, the machine applies only paths named in its
+  `receive` list, and the server uses only paths named in its own list. The
+  lists live in the agent's config file
+  (`~/.config/claude-memory-agent/config.yaml`, created with defaults when
+  missing) and in the server settings. A future Claude Code update adding
+  new files under `~/.claude` is not synced unless a list names it.
+- No path list or deny list is hardcoded: the default lists are the only
+  protection. Do not add `sessions/`, `ide/`, `daemon/`,
+  `.credentials.json`, `cache/`, `paste-cache/`, `telemetry/`,
+  `history.jsonl`, `shell-snapshots/`, `jobs/`, `tasks/` or `file-history/`
+  to a `send` list; whatever is sent ends up in the server's git history and
+  its backup.
+- A path that leaves a list is no longer managed. It is never deleted
+  because of that, on the machine or on the server side of another machine.
 - Merging, rewriting and forgetting inside a project is done by the `dream` flow, and may auto-apply, with git as the safety
   net: one commit per logical change, reviewable/revertable after the
   fact (post-hoc audit — decided 2026-07-19, see .docs/05).

@@ -10,10 +10,14 @@ import (
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/gitutil"
 	"claude-memory-sync/internal/hiddentext"
+	"claude-memory-sync/internal/synclist"
 	"claude-memory-sync/internal/usage"
 )
 
-const maxScannedFileSize = 1 << 20
+const (
+	maxScannedFileSize = 1 << 20
+	maxSyncListSize    = 64 << 10
+)
 
 // secretPattern: keep in sync with build/synthesizer secret_pattern (build/synthesizer/lib.sh).
 var secretPattern = regexp.MustCompile(`(?i)(api[_-]?key|secret|password|token)\s*[:=]\s*[A-Za-z0-9_-]{16,}|\bghp_[A-Za-z0-9]{20,}|\bsk-[A-Za-z0-9_-]{20,}|\bAKIA[A-Z0-9]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----`)
@@ -42,6 +46,10 @@ func scanBlob(ctx context.Context, gitDir, newSHA, path string) error {
 		return domain.Error(err, "failed to stat blob size", slog.String("path", path))
 	}
 
+	if path == synclist.FileName && size > maxSyncListSize {
+		return domain.Error(errSyncListInvalid, fmt.Sprintf("path %q exceeds %d bytes", path, maxSyncListSize), slog.String("path", path))
+	}
+
 	if size > maxScannedFileSize {
 		if path == usage.FileName {
 			return domain.Error(errUsageInvalid, fmt.Sprintf("path %q exceeds %d bytes", path, maxScannedFileSize), slog.String("path", path))
@@ -62,6 +70,17 @@ func scanBlob(ctx context.Context, gitDir, newSHA, path string) error {
 	if finding, found := hiddentext.Find([]byte(content)); found {
 		return domain.Error(errHiddenCharacter, fmt.Sprintf("path %q contains hidden character %s at byte %d", path, finding.CodePoint(), finding.Offset),
 			slog.String("path", path), slog.Int("offset", finding.Offset), slog.String("code_point", finding.CodePoint()))
+	}
+
+	return checkRootFile(path, content)
+}
+
+func checkRootFile(path, content string) error {
+	if path == synclist.FileName {
+		if _, err := synclist.ParseClient([]byte(content)); err != nil {
+			return domain.Error(errSyncListInvalid, fmt.Sprintf("path %q is not a valid sync list: %s", path, err.Error()), slog.String("path", path))
+		}
+		return nil
 	}
 
 	if path != usage.FileName {

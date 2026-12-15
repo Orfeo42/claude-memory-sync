@@ -12,6 +12,7 @@ import (
 
 	"claude-memory-sync/internal/archive"
 	"claude-memory-sync/internal/gitutil/gittest"
+	"claude-memory-sync/internal/synclist"
 )
 
 func archiveEntry(t *testing.T, workDir, project, file, content string) {
@@ -66,7 +67,7 @@ func TestDropArchived(t *testing.T) {
 			"projects/p/memory/changed.md":  "new content\n",
 			"projects/p/memory/fresh.md":    "fresh\n",
 		}, "seed", time.Now())
-		scan, err := Scan(context.Background(), reposDir)
+		scan, err := Scan(context.Background(), reposDir, synclist.DefaultServer())
 		require.NoError(t, err)
 		return reposDir, filepath.Join(base, "work"), scan
 	}

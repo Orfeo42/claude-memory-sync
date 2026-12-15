@@ -28,7 +28,7 @@ const (
 	apiPrefix  = "/api/"
 )
 
-//go:generate go tool moq -out synthapi_mock.go . Pipeline:MockPipeline Settings:MockSettings Flows:MockFlows Scheduler:MockScheduler LLM:MockLLM Graph:MockGraph Changes:MockChanges ChangeUndo:MockChangeUndo Library:MockLibrary
+//go:generate go tool moq -out synthapi_mock.go . Pipeline:MockPipeline Settings:MockSettings Flows:MockFlows Scheduler:MockScheduler LLM:MockLLM Graph:MockGraph Changes:MockChanges ChangeUndo:MockChangeUndo Library:MockLibrary SyncStatus:MockSyncStatus
 
 type Pipeline interface {
 	List(ctx context.Context, params client.ListParams) ([]pipeline.Proposal, error)
@@ -123,6 +123,7 @@ type Deps struct {
 	Changes    Changes
 	ChangeUndo ChangeUndo
 	Library    Library
+	Sync       SyncStatus
 	WorkDir    string
 	WebDir     string
 }
@@ -153,6 +154,7 @@ func New(deps Deps) http.Handler {
 	s.registerGraph(humaAPI)
 	s.registerChanges(humaAPI)
 	s.registerLibrary(humaAPI)
+	s.registerSync(humaAPI)
 
 	mux.Handle(apiPrefix, http.NotFoundHandler())
 	mux.Handle("/", spaHandler(deps.WebDir))

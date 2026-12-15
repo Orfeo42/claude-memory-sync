@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"claude-memory-sync/internal/synclist"
 	"claude-memory-sync/internal/usage"
 	"claude-memory-sync/internal/usagescan"
 )
@@ -103,9 +104,9 @@ func TestRunCycleUsage(t *testing.T) {
 
 		require.NoError(t, New(cfg).RunCycle(context.Background()))
 
-		local, _, err := scanLocal(cfg.ClaudeDir, cfg.SlugPrefix)
+		scanned, err := scanLocal(cfg.ClaudeDir, cfg.SlugPrefix, synclist.DefaultClient())
 		require.NoError(t, err)
-		assert.NotContains(t, local.Map(), usage.FileName)
+		assert.NotContains(t, scanned.send.Map(), usage.FileName)
 		assert.NoFileExists(t, filepath.Join(cfg.ClaudeDir, usage.FileName))
 		assert.FileExists(t, filepath.Join(cfg.ClaudeDir, "rules", "example.md"))
 	})

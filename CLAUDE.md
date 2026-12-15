@@ -30,7 +30,7 @@ Hub-and-spoke sync of Claude Code memory files (`~/.claude` content) across mach
 
 ## Ground rules (from README — apply to all phases)
 
-- Sync is **whitelist, not blacklist**: only explicitly listed paths leave `~/.claude`. Never sync `sessions/`, `ide/`, `daemon/`, `.credentials.json`, `cache/`, `paste-cache/`, `telemetry/`, `history.jsonl`, `shell-snapshots/`, `jobs/`, `tasks/`, `file-history/`.
+- Sync is **opt-in by config, not a blacklist**: only paths named in a machine's `send` list (agent config file, see `.claude/rules/agent-sync.md`) leave `~/.claude`, and the server uses only paths named in its own list (`sync_include` / `sync_exclude`). There is no hardcoded path list or deny list in code: the default lists (`internal/synclist`) are the only protection, so never widen a default to cover `sessions/`, `ide/`, `daemon/`, `.credentials.json`, `cache/`, `paste-cache/`, `telemetry/`, `history.jsonl`, `shell-snapshots/`, `jobs/`, `tasks/`, `file-history/`. A path that leaves a list is "no longer managed", never a deletion, on both sides.
 - GitHub is backup only (server-side daily push), never the sync path.
 - Machine list is open-ended — never hardcode a fixed set of hosts.
 - Phase docs live in `.docs/` (00–17); phase 8 (git-native sync, `.docs/08-git-native-sync.md`) is the current sync architecture, phase 11 (`.docs/11-pipeline-state-db.md`) the approval/proposal state design, phase 13 (`.docs/13-drop-windmill.md`) the current pipeline design (synth service) and Windmill cutover runbook, and phases 14 to 17 the knowledge layer (`.docs/14-knowledge-graph.md` graph, `.docs/15-knowledge-schema.md` dream, `.docs/16-topics.md` topics, `.docs/17-knowledge-pages.md` knowledge pages) — phases 9, 10 and 12 (Windmill) and phase 1 are superseded history. Migration runbook for the old single-repo `/data` layout lives in the phase 8 doc.
@@ -42,7 +42,7 @@ Each file under `.claude/rules/` loads by itself when a file matching its paths 
 | Rule file | Loads for | Covers |
 |---|---|---|
 | `.claude/rules/server.md` | `cmd/server/**`, `internal/gitserver/**`, `internal/githook/**` … | git hosting server, smart-HTTP, pre-receive hook |
-| `.claude/rules/agent-sync.md` | `cmd/agent/**`, `internal/syncer/**`, `internal/manifest/**` … | agent, up/down-sync, manifest, sync whitelist, packaging |
+| `.claude/rules/agent-sync.md` | `cmd/agent/**`, `internal/syncer/**`, `internal/manifest/**` … | agent, up/down-sync, manifest, sync lists, packaging |
 | `.claude/rules/memoryctl.md` | `cmd/memoryctl/**`, `internal/workrepo/**`, `internal/intake/**` … | memoryctl CLI and the intake/ops/workrepo libraries |
 | `.claude/rules/pipeline-api.md` | `cmd/pipeline/**`, `internal/pipeline/**`, `internal/settings/**` … | pipeline-api state service and its domains |
 | `.claude/rules/synth-service.md` | `cmd/synth/**`, `internal/synthsched/**`, `internal/synthapi/**` … | synth service, API, settings, library, notify |

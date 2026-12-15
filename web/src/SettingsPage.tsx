@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { JSX } from "react";
 import { errorMessage, getSettings } from "./api";
 import { ParamRow } from "./ParamRow";
+import { SyncMachinesTable } from "./SyncMachines";
 import { TokenForm } from "./TokenForm";
 import type { Param, Settings, TokenStatus } from "./types";
 
@@ -12,6 +13,7 @@ type Props = {
 export const SettingsPage = ({ onParamSaved }: Props): JSX.Element => {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [machinesKey, setMachinesKey] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -33,6 +35,9 @@ export const SettingsPage = ({ onParamSaved }: Props): JSX.Element => {
   const onParamChanged = useCallback(
     (param: Param): void => {
       onParamSaved?.(param);
+      if (param.key.startsWith("sync_")) {
+        setMachinesKey((key) => key + 1);
+      }
       setSettings((current) =>
         current === null
           ? current
@@ -51,6 +56,11 @@ export const SettingsPage = ({ onParamSaved }: Props): JSX.Element => {
     setSettings((current) => (current === null ? current : { ...current, token }));
   }, []);
 
+  const syncParams =
+    settings?.params.filter((param) => param.key.startsWith("sync_")) ?? [];
+  const generalParams =
+    settings?.params.filter((param) => !param.key.startsWith("sync_")) ?? [];
+
   return (
     <div className="stack">
       <h2>Settings</h2>
@@ -62,11 +72,11 @@ export const SettingsPage = ({ onParamSaved }: Props): JSX.Element => {
       {settings === null && error === null && <p className="hint">Loading…</p>}
       {settings !== null && (
         <>
-          {settings.params.length === 0 && (
+          {generalParams.length === 0 && (
             <p className="hint">No parameters.</p>
           )}
           <ul className="plain-list">
-            {settings.params.map((param) => (
+            {generalParams.map((param) => (
               <ParamRow
                 key={param.key}
                 param={param}
@@ -74,6 +84,17 @@ export const SettingsPage = ({ onParamSaved }: Props): JSX.Element => {
               />
             ))}
           </ul>
+          <h3>Sync</h3>
+          <ul className="plain-list">
+            {syncParams.map((param) => (
+              <ParamRow
+                key={param.key}
+                param={param}
+                onChanged={onParamChanged}
+              />
+            ))}
+          </ul>
+          <SyncMachinesTable reloadKey={machinesKey} />
           <TokenForm token={settings.token} onChanged={onTokenChanged} />
         </>
       )}

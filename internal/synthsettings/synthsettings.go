@@ -21,6 +21,7 @@ const (
 	KindBool  ParamKind = "bool"
 	KindInt   ParamKind = "int"
 	KindURL   ParamKind = "url"
+	KindLines ParamKind = "lines"
 )
 
 type Param struct {

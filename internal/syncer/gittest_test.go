@@ -30,6 +30,7 @@ func newTestConfig(t *testing.T, clientID, slugPrefix string) (Config, string) {
 		SlugPrefix: slugPrefix,
 		ClaudeDir:  t.TempDir(),
 		StateDir:   t.TempDir(),
+		ConfigPath: filepath.Join(t.TempDir(), "claude-memory-agent", "config.yaml"),
 	}
 
 	return cfg, base

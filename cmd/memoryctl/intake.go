@@ -8,6 +8,7 @@ import (
 
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/intake"
+	"claude-memory-sync/internal/synclist"
 )
 
 func cmdClientsScan(ctx context.Context, args []string) error {
@@ -17,7 +18,7 @@ func cmdClientsScan(ctx context.Context, args []string) error {
 		return domain.Error(err, "parse clients-scan flags failed")
 	}
 
-	result, err := intake.Scan(ctx, *reposDir)
+	result, err := intake.Scan(ctx, *reposDir, synclist.DefaultServer())
 	if err != nil {
 		return err
 	}

@@ -10,6 +10,7 @@ import (
 	"claude-memory-sync/internal/flows"
 	"claude-memory-sync/internal/notify"
 	"claude-memory-sync/internal/settings"
+	"claude-memory-sync/internal/synclist"
 )
 
 const maxIntParam = 1000000
@@ -29,6 +30,8 @@ func paramCatalog() []paramDef {
 		{flows.ParamNotifyURL, "", KindURL, "URL that receives a JSON POST when a run fails or ends partially, and after every dream run. Empty turns notifications off."},
 		{flows.ParamSkillReviewDays, "7", KindInt, "Fewest days between two reviews of the global skills (merge, split, generalise, retire). Each review sends its suggestions as proposals."},
 		{flows.ParamKnowledgePages, "false", KindBool, "Build the readable knowledge pages: the dream writes facts onto topic pages and the web UI shows the Knowledge tab. Off: the facts stage is skipped; topics still sort notes for the rules stage."},
+		{flows.ParamSyncInclude, synclist.JoinLines(synclist.DefaultServer().Include), KindLines, "Paths of the knowledge base the server takes in from the machines, works on and sends back, one pattern per line. Patterns match by path segment: global/skills covers the whole folder, * stays inside one segment."},
+		{flows.ParamSyncExclude, synclist.JoinLines(synclist.DefaultServer().Exclude), KindLines, "Paths left out even when sync_include matches them, one pattern per line. A machine may still send them; the server stores them and does not use them."},
 	}
 }
 
@@ -41,20 +44,24 @@ func findParam(key string) (paramDef, error) {
 	return paramDef{}, domain.Error(domain.ErrValidation, "unknown param", slog.String("key", key))
 }
 
-func (d paramDef) validate(value string) error {
-	valid := false
-	switch d.kind {
-	case KindModel:
-		valid = slices.Contains([]string{"sonnet", "opus", "haiku"}, value)
-	case KindBool:
-		valid = value == "true" || value == "false"
-	case KindInt:
-		n, err := strconv.ParseUint(value, 10, 32)
-		valid = err == nil && n > 0 && n <= maxIntParam
-	case KindURL:
-		valid = value == "" || notify.ValidateURL(value) == nil
+func validInt(value string) bool {
+	n, err := strconv.ParseUint(value, 10, 32)
+	return err == nil && n > 0 && n <= maxIntParam
+}
+
+func paramValidators() map[ParamKind]func(string) bool {
+	return map[ParamKind]func(string) bool{
+		KindModel: func(v string) bool { return slices.Contains([]string{"sonnet", "opus", "haiku"}, v) },
+		KindBool:  func(v string) bool { return v == "true" || v == "false" },
+		KindInt:   validInt,
+		KindURL:   func(v string) bool { return v == "" || notify.ValidateURL(v) == nil },
+		KindLines: func(v string) bool { return synclist.Rules{Include: synclist.ParseLines(v)}.Validate() == nil },
 	}
-	if !valid {
+}
+
+func (d paramDef) validate(value string) error {
+	valid, known := paramValidators()[d.kind]
+	if !known || !valid(value) {
 		return domain.Error(domain.ErrValidation, "invalid param value", slog.String("key", d.key), slog.String("kind", string(d.kind)))
 	}
 	return nil

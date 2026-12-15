@@ -1,13 +1,14 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "./api";
 import { SettingsPage } from "./SettingsPage";
-import { makeParam } from "./testData";
+import { makeParam, makeSyncMachine } from "./testData";
 
 vi.mock("./api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./api")>()),
   getSettings: vi.fn(),
+  getSyncMachines: vi.fn(),
   saveParam: vi.fn(),
   resetParam: vi.fn(),
   saveToken: vi.fn(),
@@ -17,6 +18,10 @@ vi.mock("./api", async (importOriginal) => ({
 describe("SettingsPage", () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    vi.mocked(api.getSyncMachines).mockResolvedValue({
+      server: { include: [], exclude: [] },
+      machines: [],
+    });
     vi.mocked(api.getSettings).mockResolvedValue({
       params: [
         makeParam(),
@@ -217,5 +222,128 @@ describe("SettingsPage", () => {
     vi.mocked(api.getSettings).mockRejectedValue(new Error("down"));
     render(<SettingsPage />);
     expect(await screen.findByRole("alert")).toHaveTextContent("down");
+  });
+
+  describe("sync section", () => {
+    const syncInclude = makeParam({
+      key: "sync_include",
+      kind: "lines",
+      value: "global/skills\nprojects/*/memory",
+      default: "global/skills",
+    });
+    const syncExclude = makeParam({
+      key: "sync_exclude",
+      kind: "lines",
+      value: "global/skills/.trash",
+      default: "global/skills/.trash",
+    });
+
+    beforeEach(() => {
+      vi.mocked(api.getSettings).mockResolvedValue({
+        params: [makeParam(), syncInclude, syncExclude],
+        token: { set: false, updated_at: null },
+      });
+    });
+
+    it("renders a lines param as a textarea and saves its text as is", async () => {
+      const user = userEvent.setup();
+      vi.mocked(api.saveParam).mockResolvedValue({
+        ...syncInclude,
+        value: "global/skills\nglobal/rules",
+        overridden: true,
+      });
+      render(<SettingsPage />);
+      const box = await screen.findByLabelText("sync_include");
+      expect(box.tagName).toBe("TEXTAREA");
+      expect(box).toHaveValue("global/skills\nprojects/*/memory");
+      await user.clear(box);
+      await user.type(box, "global/skills{Enter}global/rules");
+      await user.click(screen.getByRole("button", { name: "Save sync_include" }));
+      expect(api.saveParam).toHaveBeenCalledWith(
+        "sync_include",
+        "global/skills\nglobal/rules",
+      );
+    });
+
+    it("shows the sync params in their own section, not in the general list", async () => {
+      render(<SettingsPage />);
+      expect(await screen.findByRole("heading", { name: "Sync" })).toBeInTheDocument();
+      expect(screen.getByLabelText("sync_include")).toBeInTheDocument();
+      expect(screen.getByLabelText("sync_exclude")).toBeInTheDocument();
+      expect(screen.getByLabelText("synth_model")).toBeInTheDocument();
+    });
+
+    it("shows the machines table with an old agent row and unused details", async () => {
+      vi.mocked(api.getSyncMachines).mockResolvedValue({
+        server: { include: ["global/skills"], exclude: [] },
+        machines: [
+          makeSyncMachine({
+            unused: 25,
+            unused_sample: ["global/rules/a.md", "global/rules/b.md"],
+          }),
+          makeSyncMachine({
+            id: "beta-laptop",
+            has_lists: false,
+            lists: undefined,
+            sent: 3,
+          }),
+        ],
+      });
+      render(<SettingsPage />);
+      expect(
+        await screen.findByText(/Each machine decides what it sends and receives/),
+      ).toBeInTheDocument();
+      expect(await screen.findByText("alpha-pc")).toBeInTheDocument();
+      expect(screen.getByText("beta-laptop")).toBeInTheDocument();
+      expect(screen.getByText("Old agent — no lists")).toBeInTheDocument();
+      expect(screen.getByText("Yes")).toBeInTheDocument();
+      expect(screen.getByText("local")).toBeInTheDocument();
+      expect(screen.getByText("-")).toBeInTheDocument();
+      expect(screen.getByText("global/rules/a.md")).toBeInTheDocument();
+      expect(screen.getByText("and 23 more")).toBeInTheDocument();
+      expect(screen.getByText("alpha-pc lists")).toBeInTheDocument();
+      expect(screen.queryByText("beta-laptop lists")).not.toBeInTheDocument();
+    });
+
+    it("shows no more line when the sample is complete", async () => {
+      vi.mocked(api.getSyncMachines).mockResolvedValue({
+        server: { include: [], exclude: [] },
+        machines: [makeSyncMachine({ unused: 1, unused_sample: ["global/rules/a.md"] })],
+      });
+      render(<SettingsPage />);
+      expect(await screen.findByText("global/rules/a.md")).toBeInTheDocument();
+      expect(screen.queryByText(/more$/)).not.toBeInTheDocument();
+    });
+
+    it("reloads the machines table after a sync param is saved", async () => {
+      const user = userEvent.setup();
+      vi.mocked(api.saveParam).mockResolvedValue({ ...syncExclude, value: "x", overridden: true });
+      render(<SettingsPage />);
+      await screen.findByLabelText("sync_exclude");
+      await waitFor(() => {
+        expect(api.getSyncMachines).toHaveBeenCalledTimes(1);
+      });
+      await user.type(screen.getByLabelText("sync_exclude"), "x");
+      await user.click(screen.getByRole("button", { name: "Save sync_exclude" }));
+      await waitFor(() => {
+        expect(api.getSyncMachines).toHaveBeenCalledTimes(2);
+      });
+    });
+
+    it("does not reload the machines table after a general param is saved", async () => {
+      const user = userEvent.setup();
+      vi.mocked(api.saveParam).mockResolvedValue(makeParam({ value: "opus", overridden: true }));
+      render(<SettingsPage />);
+      await user.selectOptions(await screen.findByLabelText("synth_model"), "opus");
+      await user.click(screen.getByRole("button", { name: "Save synth_model" }));
+      await screen.findByText("overridden");
+      expect(api.getSyncMachines).toHaveBeenCalledTimes(1);
+    });
+
+    it("shows the machines load error", async () => {
+      vi.mocked(api.getSyncMachines).mockRejectedValue(new Error("machines down"));
+      render(<SettingsPage />);
+      expect(await screen.findByRole("alert")).toHaveTextContent("machines down");
+    });
   });
 });

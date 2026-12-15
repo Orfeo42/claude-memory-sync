@@ -9,6 +9,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"claude-memory-sync/internal/synclist"
 )
 
 const (
@@ -164,14 +166,14 @@ func TestSyncKnowledge(t *testing.T) {
 		require.NoError(t, agent.RunCycle(ctx))
 		require.NoError(t, agent.RunCycle(ctx))
 
-		local, _, err := scanLocal(claudeDir, agent.cfg.SlugPrefix)
+		scanned, err := scanLocal(claudeDir, agent.cfg.SlugPrefix, synclist.DefaultClient())
 		require.NoError(t, err)
-		for path := range local.Map() {
+		for path := range scanned.send.Map() {
 			assert.NotContains(t, path, "knowledge")
 			assert.NotContains(t, path, "keycloak")
 		}
 		tree := bareLsTree(t, clientBareDir(base, "host-a"))
-		assert.Equal(t, []string{"global/CLAUDE.md", "usage.json"}, tree)
+		assert.Equal(t, []string{"global/CLAUDE.md", synclist.FileName, "usage.json"}, tree)
 	})
 }
 

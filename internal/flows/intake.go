@@ -8,39 +8,38 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"claude-memory-sync/internal/corpus"
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/gitutil"
 	"claude-memory-sync/internal/intake"
 	"claude-memory-sync/internal/ops"
+	"claude-memory-sync/internal/synclist"
 	"claude-memory-sync/internal/workrepo"
 )
 
 const intakeJudgePrompt = "intake-judge"
 
 func (r *Runner) intake(ctx context.Context, x *run) error {
-	err := x.step(ctx, "ensure_work", func(ctx context.Context) (string, error) {
-		return "", gitutil.WithFileLock(r.cfg.Lock, func() error {
-			return workrepo.EnsureWork(ctx, r.cfg.ReposDir, r.cfg.WorkDir)
-		})
+	var rules synclist.Rules
+	err := x.step(ctx, "sync_rules", func(ctx context.Context) (string, error) {
+		var err error
+		rules, err = r.intakeSyncRules(ctx)
+		return "", err
 	})
+	if err != nil {
+		return err
+	}
+
+	err = x.step(ctx, "ensure_work", r.intakeEnsureWork)
 	if err != nil {
 		return err
 	}
 
 	var scan intake.ScanResult
 	err = x.step(ctx, "scan", func(ctx context.Context) (string, error) {
-		var err error
-		scan, err = intake.Scan(ctx, r.cfg.ReposDir)
-		if err != nil {
-			return "", err
-		}
-		out, err := json.Marshal(scan)
-		if err != nil {
-			return "", domain.Error(err, "encode step result failed")
-		}
-		return string(out), nil
+		return r.intakeScan(ctx, rules, &scan)
 	})
 	if err != nil {
 		return err
@@ -55,6 +54,13 @@ func (r *Runner) intake(ctx context.Context, x *run) error {
 
 	err = x.step(ctx, "config_merge", func(ctx context.Context) (string, error) {
 		return r.intakeConfigMerge(ctx, scan)
+	})
+	if err != nil {
+		return err
+	}
+
+	err = x.step(ctx, "sync_lists", func(ctx context.Context) (string, error) {
+		return r.intakeSyncLists(ctx, x, rules, scan)
 	})
 	if err != nil {
 		return err
@@ -144,6 +150,69 @@ func (r *Runner) intakeConfigMerge(ctx context.Context, scan intake.ScanResult) 
 		return "", err
 	}
 	out, err := json.Marshal(merged)
+	if err != nil {
+		return "", domain.Error(err, "encode step result failed")
+	}
+	return string(out), nil
+}
+
+func (r *Runner) intakeScan(ctx context.Context, rules synclist.Rules, scan *intake.ScanResult) (string, error) {
+	var err error
+	*scan, err = intake.Scan(ctx, r.cfg.ReposDir, rules)
+	if err != nil {
+		return "", err
+	}
+	out, err := json.Marshal(*scan)
+	if err != nil {
+		return "", domain.Error(err, "encode step result failed")
+	}
+	return string(out), nil
+}
+
+func (r *Runner) intakeEnsureWork(ctx context.Context) (string, error) {
+	return "", gitutil.WithFileLock(r.cfg.Lock, func() error {
+		return workrepo.EnsureWork(ctx, r.cfg.ReposDir, r.cfg.WorkDir)
+	})
+}
+
+func (r *Runner) intakeSyncRules(ctx context.Context) (synclist.Rules, error) {
+	include, err := r.deps.Settings.Param(ctx, ParamSyncInclude)
+	if err != nil {
+		return synclist.Rules{}, domain.WrapError(err, slog.String("param", ParamSyncInclude))
+	}
+	exclude, err := r.deps.Settings.Param(ctx, ParamSyncExclude)
+	if err != nil {
+		return synclist.Rules{}, domain.WrapError(err, slog.String("param", ParamSyncExclude))
+	}
+	rules := synclist.Rules{Include: synclist.ParseLines(include), Exclude: synclist.ParseLines(exclude)}
+	return rules, rules.Validate()
+}
+
+func (r *Runner) intakeSyncLists(ctx context.Context, x *run, rules synclist.Rules, scan intake.ScanResult) (string, error) {
+	var applied intake.ListsResult
+	err := gitutil.WithFileLock(r.cfg.Lock, func() error {
+		var err error
+		applied, err = intake.ApplyLists(ctx, r.cfg.ReposDir, r.cfg.WorkDir, rules, scan, time.Now())
+		return err
+	})
+	if err != nil {
+		return "", err
+	}
+	x.count("lists_removed", len(applied.Removed))
+	x.count("lists_restored", len(applied.Restored))
+	x.count("lists_waiting", len(applied.Waiting))
+	for _, pathspec := range []string{"global", synclist.FileName} {
+		_, err = workrepo.Commit(ctx, workrepo.CommitOptions{
+			WorkDir:  r.cfg.WorkDir,
+			Lock:     r.cfg.Lock,
+			Message:  "intake: sync lists",
+			Pathspec: pathspec,
+		})
+		if err != nil {
+			return "", err
+		}
+	}
+	out, err := json.Marshal(applied)
 	if err != nil {
 		return "", domain.Error(err, "encode step result failed")
 	}

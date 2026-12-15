@@ -9,6 +9,7 @@ import (
 
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/gitutil"
+	"claude-memory-sync/internal/synclist"
 )
 
 const emptyTreeSHA = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
@@ -38,6 +39,10 @@ type ClientScan struct {
 	Marker string            `json:"marker"`
 	Config []ConfigCandidate `json:"config"`
 	Memory []MemoryCandidate `json:"memory"`
+
+	Lists     bool  `json:"lists"`
+	HeadTime  int64 `json:"head_time"`
+	Unmanaged int   `json:"unmanaged"`
 }
 
 type ScanResult struct {
@@ -57,11 +62,12 @@ type memoryPathInfo struct {
 }
 
 type diffScan struct {
-	Config []ConfigCandidate
-	Memory []MemoryCandidate
+	Config    []ConfigCandidate
+	Memory    []MemoryCandidate
+	Unmanaged int
 }
 
-func Scan(ctx context.Context, reposDir string) (ScanResult, error) {
+func Scan(ctx context.Context, reposDir string, rules synclist.Rules) (ScanResult, error) {
 	dirs, err := gitutil.ClientRepoDirs(reposDir)
 	if err != nil {
 		return ScanResult{}, err
@@ -69,7 +75,7 @@ func Scan(ctx context.Context, reposDir string) (ScanResult, error) {
 
 	clients := make([]ClientScan, 0, len(dirs))
 	for _, dir := range dirs {
-		client, err := scanClientRepo(ctx, reposDir, dir)
+		client, err := scanClientRepo(ctx, reposDir, dir, rules)
 		if errors.Is(err, errClientHeadMissing) {
 			continue
 		}
@@ -82,7 +88,7 @@ func Scan(ctx context.Context, reposDir string) (ScanResult, error) {
 	return ScanResult{Clients: clients}, nil
 }
 
-func scanClientRepo(ctx context.Context, reposDir, dirName string) (*ClientScan, error) {
+func scanClientRepo(ctx context.Context, reposDir, dirName string, rules synclist.Rules) (*ClientScan, error) {
 	repoDir := filepath.Join(reposDir, "clients", dirName)
 	id := strings.TrimSuffix(dirName, ".git")
 
@@ -93,12 +99,26 @@ func scanClientRepo(ctx context.Context, reposDir, dirName string) (*ClientScan,
 
 	marker, _ := gitRevParse(ctx, repoDir, "refs/intake/last-processed")
 
+	headTime, err := gitCommitTimestamp(ctx, repoDir, head, "")
+	if err != nil {
+		return nil, err
+	}
+
+	var lists *synclist.Client
+	if content, err := gitutil.RunInput(ctx, repoDir, nil, "show", head+":"+synclist.FileName); err == nil {
+		if parsed, err := synclist.ParseClient(content); err == nil {
+			lists = &parsed
+		}
+	}
+
 	client := ClientScan{
-		ID:     id,
-		Head:   head,
-		Marker: marker,
-		Config: make([]ConfigCandidate, 0),
-		Memory: make([]MemoryCandidate, 0),
+		ID:       id,
+		Head:     head,
+		Marker:   marker,
+		Config:   make([]ConfigCandidate, 0),
+		Memory:   make([]MemoryCandidate, 0),
+		Lists:    lists != nil,
+		HeadTime: headTime,
 	}
 
 	if marker != "" && marker == head {
@@ -110,13 +130,14 @@ func scanClientRepo(ctx context.Context, reposDir, dirName string) (*ClientScan,
 		base = emptyTreeSHA
 	}
 
-	diff, err := computeDiffCandidates(ctx, repoDir, base, head)
+	diff, err := computeDiffCandidates(ctx, repoDir, base, head, rules, lists)
 	if err != nil {
 		return nil, err
 	}
 
 	client.Config = diff.Config
 	client.Memory = diff.Memory
+	client.Unmanaged = diff.Unmanaged
 	return &client, nil
 }
 
@@ -124,7 +145,7 @@ func gitRevParse(ctx context.Context, repoDir, ref string) (string, error) {
 	return gitutil.RunOutput(ctx, repoDir, "rev-parse", "--verify", "--quiet", ref)
 }
 
-func computeDiffCandidates(ctx context.Context, repoDir, base, head string) (diffScan, error) {
+func computeDiffCandidates(ctx context.Context, repoDir, base, head string, rules synclist.Rules, lists *synclist.Client) (diffScan, error) {
 	out, err := gitutil.RunOutput(ctx, repoDir, "diff", "--name-status", "--no-renames", base, head)
 	if err != nil {
 		return diffScan{}, domain.Error(err, "git diff failed")
@@ -142,7 +163,7 @@ func computeDiffCandidates(ctx context.Context, repoDir, base, head string) (dif
 			continue
 		}
 
-		if err := classifyDiffLine(ctx, repoDir, head, line, &result); err != nil {
+		if err := classifyDiffLine(ctx, repoDir, head, line, rules, lists, &result); err != nil {
 			return diffScan{}, err
 		}
 	}
@@ -150,8 +171,17 @@ func computeDiffCandidates(ctx context.Context, repoDir, base, head string) (dif
 	return result, nil
 }
 
-func classifyDiffLine(ctx context.Context, repoDir, head string, line diffLine, result *diffScan) error {
+func classifyDiffLine(ctx context.Context, repoDir, head string, line diffLine, rules synclist.Rules, lists *synclist.Client, result *diffScan) error {
+	deleted := strings.HasPrefix(line.Status, "D")
+
 	if isConfigPath(line.Path) {
+		if !rules.Match(line.Path) {
+			result.Unmanaged++
+			return nil
+		}
+		if deleted && lists != nil && !lists.Send.Match(strings.TrimPrefix(line.Path, "global/")) {
+			return nil
+		}
 		cand, err := buildConfigCandidate(ctx, repoDir, head, line)
 		if err != nil {
 			return err
@@ -161,7 +191,11 @@ func classifyDiffLine(ctx context.Context, repoDir, head string, line diffLine, 
 	}
 
 	info := parseMemoryPath(line.Path)
-	if info.Matched && !strings.HasPrefix(line.Status, "D") {
+	if info.Matched && !deleted {
+		if !rules.Match(line.Path) {
+			result.Unmanaged++
+			return nil
+		}
 		result.Memory = append(result.Memory, MemoryCandidate{Project: info.Project, Path: line.Path})
 	}
 	return nil
@@ -199,7 +233,11 @@ func buildConfigCandidate(ctx context.Context, repoDir, head string, line diffLi
 }
 
 func gitCommitTimestamp(ctx context.Context, repoDir, head, path string) (int64, error) {
-	out, err := gitutil.RunOutput(ctx, repoDir, "log", "-1", "--format=%ct", head, "--", path)
+	args := []string{"log", "-1", "--format=%ct", head}
+	if path != "" {
+		args = append(args, "--", path)
+	}
+	out, err := gitutil.RunOutput(ctx, repoDir, args...)
 	if err != nil {
 		return 0, domain.Error(err, "git log timestamp failed")
 	}

@@ -7,11 +7,13 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/gitutil"
 	"claude-memory-sync/internal/manifest"
+	"claude-memory-sync/internal/synclist"
 	"claude-memory-sync/internal/usage"
 )
 
@@ -108,7 +110,7 @@ func removeStaleStagingFiles(dir string, local manifest.Manifest) error {
 			return nil
 		}
 
-		if _, ok := localMap[relPath]; ok || relPath == usage.FileName {
+		if _, ok := localMap[relPath]; ok || slices.Contains([]string{usage.FileName, synclist.FileName}, relPath) {
 			return nil
 		}
 		return root.Remove(filepath.FromSlash(relPath))
