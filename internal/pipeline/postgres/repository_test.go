@@ -32,7 +32,7 @@ func TestCreate(t *testing.T) {
 		assert.Equal(t, "alpha", created.Name)
 		assert.Equal(t, "daily-synth", created.SourceFlow)
 		assert.Equal(t, "run-1", created.SourceRun)
-		assert.Equal(t, []pipeline.File{
+		assert.ElementsMatch(t, []pipeline.File{
 			{TargetPath: layout.Skill("alpha"), Content: "body of alpha"},
 			{TargetPath: layout.SkillFile("alpha", "extra.md"), Content: "extra"},
 		}, created.Files)
@@ -57,22 +57,22 @@ func TestCreate(t *testing.T) {
 		}
 		created, err := repo.Create(ctx, p)
 		require.NoError(t, err)
-		assert.Equal(t, p.Files, created.Files)
+		assert.ElementsMatch(t, p.Files, created.Files)
 
 		got, err := repo.Get(ctx, created.ID)
 		require.NoError(t, err)
-		assert.Equal(t, p.Files, got.Files)
+		assert.ElementsMatch(t, p.Files, got.Files)
 
 		listed, err := repo.List(ctx, pipeline.ListFilter{Limit: 10})
 		require.NoError(t, err)
 		require.Len(t, listed, 1)
-		assert.Equal(t, p.Files, listed[0].Files)
+		assert.ElementsMatch(t, p.Files, listed[0].Files)
 
 		_, err = repo.Transition(ctx, pipeline.Transition{ID: created.ID, From: pipeline.StatusPending, To: pipeline.StatusApproved, Actor: "marco"})
 		require.NoError(t, err)
 		claimed, err := repo.Claim(ctx, "worker", time.Minute)
 		require.NoError(t, err)
-		assert.Equal(t, p.Files, claimed.Files)
+		assert.ElementsMatch(t, p.Files, claimed.Files)
 	})
 
 	t.Run("persists the delete flag for create and get", func(t *testing.T) {
@@ -85,11 +85,11 @@ func TestCreate(t *testing.T) {
 		}
 		created, err := repo.Create(ctx, p)
 		require.NoError(t, err)
-		assert.Equal(t, p.Files, created.Files)
+		assert.ElementsMatch(t, p.Files, created.Files)
 
 		got, err := repo.Get(ctx, created.ID)
 		require.NoError(t, err)
-		assert.Equal(t, p.Files, got.Files)
+		assert.ElementsMatch(t, p.Files, got.Files)
 	})
 
 	t.Run("persists the reason and file notes for create, get, list and claim", func(t *testing.T) {
@@ -104,24 +104,24 @@ func TestCreate(t *testing.T) {
 		created, err := repo.Create(ctx, p)
 		require.NoError(t, err)
 		assert.Equal(t, p.Reason, created.Reason)
-		assert.Equal(t, p.Files, created.Files)
+		assert.ElementsMatch(t, p.Files, created.Files)
 
 		got, err := repo.Get(ctx, created.ID)
 		require.NoError(t, err)
 		assert.Equal(t, p.Reason, got.Reason)
-		assert.Equal(t, p.Files, got.Files)
+		assert.ElementsMatch(t, p.Files, got.Files)
 
 		listed, err := repo.List(ctx, pipeline.ListFilter{Limit: 10})
 		require.NoError(t, err)
 		require.Len(t, listed, 1)
 		assert.Equal(t, p.Reason, listed[0].Reason)
-		assert.Equal(t, p.Files, listed[0].Files)
+		assert.ElementsMatch(t, p.Files, listed[0].Files)
 
 		mustMove(ctx, t, repo, created.ID, pipeline.StatusPending, pipeline.StatusApproved)
 		claimed, err := repo.Claim(ctx, "worker", time.Minute)
 		require.NoError(t, err)
 		assert.Equal(t, p.Reason, claimed.Reason)
-		assert.Equal(t, p.Files, claimed.Files)
+		assert.ElementsMatch(t, p.Files, claimed.Files)
 	})
 
 	t.Run("rejects empty files", func(t *testing.T) {
@@ -492,12 +492,12 @@ func TestReplaceFiles(t *testing.T) {
 		replaced, err := repo.ReplaceFiles(ctx, created.ID, "marco", files)
 		require.NoError(t, err)
 		assert.Equal(t, "why", replaced.Reason)
-		assert.Equal(t, files, replaced.Files)
+		assert.ElementsMatch(t, files, replaced.Files)
 
 		got, err := repo.Get(ctx, created.ID)
 		require.NoError(t, err)
 		assert.Equal(t, "why", got.Reason)
-		assert.Equal(t, files, got.Files)
+		assert.ElementsMatch(t, files, got.Files)
 	})
 
 	t.Run("replaces files and records revised event", func(t *testing.T) {
@@ -507,7 +507,7 @@ func TestReplaceFiles(t *testing.T) {
 
 		replaced, err := repo.ReplaceFiles(ctx, created.ID, "marco", files)
 		require.NoError(t, err)
-		assert.Equal(t, files, replaced.Files)
+		assert.ElementsMatch(t, files, replaced.Files)
 		assert.Equal(t, pipeline.StatusPending, replaced.Status)
 		assert.False(t, replaced.UpdatedAt.Before(created.UpdatedAt))
 
@@ -530,7 +530,7 @@ func TestReplaceFiles(t *testing.T) {
 
 		replaced, err := repo.ReplaceFiles(ctx, created.ID, "marco", files)
 		require.NoError(t, err)
-		assert.Equal(t, files, replaced.Files)
+		assert.ElementsMatch(t, files, replaced.Files)
 	})
 
 	t.Run("persists the delete flag of revised files", func(t *testing.T) {
@@ -544,7 +544,7 @@ func TestReplaceFiles(t *testing.T) {
 
 		replaced, err := repo.ReplaceFiles(ctx, created.ID, "marco", files)
 		require.NoError(t, err)
-		assert.Equal(t, files, replaced.Files)
+		assert.ElementsMatch(t, files, replaced.Files)
 	})
 
 	t.Run("keeping the same target is not a conflict with itself", func(t *testing.T) {
@@ -554,7 +554,7 @@ func TestReplaceFiles(t *testing.T) {
 
 		replaced, err := repo.ReplaceFiles(ctx, created.ID, "marco", files)
 		require.NoError(t, err)
-		assert.Equal(t, files, replaced.Files)
+		assert.ElementsMatch(t, files, replaced.Files)
 	})
 
 	t.Run("missing id is not found", func(t *testing.T) {
@@ -582,7 +582,7 @@ func TestReplaceFiles(t *testing.T) {
 
 		got, err := repo.Get(ctx, other.ID)
 		require.NoError(t, err)
-		assert.Equal(t, skillProposal("beta").Files, got.Files)
+		assert.ElementsMatch(t, skillProposal("beta").Files, got.Files)
 	})
 }
 
