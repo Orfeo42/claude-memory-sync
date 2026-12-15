@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -43,10 +44,10 @@ func ensureStagingRepo(ctx context.Context, cfg Config) error {
 		return domain.Error(err, "set staging auth header", slog.String("path", dir))
 	}
 
-	return adoptRemoteHistory(ctx, dir)
+	return adoptRemoteHistory(ctx, cfg, dir)
 }
 
-func adoptRemoteHistory(ctx context.Context, dir string) error {
+func adoptRemoteHistory(ctx context.Context, cfg Config, dir string) error {
 	if refExists(ctx, dir, "origin/main") {
 		return nil
 	}
@@ -61,6 +62,33 @@ func adoptRemoteHistory(ctx context.Context, dir string) error {
 	if err := gitutil.Run(ctx, dir, "reset", "--mixed", "origin/main"); err != nil {
 		return domain.Error(err, "adopt client history", slog.String("path", dir))
 	}
+
+	return recordForeignPaths(ctx, cfg, dir)
+}
+
+func recordForeignPaths(ctx context.Context, cfg Config, dir string) error {
+	missing, err := gitutil.RunInput(ctx, dir, nil, "ls-files", "-z", "--deleted")
+	if err != nil {
+		return domain.Error(err, "list missing adopted files", slog.String("path", dir))
+	}
+	if _, err := gitutil.RunInput(ctx, dir, missing, "checkout-index", "-z", "--stdin"); err != nil {
+		return domain.Error(err, "materialize adopted client files", slog.String("path", dir))
+	}
+
+	tree, err := gitutil.RunInput(ctx, dir, nil, "ls-tree", "-r", "--name-only", "-z", "origin/main")
+	if err != nil {
+		return domain.Error(err, "list adopted client paths", slog.String("path", dir))
+	}
+	foreign := map[string]bool{}
+	for _, p := range strings.Split(string(tree), "\x00") {
+		if p != "" && !slices.Contains([]string{usage.FileName, synclist.FileName}, p) {
+			foreign[p] = true
+		}
+	}
+	if err := savePathSet(filepath.Join(cfg.StateDir, foreignPathsFile), foreign); err != nil {
+		return err
+	}
+	slog.InfoContext(ctx, "adopted client history, keeping paths never seen locally", slog.Int("paths", len(foreign)))
 	return nil
 }
 
@@ -83,15 +111,35 @@ func initStagingRepo(ctx context.Context, cfg Config, dir string) error {
 	return nil
 }
 
-func syncWorktree(dir string, local manifest.Manifest, localPaths map[string]string) error {
-	if err := removeStaleStagingFiles(dir, local); err != nil {
+func releaseForeignPaths(statePath string, send manifest.Manifest) (map[string]bool, error) {
+	foreign, err := loadPathSet(statePath)
+	if err != nil {
+		return nil, err
+	}
+	dropped := false
+	for _, entry := range send {
+		if foreign[entry.Path] {
+			delete(foreign, entry.Path)
+			dropped = true
+		}
+	}
+	if !dropped {
+		return foreign, nil
+	}
+	return foreign, savePathSet(statePath, foreign)
+}
+
+func syncWorktree(dir string, local manifest.Manifest, localPaths map[string]string, foreign map[string]bool) error {
+	if err := removeStaleStagingFiles(dir, local, foreign); err != nil {
 		return err
 	}
 	return writeStagingFiles(dir, local, localPaths)
 }
 
-func removeStaleStagingFiles(dir string, local manifest.Manifest) error {
+func removeStaleStagingFiles(dir string, local manifest.Manifest, foreign map[string]bool) error {
 	localMap := local.Map()
+	keep := map[string]bool{usage.FileName: true, synclist.FileName: true}
+	maps.Copy(keep, foreign)
 
 	root, err := os.OpenRoot(dir)
 	if err != nil {
@@ -110,7 +158,7 @@ func removeStaleStagingFiles(dir string, local manifest.Manifest) error {
 			return nil
 		}
 
-		if _, ok := localMap[relPath]; ok || slices.Contains([]string{usage.FileName, synclist.FileName}, relPath) {
+		if _, ok := localMap[relPath]; ok || keep[relPath] {
 			return nil
 		}
 		return root.Remove(filepath.FromSlash(relPath))

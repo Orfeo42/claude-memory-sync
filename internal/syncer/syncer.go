@@ -143,7 +143,11 @@ func (a *Agent) upSync(ctx context.Context, scanned scanResult, usageContent, sy
 	if err := ensureStagingRepo(ctx, a.cfg); err != nil {
 		return err
 	}
-	if err := syncWorktree(stagingDir(a.cfg), scanned.send, scanned.paths); err != nil {
+	foreign, err := releaseForeignPaths(filepath.Join(a.cfg.StateDir, foreignPathsFile), scanned.send)
+	if err != nil {
+		return err
+	}
+	if err := syncWorktree(stagingDir(a.cfg), scanned.send, scanned.paths, foreign); err != nil {
 		return err
 	}
 	if usageContent != nil {
