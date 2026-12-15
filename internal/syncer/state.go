@@ -14,7 +14,7 @@ import (
 
 const (
 	canonicalBaseFile = "canonical.json"
-	foreignPathsFile  = "foreign-paths.json"
+	sentPathsFile     = "sent.json"
 )
 
 func loadManifest(path string) (manifest.Manifest, error) {
@@ -55,12 +55,12 @@ func loadPathSet(path string) (map[string]bool, error) {
 		return map[string]bool{}, nil
 	}
 	if err != nil {
-		return nil, domain.Error(domain.ErrInternal, "read foreign paths", slog.String("path", path), slog.String("error", err.Error()))
+		return nil, domain.Error(domain.ErrInternal, "read path set", slog.String("path", path), slog.String("error", err.Error()))
 	}
 
 	var paths []string
 	if err := json.Unmarshal(data, &paths); err != nil {
-		return nil, domain.Error(domain.ErrInternal, "parse foreign paths", slog.String("path", path), slog.String("error", err.Error()))
+		return nil, domain.Error(domain.ErrInternal, "parse path set", slog.String("path", path), slog.String("error", err.Error()))
 	}
 
 	set := make(map[string]bool, len(paths))
@@ -79,13 +79,13 @@ func savePathSet(path string, set map[string]bool) error {
 
 	data, err := json.Marshal(paths)
 	if err != nil {
-		return domain.Error(err, "marshal foreign paths", slog.String("path", path))
+		return domain.Error(err, "marshal path set", slog.String("path", path))
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		return domain.Error(err, "create state dir", slog.String("path", path))
 	}
 	if err := os.WriteFile(path, data, 0o600); err != nil {
-		return domain.Error(err, "write foreign paths", slog.String("path", path))
+		return domain.Error(err, "write path set", slog.String("path", path))
 	}
 	return nil
 }

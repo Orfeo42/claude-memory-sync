@@ -168,40 +168,53 @@ func TestMergeConfig(t *testing.T) {
 		assert.True(t, os.IsNotExist(statErr))
 	})
 
-	t.Run("renamed file from scan removes old path and writes new path", func(t *testing.T) {
+	t.Run("recorded deletion from scan removes the file when it is the newest candidate", func(t *testing.T) {
 		reposDir := filepath.Join(t.TempDir(), "repos")
 		workDir := t.TempDir()
 
-		clientRepo := filepath.Join(reposDir, "clients", "client-a.git")
+		clientRepo := filepath.Join(reposDir, "clients", "alpha-pc.git")
 		gittest.InitBareRepo(t, clientRepo)
-		body := "line one\nline two\nline three\nline four\nline five\nline six\n"
-		firstHead := gittest.CommitFiles(t, clientRepo, map[string]string{
-			"global/rules/x.md": body,
-		}, "seed", time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC))
-		gittest.RunGit(t, "", nil, "-C", clientRepo, "update-ref", "refs/intake/last-processed", firstHead)
-
-		gittest.RemoveFiles(t, clientRepo, []string{"global/rules/x.md"}, "remove", time.Date(2026, 1, 2, 12, 0, 0, 0, time.UTC))
 		gittest.CommitFiles(t, clientRepo, map[string]string{
-			"global/skills/x/SKILL.md": body + "line seven\n",
-		}, "add", time.Date(2026, 1, 3, 12, 0, 0, 0, time.UTC))
+			"deletions.json": `{"version":1,"deleted":[{"path":"global/rules/x.md","at":"2026-01-02T00:00:00Z"}]}`,
+		}, "record", time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC))
 
-		oldPath := filepath.Join(workDir, "global", "rules", "x.md")
-		require.NoError(t, os.MkdirAll(filepath.Dir(oldPath), 0o750))
-		require.NoError(t, os.WriteFile(oldPath, []byte(body), 0o600))
+		destPath := filepath.Join(workDir, "global", "rules", "x.md")
+		require.NoError(t, os.MkdirAll(filepath.Dir(destPath), 0o750))
+		require.NoError(t, os.WriteFile(destPath, []byte("existing"), 0o600))
 
 		scan, err := Scan(context.Background(), reposDir, synclist.DefaultServer())
 		require.NoError(t, err)
 
 		result, err := MergeConfig(context.Background(), reposDir, workDir, scan)
 		require.NoError(t, err)
-		assert.Empty(t, result.Skipped)
-		assert.ElementsMatch(t, []string{"global/rules/x.md", "global/skills/x/SKILL.md"}, result.Changed)
+		assert.Equal(t, []string{"global/rules/x.md"}, result.Changed)
 
-		_, statErr := os.Stat(oldPath)
+		_, statErr := os.Stat(destPath)
 		assert.True(t, os.IsNotExist(statErr))
+	})
 
-		content, err := os.ReadFile(filepath.Join(workDir, "global", "skills", "x", "SKILL.md"))
+	t.Run("recorded deletion from scan loses to a newer change from another client", func(t *testing.T) {
+		reposDir := filepath.Join(t.TempDir(), "repos")
+		workDir := t.TempDir()
+
+		deleter := filepath.Join(reposDir, "clients", "alpha-pc.git")
+		gittest.InitBareRepo(t, deleter)
+		gittest.CommitFiles(t, deleter, map[string]string{
+			"deletions.json": `{"version":1,"deleted":[{"path":"global/rules/x.md","at":"2026-01-02T00:00:00Z"}]}`,
+		}, "record", time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC))
+
+		editor := filepath.Join(reposDir, "clients", "beta-laptop.git")
+		gittest.InitBareRepo(t, editor)
+		gittest.CommitFiles(t, editor, map[string]string{"global/rules/x.md": "newer"}, "edit", time.Date(2026, 1, 3, 0, 0, 0, 0, time.UTC))
+
+		scan, err := Scan(context.Background(), reposDir, synclist.DefaultServer())
 		require.NoError(t, err)
-		assert.Equal(t, body+"line seven\n", string(content))
+
+		_, err = MergeConfig(context.Background(), reposDir, workDir, scan)
+		require.NoError(t, err)
+
+		content, err := os.ReadFile(filepath.Join(workDir, "global", "rules", "x.md"))
+		require.NoError(t, err)
+		assert.Equal(t, "newer", string(content))
 	})
 }

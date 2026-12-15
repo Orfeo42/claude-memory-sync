@@ -3,6 +3,7 @@ package intake
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,15 +14,17 @@ import (
 	"claude-memory-sync/internal/synclist"
 )
 
-func clientListsYAML(claudeSend, toolSend string) string {
-	return "conflict: local\n" +
-		"roots:\n" +
-		"  claude:\n    path: ~/.claude\n    kind: claude\n" +
-		"    send: {include: [" + claudeSend + "], exclude: []}\n" +
-		"    receive: {include: [" + claudeSend + "], exclude: []}\n" +
-		"  tool:\n    path: ~/.tool\n    kind: plain\n" +
-		"    send: {include: [" + toolSend + "], exclude: []}\n" +
-		"    receive: {include: [" + toolSend + "], exclude: []}\n"
+const (
+	deletionsHeader = `{"version":1,"deleted":[`
+	deletionsFooter = `]}`
+)
+
+func deletionRecord(path, at string) string {
+	return `{"path":"` + path + `","at":"` + at + `"}`
+}
+
+func deletionsFile(records ...string) string {
+	return deletionsHeader + strings.Join(records, ",") + deletionsFooter
 }
 
 func TestScan(t *testing.T) {
@@ -100,57 +103,6 @@ func TestScan(t *testing.T) {
 		assert.Empty(t, client.Memory)
 	})
 
-	t.Run("delete status marks deleted config candidate", func(t *testing.T) {
-		reposDir := filepath.Join(t.TempDir(), "repos")
-		clientRepo := filepath.Join(reposDir, "clients", "client-d.git")
-		gittest.InitBareRepo(t, clientRepo)
-
-		firstHead := gittest.CommitFiles(t, clientRepo, map[string]string{
-			"global/CLAUDE.md": "v1",
-		}, "seed", time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC))
-		gittest.RunGit(t, "", nil, "-C", clientRepo, "update-ref", "refs/intake/last-processed", firstHead)
-
-		gittest.RemoveFiles(t, clientRepo, []string{"global/CLAUDE.md"}, "remove", time.Date(2026, 1, 2, 12, 0, 0, 0, time.UTC))
-
-		result, err := Scan(context.Background(), reposDir, synclist.DefaultServer())
-		require.NoError(t, err)
-		require.Len(t, result.Clients, 1)
-
-		client := result.Clients[0]
-		require.Len(t, client.Config, 1)
-		assert.True(t, client.Config[0].Deleted)
-	})
-
-	t.Run("renamed config file yields delete of old path and add of new path", func(t *testing.T) {
-		reposDir := filepath.Join(t.TempDir(), "repos")
-		clientRepo := filepath.Join(reposDir, "clients", "client-e.git")
-		gittest.InitBareRepo(t, clientRepo)
-
-		body := "line one\nline two\nline three\nline four\nline five\nline six\n"
-		firstHead := gittest.CommitFiles(t, clientRepo, map[string]string{
-			"global/rules/x.md": body,
-		}, "seed", time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC))
-		gittest.RunGit(t, "", nil, "-C", clientRepo, "update-ref", "refs/intake/last-processed", firstHead)
-
-		gittest.RemoveFiles(t, clientRepo, []string{"global/rules/x.md"}, "remove", time.Date(2026, 1, 2, 12, 0, 0, 0, time.UTC))
-		gittest.CommitFiles(t, clientRepo, map[string]string{
-			"global/skills/x/SKILL.md": body + "line seven\n",
-		}, "add", time.Date(2026, 1, 3, 12, 0, 0, 0, time.UTC))
-
-		result, err := Scan(context.Background(), reposDir, synclist.DefaultServer())
-		require.NoError(t, err)
-		require.Len(t, result.Clients, 1)
-
-		deleted := map[string]bool{}
-		for _, candidate := range result.Clients[0].Config {
-			deleted[candidate.Path] = candidate.Deleted
-		}
-		assert.Equal(t, map[string]bool{
-			"global/rules/x.md":        true,
-			"global/skills/x/SKILL.md": false,
-		}, deleted)
-	})
-
 	t.Run("renamed memory file yields only the new path", func(t *testing.T) {
 		reposDir := filepath.Join(t.TempDir(), "repos")
 		clientRepo := filepath.Join(reposDir, "clients", "client-f.git")
@@ -218,43 +170,6 @@ func TestScan(t *testing.T) {
 		assert.False(t, result.Clients[0].Lists)
 	})
 
-	t.Run("stopped sending is not a deletion", func(t *testing.T) {
-		reposDir := filepath.Join(t.TempDir(), "repos")
-		withLists := filepath.Join(reposDir, "clients", "alpha-pc.git")
-		stillSends := filepath.Join(reposDir, "clients", "beta-laptop.git")
-		noLists := filepath.Join(reposDir, "clients", "gamma-box.git")
-		sendsRules := clientListsYAML("rules", "a.md")
-		stopsRules := clientListsYAML("CLAUDE.md", "a.md")
-		for _, repo := range []string{withLists, stillSends, noLists} {
-			gittest.InitBareRepo(t, repo)
-		}
-		seed := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
-		gone := time.Date(2026, 1, 2, 12, 0, 0, 0, time.UTC)
-		for repo, lists := range map[string]string{withLists: stopsRules, stillSends: sendsRules, noLists: ""} {
-			files := map[string]string{"global/rules/x.md": "x"}
-			head := gittest.CommitFiles(t, repo, files, "seed", seed)
-			gittest.RunGit(t, "", nil, "-C", repo, "update-ref", "refs/intake/last-processed", head)
-			if lists != "" {
-				gittest.CommitFiles(t, repo, map[string]string{"sync.yaml": lists}, "lists", seed)
-			}
-			gittest.RemoveFiles(t, repo, []string{"global/rules/x.md"}, "remove", gone)
-		}
-
-		result, err := Scan(context.Background(), reposDir, synclist.DefaultServer())
-		require.NoError(t, err)
-		require.Len(t, result.Clients, 3)
-
-		byID := map[string]ClientScan{}
-		for _, client := range result.Clients {
-			byID[client.ID] = client
-		}
-		assert.Empty(t, byID["alpha-pc"].Config)
-		require.Len(t, byID["beta-laptop"].Config, 1)
-		assert.True(t, byID["beta-laptop"].Config[0].Deleted)
-		require.Len(t, byID["gamma-box"].Config, 1)
-		assert.True(t, byID["gamma-box"].Config[0].Deleted)
-	})
-
 	t.Run("roots path is a config candidate when the server rules match it", func(t *testing.T) {
 		reposDir := filepath.Join(t.TempDir(), "repos")
 		clientRepo := filepath.Join(reposDir, "clients", "alpha-pc.git")
@@ -281,33 +196,6 @@ func TestScan(t *testing.T) {
 		require.NoError(t, err)
 		assert.Empty(t, result.Clients[0].Config)
 		assert.Equal(t, 1, result.Clients[0].Unmanaged)
-	})
-
-	t.Run("stopped sending a roots path is not a deletion", func(t *testing.T) {
-		reposDir := filepath.Join(t.TempDir(), "repos")
-		stops := filepath.Join(reposDir, "clients", "alpha-pc.git")
-		stillSends := filepath.Join(reposDir, "clients", "beta-laptop.git")
-		rules := synclist.Rules{Include: []string{"roots/tool"}, Exclude: []string{}}
-		seed := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
-		gone := time.Date(2026, 1, 2, 12, 0, 0, 0, time.UTC)
-		for repo, lists := range map[string]string{stops: clientListsYAML("CLAUDE.md", "b.md"), stillSends: clientListsYAML("CLAUDE.md", "a.md")} {
-			gittest.InitBareRepo(t, repo)
-			head := gittest.CommitFiles(t, repo, map[string]string{"roots/tool/a.md": "a"}, "seed", seed)
-			gittest.RunGit(t, "", nil, "-C", repo, "update-ref", "refs/intake/last-processed", head)
-			gittest.CommitFiles(t, repo, map[string]string{"sync.yaml": lists}, "lists", seed)
-			gittest.RemoveFiles(t, repo, []string{"roots/tool/a.md"}, "remove", gone)
-		}
-
-		result, err := Scan(context.Background(), reposDir, rules)
-
-		require.NoError(t, err)
-		byID := map[string]ClientScan{}
-		for _, client := range result.Clients {
-			byID[client.ID] = client
-		}
-		assert.Empty(t, byID["alpha-pc"].Config)
-		require.Len(t, byID["beta-laptop"].Config, 1)
-		assert.True(t, byID["beta-laptop"].Config[0].Deleted)
 	})
 
 	t.Run("lists and head time are filled when marker equals head", func(t *testing.T) {
@@ -338,5 +226,168 @@ func TestScan(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, result.Clients, 1)
 		assert.False(t, result.Clients[0].Lists)
+	})
+}
+
+func TestScanDeletions(t *testing.T) {
+	seed := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	later := time.Date(2026, 1, 2, 12, 0, 0, 0, time.UTC)
+	deletedAt := "2026-01-02T10:00:00Z"
+	deletedUnix := time.Date(2026, 1, 2, 10, 0, 0, 0, time.UTC).Unix()
+	toolRules := synclist.Rules{Include: []string{"global", "roots/tool"}, Exclude: []string{}}
+
+	newClient := func(t *testing.T, files map[string]string) (string, string) {
+		t.Helper()
+		reposDir := filepath.Join(t.TempDir(), "repos")
+		clientRepo := filepath.Join(reposDir, "clients", "alpha-pc.git")
+		gittest.InitBareRepo(t, clientRepo)
+		head := gittest.CommitFiles(t, clientRepo, files, "seed", seed)
+		gittest.RunGit(t, "", nil, "-C", clientRepo, "update-ref", "refs/intake/last-processed", head)
+		return reposDir, clientRepo
+	}
+
+	t.Run("config file removed without a record is not a candidate", func(t *testing.T) {
+		reposDir, clientRepo := newClient(t, map[string]string{"global/CLAUDE.md": "v1"})
+		gittest.RemoveFiles(t, clientRepo, []string{"global/CLAUDE.md"}, "remove", later)
+
+		result, err := Scan(context.Background(), reposDir, synclist.DefaultServer())
+
+		require.NoError(t, err)
+		require.Len(t, result.Clients, 1)
+		assert.Empty(t, result.Clients[0].Config)
+		assert.Zero(t, result.Clients[0].Unmanaged)
+	})
+
+	t.Run("memory file removed without a record is not a candidate", func(t *testing.T) {
+		reposDir, clientRepo := newClient(t, map[string]string{"projects/proj1/memory/a.md": "a"})
+		gittest.RemoveFiles(t, clientRepo, []string{"projects/proj1/memory/a.md"}, "remove", later)
+
+		result, err := Scan(context.Background(), reposDir, synclist.DefaultServer())
+
+		require.NoError(t, err)
+		assert.Empty(t, result.Clients[0].Memory)
+		assert.Zero(t, result.Clients[0].Unmanaged)
+	})
+
+	t.Run("removed unmanaged config file is not counted", func(t *testing.T) {
+		reposDir, clientRepo := newClient(t, map[string]string{"global/hooks/run.sh": "x"})
+		gittest.RemoveFiles(t, clientRepo, []string{"global/hooks/run.sh"}, "remove", later)
+
+		result, err := Scan(context.Background(), reposDir, synclist.DefaultServer())
+
+		require.NoError(t, err)
+		assert.Zero(t, result.Clients[0].Unmanaged)
+	})
+
+	t.Run("record for a managed global path is a deleted candidate with the record time", func(t *testing.T) {
+		reposDir, clientRepo := newClient(t, map[string]string{"global/CLAUDE.md": "v1"})
+		gittest.RemoveFiles(t, clientRepo, []string{"global/CLAUDE.md"}, "remove", later)
+		gittest.CommitFiles(t, clientRepo, map[string]string{"deletions.json": deletionsFile(deletionRecord("global/CLAUDE.md", deletedAt))}, "record", later)
+
+		result, err := Scan(context.Background(), reposDir, synclist.DefaultServer())
+
+		require.NoError(t, err)
+		assert.Equal(t, []ConfigCandidate{{Path: "global/CLAUDE.md", Timestamp: deletedUnix, Deleted: true}}, result.Clients[0].Config)
+	})
+
+	t.Run("record for a managed roots path is a deleted candidate", func(t *testing.T) {
+		reposDir, clientRepo := newClient(t, map[string]string{"roots/tool/a.md": "a"})
+		gittest.RemoveFiles(t, clientRepo, []string{"roots/tool/a.md"}, "remove", later)
+		gittest.CommitFiles(t, clientRepo, map[string]string{"deletions.json": deletionsFile(deletionRecord("roots/tool/a.md", deletedAt))}, "record", later)
+
+		result, err := Scan(context.Background(), reposDir, toolRules)
+
+		require.NoError(t, err)
+		assert.Equal(t, []ConfigCandidate{{Path: "roots/tool/a.md", Timestamp: deletedUnix, Deleted: true}}, result.Clients[0].Config)
+	})
+
+	t.Run("record for an unmanaged path is counted and ignored", func(t *testing.T) {
+		reposDir, clientRepo := newClient(t, map[string]string{"global/CLAUDE.md": "v1"})
+		gittest.CommitFiles(t, clientRepo, map[string]string{"deletions.json": deletionsFile(deletionRecord("roots/tool/a.md", deletedAt))}, "record", later)
+
+		result, err := Scan(context.Background(), reposDir, synclist.DefaultServer())
+
+		require.NoError(t, err)
+		assert.Empty(t, result.Clients[0].Config)
+		assert.Equal(t, 1, result.Clients[0].Unmanaged)
+	})
+
+	t.Run("record for a path outside the config areas is ignored", func(t *testing.T) {
+		reposDir, clientRepo := newClient(t, map[string]string{"global/CLAUDE.md": "v1"})
+		gittest.CommitFiles(t, clientRepo, map[string]string{"deletions.json": deletionsFile(deletionRecord("projects/proj1/memory/a.md", deletedAt))}, "record", later)
+
+		result, err := Scan(context.Background(), reposDir, synclist.DefaultServer())
+
+		require.NoError(t, err)
+		assert.Empty(t, result.Clients[0].Config)
+		assert.Empty(t, result.Clients[0].Memory)
+		assert.Zero(t, result.Clients[0].Unmanaged)
+	})
+
+	t.Run("record for a path that still exists at head is ignored", func(t *testing.T) {
+		reposDir, clientRepo := newClient(t, map[string]string{"global/CLAUDE.md": "v1"})
+		gittest.CommitFiles(t, clientRepo, map[string]string{"deletions.json": deletionsFile(deletionRecord("global/CLAUDE.md", deletedAt))}, "record", later)
+
+		result, err := Scan(context.Background(), reposDir, synclist.DefaultServer())
+
+		require.NoError(t, err)
+		assert.Empty(t, result.Clients[0].Config)
+	})
+
+	t.Run("record already present at the marker is not reported again", func(t *testing.T) {
+		record := deletionRecord("global/CLAUDE.md", deletedAt)
+		reposDir, clientRepo := newClient(t, map[string]string{"deletions.json": deletionsFile(record)})
+		gittest.CommitFiles(t, clientRepo, map[string]string{"global/rules/x.md": "x"}, "other", later)
+
+		result, err := Scan(context.Background(), reposDir, synclist.DefaultServer())
+
+		require.NoError(t, err)
+		require.Len(t, result.Clients[0].Config, 1)
+		assert.Equal(t, "global/rules/x.md", result.Clients[0].Config[0].Path)
+		assert.False(t, result.Clients[0].Config[0].Deleted)
+	})
+
+	t.Run("changed time on an existing record is reported", func(t *testing.T) {
+		reposDir, clientRepo := newClient(t, map[string]string{"deletions.json": deletionsFile(deletionRecord("global/CLAUDE.md", "2026-01-01T09:00:00Z"))})
+		gittest.CommitFiles(t, clientRepo, map[string]string{"deletions.json": deletionsFile(deletionRecord("global/CLAUDE.md", deletedAt))}, "again", later)
+
+		result, err := Scan(context.Background(), reposDir, synclist.DefaultServer())
+
+		require.NoError(t, err)
+		assert.Equal(t, []ConfigCandidate{{Path: "global/CLAUDE.md", Timestamp: deletedUnix, Deleted: true}}, result.Clients[0].Config)
+	})
+
+	t.Run("first scan without marker reports all head records", func(t *testing.T) {
+		reposDir := filepath.Join(t.TempDir(), "repos")
+		clientRepo := filepath.Join(reposDir, "clients", "alpha-pc.git")
+		gittest.InitBareRepo(t, clientRepo)
+		gittest.CommitFiles(t, clientRepo, map[string]string{
+			"deletions.json": deletionsFile(deletionRecord("global/rules/a.md", deletedAt), deletionRecord("global/rules/b.md", deletedAt)),
+		}, "seed", seed)
+
+		result, err := Scan(context.Background(), reposDir, synclist.DefaultServer())
+
+		require.NoError(t, err)
+		require.Len(t, result.Clients[0].Config, 2)
+		assert.Equal(t, "global/rules/a.md", result.Clients[0].Config[0].Path)
+		assert.Equal(t, "global/rules/b.md", result.Clients[0].Config[1].Path)
+	})
+
+	t.Run("marker equal to head reports no records", func(t *testing.T) {
+		reposDir, _ := newClient(t, map[string]string{"deletions.json": deletionsFile(deletionRecord("global/rules/a.md", deletedAt))})
+
+		result, err := Scan(context.Background(), reposDir, synclist.DefaultServer())
+
+		require.NoError(t, err)
+		assert.Empty(t, result.Clients[0].Config)
+	})
+
+	t.Run("unparseable head deletions file fails the scan", func(t *testing.T) {
+		reposDir, clientRepo := newClient(t, map[string]string{"global/CLAUDE.md": "v1"})
+		gittest.CommitFiles(t, clientRepo, map[string]string{"deletions.json": "not json"}, "broken", later)
+
+		_, err := Scan(context.Background(), reposDir, synclist.DefaultServer())
+
+		require.Error(t, err)
 	})
 }

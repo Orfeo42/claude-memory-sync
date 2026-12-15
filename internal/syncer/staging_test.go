@@ -100,7 +100,7 @@ func TestSyncWorktree(t *testing.T) {
 		local := manifest.Manifest{{Path: "global/CLAUDE.md", SHA256: "h1", Size: 5}}
 		localPaths := map[string]string{"global/CLAUDE.md": srcPath}
 
-		require.NoError(t, syncWorktree(dir, local, localPaths, nil))
+		require.NoError(t, syncWorktree(dir, local, localPaths))
 
 		content, err := os.ReadFile(filepath.Join(dir, "global", "CLAUDE.md"))
 		require.NoError(t, err)
@@ -113,7 +113,7 @@ func TestSyncWorktree(t *testing.T) {
 		require.NoError(t, os.MkdirAll(filepath.Dir(stalePath), 0o750))
 		require.NoError(t, os.WriteFile(stalePath, []byte("old"), 0o644))
 
-		require.NoError(t, syncWorktree(dir, manifest.Manifest{}, map[string]string{}, nil))
+		require.NoError(t, syncWorktree(dir, manifest.Manifest{}, map[string]string{}))
 
 		_, statErr := os.Stat(stalePath)
 		assert.True(t, os.IsNotExist(statErr))
@@ -124,7 +124,7 @@ func TestSyncWorktree(t *testing.T) {
 		keepPath := filepath.Join(dir, synclist.FileName)
 		require.NoError(t, os.WriteFile(keepPath, []byte("send: {}"), 0o644))
 
-		require.NoError(t, syncWorktree(dir, manifest.Manifest{}, map[string]string{}, nil))
+		require.NoError(t, syncWorktree(dir, manifest.Manifest{}, map[string]string{}))
 
 		assert.FileExists(t, keepPath)
 	})
@@ -136,7 +136,7 @@ func TestSyncWorktree(t *testing.T) {
 		keepPath := filepath.Join(gitDir, "HEAD")
 		require.NoError(t, os.WriteFile(keepPath, []byte("ref: refs/heads/main"), 0o644))
 
-		require.NoError(t, syncWorktree(dir, manifest.Manifest{}, map[string]string{}, nil))
+		require.NoError(t, syncWorktree(dir, manifest.Manifest{}, map[string]string{}))
 
 		assert.FileExists(t, keepPath)
 	})

@@ -40,3 +40,22 @@ func TestSaveManifest(t *testing.T) {
 		assert.FileExists(t, path)
 	})
 }
+
+func TestPathSet(t *testing.T) {
+	t.Run("missing file is an empty set", func(t *testing.T) {
+		set, err := loadPathSet(filepath.Join(t.TempDir(), "missing.json"))
+		require.NoError(t, err)
+		assert.Empty(t, set)
+	})
+
+	t.Run("round-trips a saved set", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "state", "set.json")
+		want := map[string]bool{"global/rules/a.md": true, "global/rules/b.md": true}
+
+		require.NoError(t, savePathSet(path, want))
+
+		got, err := loadPathSet(path)
+		require.NoError(t, err)
+		assert.Equal(t, want, got)
+	})
+}

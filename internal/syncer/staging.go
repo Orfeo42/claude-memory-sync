@@ -5,12 +5,11 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
-	"maps"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 
+	"claude-memory-sync/internal/deletions"
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/gitutil"
 	"claude-memory-sync/internal/manifest"
@@ -44,10 +43,10 @@ func ensureStagingRepo(ctx context.Context, cfg Config) error {
 		return domain.Error(err, "set staging auth header", slog.String("path", dir))
 	}
 
-	return adoptRemoteHistory(ctx, cfg, dir)
+	return adoptRemoteHistory(ctx, dir)
 }
 
-func adoptRemoteHistory(ctx context.Context, cfg Config, dir string) error {
+func adoptRemoteHistory(ctx context.Context, dir string) error {
 	if refExists(ctx, dir, "origin/main") {
 		return nil
 	}
@@ -63,32 +62,15 @@ func adoptRemoteHistory(ctx context.Context, cfg Config, dir string) error {
 		return domain.Error(err, "adopt client history", slog.String("path", dir))
 	}
 
-	return recordForeignPaths(ctx, cfg, dir)
-}
-
-func recordForeignPaths(ctx context.Context, cfg Config, dir string) error {
-	missing, err := gitutil.RunInput(ctx, dir, nil, "ls-files", "-z", "--deleted")
+	missing, err := gitutil.RunInput(ctx, dir, nil, "ls-files", "-z", "--deleted", "--", usage.FileName, synclist.FileName, deletions.FileName)
 	if err != nil {
-		return domain.Error(err, "list missing adopted files", slog.String("path", dir))
+		return domain.Error(err, "list missing adopted root files", slog.String("path", dir))
 	}
 	if _, err := gitutil.RunInput(ctx, dir, missing, "checkout-index", "-z", "--stdin"); err != nil {
-		return domain.Error(err, "materialize adopted client files", slog.String("path", dir))
+		return domain.Error(err, "materialize adopted root files", slog.String("path", dir))
 	}
 
-	tree, err := gitutil.RunInput(ctx, dir, nil, "ls-tree", "-r", "--name-only", "-z", "origin/main")
-	if err != nil {
-		return domain.Error(err, "list adopted client paths", slog.String("path", dir))
-	}
-	foreign := map[string]bool{}
-	for _, p := range strings.Split(string(tree), "\x00") {
-		if p != "" && !slices.Contains([]string{usage.FileName, synclist.FileName}, p) {
-			foreign[p] = true
-		}
-	}
-	if err := savePathSet(filepath.Join(cfg.StateDir, foreignPathsFile), foreign); err != nil {
-		return err
-	}
-	slog.InfoContext(ctx, "adopted client history, keeping paths never seen locally", slog.Int("paths", len(foreign)))
+	slog.InfoContext(ctx, "adopted client history", slog.String("path", dir))
 	return nil
 }
 
@@ -111,35 +93,16 @@ func initStagingRepo(ctx context.Context, cfg Config, dir string) error {
 	return nil
 }
 
-func releaseForeignPaths(statePath string, send manifest.Manifest) (map[string]bool, error) {
-	foreign, err := loadPathSet(statePath)
-	if err != nil {
-		return nil, err
-	}
-	dropped := false
-	for _, entry := range send {
-		if foreign[entry.Path] {
-			delete(foreign, entry.Path)
-			dropped = true
-		}
-	}
-	if !dropped {
-		return foreign, nil
-	}
-	return foreign, savePathSet(statePath, foreign)
-}
-
-func syncWorktree(dir string, local manifest.Manifest, localPaths map[string]string, foreign map[string]bool) error {
-	if err := removeStaleStagingFiles(dir, local, foreign); err != nil {
+func syncWorktree(dir string, local manifest.Manifest, localPaths map[string]string) error {
+	if err := removeStaleStagingFiles(dir, local); err != nil {
 		return err
 	}
 	return writeStagingFiles(dir, local, localPaths)
 }
 
-func removeStaleStagingFiles(dir string, local manifest.Manifest, foreign map[string]bool) error {
+func removeStaleStagingFiles(dir string, local manifest.Manifest) error {
 	localMap := local.Map()
-	keep := map[string]bool{usage.FileName: true, synclist.FileName: true}
-	maps.Copy(keep, foreign)
+	keep := map[string]bool{usage.FileName: true, synclist.FileName: true, deletions.FileName: true}
 
 	root, err := os.OpenRoot(dir)
 	if err != nil {

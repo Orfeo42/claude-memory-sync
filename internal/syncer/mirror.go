@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"claude-memory-sync/internal/deletions"
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/gitutil"
 	"claude-memory-sync/internal/manifest"
@@ -74,7 +75,7 @@ func cloneCanonicalMirror(ctx context.Context, cfg Config, dir string) error {
 
 func mappedToMachine(relPath string, d fs.DirEntry) bool {
 	if !d.IsDir() {
-		return relPath != synclist.FileName
+		return relPath != synclist.FileName && relPath != deletions.FileName
 	}
 	return relPath != ".git" && relPath != topics.Dir
 }

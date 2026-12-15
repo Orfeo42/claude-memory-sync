@@ -53,7 +53,7 @@ func (a *Agent) RunCycle(ctx context.Context) error {
 		usageContent, usageErr = a.scanUsage(claudeDir)
 	}
 
-	if err := a.upSync(ctx, scanned, usageContent, syncContent); err != nil {
+	if err := a.upSync(ctx, scanned, roots, usageContent, syncContent); err != nil {
 		return domain.Error(err, "up-sync")
 	}
 
@@ -139,28 +139,39 @@ func (a *Agent) canonicalBasePath() string {
 	return filepath.Join(a.cfg.StateDir, canonicalBaseFile)
 }
 
-func (a *Agent) upSync(ctx context.Context, scanned scanResult, usageContent, syncContent []byte) error {
-	if err := ensureStagingRepo(ctx, a.cfg); err != nil {
-		return err
-	}
-	foreign, err := releaseForeignPaths(filepath.Join(a.cfg.StateDir, foreignPathsFile), scanned.send)
+func (a *Agent) upSync(ctx context.Context, scanned scanResult, roots rootSet, usageContent, syncContent []byte) error {
+	sentPath := filepath.Join(a.cfg.StateDir, sentPathsFile)
+	sent, err := loadSentList(sentPath)
 	if err != nil {
 		return err
 	}
-	if err := syncWorktree(stagingDir(a.cfg), scanned.send, scanned.paths, foreign); err != nil {
+	if err := ensureStagingRepo(ctx, a.cfg); err != nil {
 		return err
 	}
+	dir := stagingDir(a.cfg)
+	if err := syncWorktree(dir, scanned.send, scanned.paths); err != nil {
+		return err
+	}
+
+	recorded, nextSent := roots.planDeletions(ctx, scanned.send, sent)
+	if err := stageDeletions(ctx, dir, scanned.send, recorded); err != nil {
+		return err
+	}
+
 	if usageContent != nil {
-		usagePath := filepath.Join(stagingDir(a.cfg), usage.FileName)
+		usagePath := filepath.Join(dir, usage.FileName)
 		if err := os.WriteFile(usagePath, usageContent, 0o600); err != nil {
 			return domain.Error(err, "write staging usage file", slog.String("path", usagePath))
 		}
 	}
-	syncPath := filepath.Join(stagingDir(a.cfg), synclist.FileName)
+	syncPath := filepath.Join(dir, synclist.FileName)
 	if err := os.WriteFile(syncPath, syncContent, 0o600); err != nil {
 		return domain.Error(err, "write staging sync list", slog.String("path", syncPath))
 	}
-	return commitAndPush(ctx, stagingDir(a.cfg))
+	if err := commitAndPush(ctx, dir); err != nil {
+		return err
+	}
+	return savePathSet(sentPath, nextSent)
 }
 
 func (a *Agent) downSync(ctx context.Context, receive manifest.Manifest, state processed, roots rootSet) error {

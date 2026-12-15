@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strconv"
 
+	"claude-memory-sync/internal/deletions"
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/gitutil"
 	"claude-memory-sync/internal/hiddentext"
@@ -18,6 +19,24 @@ const (
 	maxScannedFileSize = 1 << 20
 	maxSyncListSize    = 64 << 10
 )
+
+type rootFileLimit struct {
+	maxSize  int64
+	sentinel sentinelError
+}
+
+func limitOf(path string) (rootFileLimit, bool) {
+	switch path {
+	case synclist.FileName:
+		return rootFileLimit{maxSize: maxSyncListSize, sentinel: errSyncListInvalid}, true
+	case deletions.FileName:
+		return rootFileLimit{maxSize: deletions.MaxSize, sentinel: errDeletionsInvalid}, true
+	case usage.FileName:
+		return rootFileLimit{maxSize: maxScannedFileSize, sentinel: errUsageInvalid}, true
+	}
+
+	return rootFileLimit{}, false
+}
 
 // secretPattern: keep in sync with build/synthesizer secret_pattern (build/synthesizer/lib.sh).
 var secretPattern = regexp.MustCompile(`(?i)(api[_-]?key|secret|password|token)\s*[:=]\s*[A-Za-z0-9_-]{16,}|\bghp_[A-Za-z0-9]{20,}|\bsk-[A-Za-z0-9_-]{20,}|\bAKIA[A-Z0-9]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----`)
@@ -46,15 +65,12 @@ func scanBlob(ctx context.Context, gitDir, newSHA, path string) error {
 		return domain.Error(err, "failed to stat blob size", slog.String("path", path))
 	}
 
-	if path == synclist.FileName && size > maxSyncListSize {
-		return domain.Error(errSyncListInvalid, fmt.Sprintf("path %q exceeds %d bytes", path, maxSyncListSize), slog.String("path", path))
+	limit, isRootFile := limitOf(path)
+	if isRootFile && size > limit.maxSize {
+		return domain.Error(limit.sentinel, fmt.Sprintf("path %q exceeds %d bytes", path, limit.maxSize), slog.String("path", path))
 	}
 
 	if size > maxScannedFileSize {
-		if path == usage.FileName {
-			return domain.Error(errUsageInvalid, fmt.Sprintf("path %q exceeds %d bytes", path, maxScannedFileSize), slog.String("path", path))
-		}
-
 		return nil
 	}
 
@@ -79,6 +95,13 @@ func checkRootFile(path, content string) error {
 	if path == synclist.FileName {
 		if _, err := synclist.ParseClient([]byte(content)); err != nil {
 			return domain.Error(errSyncListInvalid, fmt.Sprintf("path %q is not a valid sync list: %s", path, err.Error()), slog.String("path", path))
+		}
+		return nil
+	}
+
+	if path == deletions.FileName {
+		if _, err := deletions.Parse([]byte(content)); err != nil {
+			return domain.Error(errDeletionsInvalid, fmt.Sprintf("path %q is not a valid deletions file: %s", path, err.Error()), slog.String("path", path))
 		}
 		return nil
 	}

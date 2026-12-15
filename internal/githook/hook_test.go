@@ -310,4 +310,55 @@ func TestValidate(t *testing.T) {
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "exceeds")
 	})
+
+	t.Run("accepts valid deletions file at root", func(t *testing.T) {
+		bareDir := newBareRepo(t)
+		workDir := newWorkTree(t)
+		execGit(t, workDir, "remote", "add", "origin", bareDir)
+		commitFile(t, workDir, "deletions.json", `{"version":1,"deleted":[{"path":"global/CLAUDE.md","at":"2026-01-01T10:00:00Z"}]}`)
+
+		oldSHA, newSHA := pushCommit(t, workDir, bareDir)
+
+		err := githook.Validate(t.Context(), bareDir, strings.NewReader(updateLine(oldSHA, newSHA, "refs/heads/main")))
+		require.NoError(t, err)
+	})
+
+	t.Run("rejects unparseable deletions file naming the path", func(t *testing.T) {
+		bareDir := newBareRepo(t)
+		workDir := newWorkTree(t)
+		execGit(t, workDir, "remote", "add", "origin", bareDir)
+		commitFile(t, workDir, "deletions.json", "not json")
+
+		oldSHA, newSHA := pushCommit(t, workDir, bareDir)
+
+		err := githook.Validate(t.Context(), bareDir, strings.NewReader(updateLine(oldSHA, newSHA, "refs/heads/main")))
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "deletions.json")
+	})
+
+	t.Run("rejects oversize deletions file", func(t *testing.T) {
+		bareDir := newBareRepo(t)
+		workDir := newWorkTree(t)
+		execGit(t, workDir, "remote", "add", "origin", bareDir)
+		commitFile(t, workDir, "deletions.json", `{"version":1,"deleted":[]}`+strings.Repeat(" ", 1<<20))
+
+		oldSHA, newSHA := pushCommit(t, workDir, bareDir)
+
+		err := githook.Validate(t.Context(), bareDir, strings.NewReader(updateLine(oldSHA, newSHA, "refs/heads/main")))
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "deletions.json")
+		assert.Contains(t, err.Error(), "exceeds")
+	})
+
+	t.Run("deletions file in a subdirectory is an ordinary file", func(t *testing.T) {
+		bareDir := newBareRepo(t)
+		workDir := newWorkTree(t)
+		execGit(t, workDir, "remote", "add", "origin", bareDir)
+		commitFile(t, workDir, "global/deletions.json", "not json")
+
+		oldSHA, newSHA := pushCommit(t, workDir, bareDir)
+
+		err := githook.Validate(t.Context(), bareDir, strings.NewReader(updateLine(oldSHA, newSHA, "refs/heads/main")))
+		require.NoError(t, err)
+	})
 }
