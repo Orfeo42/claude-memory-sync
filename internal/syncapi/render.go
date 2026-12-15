@@ -2,12 +2,15 @@ package syncapi
 
 import (
 	"context"
+	"errors"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/gitserver"
+	"claude-memory-sync/internal/storemigrate"
 	"claude-memory-sync/internal/synclist"
 	"claude-memory-sync/internal/syncwire"
 	"claude-memory-sync/internal/tooladapter"
@@ -21,7 +24,10 @@ func (e renderError) Error() string {
 	return string(e)
 }
 
-const errSkippedEntries renderError = "store entries have no machine file"
+const (
+	errSkippedEntries   renderError = "store entries have no machine file"
+	ErrStoreNotMigrated renderError = "store is not migrated to the tool-neutral layout"
+)
 
 type renderedFile struct {
 	content []byte
@@ -69,14 +75,18 @@ func (h *Handler) renderUncached(ctx context.Context, commit string) (renderedCo
 		return renderedCommit{}, err
 	}
 
-	rendered := renderedCommit{commit: commit}
-	storeEntries := make([]tooladapter.Entry, 0, len(blobs))
-	for path, blob := range blobs {
-		content, err := readBlob(ctx, dir, blob)
-		if err != nil {
-			return renderedCommit{}, err
-		}
+	files, err := readFiles(ctx, dir, blobs)
+	if err != nil {
+		return renderedCommit{}, err
+	}
 
+	if err := h.rejectUnmigrated(commit, files); err != nil {
+		return renderedCommit{}, err
+	}
+
+	rendered := renderedCommit{commit: commit}
+	storeEntries := make([]tooladapter.Entry, 0, len(files))
+	for path, content := range files {
 		if !strings.Contains(path, "/") {
 			if path == synclist.FileName {
 				rendered.lists = string(content)
@@ -106,4 +116,33 @@ func (h *Handler) renderUncached(ctx context.Context, commit string) (renderedCo
 	}
 
 	return rendered, nil
+}
+
+func (h *Handler) rejectUnmigrated(commit string, files map[string][]byte) error {
+	if !storemigrate.NeedsMigration(slices.Collect(maps.Keys(files))) {
+		return nil
+	}
+
+	plan, err := storemigrate.PlanTree(files, h.converter)
+	if err != nil {
+		return domain.WrapError(err, slog.String("commit", commit))
+	}
+	if plan.Pending() {
+		return domain.Error(errors.Join(domain.ErrUnavailable, ErrStoreNotMigrated), "store not migrated", slog.String("commit", commit))
+	}
+
+	return nil
+}
+
+func readFiles(ctx context.Context, dir string, blobs map[string]string) (map[string][]byte, error) {
+	files := make(map[string][]byte, len(blobs))
+	for path, blob := range blobs {
+		content, err := readBlob(ctx, dir, blob)
+		if err != nil {
+			return nil, err
+		}
+		files[path] = content
+	}
+
+	return files, nil
 }

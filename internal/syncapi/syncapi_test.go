@@ -677,3 +677,34 @@ func TestFiles(t *testing.T) {
 		assert.Equal(t, syncwire.CodeInvalidPath, decode[syncwire.Rejection](t, rec).Code)
 	})
 }
+
+func TestStoreNotMigrated(t *testing.T) {
+	const legacyInstructions = "global/CLAUDE.md"
+	const unplacedLegacyFile = "global/commands/x.md"
+
+	t.Run("legacy store is refused by manifest and files", func(t *testing.T) {
+		e := newEnv(t)
+		head := gittest.CommitFiles(t, e.canonical, map[string]string{legacyInstructions: "instructions\n"}, "seed", time.Now())
+
+		manifest := e.do(http.MethodGet, syncwire.PathManifest, e.alphaTok, nil)
+		files := e.post(syncwire.PathFiles, e.alphaTok, syncwire.FilesRequest{Version: head, Paths: []string{legacyInstructions}})
+
+		assert.Equal(t, http.StatusServiceUnavailable, manifest.Code)
+		assert.JSONEq(t, `{"error":"Service Unavailable"}`, manifest.Body.String())
+		assert.Equal(t, http.StatusServiceUnavailable, files.Code)
+	})
+
+	t.Run("migrated store with an unplaced legacy file is served", func(t *testing.T) {
+		e := newEnv(t)
+		gittest.CommitFiles(t, e.canonical, map[string]string{
+			layout.Rule("a.md"): "rule\n",
+			unplacedLegacyFile:  "command\n",
+		}, "seed", time.Now())
+
+		rec := e.do(http.MethodGet, syncwire.PathManifest, e.alphaTok, nil)
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		resp := decode[syncwire.ManifestResponse](t, rec)
+		assert.Equal(t, []syncwire.Entry{manifestEntry("global/rules/a.md", "rule\n")}, resp.Files)
+	})
+}

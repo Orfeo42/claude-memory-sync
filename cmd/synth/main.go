@@ -58,10 +58,14 @@ func run(ctx context.Context) error {
 		return err
 	}
 
+	converter := machinestore.New(supported.Registry())
+	if err := migrateStore(ctx, cfg, converter); err != nil {
+		return err
+	}
+
 	pipe := client.New(client.Config{URL: cfg.pipeline, Token: cfg.token}, &http.Client{Timeout: pipelineTimeout})
 	settings := synthsettings.New(pipe, cfg.oauthToken)
 	runner := llm.New(settings)
-	converter := machinestore.New(supported.Registry())
 	graph := knowgraph.NewStore(cfg.workDir, cfg.graphFile, usage.Source{ReposDir: cfg.reposDir, Converter: converter})
 	flowRunner := flows.New(
 		flows.Config{ReposDir: cfg.reposDir, Converter: converter, WorkDir: cfg.workDir, Lock: cfg.lock, Worker: worker},

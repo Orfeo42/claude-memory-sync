@@ -102,6 +102,17 @@ func TestApply(t *testing.T) {
 		require.FileExists(t, filepath.Join(store.opts.WorkDir, "global", "CLAUDE.md"))
 	})
 
+	t.Run("store without commits does nothing", func(t *testing.T) {
+		store := seedLegacyStore(t)
+		emptyRepos := t.TempDir()
+		gittest.InitBareRepo(t, filepath.Join(emptyRepos, "canonical.git"))
+		store.opts.ReposDir = emptyRepos
+
+		result, err := storemigrate.Apply(ctx, store.opts)
+		require.NoError(t, err)
+		require.Equal(t, storemigrate.Result{}, result)
+	})
+
 	t.Run("dirty work tree is refused", func(t *testing.T) {
 		store := seedLegacyStore(t)
 		require.NoError(t, workrepo.EnsureWork(ctx, store.opts.ReposDir, store.opts.WorkDir))
@@ -194,5 +205,19 @@ func TestRevert(t *testing.T) {
 		store := seedLegacyStore(t)
 		err := storemigrate.Revert(ctx, store.opts)
 		require.ErrorIs(t, err, storemigrate.ErrNotMigrated)
+	})
+}
+
+func TestResultNormalize(t *testing.T) {
+	t.Run("nil lists become empty lists", func(t *testing.T) {
+		normalized := storemigrate.Result{}.Normalize()
+		require.NotNil(t, normalized.Dropped)
+		require.NotNil(t, normalized.Unplaced)
+		require.NotNil(t, normalized.Markers)
+	})
+
+	t.Run("filled lists are kept", func(t *testing.T) {
+		normalized := storemigrate.Result{Dropped: []string{"a"}}.Normalize()
+		require.Equal(t, []string{"a"}, normalized.Dropped)
 	})
 }

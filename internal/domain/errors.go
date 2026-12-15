@@ -22,6 +22,7 @@ const (
 	ErrConflict     sentinelError = "conflict"
 	ErrUpstream     sentinelError = "upstream service unavailable"
 	ErrInternal     sentinelError = "internal server error"
+	ErrUnavailable  sentinelError = "service temporarily unavailable"
 )
 
 type contextError struct {
@@ -110,6 +111,8 @@ func StatusCodeFromError(err error) int {
 		return http.StatusBadGateway
 	case errors.Is(err, ErrValidation):
 		return http.StatusBadRequest
+	case errors.Is(err, ErrUnavailable):
+		return http.StatusServiceUnavailable
 	default:
 		return http.StatusInternalServerError
 	}
@@ -142,6 +145,8 @@ func genericMessage(statusCode int) string {
 		return "an upstream service is unavailable"
 	case http.StatusBadRequest:
 		return "the request was invalid"
+	case http.StatusServiceUnavailable:
+		return "the service is temporarily unavailable"
 	default:
 		return "an internal error occurred"
 	}

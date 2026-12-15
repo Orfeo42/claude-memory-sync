@@ -51,6 +51,10 @@ type Plan struct {
 	Unplaced []string
 }
 
+func (p Plan) Pending() bool {
+	return len(p.Moves) > 0 || len(p.Dropped) > 0
+}
+
 func isLegacy(p string) bool {
 	first, _, _ := strings.Cut(p, pathSeparator)
 	legacy := []string{

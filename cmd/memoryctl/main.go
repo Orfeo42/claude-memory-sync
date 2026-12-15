@@ -33,6 +33,7 @@ func subcommands() map[string]subcommandFunc {
 		"corpus":          cmdCorpus,
 		"proposal":        cmdProposal,
 		"machine-token":   cmdMachineToken,
+		"store-migrate":   cmdStoreMigrate,
 	}
 }
 

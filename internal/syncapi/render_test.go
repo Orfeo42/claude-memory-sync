@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/gitserver"
 	"claude-memory-sync/internal/gitutil/gittest"
 	"claude-memory-sync/internal/layout"
@@ -22,6 +23,17 @@ func TestRender(t *testing.T) {
 		require.NoError(t, gitserver.EnsureCanonical(t.Context(), reposRoot))
 		return New(nil, reposRoot, machinestore.New(supported.Registry())), gitserver.CanonicalDir(reposRoot)
 	}
+
+	t.Run("an unmigrated commit is refused and not cached", func(t *testing.T) {
+		handler, canonical := newHandler(t)
+		commit := gittest.CommitFiles(t, canonical, map[string]string{"global/CLAUDE.md": "x\n"}, "seed", time.Now())
+
+		_, err := handler.render(t.Context(), commit)
+
+		require.ErrorIs(t, err, ErrStoreNotMigrated)
+		require.ErrorIs(t, err, domain.ErrUnavailable)
+		require.Empty(t, handler.rendered)
+	})
 
 	t.Run("keeps only the most recent commits", func(t *testing.T) {
 		handler, canonical := newHandler(t)

@@ -40,12 +40,25 @@ type Options struct {
 }
 
 type Result struct {
-	Migrated bool
-	Commit   string
-	Moved    int
-	Dropped  []string
-	Unplaced []string
-	Markers  []string
+	Migrated bool     `json:"migrated"`
+	Commit   string   `json:"commit"`
+	Moved    int      `json:"moved"`
+	Dropped  []string `json:"dropped"`
+	Unplaced []string `json:"unplaced"`
+	Markers  []string `json:"markers"`
+}
+
+func (r Result) Normalize() Result {
+	if r.Dropped == nil {
+		r.Dropped = []string{}
+	}
+	if r.Unplaced == nil {
+		r.Unplaced = []string{}
+	}
+	if r.Markers == nil {
+		r.Markers = []string{}
+	}
+	return r
 }
 
 func Apply(ctx context.Context, opts Options) (Result, error) {
@@ -59,10 +72,17 @@ func Apply(ctx context.Context, opts Options) (Result, error) {
 }
 
 func apply(ctx context.Context, opts Options) (Result, error) {
+	canonical := gitserver.CanonicalDir(opts.ReposDir)
+	main, err := readRef(ctx, canonical, mainRef)
+	if err != nil {
+		return Result{}, err
+	}
+	if main == "" {
+		return Result{}, nil
+	}
 	if err := ensureCleanWork(ctx, opts); err != nil {
 		return Result{}, err
 	}
-	canonical := gitserver.CanonicalDir(opts.ReposDir)
 	head, err := workrepo.Head(ctx, opts.WorkDir)
 	if err != nil {
 		return Result{}, err
@@ -71,7 +91,7 @@ func apply(ctx context.Context, opts Options) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	if len(plan.Moves) == 0 && len(plan.Dropped) == 0 {
+	if !plan.Pending() {
 		return Result{Unplaced: plan.Unplaced}, nil
 	}
 	result := Result{Moved: len(plan.Moves), Dropped: plan.Dropped, Unplaced: plan.Unplaced}
@@ -104,7 +124,7 @@ func planStore(ctx context.Context, canonical, head string, converter machinesto
 	if err != nil {
 		return Plan{}, err
 	}
-	if len(plan.Moves) == 0 && len(plan.Dropped) == 0 {
+	if !plan.Pending() {
 		return plan, nil
 	}
 	return plan, verifyRoundTrip(files, plan, converter)

@@ -166,6 +166,10 @@ func TestStatusCodeFromError(t *testing.T) {
 		assert.Equal(t, http.StatusBadGateway, domain.StatusCodeFromError(domain.ErrUpstream))
 	})
 
+	t.Run("unavailable maps to 503", func(t *testing.T) {
+		assert.Equal(t, http.StatusServiceUnavailable, domain.StatusCodeFromError(domain.ErrUnavailable))
+	})
+
 	t.Run("validation maps to 400", func(t *testing.T) {
 		assert.Equal(t, http.StatusBadRequest, domain.StatusCodeFromError(domain.ErrValidation))
 	})
