@@ -14,6 +14,10 @@ const (
 	rulesMarkerRef = "refs/dream/rules-processed"
 )
 
+func MarkerRefs() []string {
+	return []string{markerRef, factsMarkerRef, rulesMarkerRef}
+}
+
 func Marker(ctx context.Context, reposDir string) (string, error) {
 	return readMarker(ctx, reposDir, markerRef)
 }

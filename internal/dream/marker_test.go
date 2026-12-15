@@ -165,3 +165,9 @@ func TestAdvanceRulesMarker(t *testing.T) {
 		require.Error(t, err)
 	})
 }
+
+func TestMarkerRefs(t *testing.T) {
+	t.Run("lists the three marker refs", func(t *testing.T) {
+		require.Equal(t, []string{"refs/dream/last-processed", "refs/dream/facts-processed", "refs/dream/rules-processed"}, MarkerRefs())
+	})
+}

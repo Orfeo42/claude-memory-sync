@@ -117,6 +117,48 @@ func Known(workDir, project, file string, content []byte) (bool, error) {
 	return archived == hex.EncodeToString(sum[:]), nil
 }
 
+func splitHeader(data string) (string, string, error) {
+	rest, ok := strings.CutPrefix(data, headerStart)
+	if !ok {
+		return "", "", ErrMalformedHeader
+	}
+	block, body, ok := strings.Cut(rest, headerEnd)
+	if !ok {
+		return "", "", ErrMalformedHeader
+	}
+	return headerStart + block + headerEnd, body, nil
+}
+
+func Body(data []byte) ([]byte, error) {
+	header, body, err := splitHeader(string(data))
+	if err != nil {
+		return nil, err
+	}
+	if _, err := headerSHA(header); err != nil {
+		return nil, err
+	}
+	return []byte(body), nil
+}
+
+func WithBody(data, body []byte) ([]byte, error) {
+	header, _, err := splitHeader(string(data))
+	if err != nil {
+		return nil, err
+	}
+	if _, err := headerSHA(header); err != nil {
+		return nil, err
+	}
+	sum := sha256.Sum256(body)
+	lines := strings.Split(header, "\n")
+	for i, line := range lines {
+		if value, found := strings.CutPrefix(line, shaPrefix); found && value != "" {
+			lines[i] = shaPrefix + hex.EncodeToString(sum[:])
+			break
+		}
+	}
+	return append([]byte(strings.Join(lines, "\n")), body...), nil
+}
+
 func headerSHA(data string) (string, error) {
 	rest, ok := strings.CutPrefix(data, headerStart)
 	if !ok {

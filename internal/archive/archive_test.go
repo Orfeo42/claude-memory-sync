@@ -148,3 +148,47 @@ func TestKnown(t *testing.T) {
 		require.ErrorIs(t, err, ErrMalformedHeader)
 	})
 }
+
+func archivedFile(t *testing.T, content string) []byte {
+	t.Helper()
+	workDir := seed(t, content)
+	require.NoError(t, Move(workDir, record("p", "a.md")))
+	data, err := os.ReadFile(filepath.Join(workDir, filepath.FromSlash(Path("p", "a.md"))))
+	require.NoError(t, err)
+	return data
+}
+
+func TestBody(t *testing.T) {
+	t.Run("returns the note after the header", func(t *testing.T) {
+		body, err := Body(archivedFile(t, "note body\n"))
+		require.NoError(t, err)
+		assert.Equal(t, "note body\n", string(body))
+	})
+
+	t.Run("data without header is malformed", func(t *testing.T) {
+		_, err := Body([]byte("note body\n"))
+		require.ErrorIs(t, err, ErrMalformedHeader)
+	})
+
+	t.Run("header without hash is malformed", func(t *testing.T) {
+		_, err := Body([]byte(headerStart + "reason: expired\n" + headerEnd + "x"))
+		require.ErrorIs(t, err, ErrMalformedHeader)
+	})
+}
+
+func TestWithBody(t *testing.T) {
+	t.Run("keeps the header and hashes the new body", func(t *testing.T) {
+		data := archivedFile(t, "note body\n")
+		replaced, err := WithBody(data, []byte("other body\n"))
+		require.NoError(t, err)
+		sum := sha256.Sum256([]byte("other body\n"))
+		assert.Contains(t, string(replaced), "reason: superseded\n")
+		assert.Contains(t, string(replaced), shaPrefix+hex.EncodeToString(sum[:])+"\n")
+		assert.True(t, strings.HasSuffix(string(replaced), headerEnd+"other body\n"))
+	})
+
+	t.Run("data without header is malformed", func(t *testing.T) {
+		_, err := WithBody([]byte("note body\n"), []byte("x"))
+		require.ErrorIs(t, err, ErrMalformedHeader)
+	})
+}
