@@ -2,11 +2,10 @@ import type { EdgeKind, GraphNode, NodeKind } from "./types";
 
 export const KIND_COLORS: Record<NodeKind, string> = {
   memory: "#4f6cf2",
-  index: "#0891b2",
   rule: "#7c3aed",
   skill: "#16a34a",
   agent: "#db2777",
-  "claude-md": "#475569",
+  instructions: "#475569",
   topic: "#ea580c",
   project: "#94a3b8",
 };
@@ -17,7 +16,6 @@ export const PROMOTION_COLOR = "#f59e0b";
 
 export const EDGE_COLORS: Record<EdgeKind, string> = {
   link: "#eef2f7",
-  index: "#67e8f9",
   topic: "#fed7aa",
   parent: "#7c2d12",
   project: "#cbd5e1",
@@ -26,7 +24,6 @@ export const EDGE_COLORS: Record<EdgeKind, string> = {
 
 export const EDGE_SIZES: Record<EdgeKind, number> = {
   link: 1,
-  index: 1,
   topic: 1,
   parent: 2,
   project: 1,
@@ -59,13 +56,6 @@ export const nodeSize = (node: GraphNode, sizeBy: SizeBy): number => {
   }
   return 4 + 2 * Math.sqrt(sizeBy === "uses" ? node.uses : node.in_degree);
 };
-
-export const topicId = (slug: string): string => `topics/${slug}.md`;
-
-const TOPIC_ID = /^topics\/(.+)\.md$/;
-
-export const topicSlug = (id: string): string | null =>
-  TOPIC_ID.exec(id)?.[1] ?? null;
 
 export const knowledgeHref = (id: string): string =>
   `#/knowledge/${encodeURIComponent(id)}`;

@@ -11,24 +11,28 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"claude-memory-sync/internal/guardrails"
+	"claude-memory-sync/internal/layout"
 	"claude-memory-sync/internal/pipeline"
 )
 
 const validEntry = "---\n" +
 	"name: foo\n" +
 	"description: a test entry\n" +
-	"metadata:\n" +
-	"  type: fact\n" +
+	"type: fact\n" +
 	"---\n" +
 	"body\n"
 
+func reservesNothing(string) bool {
+	return false
+}
+
 func TestApply(t *testing.T) {
-	t.Run("valid file op is applied and index stubbed", func(t *testing.T) {
+	t.Run("valid file op is applied", func(t *testing.T) {
 		memoryDir := t.TempDir()
 
 		input := "===FILE: foo.md===\n" + validEntry + "===END===\n"
 
-		result, err := Apply(context.Background(), ApplyOptions{MemoryDir: memoryDir, AllowDelete: false, ProposalsDir: ""}, strings.NewReader(input))
+		result, err := Apply(context.Background(), ApplyOptions{ReservesNoteFile: reservesNothing, MemoryDir: memoryDir, AllowDelete: false, ProposalsDir: ""}, strings.NewReader(input))
 		require.NoError(t, err)
 		assert.Equal(t, []string{"foo.md"}, result.Applied)
 		assert.Empty(t, result.Rejected)
@@ -36,27 +40,33 @@ func TestApply(t *testing.T) {
 		content, err := os.ReadFile(filepath.Join(memoryDir, "foo.md"))
 		require.NoError(t, err)
 		assert.Contains(t, string(content), "body")
-
-		index, err := os.ReadFile(filepath.Join(memoryDir, "MEMORY.md"))
-		require.NoError(t, err)
-		assert.Equal(t, guardrails.IndexStub, string(index))
 	})
 
 	t.Run("missing memory dir is created", func(t *testing.T) {
-		memoryDir := filepath.Join(t.TempDir(), "projects", "new", "memory")
+		memoryDir := filepath.Join(t.TempDir(), filepath.FromSlash(layout.NotesDir("new")))
 
 		input := "===FILE: foo.md===\n" + validEntry + "===END===\n"
 
-		result, err := Apply(context.Background(), ApplyOptions{MemoryDir: memoryDir, AllowDelete: false, ProposalsDir: ""}, strings.NewReader(input))
+		result, err := Apply(context.Background(), ApplyOptions{ReservesNoteFile: reservesNothing, MemoryDir: memoryDir, AllowDelete: false, ProposalsDir: ""}, strings.NewReader(input))
 		require.NoError(t, err)
 		assert.Equal(t, []string{"foo.md"}, result.Applied)
 
 		_, err = os.Stat(filepath.Join(memoryDir, "foo.md"))
 		require.NoError(t, err)
+	})
 
-		index, err := os.ReadFile(filepath.Join(memoryDir, "MEMORY.md"))
+	t.Run("reserved file name is rejected", func(t *testing.T) {
+		memoryDir := t.TempDir()
+		reservesFile := func(file string) bool { return file == "reserved-file.md" }
+
+		input := "===FILE: reserved-file.md===\n" + validEntry + "===END===\n"
+
+		result, err := Apply(context.Background(), ApplyOptions{ReservesNoteFile: reservesFile, MemoryDir: memoryDir}, strings.NewReader(input))
 		require.NoError(t, err)
-		assert.Equal(t, guardrails.IndexStub, string(index))
+		assert.Empty(t, result.Applied)
+		require.Len(t, result.Rejected, 1)
+		assert.Equal(t, guardrails.ErrReservedFilename.Error(), result.Rejected[0].Reason)
+		assert.NoFileExists(t, filepath.Join(memoryDir, "reserved-file.md"))
 	})
 
 	t.Run("missing frontmatter is rejected", func(t *testing.T) {
@@ -64,7 +74,7 @@ func TestApply(t *testing.T) {
 
 		input := "===FILE: bad.md===\nno frontmatter here\n===END===\n"
 
-		result, err := Apply(context.Background(), ApplyOptions{MemoryDir: memoryDir, AllowDelete: false, ProposalsDir: ""}, strings.NewReader(input))
+		result, err := Apply(context.Background(), ApplyOptions{ReservesNoteFile: reservesNothing, MemoryDir: memoryDir, AllowDelete: false, ProposalsDir: ""}, strings.NewReader(input))
 		require.NoError(t, err)
 		assert.Empty(t, result.Applied)
 		require.Len(t, result.Rejected, 1)
@@ -79,7 +89,7 @@ func TestApply(t *testing.T) {
 
 		input := "===FILE: hidden.md===\n" + strings.Replace(validEntry, "body", "bo\u202edy", 1) + "===END===\n"
 
-		result, err := Apply(context.Background(), ApplyOptions{MemoryDir: memoryDir, AllowDelete: false, ProposalsDir: ""}, strings.NewReader(input))
+		result, err := Apply(context.Background(), ApplyOptions{ReservesNoteFile: reservesNothing, MemoryDir: memoryDir, AllowDelete: false, ProposalsDir: ""}, strings.NewReader(input))
 		require.NoError(t, err)
 		assert.Empty(t, result.Applied)
 		require.Len(t, result.Rejected, 1)
@@ -95,7 +105,7 @@ func TestApply(t *testing.T) {
 
 		input := "===DELETE: foo.md===\n"
 
-		result, err := Apply(context.Background(), ApplyOptions{MemoryDir: memoryDir, AllowDelete: false, ProposalsDir: ""}, strings.NewReader(input))
+		result, err := Apply(context.Background(), ApplyOptions{ReservesNoteFile: reservesNothing, MemoryDir: memoryDir, AllowDelete: false, ProposalsDir: ""}, strings.NewReader(input))
 		require.NoError(t, err)
 		assert.Empty(t, result.Deleted)
 		require.Len(t, result.Rejected, 1)
@@ -111,7 +121,7 @@ func TestApply(t *testing.T) {
 
 		input := "===DELETE: foo.md===\n"
 
-		result, err := Apply(context.Background(), ApplyOptions{MemoryDir: memoryDir, AllowDelete: true, ProposalsDir: ""}, strings.NewReader(input))
+		result, err := Apply(context.Background(), ApplyOptions{ReservesNoteFile: reservesNothing, MemoryDir: memoryDir, AllowDelete: true, ProposalsDir: ""}, strings.NewReader(input))
 		require.NoError(t, err)
 		assert.Equal(t, []string{"foo.md"}, result.Deleted)
 		assert.Empty(t, result.Rejected)
@@ -125,7 +135,7 @@ func TestApply(t *testing.T) {
 
 		input := "===DELETE: missing.md===\n"
 
-		result, err := Apply(context.Background(), ApplyOptions{MemoryDir: memoryDir, AllowDelete: true, ProposalsDir: ""}, strings.NewReader(input))
+		result, err := Apply(context.Background(), ApplyOptions{ReservesNoteFile: reservesNothing, MemoryDir: memoryDir, AllowDelete: true, ProposalsDir: ""}, strings.NewReader(input))
 		require.NoError(t, err)
 		assert.Empty(t, result.Deleted)
 		require.Len(t, result.Rejected, 1)
@@ -136,26 +146,27 @@ func TestApply(t *testing.T) {
 		memoryDir := t.TempDir()
 		proposalsDir := t.TempDir()
 
-		input := "===PROPOSAL: global/rules/new-rule.md===\n" + validEntry + "===END===\n"
+		flattened := strings.ReplaceAll(layout.Rule("new-rule.md"), "/", "__")
+		input := "===PROPOSAL: " + layout.Rule("new-rule.md") + "===\n" + validEntry + "===END===\n"
 
-		result, err := Apply(context.Background(), ApplyOptions{MemoryDir: memoryDir, AllowDelete: false, ProposalsDir: proposalsDir}, strings.NewReader(input))
+		result, err := Apply(context.Background(), ApplyOptions{ReservesNoteFile: reservesNothing, MemoryDir: memoryDir, AllowDelete: false, ProposalsDir: proposalsDir}, strings.NewReader(input))
 		require.NoError(t, err)
 		require.Len(t, result.Proposals, 1)
-		assert.Equal(t, "global__rules__new-rule.md", result.Proposals[0])
+		assert.Equal(t, flattened, result.Proposals[0])
 
-		content, err := os.ReadFile(filepath.Join(proposalsDir, "global__rules__new-rule.md"))
+		content, err := os.ReadFile(filepath.Join(proposalsDir, flattened))
 		require.NoError(t, err)
 		assert.Contains(t, string(content), "body")
 
-		sidecar, err := os.ReadFile(filepath.Join(proposalsDir, "global__rules__new-rule.md.path"))
+		sidecar, err := os.ReadFile(filepath.Join(proposalsDir, flattened+".path"))
 		require.NoError(t, err)
-		assert.Equal(t, "global/rules/new-rule.md", string(sidecar))
+		assert.Equal(t, layout.Rule("new-rule.md"), string(sidecar))
 	})
 
 	t.Run("nothing marker yields empty result", func(t *testing.T) {
 		memoryDir := t.TempDir()
 
-		result, err := Apply(context.Background(), ApplyOptions{MemoryDir: memoryDir, AllowDelete: false, ProposalsDir: ""}, strings.NewReader("NOTHING\n"))
+		result, err := Apply(context.Background(), ApplyOptions{ReservesNoteFile: reservesNothing, MemoryDir: memoryDir, AllowDelete: false, ProposalsDir: ""}, strings.NewReader("NOTHING\n"))
 		require.NoError(t, err)
 		assert.True(t, result.Nothing)
 		assert.Empty(t, result.Applied)
@@ -172,10 +183,10 @@ func TestApplyWithSubmitter(t *testing.T) {
 				return SubmitOutcome{Created: []string{"new-foo", "new-r.md"}}, nil
 			},
 		}
-		input := "===PROPOSAL: global/skills/foo/SKILL.md===\nskill\n===END===\n" +
-			"===PROPOSAL: global/rules/r.md===\nrule\n===END===\n"
+		input := "===PROPOSAL: " + layout.Skill("foo") + "===\nskill\n===END===\n" +
+			"===PROPOSAL: " + layout.Rule("r.md") + "===\nrule\n===END===\n"
 
-		result, err := Apply(context.Background(), ApplyOptions{MemoryDir: t.TempDir(), Submitter: submitter}, strings.NewReader(input))
+		result, err := Apply(context.Background(), ApplyOptions{ReservesNoteFile: reservesNothing, MemoryDir: t.TempDir(), Submitter: submitter}, strings.NewReader(input))
 		require.NoError(t, err)
 		assert.Equal(t, []string{"new-foo", "new-r.md"}, result.ProposalIDs)
 		assert.Empty(t, result.Proposals)
@@ -184,8 +195,8 @@ func TestApplyWithSubmitter(t *testing.T) {
 		calls := submitter.SubmitCalls()
 		require.Len(t, calls, 1)
 		assert.Equal(t, []pipeline.File{
-			{TargetPath: "global/skills/foo/SKILL.md", Content: "skill\n"},
-			{TargetPath: "global/rules/r.md", Content: "rule\n"},
+			{TargetPath: layout.Skill("foo"), Content: "skill\n"},
+			{TargetPath: layout.Rule("r.md"), Content: "rule\n"},
 		}, calls[0].Files)
 	})
 
@@ -195,9 +206,9 @@ func TestApplyWithSubmitter(t *testing.T) {
 				return SubmitOutcome{Rejected: []RejectedOp{{Name: "r.md", Reason: "open proposal exists"}}}, nil
 			},
 		}
-		input := "===PROPOSAL: global/rules/r.md===\nrule\n===END===\n"
+		input := "===PROPOSAL: " + layout.Rule("r.md") + "===\nrule\n===END===\n"
 
-		result, err := Apply(context.Background(), ApplyOptions{MemoryDir: t.TempDir(), Submitter: submitter}, strings.NewReader(input))
+		result, err := Apply(context.Background(), ApplyOptions{ReservesNoteFile: reservesNothing, MemoryDir: t.TempDir(), Submitter: submitter}, strings.NewReader(input))
 		require.NoError(t, err)
 		assert.Empty(t, result.ProposalIDs)
 		assert.Equal(t, []RejectedOp{{Name: "r.md", Reason: "open proposal exists"}}, result.Rejected)
@@ -211,7 +222,7 @@ func TestApplyWithSubmitter(t *testing.T) {
 		}
 		input := "===PROPOSAL: etc/passwd===\nx\n===END===\n"
 
-		result, err := Apply(context.Background(), ApplyOptions{MemoryDir: t.TempDir(), Submitter: submitter}, strings.NewReader(input))
+		result, err := Apply(context.Background(), ApplyOptions{ReservesNoteFile: reservesNothing, MemoryDir: t.TempDir(), Submitter: submitter}, strings.NewReader(input))
 		require.NoError(t, err)
 		require.Len(t, result.Rejected, 1)
 		assert.Equal(t, ReasonInvalidProposalPath, result.Rejected[0].Reason)
@@ -225,9 +236,9 @@ func TestApplyWithSubmitter(t *testing.T) {
 				return SubmitOutcome{}, nil
 			},
 		}
-		input := "===PROPOSAL: global/rules/r.md===\ntoken ghp_abcdefghijklmnopqrstuvwxyz0123456789\n===END===\n"
+		input := "===PROPOSAL: " + layout.Rule("r.md") + "===\ntoken ghp_abcdefghijklmnopqrstuvwxyz0123456789\n===END===\n"
 
-		result, err := Apply(context.Background(), ApplyOptions{MemoryDir: t.TempDir(), Submitter: submitter}, strings.NewReader(input))
+		result, err := Apply(context.Background(), ApplyOptions{ReservesNoteFile: reservesNothing, MemoryDir: t.TempDir(), Submitter: submitter}, strings.NewReader(input))
 		require.NoError(t, err)
 		require.Len(t, result.Rejected, 1)
 		assert.Empty(t, submitter.SubmitCalls()[0].Files)
@@ -239,9 +250,9 @@ func TestApplyWithSubmitter(t *testing.T) {
 				return SubmitOutcome{}, nil
 			},
 		}
-		input := "===PROPOSAL: global/rules/r.md===\nrule\u200bhidden\n===END===\n"
+		input := "===PROPOSAL: " + layout.Rule("r.md") + "===\nrule\u200bhidden\n===END===\n"
 
-		result, err := Apply(context.Background(), ApplyOptions{MemoryDir: t.TempDir(), Submitter: submitter}, strings.NewReader(input))
+		result, err := Apply(context.Background(), ApplyOptions{ReservesNoteFile: reservesNothing, MemoryDir: t.TempDir(), Submitter: submitter}, strings.NewReader(input))
 		require.NoError(t, err)
 		require.Len(t, result.Rejected, 1)
 		assert.Empty(t, submitter.SubmitCalls()[0].Files)
@@ -253,9 +264,9 @@ func TestApplyWithSubmitter(t *testing.T) {
 				return SubmitOutcome{}, errSubmitFailed
 			},
 		}
-		input := "===PROPOSAL: global/rules/r.md===\nrule\n===END===\n"
+		input := "===PROPOSAL: " + layout.Rule("r.md") + "===\nrule\n===END===\n"
 
-		_, err := Apply(context.Background(), ApplyOptions{MemoryDir: t.TempDir(), Submitter: submitter}, strings.NewReader(input))
+		_, err := Apply(context.Background(), ApplyOptions{ReservesNoteFile: reservesNothing, MemoryDir: t.TempDir(), Submitter: submitter}, strings.NewReader(input))
 		require.ErrorIs(t, err, errSubmitFailed)
 	})
 }

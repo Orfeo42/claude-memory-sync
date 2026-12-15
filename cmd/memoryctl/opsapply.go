@@ -9,6 +9,7 @@ import (
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/ops"
 	"claude-memory-sync/internal/proposalapply"
+	"claude-memory-sync/internal/tooladapter/supported"
 )
 
 func cmdOpsApply(ctx context.Context, args []string) error {
@@ -22,7 +23,7 @@ func cmdOpsApply(ctx context.Context, args []string) error {
 		return domain.Error(err, "parse ops-apply flags failed")
 	}
 
-	opts := ops.ApplyOptions{MemoryDir: *memoryDir, AllowDelete: *allowDelete, ProposalsDir: *proposalsDir}
+	opts := ops.ApplyOptions{MemoryDir: *memoryDir, AllowDelete: *allowDelete, ProposalsDir: *proposalsDir, ReservesNoteFile: supported.Registry().ReservesNoteFile}
 	if *sourceFlow != "" || *sourceRun != "" {
 		if *sourceFlow == "" || *sourceRun == "" {
 			return domain.Error(domain.ErrValidation, "source-flow and source-run must be set together")

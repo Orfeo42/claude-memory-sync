@@ -8,7 +8,7 @@ const topic = (slug: string, overrides: Partial<GraphNode> = {}): GraphNode =>
   makeGraphNode({ id: `topics/${slug}.md`, kind: "topic", name: slug, depth: 0, total: 0, ...overrides });
 
 const entry = (id: string, topics: string[]): GraphNode =>
-  makeGraphNode({ id, kind: "memory", name: id, topics, depth: 1 });
+  makeGraphNode({ id, kind: "memory", name: id, topics, topic_ids: topics.map((slug) => `topics/${slug}.md`), depth: 1 });
 
 const radius = (point: Point | undefined): number => Math.hypot(point?.x ?? NaN, point?.y ?? NaN);
 
@@ -34,12 +34,12 @@ describe("layoutHierarchy", () => {
   });
 
   it("puts a child one ring beyond its parent", () => {
-    const positions = layout([topic("a", { total: 2 }), topic("c", { parent: "a", depth: 1, total: 1 })]);
+    const positions = layout([topic("a", { total: 2 }), topic("c", { parent_id: "topics/a.md", depth: 1, total: 1 })]);
     expect(radius(positions.get("topics/c.md"))).toBeCloseTo(1, 9);
   });
 
   it("puts a child of one of several roots on ring depth plus one", () => {
-    const positions = layout([...twoRoots, topic("c", { parent: "b", depth: 1 })]);
+    const positions = layout([...twoRoots, topic("c", { parent_id: "topics/b.md", depth: 1 })]);
     expect(radius(positions.get("topics/c.md"))).toBeCloseTo(2, 9);
   });
 
@@ -58,8 +58,8 @@ describe("layoutHierarchy", () => {
     const positions = layout([
       topic("a", { total: 3 }),
       topic("b", { total: 1 }),
-      topic("c", { parent: "a", depth: 1, total: 1 }),
-      topic("d", { parent: "a", depth: 1, total: 1 }),
+      topic("c", { parent_id: "topics/a.md", depth: 1, total: 1 }),
+      topic("d", { parent_id: "topics/a.md", depth: 1, total: 1 }),
     ]);
     const spanEnd = 2 * Math.PI * (2 / 3);
     expect(angle(positions.get("topics/c.md"))).toBeGreaterThan(0);
@@ -70,7 +70,7 @@ describe("layoutHierarchy", () => {
   it("places an entry around its deepest topic", () => {
     const positions = layout([
       topic("a", { total: 2 }),
-      topic("c", { parent: "a", depth: 1, total: 1 }),
+      topic("c", { parent_id: "topics/a.md", depth: 1, total: 1 }),
       entry("m", ["a", "c"]),
     ]);
     expect(radius(positions.get("m"))).toBeCloseTo(radius(positions.get("topics/c.md")) + ENTRY_OFFSET, 9);
@@ -123,13 +123,13 @@ describe("layoutHierarchy", () => {
   });
 
   it("does not hang on a parent cycle and still places every topic", () => {
-    const positions = layout([topic("a", { parent: "b", total: 1 }), topic("b", { parent: "a", depth: 1 })]);
+    const positions = layout([topic("a", { parent_id: "topics/b.md", total: 1 }), topic("b", { parent_id: "topics/a.md", depth: 1 })]);
     expect(positions.has("topics/a.md")).toBe(true);
     expect(positions.has("topics/b.md")).toBe(true);
   });
 
   it("treats a parent that is not in the data as a root", () => {
-    const positions = layout([topic("a", { parent: "gone" })]);
+    const positions = layout([topic("a", { parent_id: "topics/gone.md" })]);
     expect(radius(positions.get("topics/a.md"))).toBeCloseTo(0, 9);
   });
 });

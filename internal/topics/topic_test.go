@@ -9,27 +9,15 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"claude-memory-sync/internal/domain"
+	"claude-memory-sync/internal/layout"
 	"claude-memory-sync/internal/topics"
 )
 
-const designDoc = `---
-name: keycloak
-description: Keycloak realms, clients, tokens and the admin API
-metadata:
-  type: topic
----
-
-Parent: [[identity]]
-
-## Entries
-
-- projects/HOME-dev-app/memory/keycloak-init.md
-- projects/HOME-dev-lib/memory/audience.md
-`
+var designDoc = "---\nname: keycloak\ndescription: Keycloak realms, clients, tokens and the admin API\ntype: topic\n---\n\nParent: [[identity]]\n\n## Entries\n\n- " + appEntry + "\n- " + libEntry + "\n"
 
 func TestPath(t *testing.T) {
 	t.Run("builds repo relative path", func(t *testing.T) {
-		assert.Equal(t, "topics/keycloak.md", topics.Path("keycloak"))
+		assert.Equal(t, layout.Topic("keycloak"), topics.Path("keycloak"))
 	})
 }
 
@@ -74,14 +62,14 @@ func TestParse(t *testing.T) {
 	})
 
 	t.Run("parent is optional", func(t *testing.T) {
-		topic, err := topics.Parse("go", []byte("---\nname: go\ndescription: Go\nmetadata:\n  type: topic\n---\n\n## Entries\n\n\n- "+appEntry+"\n"))
+		topic, err := topics.Parse("go", []byte("---\nname: go\ndescription: Go\ntype: topic\n---\n\n## Entries\n\n\n- "+appEntry+"\n"))
 		require.NoError(t, err)
 		assert.Empty(t, topic.Parent)
 		assert.Equal(t, []string{appEntry}, topic.Entries)
 	})
 
 	t.Run("ignores other body text and sorts entries", func(t *testing.T) {
-		body := "---\nname: go\ndescription: Go\nmetadata:\n  type: topic\n---\n\nnotes\n\n## Entries\n\n- " + libEntry + "\n- " + appEntry + "\n\n## Other\n\n- ignored\n"
+		body := "---\nname: go\ndescription: Go\ntype: topic\n---\n\nnotes\n\n## Entries\n\n- " + libEntry + "\n- " + appEntry + "\n\n## Other\n\n- ignored\n"
 		topic, err := topics.Parse("go", []byte(body))
 		require.NoError(t, err)
 		assert.Equal(t, []string{appEntry, libEntry}, topic.Entries)
@@ -100,14 +88,14 @@ func TestParse(t *testing.T) {
 	})
 
 	t.Run("fact text keeps parentheses and a colon", func(t *testing.T) {
-		body := "---\nname: go\ndescription: Go\nmetadata:\n  type: topic\n---\n\n## Facts\n\n- Use x (sources: none) here: ok (sources: [[" + appEntry + "]])\n"
+		body := "---\nname: go\ndescription: Go\ntype: topic\n---\n\n## Facts\n\n- Use x (sources: none) here: ok (sources: [[" + appEntry + "]])\n"
 		topic, err := topics.Parse("go", []byte(body))
 		require.NoError(t, err)
 		assert.Equal(t, []topics.Fact{{Text: "Use x (sources: none) here: ok", Sources: []string{appEntry}}}, topic.Facts)
 	})
 
 	t.Run("drops a sourceless fact and a reasonless relation", func(t *testing.T) {
-		body := "---\nname: go\ndescription: Go\nmetadata:\n  type: topic\n---\n\n## Related\n\n- [[rust]]\n- [[zig]]:\n\n## Facts\n\n- no source\n- empty (sources: )\n"
+		body := "---\nname: go\ndescription: Go\ntype: topic\n---\n\n## Related\n\n- [[rust]]\n- [[zig]]:\n\n## Facts\n\n- no source\n- empty (sources: )\n"
 		topic, err := topics.Parse("go", []byte(body))
 		require.NoError(t, err)
 		assert.Empty(t, topic.Related)
@@ -120,7 +108,7 @@ func TestParse(t *testing.T) {
 	})
 
 	t.Run("rejects wrong type", func(t *testing.T) {
-		_, err := topics.Parse("go", []byte("---\nname: go\ndescription: Go\nmetadata:\n  type: feedback\n---\n"))
+		_, err := topics.Parse("go", []byte("---\nname: go\ndescription: Go\ntype: feedback\n---\n"))
 		require.Error(t, err)
 	})
 
@@ -140,11 +128,10 @@ func TestParse(t *testing.T) {
 	})
 }
 
-const pageDoc = `---
+var pageDoc = `---
 name: keycloak
 description: Keycloak realms, clients, tokens and the admin API
-metadata:
-  type: topic
+type: topic
 ---
 
 Parent: [[identity]]
@@ -205,7 +192,7 @@ func TestTopicRender(t *testing.T) {
 
 	t.Run("omits the parent line and every empty section", func(t *testing.T) {
 		out := string(topics.Topic{Slug: "go", Description: "Go"}.Render(topics.View{}))
-		assert.Equal(t, "---\nname: go\ndescription: Go\nmetadata:\n  type: topic\n---\n", out)
+		assert.Equal(t, "---\nname: go\ndescription: Go\ntype: topic\n---\n", out)
 	})
 
 	t.Run("ends with exactly one newline", func(t *testing.T) {
@@ -288,7 +275,7 @@ func TestIndex(t *testing.T) {
 
 func TestIndexPath(t *testing.T) {
 	t.Run("is under the topics directory", func(t *testing.T) {
-		assert.Equal(t, "topics/INDEX.md", topics.IndexPath())
+		assert.Equal(t, layout.TopicsIndex(), topics.IndexPath())
 	})
 }
 
@@ -320,7 +307,7 @@ func TestLoad(t *testing.T) {
 
 	t.Run("skips the index file", func(t *testing.T) {
 		dir := t.TempDir()
-		writeFile(t, dir, "topics/keycloak.md", designDoc)
+		writeFile(t, dir, layout.Topic("keycloak"), designDoc)
 		writeFile(t, dir, topics.IndexPath(), "# Topics\n")
 		loaded, err := topics.Load(dir)
 		require.NoError(t, err)
@@ -329,8 +316,8 @@ func TestLoad(t *testing.T) {
 
 	t.Run("loads topics keyed by slug and skips other files", func(t *testing.T) {
 		dir := t.TempDir()
-		writeFile(t, dir, "topics/keycloak.md", designDoc)
-		writeFile(t, dir, "topics/notes.txt", "x")
+		writeFile(t, dir, layout.Topic("keycloak"), designDoc)
+		writeFile(t, dir, layout.TopicsDir()+"/notes.txt", "x")
 		loaded, err := topics.Load(dir)
 		require.NoError(t, err)
 		require.Len(t, loaded, 1)
@@ -339,7 +326,7 @@ func TestLoad(t *testing.T) {
 
 	t.Run("unparsable file is an error with the path", func(t *testing.T) {
 		dir := t.TempDir()
-		writeFile(t, dir, "topics/bad.md", "no frontmatter")
+		writeFile(t, dir, layout.Topic("bad"), "no frontmatter")
 		_, err := topics.Load(dir)
 		require.Error(t, err)
 		var paths []string
@@ -348,7 +335,7 @@ func TestLoad(t *testing.T) {
 				paths = append(paths, attr.Value.String())
 			}
 		}
-		assert.Equal(t, []string{"topics/bad.md"}, paths)
+		assert.Equal(t, []string{layout.Topic("bad")}, paths)
 	})
 
 	t.Run("missing work dir is an error", func(t *testing.T) {

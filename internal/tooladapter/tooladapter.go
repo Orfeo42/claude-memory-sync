@@ -25,4 +25,7 @@ type Adapter interface {
 	Tool() string
 	ToKnowledge(file File) ([]Entry, error)
 	FromKnowledge(entries []Entry) ([]File, error)
+	ToKnowledgePath(toolPath string) (string, bool)
+	FromKnowledgePath(storePath string) (string, bool)
+	ReservesNoteFile(file string) bool
 }

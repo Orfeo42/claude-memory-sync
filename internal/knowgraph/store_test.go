@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/gitutil"
+	"claude-memory-sync/internal/layout"
 )
 
 func TestStoreView(t *testing.T) {
@@ -21,7 +23,7 @@ func TestStoreView(t *testing.T) {
 	fixedNow := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	store.now = func() time.Time { return fixedNow }
 
-	full, err := store.View(ctx, Filter{Index: true})
+	full, err := store.View(ctx, Filter{})
 	require.NoError(t, err)
 
 	t.Run("built from head and generated at from clock", func(t *testing.T) {
@@ -40,18 +42,12 @@ func TestStoreView(t *testing.T) {
 		for _, node := range full.Nodes {
 			ids = append(ids, node.ID)
 		}
-		assert.Equal(t, []string{
-			"global/CLAUDE.md",
-			"global/agents/helper.md",
-			"global/rules/beta-rule.md",
-			"global/rules/plain.md",
-			fixtureSkill,
-			fixtureIndex,
-			fixtureA, fixtureB, fixtureC, fixtureD,
-			"projects/beta/memory/beta-only.md",
-			"projects/beta/memory/dup.md",
-			"projects/gamma/memory/dup.md",
-		}, ids)
+		expected := []string{
+			layout.Instructions(), fixtureHelper, fixtureBetaRule, fixturePlainRule, fixtureSkill,
+			fixtureA, fixtureB, fixtureC, fixtureD, fixtureBetaOnly, fixtureBetaDup, fixtureGammaDup,
+		}
+		slices.Sort(expected)
+		assert.Equal(t, expected, ids)
 	})
 
 	t.Run("step 1 name match in own project", func(t *testing.T) {
@@ -70,40 +66,40 @@ func TestStoreView(t *testing.T) {
 	})
 
 	t.Run("step 3 global name match", func(t *testing.T) {
-		edges := edgesBetween(full, fixtureA, "global/rules/beta-rule.md")
+		edges := edgesBetween(full, fixtureA, fixtureBetaRule)
 		require.Len(t, edges, 1)
 		assert.False(t, edges[0].CrossProject)
-		assert.Len(t, edgesBetween(full, fixtureA, "global/rules/plain.md"), 1)
+		assert.Len(t, edgesBetween(full, fixtureA, fixturePlainRule), 1)
 	})
 
 	t.Run("step 4 global stem match", func(t *testing.T) {
-		edges := edgesBetween(full, fixtureA, "global/agents/helper.md")
+		edges := edgesBetween(full, fixtureA, fixtureHelper)
 		require.Len(t, edges, 1)
 		assert.False(t, edges[0].CrossProject)
 	})
 
 	t.Run("step 5 cross project match", func(t *testing.T) {
-		edges := edgesBetween(full, fixtureA, "projects/beta/memory/beta-only.md")
+		edges := edgesBetween(full, fixtureA, fixtureBetaOnly)
 		require.Len(t, edges, 1)
 		assert.True(t, edges[0].CrossProject)
 		assert.False(t, edges[0].Ambiguous)
 	})
 
 	t.Run("cross project by name from another project", func(t *testing.T) {
-		edges := edgesBetween(full, "projects/beta/memory/beta-only.md", fixtureA)
+		edges := edgesBetween(full, fixtureBetaOnly, fixtureA)
 		require.Len(t, edges, 1)
 		assert.True(t, edges[0].CrossProject)
 	})
 
 	t.Run("global source resolves into projects as cross project", func(t *testing.T) {
-		edges := edgesBetween(full, "global/CLAUDE.md", fixtureA)
+		edges := edgesBetween(full, layout.Instructions(), fixtureA)
 		require.Len(t, edges, 1)
 		assert.True(t, edges[0].CrossProject)
 	})
 
 	t.Run("ambiguous match yields one edge per match", func(t *testing.T) {
-		beta := edgesBetween(full, fixtureA, "projects/beta/memory/dup.md")
-		gamma := edgesBetween(full, fixtureA, "projects/gamma/memory/dup.md")
+		beta := edgesBetween(full, fixtureA, fixtureBetaDup)
+		gamma := edgesBetween(full, fixtureA, fixtureGammaDup)
 		require.Len(t, beta, 1)
 		require.Len(t, gamma, 1)
 		assert.True(t, beta[0].Ambiguous)
@@ -123,43 +119,31 @@ func TestStoreView(t *testing.T) {
 
 	t.Run("broken links sorted by source and target", func(t *testing.T) {
 		assert.Equal(t, []BrokenLink{
-			{Source: "global/rules/plain.md", Target: "alpha-only"},
+			{Source: fixturePlainRule, Target: "alpha-only"},
 			{Source: fixtureA, Target: "nope"},
 		}, full.BrokenLinks)
 		assert.Equal(t, 1, nodeByID(t, full, fixtureA).BrokenLinks)
 	})
 
-	t.Run("index edges for existing targets", func(t *testing.T) {
-		for _, target := range []string{fixtureA, fixtureB, fixtureC} {
-			edges := edgesBetween(full, fixtureIndex, target)
-			require.Len(t, edges, 1)
-			assert.Equal(t, EdgeIndex, edges[0].Kind)
-			assert.Equal(t, ProvenanceExtracted, edges[0].Provenance)
-			assert.True(t, nodeByID(t, full, target).Indexed)
-		}
-		assert.False(t, nodeByID(t, full, fixtureD).Indexed)
-	})
-
 	t.Run("orphan only memory without link edges", func(t *testing.T) {
 		assert.True(t, nodeByID(t, full, fixtureD).Orphan)
 		assert.False(t, nodeByID(t, full, fixtureA).Orphan)
-		assert.False(t, nodeByID(t, full, "global/rules/plain.md").Orphan)
+		assert.False(t, nodeByID(t, full, fixturePlainRule).Orphan)
 	})
 
 	t.Run("degrees count link edges only", func(t *testing.T) {
 		a := nodeByID(t, full, fixtureA)
 		assert.Equal(t, 4, a.InDegree)
 		assert.Equal(t, 8, a.OutDegree)
-		assert.Equal(t, 0, nodeByID(t, full, fixtureIndex).OutDegree)
 	})
 
 	t.Run("promotion candidate needs two other projects", func(t *testing.T) {
 		assert.True(t, nodeByID(t, full, fixtureA).PromotionCandidate)
 		assert.False(t, nodeByID(t, full, fixtureB).PromotionCandidate)
-		assert.False(t, nodeByID(t, full, "projects/beta/memory/dup.md").PromotionCandidate)
+		assert.False(t, nodeByID(t, full, fixtureBetaDup).PromotionCandidate)
 	})
 
-	t.Run("skill bytes sum all files and lines from SKILL.md", func(t *testing.T) {
+	t.Run("skill bytes sum all files and lines from the skill file", func(t *testing.T) {
 		skill := nodeByID(t, full, fixtureSkill)
 		assert.Equal(t, len(skillBody)+len(skillExtra), skill.Bytes)
 		assert.Equal(t, 4, skill.Lines)
@@ -167,8 +151,8 @@ func TestStoreView(t *testing.T) {
 	})
 
 	t.Run("rule scoped and fallback name", func(t *testing.T) {
-		assert.True(t, nodeByID(t, full, "global/rules/beta-rule.md").Scoped)
-		plain := nodeByID(t, full, "global/rules/plain.md")
+		assert.True(t, nodeByID(t, full, fixtureBetaRule).Scoped)
+		plain := nodeByID(t, full, fixturePlainRule)
 		assert.False(t, plain.Scoped)
 		assert.Equal(t, "plain", plain.Name)
 		assert.Positive(t, plain.LastCommit)
@@ -194,12 +178,6 @@ func TestStoreView(t *testing.T) {
 		assert.Len(t, got.Nodes, 4)
 		assert.Len(t, got.Edges, 3)
 		assert.Len(t, got.BrokenLinks, 1)
-	})
-
-	t.Run("filter kind index", func(t *testing.T) {
-		got, err := store.View(ctx, Filter{Kind: KindIndex})
-		require.NoError(t, err)
-		assert.Len(t, got.Nodes, 1)
 	})
 
 	t.Run("filter type", func(t *testing.T) {
@@ -286,7 +264,7 @@ func TestStoreReport(t *testing.T) {
 	require.NoError(t, err)
 
 	t.Run("counts", func(t *testing.T) {
-		assert.Equal(t, Counts{Nodes: 13, Edges: 15, BrokenLinks: 2, Orphans: 1, Promotion: 1, Untopiced: 7}, report.Counts)
+		assert.Equal(t, Counts{Nodes: 12, Edges: 12, BrokenLinks: 2, Orphans: 1, Promotion: 1, Untopiced: 7}, report.Counts)
 	})
 
 	t.Run("hubs ordered by in degree then id with linking projects", func(t *testing.T) {
@@ -294,7 +272,7 @@ func TestStoreReport(t *testing.T) {
 		assert.Equal(t, fixtureA, report.Hubs[0].ID)
 		assert.Equal(t, 4, report.Hubs[0].InDegree)
 		assert.Equal(t, 2, report.Hubs[0].LinkingProjects)
-		assert.Equal(t, "global/agents/helper.md", report.Hubs[1].ID)
+		assert.Equal(t, slices.Min([]string{fixtureB, fixtureC, fixtureBetaRule, fixturePlainRule, fixtureHelper, fixtureBetaOnly, fixtureBetaDup, fixtureGammaDup}), report.Hubs[1].ID)
 		assert.Equal(t, 1, report.Hubs[1].InDegree)
 	})
 
@@ -315,9 +293,9 @@ func TestStoreReport(t *testing.T) {
 		dir := newRepo(ctx, t)
 		files := map[string]string{}
 		for i := range 25 {
-			target := "projects/p/memory/t" + string(rune('a'+i)) + ".md"
+			target := layout.Note("p", "t"+string(rune('a'+i))+".md")
 			files[target] = "x\n"
-			files["projects/p/memory/s"+string(rune('a'+i))+".md"] = "[[t" + string(rune('a'+i)) + "]]\n"
+			files[layout.Note("p", "s"+string(rune('a'+i))+".md")] = "[[t" + string(rune('a'+i)) + "]]\n"
 		}
 		commit(ctx, t, dir, files)
 		got, err := newStoreFor(t, dir).Report(ctx)
@@ -342,26 +320,15 @@ func TestStoreNode(t *testing.T) {
 		for _, n := range detail.LinksIn {
 			inIDs = append(inIDs, n.ID)
 		}
-		assert.Equal(t, []string{
-			"global/CLAUDE.md", fixtureIndex, fixtureB,
-			"projects/beta/memory/beta-only.md", "projects/gamma/memory/dup.md",
-		}, inIDs)
-		assert.Equal(t, EdgeIndex, detail.LinksIn[1].EdgeKind)
+		expectedIn := []string{layout.Instructions(), fixtureB, fixtureBetaOnly, fixtureGammaDup}
+		slices.Sort(expectedIn)
+		assert.Equal(t, expectedIn, inIDs)
 		assert.Equal(t, EdgeLink, detail.LinksIn[0].EdgeKind)
 		assert.Equal(t, ProvenanceExtracted, detail.LinksIn[0].Provenance)
 		assert.Len(t, detail.LinksOut, 8)
 	})
 
-	t.Run("index node lists index neighbours", func(t *testing.T) {
-		detail, err := store.Node(ctx, fixtureIndex)
-		require.NoError(t, err)
-		require.Len(t, detail.LinksOut, 3)
-		assert.Equal(t, EdgeIndex, detail.LinksOut[0].EdgeKind)
-		assert.Equal(t, fixtureA, detail.LinksOut[0].ID)
-		assert.Empty(t, detail.LinksIn)
-	})
-
-	t.Run("skill content is SKILL.md", func(t *testing.T) {
+	t.Run("skill content is the skill file", func(t *testing.T) {
 		detail, err := store.Node(ctx, fixtureSkill)
 		require.NoError(t, err)
 		assert.Equal(t, skillBody, detail.Content)
@@ -376,7 +343,7 @@ func TestStoreNode(t *testing.T) {
 	})
 
 	t.Run("unknown id is not found", func(t *testing.T) {
-		_, err := store.Node(ctx, "projects/alpha/memory/zzz.md")
+		_, err := store.Node(ctx, layout.Note("alpha", "zzz.md"))
 		require.Error(t, err)
 		assert.ErrorIs(t, err, domain.ErrNotFound)
 	})
@@ -386,9 +353,9 @@ func TestStoreContentByteExact(t *testing.T) {
 	ctx := t.Context()
 	dir := newRepo(ctx, t)
 	content := "no trailing newline é\r\n\x00end"
-	commit(ctx, t, dir, map[string]string{"projects/p/memory/x.md": content})
+	commit(ctx, t, dir, map[string]string{layout.Note("p", "x.md"): content})
 
-	detail, err := newStoreFor(t, dir).Node(ctx, "projects/p/memory/x.md")
+	detail, err := newStoreFor(t, dir).Node(ctx, layout.Note("p", "x.md"))
 	require.NoError(t, err)
 	assert.Equal(t, content, detail.Content)
 	assert.Equal(t, 2, detail.Node.Lines)
@@ -435,9 +402,9 @@ func TestStoreSnapshotUpdate(t *testing.T) {
 		})
 
 		head := commit(ctx, t, dir, map[string]string{
-			fixtureA:                        fixtureFiles()[fixtureA] + "more [[d]]\n",
-			"projects/alpha/memory/e.md":    "[[d]]\n",
-			"global/skills/deploy/more.txt": "1234567890",
+			fixtureA:                               fixtureFiles()[fixtureA] + "more [[d]]\n",
+			layout.Note("alpha", "e.md"):           "[[d]]\n",
+			layout.SkillFile("deploy", "more.txt"): "1234567890",
 		}, fixtureC)
 
 		graph, err := store.View(ctx, Filter{})
@@ -445,7 +412,7 @@ func TestStoreSnapshotUpdate(t *testing.T) {
 		assert.Equal(t, head, graph.BuiltFrom)
 		assert.Len(t, edgesBetween(graph, fixtureA, fixtureD), 1)
 		assert.Equal(t, 2, nodeByID(t, graph, fixtureD).InDegree)
-		assert.Equal(t, "projects/alpha/memory/e.md", nodeByID(t, graph, "projects/alpha/memory/e.md").ID)
+		assert.Equal(t, layout.Note("alpha", "e.md"), nodeByID(t, graph, layout.Note("alpha", "e.md")).ID)
 		assert.Equal(t, len(skillBody)+len(skillExtra)+10, nodeByID(t, graph, fixtureSkill).Bytes)
 		assert.Positive(t, nodeByID(t, graph, fixtureA).LastCommit)
 		assert.Equal(t, int64(1), nodeByID(t, graph, fixtureB).LastCommit)
@@ -478,7 +445,7 @@ func TestStoreSnapshotUpdate(t *testing.T) {
 		_, err := store.View(ctx, Filter{})
 		require.NoError(t, err)
 
-		commit(ctx, t, dir, map[string]string{"global/skills/deploy/extra.sh": "1"})
+		commit(ctx, t, dir, map[string]string{layout.SkillFile("deploy", "extra.sh"): "1"})
 		graph, err := store.View(ctx, Filter{})
 		require.NoError(t, err)
 		assert.Equal(t, len(skillBody)+1, nodeByID(t, graph, fixtureSkill).Bytes)
@@ -502,31 +469,31 @@ func TestStoreSnapshotUpdate(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, os.WriteFile(store.file, []byte("{not json"), 0o600))
 
-		graph, err := store.View(ctx, Filter{Index: true})
+		graph, err := store.View(ctx, Filter{})
 		require.NoError(t, err)
-		assert.Len(t, graph.Nodes, 13)
+		assert.Len(t, graph.Nodes, 12)
 	})
 
 	t.Run("built from not an ancestor rebuilds fully", func(t *testing.T) {
 		dir := newRepo(ctx, t)
 		first := commit(ctx, t, dir, fixtureFiles())
-		commit(ctx, t, dir, map[string]string{"projects/alpha/memory/second.md": "x\n"})
+		commit(ctx, t, dir, map[string]string{layout.Note("alpha", "second.md"): "x\n"})
 		store := newStoreFor(t, dir)
 		_, err := store.View(ctx, Filter{})
 		require.NoError(t, err)
 		tamper(t, store, sentinel)
 
 		require.NoError(t, gitutil.Run(ctx, dir, "reset", "-q", "--hard", first))
-		head := commit(ctx, t, dir, map[string]string{"projects/alpha/memory/third.md": "y\n"})
+		head := commit(ctx, t, dir, map[string]string{layout.Note("alpha", "third.md"): "y\n"})
 
 		graph, err := store.View(ctx, Filter{})
 		require.NoError(t, err)
 		assert.Equal(t, head, graph.BuiltFrom)
 		assert.Empty(t, nodeByID(t, graph, fixtureC).Description)
 		for _, node := range graph.Nodes {
-			assert.NotEqual(t, "projects/alpha/memory/second.md", node.ID)
+			assert.NotEqual(t, layout.Note("alpha", "second.md"), node.ID)
 		}
-		assert.Equal(t, "projects/alpha/memory/third.md", nodeByID(t, graph, "projects/alpha/memory/third.md").ID)
+		assert.Equal(t, layout.Note("alpha", "third.md"), nodeByID(t, graph, layout.Note("alpha", "third.md")).ID)
 	})
 
 	t.Run("unknown built from rebuilds fully", func(t *testing.T) {

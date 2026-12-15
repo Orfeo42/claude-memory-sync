@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"claude-memory-sync/internal/gitutil/gittest"
+	"claude-memory-sync/internal/layout"
 	"claude-memory-sync/internal/pipeline"
 	"claude-memory-sync/internal/pipeline/client"
 )
@@ -120,7 +121,7 @@ func ruleProposal(id, name, content string) pipeline.Proposal {
 		ID:    id,
 		Kind:  pipeline.KindRule,
 		Name:  name,
-		Files: []pipeline.File{{TargetPath: "global/rules/" + name, Content: content}},
+		Files: []pipeline.File{{TargetPath: layout.Rule(name), Content: content}},
 	}
 }
 

@@ -11,11 +11,10 @@ import (
 
 type graphInput struct {
 	Project  string `query:"project" maxLength:"200"`
-	Kind     string `query:"kind" enum:"memory,index,rule,skill,agent,claude-md,topic,project"`
+	Kind     string `query:"kind" enum:"memory,rule,skill,agent,instructions,topic,project"`
 	Type     string `query:"type" maxLength:"100"`
 	Orphans  bool   `query:"orphans"`
 	Broken   bool   `query:"broken"`
-	Index    bool   `query:"index"`
 	Projects bool   `query:"projects"`
 }
 
@@ -48,7 +47,6 @@ func (s *server) getGraph(ctx context.Context, in *graphInput) (*graphOutput, er
 		Type:     in.Type,
 		Orphans:  in.Orphans,
 		Broken:   in.Broken,
-		Index:    in.Index,
 		Projects: in.Projects,
 	}
 	graph, err := s.Graph.View(ctx, filter)

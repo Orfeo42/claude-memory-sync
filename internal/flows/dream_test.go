@@ -18,8 +18,8 @@ import (
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/dream"
 	"claude-memory-sync/internal/gitutil/gittest"
-	"claude-memory-sync/internal/guardrails"
 	"claude-memory-sync/internal/knowgraph"
+	"claude-memory-sync/internal/layout"
 	"claude-memory-sync/internal/llm"
 	"claude-memory-sync/internal/pipeline/client"
 	"claude-memory-sync/internal/runs"
@@ -29,26 +29,24 @@ const (
 	dreamApp       = "HOME-dev-app"
 	dreamLib       = "HOME-dev-lib"
 	dreamNoBlocks  = `{"blocked": []}`
-	dreamMerge     = "===MERGE: a.md <= b.md===\n---\nname: a\ndescription: merged a\nmetadata:\n  type: project\n---\nmerged body\n===END===\n"
+	dreamMerge     = "===MERGE: a.md <= b.md===\n---\nname: a\ndescription: merged a\ntype: project\n---\nmerged body\n===END===\n"
 	dreamMove      = "===MOVE: x.md => HOME-dev-lib===\n"
 	dreamExpire    = "===ARCHIVE: old.md expired===\n"
-	dreamMergeInto = "===MERGE-INTO: s.md => HOME-dev-lib===\n---\nname: s\ndescription: merged s\nmetadata:\n  type: project\n---\nmerged into lib\n===END===\n"
+	dreamMergeInto = "===MERGE-INTO: s.md => HOME-dev-lib===\n---\nname: s\ndescription: merged s\ntype: project\n---\nmerged into lib\n===END===\n"
 )
 
 var dreamProjectLine = regexp.MustCompile(`PROJECT: (\S+)`)
 
 func dreamEntry(name string) string {
-	return "---\nname: " + name + "\ndescription: about " + name + "\nmetadata:\n  type: project\n---\n" + name + " body\n"
+	return "---\nname: " + name + "\ndescription: about " + name + "\ntype: project\n---\n" + name + " body\n"
 }
 
 func dreamSeed() map[string]string {
 	seed := map[string]string{
-		"projects/HOME-dev-app/memory/MEMORY.md": "# Memory index\n",
-		"projects/HOME-dev-lib/memory/MEMORY.md": "# Memory index\n",
-		"projects/HOME-dev-lib/memory/l.md":      dreamEntry("l"),
+		layout.Note("HOME-dev-lib", "l.md"): dreamEntry("l"),
 	}
 	for _, name := range []string{"a", "b", "x", "old"} {
-		seed["projects/HOME-dev-app/memory/"+name+".md"] = dreamEntry(name)
+		seed[layout.Note("HOME-dev-app", name+".md")] = dreamEntry(name)
 	}
 	return seed
 }
@@ -213,12 +211,12 @@ func TestRunnerDream(t *testing.T) {
 		f.run(t)
 
 		assert.Equal(t, runs.StatusSucceeded, f.rec.status)
-		assert.Contains(t, f.read(t, "projects/HOME-dev-app/memory/a.md"), "merged body")
-		assert.False(t, f.exists("projects/HOME-dev-app/memory/b.md"))
-		assert.True(t, f.exists("projects/HOME-dev-lib/memory/x.md"))
-		assert.False(t, f.exists("projects/HOME-dev-app/memory/x.md"))
-		assert.True(t, f.exists("archive/projects/HOME-dev-app/memory/old.md"))
-		assert.Equal(t, map[string]int{"projects": 2, "index_stubbed": 0, "rejected": 0, "blocked": 0, "merged": 1, "moved": 1, "archived": 1, "topics_created": 0, "topics_linked": 0, "topics_rejected": 0}, f.counts(t))
+		assert.Contains(t, f.read(t, layout.Note("HOME-dev-app", "a.md")), "merged body")
+		assert.False(t, f.exists(layout.Note("HOME-dev-app", "b.md")))
+		assert.True(t, f.exists(layout.Note("HOME-dev-lib", "x.md")))
+		assert.False(t, f.exists(layout.Note("HOME-dev-app", "x.md")))
+		assert.True(t, f.exists(layout.ArchivedNote("HOME-dev-app", "old.md")))
+		assert.Equal(t, map[string]int{"projects": 2, "rejected": 0, "blocked": 0, "merged": 1, "moved": 1, "archived": 1, "topics_created": 0, "topics_linked": 0, "topics_rejected": 0}, f.counts(t))
 
 		require.Len(t, f.created, 3)
 		assert.Equal(t, []changes.Kind{changes.KindMerged, changes.KindMoved, changes.KindArchived}, []changes.Kind{f.created[0].Kind, f.created[1].Kind, f.created[2].Kind})
@@ -240,43 +238,6 @@ func TestRunnerDream(t *testing.T) {
 		assert.Equal(t, 1, f.judgeCalls)
 	})
 
-	t.Run("index stub step commits once and the second run commits nothing", func(t *testing.T) {
-		seed := dreamSeed()
-		seed["projects/HOME-dev-app/memory/MEMORY.md"] = "# Memory index\n\n<!-- digest -->\nx\n<!-- end -->\n\n- [a](a.md) — about a\n"
-		f := newDreamFixture(t, seed)
-
-		f.run(t)
-
-		assert.Equal(t, runs.StatusSucceeded, f.rec.status)
-		assert.Equal(t, runs.StepSucceeded, f.rec.stepNamed("index_stub").Status)
-		assert.Equal(t, guardrails.IndexStub, f.read(t, "projects/HOME-dev-app/memory/MEMORY.md"))
-		assert.Equal(t, 1, f.counts(t)["index_stubbed"])
-		require.Len(t, f.created, 1)
-		assert.Equal(t, changes.KindRewritten, f.created[0].Kind)
-		assert.Equal(t, "index replaced by stub", f.created[0].Reason)
-		assert.Equal(t, []string{"projects/HOME-dev-app/memory/MEMORY.md"}, f.created[0].Paths)
-		assert.Len(t, strings.Fields(gittest.RunGit(t, f.cfg.WorkDir, nil, "log", "--format=%H", f.seedHead+"..HEAD")), 1)
-
-		f.run(t)
-
-		assert.Equal(t, 0, f.counts(t)["index_stubbed"])
-		assert.Len(t, f.created, 1)
-		assert.Len(t, strings.Fields(gittest.RunGit(t, f.cfg.WorkDir, nil, "log", "--format=%H", f.seedHead+"..HEAD")), 1)
-	})
-
-	t.Run("failed index stub record fails the run and reverts the commit", func(t *testing.T) {
-		seed := dreamSeed()
-		seed["projects/HOME-dev-app/memory/MEMORY.md"] = "old index\n"
-		f := newDreamFixture(t, seed)
-		f.createErr = domain.Error(domain.ErrUpstream, "pipeline down")
-
-		_, err := f.runner.Run(t.Context(), Dream, runs.TriggerManual)
-
-		require.Error(t, err)
-		assert.Equal(t, runs.StepFailed, f.rec.stepNamed("index_stub").Status)
-		assert.Contains(t, gittest.RunGit(t, f.cfg.WorkDir, nil, "log", "--format=%s", f.seedHead+"..HEAD"), "Revert")
-	})
-
 	t.Run("judge blocks one change and the others are applied", func(t *testing.T) {
 		f := newDreamFixture(t, dreamSeed())
 		f.plans[dreamApp] = dreamMerge + dreamExpire
@@ -285,8 +246,8 @@ func TestRunnerDream(t *testing.T) {
 		f.run(t)
 
 		assert.Equal(t, runs.StatusSucceeded, f.rec.status)
-		assert.True(t, f.exists("projects/HOME-dev-app/memory/old.md"))
-		assert.False(t, f.exists("projects/HOME-dev-app/memory/b.md"))
+		assert.True(t, f.exists(layout.Note("HOME-dev-app", "old.md")))
+		assert.False(t, f.exists(layout.Note("HOME-dev-app", "b.md")))
 		assert.Equal(t, 1, f.counts(t)["blocked"])
 		assert.Equal(t, 1, f.counts(t)["merged"])
 		assert.Zero(t, f.counts(t)["archived"])
@@ -294,8 +255,8 @@ func TestRunnerDream(t *testing.T) {
 
 	t.Run("merge into another project replaces the namesake and removes the source", func(t *testing.T) {
 		seed := dreamSeed()
-		seed["projects/HOME-dev-app/memory/s.md"] = dreamEntry("s-app")
-		seed["projects/HOME-dev-lib/memory/s.md"] = dreamEntry("s-lib")
+		seed[layout.Note("HOME-dev-app", "s.md")] = dreamEntry("s-app")
+		seed[layout.Note("HOME-dev-lib", "s.md")] = dreamEntry("s-lib")
 		f := newDreamFixture(t, seed)
 		f.plans[dreamApp] = dreamMergeInto
 
@@ -307,8 +268,8 @@ func TestRunnerDream(t *testing.T) {
 		assert.Contains(t, f.planInputs[0], "s-lib body")
 		require.Len(t, f.judgeInputs, 1)
 		assert.Contains(t, f.judgeInputs[0], "SAME NAME IN OTHER PROJECTS:\n--- HOME-dev-lib/s.md ---\n")
-		assert.Contains(t, f.read(t, "projects/HOME-dev-lib/memory/s.md"), "merged into lib")
-		assert.False(t, f.exists("projects/HOME-dev-app/memory/s.md"))
+		assert.Contains(t, f.read(t, layout.Note("HOME-dev-lib", "s.md")), "merged into lib")
+		assert.False(t, f.exists(layout.Note("HOME-dev-app", "s.md")))
 		assert.Equal(t, 1, f.counts(t)["merged"])
 		require.Len(t, f.created, 1)
 		assert.Equal(t, changes.KindMerged, f.created[0].Kind)
@@ -316,8 +277,8 @@ func TestRunnerDream(t *testing.T) {
 
 	t.Run("judge blocks a merge into another project", func(t *testing.T) {
 		seed := dreamSeed()
-		seed["projects/HOME-dev-app/memory/s.md"] = dreamEntry("s-app")
-		seed["projects/HOME-dev-lib/memory/s.md"] = dreamEntry("s-lib")
+		seed[layout.Note("HOME-dev-app", "s.md")] = dreamEntry("s-app")
+		seed[layout.Note("HOME-dev-lib", "s.md")] = dreamEntry("s-lib")
 		f := newDreamFixture(t, seed)
 		f.plans[dreamApp] = dreamMergeInto
 		f.verdict = `{"blocked": [{"file": "s.md", "why": "facts lost"}]}`
@@ -325,8 +286,8 @@ func TestRunnerDream(t *testing.T) {
 		f.run(t)
 
 		assert.Equal(t, runs.StatusSucceeded, f.rec.status)
-		assert.Equal(t, dreamEntry("s-app"), f.read(t, "projects/HOME-dev-app/memory/s.md"))
-		assert.Equal(t, dreamEntry("s-lib"), f.read(t, "projects/HOME-dev-lib/memory/s.md"))
+		assert.Equal(t, dreamEntry("s-app"), f.read(t, layout.Note("HOME-dev-app", "s.md")))
+		assert.Equal(t, dreamEntry("s-lib"), f.read(t, layout.Note("HOME-dev-lib", "s.md")))
 		assert.Equal(t, 1, f.counts(t)["blocked"])
 		assert.Zero(t, f.counts(t)["merged"])
 		assert.Empty(t, f.created)
@@ -339,7 +300,7 @@ func TestRunnerDream(t *testing.T) {
 		f.run(t)
 
 		assert.Equal(t, runs.StatusSucceeded, f.rec.status)
-		assert.Contains(t, f.read(t, "projects/HOME-dev-app/memory/a.md"), "clear body")
+		assert.Contains(t, f.read(t, layout.Note("HOME-dev-app", "a.md")), "clear body")
 		assert.Equal(t, 1, f.judgeCalls)
 		assert.Equal(t, 1, f.counts(t)["rewritten"])
 		require.Len(t, f.created, 1)
@@ -353,7 +314,7 @@ func TestRunnerDream(t *testing.T) {
 		f.run(t)
 
 		assert.Equal(t, runs.StatusSucceeded, f.rec.status)
-		assert.True(t, f.exists("projects/HOME-dev-app/memory/x.md"))
+		assert.True(t, f.exists(layout.Note("HOME-dev-app", "x.md")))
 		assert.Equal(t, 1, f.counts(t)["rejected"])
 		assert.Zero(t, f.judgeCalls)
 		assert.Empty(t, f.created)
@@ -362,15 +323,15 @@ func TestRunnerDream(t *testing.T) {
 	t.Run("unused candidate is archived without a model call", func(t *testing.T) {
 		f := newDreamFixture(t, dreamSeed())
 		f.markerAtSeed(t)
-		f.candidates = []knowgraph.Node{{ID: "projects/HOME-dev-lib/memory/l.md", Project: dreamLib}}
+		f.candidates = []knowgraph.Node{{ID: layout.Note("HOME-dev-lib", "l.md"), Project: dreamLib}}
 
 		f.run(t)
 
 		assert.Equal(t, runs.StatusSucceeded, f.rec.status)
 		assert.Empty(t, f.planCalls)
 		assert.Zero(t, f.judgeCalls)
-		assert.False(t, f.exists("projects/HOME-dev-lib/memory/l.md"))
-		assert.Contains(t, f.read(t, "archive/projects/HOME-dev-lib/memory/l.md"), "unused")
+		assert.False(t, f.exists(layout.Note("HOME-dev-lib", "l.md")))
+		assert.Contains(t, f.read(t, layout.ArchivedNote("HOME-dev-lib", "l.md")), "unused")
 		require.Len(t, f.created, 1)
 		assert.Equal(t, "unused", f.created[0].Reason)
 		assert.Equal(t, 1, f.counts(t)["archived"])
@@ -379,8 +340,8 @@ func TestRunnerDream(t *testing.T) {
 	t.Run("archive stop applies nothing and keeps the marker", func(t *testing.T) {
 		f := newDreamFixture(t, dreamSeed())
 		f.markerAtSeed(t)
-		f.pushToCanonical(t, map[string]string{"projects/HOME-dev-app/memory/n.md": dreamEntry("n")})
-		f.graph = knowgraph.Graph{Nodes: []knowgraph.Node{{ID: "projects/HOME-dev-app/memory/n.md", Kind: knowgraph.KindMemory, Project: dreamApp}}}
+		f.pushToCanonical(t, map[string]string{layout.Note("HOME-dev-app", "n.md"): dreamEntry("n")})
+		f.graph = knowgraph.Graph{Nodes: []knowgraph.Node{{ID: layout.Note("HOME-dev-app", "n.md"), Kind: knowgraph.KindMemory, Project: dreamApp}}}
 		f.plans[dreamApp] = dreamExpire + "===ARCHIVE: x.md expired===\n"
 
 		f.run(t)
@@ -389,8 +350,8 @@ func TestRunnerDream(t *testing.T) {
 		assert.Equal(t, runs.StepFailed, f.rec.stepNamed("dream:HOME-dev-app").Status)
 		assert.Equal(t, runs.StepSkipped, f.rec.stepNamed("advance_marker").Status)
 		assert.Equal(t, 1, f.counts(t)["stopped"])
-		assert.True(t, f.exists("projects/HOME-dev-app/memory/old.md"))
-		assert.True(t, f.exists("projects/HOME-dev-app/memory/x.md"))
+		assert.True(t, f.exists(layout.Note("HOME-dev-app", "old.md")))
+		assert.True(t, f.exists(layout.Note("HOME-dev-app", "x.md")))
 		assert.Empty(t, f.created)
 		assert.Equal(t, f.seedHead, f.marker(t))
 	})
@@ -404,8 +365,8 @@ func TestRunnerDream(t *testing.T) {
 
 		assert.Equal(t, runs.StatusPartial, f.rec.status)
 		assert.Equal(t, runs.StepFailed, f.rec.stepNamed("dream:HOME-dev-app").Status)
-		assert.True(t, f.exists("projects/HOME-dev-app/memory/old.md"))
-		assert.False(t, f.exists("archive/projects/HOME-dev-app/memory/old.md"))
+		assert.True(t, f.exists(layout.Note("HOME-dev-app", "old.md")))
+		assert.False(t, f.exists(layout.ArchivedNote("HOME-dev-app", "old.md")))
 		assert.Contains(t, gittest.RunGit(t, f.cfg.WorkDir, nil, "log", "--format=%s", f.seedHead+"..HEAD"), "Revert")
 	})
 
@@ -418,17 +379,17 @@ func TestRunnerDream(t *testing.T) {
 
 		assert.Equal(t, runs.StatusPartial, f.rec.status)
 		assert.Equal(t, runs.StepFailed, f.rec.stepNamed("dream:HOME-dev-app").Status)
-		assert.True(t, f.exists("projects/HOME-dev-app/memory/b.md"))
+		assert.True(t, f.exists(layout.Note("HOME-dev-app", "b.md")))
 		assert.Empty(t, f.created)
 	})
 
 	t.Run("later run asks the model only for the project of a changed path", func(t *testing.T) {
 		f := newDreamFixture(t, dreamSeed())
 		f.markerAtSeed(t)
-		f.pushToCanonical(t, map[string]string{"projects/HOME-dev-lib/memory/n.md": dreamEntry("n")})
+		f.pushToCanonical(t, map[string]string{layout.Note("HOME-dev-lib", "n.md"): dreamEntry("n")})
 		f.graph = knowgraph.Graph{Nodes: []knowgraph.Node{
-			{ID: "projects/HOME-dev-app/memory/a.md", Kind: knowgraph.KindMemory, Project: dreamApp},
-			{ID: "projects/HOME-dev-lib/memory/n.md", Kind: knowgraph.KindMemory, Project: dreamLib},
+			{ID: layout.Note("HOME-dev-app", "a.md"), Kind: knowgraph.KindMemory, Project: dreamApp},
+			{ID: layout.Note("HOME-dev-lib", "n.md"), Kind: knowgraph.KindMemory, Project: dreamLib},
 		}}
 
 		f.run(t)
@@ -440,7 +401,7 @@ func TestRunnerDream(t *testing.T) {
 
 	t.Run("later run asks the model for projects sharing an entry name", func(t *testing.T) {
 		seed := dreamSeed()
-		seed["projects/HOME-dev-lib/memory/a.md"] = dreamEntry("a")
+		seed[layout.Note("HOME-dev-lib", "a.md")] = dreamEntry("a")
 		f := newDreamFixture(t, seed)
 		f.markerAtSeed(t)
 

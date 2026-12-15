@@ -15,15 +15,19 @@ import (
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/dream"
 	"claude-memory-sync/internal/gitutil/gittest"
+	"claude-memory-sync/internal/layout"
 	"claude-memory-sync/internal/pipeline"
 	"claude-memory-sync/internal/pipeline/client"
 	"claude-memory-sync/internal/runs"
 )
 
+var (
+	skillTarget = layout.Skill("git-tips")
+	ruleTarget  = layout.Rule("go-style.md")
+)
+
 const (
-	skillTarget  = "global/skills/git-tips/SKILL.md"
-	ruleTarget   = "global/rules/go-style.md"
-	ruleExisting = "---\npaths:\n  - \"**/*.go\"\n---\n# Go style\nUse gofmt.\nKeep functions short.\nWrap errors.\n"
+	ruleExisting = "---\napplies_to:\n  - \"**/*.go\"\n---\n# Go style\nUse gofmt.\nKeep functions short.\nWrap errors.\n"
 	skillOld     = "---\nname: git-tips\ndescription: Use when committing\n---\nCommit small.\n"
 )
 
@@ -129,7 +133,7 @@ func (f *dreamFixture) toolingOutput(t *testing.T) string {
 
 func rulesSeed(t *testing.T, extra map[string]string) map[string]string {
 	t.Helper()
-	pages := map[string]string{"topics/tooling.md": topicSeedFacts("tooling", "", []string{noteA, noteL}, "")}
+	pages := map[string]string{layout.Topic("tooling"): topicSeedFacts("tooling", "", []string{noteA, noteL}, "")}
 	for rel, content := range extra {
 		pages[rel] = content
 	}
@@ -160,7 +164,7 @@ func (f *dreamFixture) retryPath() string {
 }
 
 func ruleOp(name, body string, covers ...string) string {
-	return "===RULE: " + name + "===\n---\npaths:\n  - \"**/*.go\"\n---\n" + body + "===END===\nsources: " + strings.Join(covers, ", ") + "\ncovers: " + strings.Join(covers, ", ") + "\n"
+	return "===RULE: " + name + "===\n---\napplies_to:\n  - \"**/*.go\"\n---\n" + body + "===END===\nsources: " + strings.Join(covers, ", ") + "\ncovers: " + strings.Join(covers, ", ") + "\n"
 }
 
 func TestRunnerDreamRules(t *testing.T) {
@@ -174,8 +178,8 @@ func TestRunnerDreamRules(t *testing.T) {
 		assert.Contains(t, f.read(t, skillTarget), "Do the thing.")
 		assert.False(t, f.exists(noteA))
 		assert.False(t, f.exists(noteL))
-		assert.True(t, f.exists("archive/projects/HOME-dev-app/memory/a.md"))
-		assert.True(t, f.exists("archive/projects/HOME-dev-lib/memory/l.md"))
+		assert.True(t, f.exists(layout.ArchivedNote("HOME-dev-app", "a.md")))
+		assert.True(t, f.exists(layout.ArchivedNote("HOME-dev-lib", "l.md")))
 		assert.Equal(t, 1, strings.Count(f.log(t), "dream: rule "+skillTarget))
 		records := f.liftedRecords()
 		require.Len(t, records, 1)
@@ -204,7 +208,7 @@ func TestRunnerDreamRules(t *testing.T) {
 
 		assert.Equal(t, skillOld, f.read(t, skillTarget))
 		assert.False(t, f.exists(noteA))
-		assert.True(t, f.exists("archive/projects/HOME-dev-app/memory/a.md"))
+		assert.True(t, f.exists(layout.ArchivedNote("HOME-dev-app", "a.md")))
 		assert.Contains(t, f.log(t), "dream: covered by "+skillTarget)
 		records := f.liftedRecords()
 		require.Len(t, records, 1)
@@ -241,7 +245,7 @@ func TestRunnerDreamRules(t *testing.T) {
 		f.run(t)
 
 		assert.Equal(t, runs.StatusSucceeded, f.rec.status)
-		assert.False(t, f.exists("global/rules/loose.md"))
+		assert.False(t, f.exists(layout.Rule("loose.md")))
 		assert.True(t, f.exists(noteA))
 		assert.Empty(t, f.liftedRecords())
 		require.Len(t, f.rules.proposals, 1)
@@ -249,11 +253,11 @@ func TestRunnerDreamRules(t *testing.T) {
 		assert.Equal(t, "dream", proposal.SourceFlow)
 		assert.Equal(t, "run-1", proposal.SourceRun)
 		require.Len(t, proposal.Files, 1)
-		assert.Equal(t, "global/rules/loose.md", proposal.Files[0].TargetPath)
+		assert.Equal(t, layout.Rule("loose.md"), proposal.Files[0].TargetPath)
 		assert.Contains(t, proposal.Files[0].Content, "# Loose")
 		require.NotNil(t, proposal.Files[0].BaseSHA256)
 		assert.Equal(t, pipeline.BaseAbsent, *proposal.Files[0].BaseSHA256)
-		assert.Equal(t, "New rule without paths: it would load in every session.", proposal.Reason)
+		assert.Equal(t, "New rule without applies_to: it would load in every session.", proposal.Reason)
 		assert.Empty(t, proposal.Files[0].Note)
 		assert.Equal(t, 1, f.counts(t)["rules_review"])
 		assert.Zero(t, f.counts(t)["rules_notes_archived"])
@@ -270,7 +274,7 @@ func TestRunnerDreamRules(t *testing.T) {
 		require.Len(t, f.rules.proposals, 1)
 		require.NotNil(t, f.rules.proposals[0].Files[0].BaseSHA256)
 		assert.Equal(t, pipeline.ContentSHA256([]byte(ruleExisting)), *f.rules.proposals[0].Files[0].BaseSHA256)
-		assert.Equal(t, "This change removes the rule's paths: it would then load in every session.", f.rules.proposals[0].Reason)
+		assert.Equal(t, "This change removes the rule's applies_to: it would then load in every session.", f.rules.proposals[0].Reason)
 	})
 
 	for _, status := range []pipeline.Status{pipeline.StatusPending, pipeline.StatusApproved} {
@@ -308,7 +312,7 @@ func TestRunnerDreamRules(t *testing.T) {
 		assert.Contains(t, f.read(t, skillTarget), "Do the thing.")
 		assert.True(t, f.exists(noteA))
 		assert.False(t, f.exists(noteL))
-		assert.True(t, f.exists("archive/projects/HOME-dev-lib/memory/l.md"))
+		assert.True(t, f.exists(layout.ArchivedNote("HOME-dev-lib", "l.md")))
 		assert.Equal(t, 1, f.counts(t)["rules_notes_archived"])
 		require.Len(t, f.rules.judgeInputs, 1)
 		assert.Contains(t, f.rules.judgeInputs[0], "ARCHIVE: "+noteL+"\n")
@@ -393,8 +397,8 @@ func TestRunnerDreamRules(t *testing.T) {
 
 	t.Run("two unparsable plans fail the step, the marker advances and the topic is retried with all its notes", func(t *testing.T) {
 		f := newDreamFixture(t, factsSeed(t, map[string]string{
-			"topics/other.md":   topicSeedFacts("other", "", []string{"projects/HOME-dev-app/memory/b.md"}, ""),
-			"topics/tooling.md": topicSeedFacts("tooling", "", []string{noteA, noteL}, ""),
+			layout.Topic("other"):   topicSeedFacts("other", "", []string{layout.Note("HOME-dev-app", "b.md")}, ""),
+			layout.Topic("tooling"): topicSeedFacts("tooling", "", []string{noteA, noteL}, ""),
 		}))
 		f.rules.plans["tooling"] = []string{"===SKILL: git-tips\n", "===SKILL: git-tips\n"}
 
@@ -501,7 +505,7 @@ func TestRunnerDreamRules(t *testing.T) {
 		f.run(t)
 
 		assert.False(t, f.exists(skillTarget))
-		assert.False(t, f.exists("global/skills/other-tips/SKILL.md"))
+		assert.False(t, f.exists(layout.Skill("other-tips")))
 		assert.Equal(t, 1, f.counts(t)["rules_blocked"])
 		assert.Len(t, f.rules.judgeInputs, 1)
 	})
@@ -521,13 +525,13 @@ func TestRunnerDreamRules(t *testing.T) {
 
 	t.Run("select answers that are not catalogue paths are ignored", func(t *testing.T) {
 		f := newDreamFixture(t, rulesSeed(t, map[string]string{skillTarget: skillOld, ruleTarget: ruleExisting}))
-		f.rules.selectAnswer = "global/skills/nope/SKILL.md\n../../etc/passwd\nsure, " + ruleTarget + "\n" + skillTarget + "\n" + skillTarget + "\n"
+		f.rules.selectAnswer = layout.Skill("nope") + "\n../../etc/passwd\nsure, " + ruleTarget + "\n" + skillTarget + "\n" + skillTarget + "\n"
 
 		f.run(t)
 
 		require.Len(t, f.rules.selectInputs, 1)
 		assert.Contains(t, f.rules.selectInputs[0], skillTarget+" — Use when committing\n")
-		assert.Contains(t, f.rules.selectInputs[0], ruleTarget+" — Go style [paths: **/*.go]\n")
+		assert.Contains(t, f.rules.selectInputs[0], ruleTarget+" — Go style [applies_to: **/*.go]\n")
 		require.Len(t, f.rules.planInputs, 1)
 		existing := strings.SplitN(strings.SplitN(f.rules.planInputs[0], "EXISTING:\n", 2)[1], "NOTES:\n", 2)[0]
 		assert.Equal(t, "--- "+skillTarget+" ---\n"+strings.TrimRight(skillOld, "\n")+"\n", existing)
@@ -537,8 +541,8 @@ func TestRunnerDreamRules(t *testing.T) {
 		extra := map[string]string{}
 		answer := make([]string, 0, 6)
 		for _, name := range []string{"a", "b", "c", "d", "e", "f"} {
-			extra["global/rules/"+name+".md"] = "# Rule " + name + "\n"
-			answer = append(answer, "global/rules/"+name+".md")
+			extra[layout.Rule(name+".md")] = "# Rule " + name + "\n"
+			answer = append(answer, layout.Rule(name+".md"))
 		}
 		f := newDreamFixture(t, rulesSeed(t, extra))
 		f.rules.selectAnswer = strings.Join(answer, "\n")
@@ -552,8 +556,8 @@ func TestRunnerDreamRules(t *testing.T) {
 
 	t.Run("a note in two topics is processed once, in the first topic", func(t *testing.T) {
 		f := newDreamFixture(t, factsSeed(t, map[string]string{
-			"topics/alpha.md": topicSeedFacts("alpha", "", []string{noteA, noteL}, ""),
-			"topics/beta.md":  topicSeedFacts("beta", "", []string{noteA}, ""),
+			layout.Topic("alpha"): topicSeedFacts("alpha", "", []string{noteA, noteL}, ""),
+			layout.Topic("beta"):  topicSeedFacts("beta", "", []string{noteA}, ""),
 		}))
 
 		f.run(t)
@@ -567,11 +571,11 @@ func TestRunnerDreamRules(t *testing.T) {
 		seed := dreamSeed()
 		members := make([]string, 0, 25)
 		for i := range 25 {
-			name := "projects/HOME-dev-app/memory/n" + string(rune('a'+i)) + ".md"
+			name := layout.Note("HOME-dev-app", "n"+string(rune('a'+i))+".md")
 			seed[name] = dreamEntry("n")
 			members = append(members, name)
 		}
-		seed["topics/bulk.md"] = topicSeedFacts("bulk", "", members, "")
+		seed[layout.Topic("bulk")] = topicSeedFacts("bulk", "", members, "")
 		f := newDreamFixture(t, convertedSeed(t, seed))
 
 		f.run(t)
@@ -603,7 +607,7 @@ func TestDreamRulesDescribe(t *testing.T) {
 	})
 
 	t.Run("rule paths are appended", func(t *testing.T) {
-		assert.Equal(t, "Go style [paths: **/*.go]", dreamRulesDescribe(ruleExisting, true))
+		assert.Equal(t, "Go style [applies_to: **/*.go]", dreamRulesDescribe(ruleExisting, true))
 	})
 
 	t.Run("paths are not shown for a skill", func(t *testing.T) {

@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"claude-memory-sync/internal/layout"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -46,7 +48,7 @@ func fakeServer(t *testing.T, status int, response string) (*Client, *recorded) 
 	return New(Config{URL: srv.URL + "/", Token: testToken}, srv.Client()), rec
 }
 
-const proposalJSON = `{"id":"p1","source_flow":"f","source_run":"r","kind":"rule","name":"x.md","status":"pending","created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:00Z","files":[{"target_path":"global/rules/x.md","content":"c"}]}`
+var proposalJSON = `{"id":"p1","source_flow":"f","source_run":"r","kind":"rule","name":"x.md","status":"pending","created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:00Z","files":[{"target_path":"` + layout.Rule("x.md") + `","content":"c"}]}`
 
 func TestCreate(t *testing.T) {
 	t.Run("posts body and returns proposal", func(t *testing.T) {
@@ -55,7 +57,7 @@ func TestCreate(t *testing.T) {
 		got, err := c.Create(t.Context(), CreateRequest{
 			SourceFlow: "f",
 			SourceRun:  "r",
-			Files:      []pipeline.File{{TargetPath: "global/rules/x.md", Content: "c"}},
+			Files:      []pipeline.File{{TargetPath: layout.Rule("x.md"), Content: "c"}},
 		})
 		require.NoError(t, err)
 		assert.Equal(t, "p1", got.ID)
@@ -73,13 +75,13 @@ func TestCreate(t *testing.T) {
 		_, err := c.Create(t.Context(), CreateRequest{
 			SourceFlow: "f",
 			SourceRun:  "r",
-			Files:      []pipeline.File{{TargetPath: "global/rules/x.md", Content: "c", BaseSHA256: &base}},
+			Files:      []pipeline.File{{TargetPath: layout.Rule("x.md"), Content: "c", BaseSHA256: &base}},
 		})
 		require.NoError(t, err)
 		files, ok := rec.body["files"].([]any)
 		require.True(t, ok)
 		require.Len(t, files, 1)
-		assert.Equal(t, map[string]any{"target_path": "global/rules/x.md", "content": "c", "base_sha256": "absent"}, files[0])
+		assert.Equal(t, map[string]any{"target_path": layout.Rule("x.md"), "content": "c", "base_sha256": "absent"}, files[0])
 	})
 
 	t.Run("409 maps to conflict with problem detail", func(t *testing.T) {
@@ -196,7 +198,7 @@ func TestRevise(t *testing.T) {
 
 		_, err := c.Revise(t.Context(), "p1", ReviseRequest{
 			Actor: "me",
-			Files: []pipeline.File{{TargetPath: "global/rules/x.md", Content: "new"}},
+			Files: []pipeline.File{{TargetPath: layout.Rule("x.md"), Content: "new"}},
 		})
 		require.NoError(t, err)
 		assert.Equal(t, http.MethodPut, rec.method)

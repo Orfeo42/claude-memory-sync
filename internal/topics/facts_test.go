@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"claude-memory-sync/internal/layout"
 	"claude-memory-sync/internal/topics"
 )
 
@@ -30,12 +31,12 @@ func TestApplyFactsAdd(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, 1, result.Added)
 		assert.Empty(t, result.Rejected)
-		assert.Equal(t, []string{"topics/keycloak.md"}, result.Paths)
+		assert.Equal(t, []string{layout.Topic("keycloak")}, result.Paths)
 		assert.Equal(t, []topics.Fact{
 			{Text: "Old.", Sources: []string{appEntry}},
 			{Text: "New fact.", Sources: []string{appEntry, libEntry}},
 		}, factsOf(t, dir, "keycloak"))
-		assert.Contains(t, readFile(t, dir, "topics/keycloak.md"), "- New fact. (sources: [["+appEntry+"]], [["+libEntry+"]])\n")
+		assert.Contains(t, readFile(t, dir, layout.Topic("keycloak")), "- New fact. (sources: [["+appEntry+"]], [["+libEntry+"]])\n")
 	})
 
 	t.Run("same text merges the sources and counts as sourced", func(t *testing.T) {
@@ -76,7 +77,7 @@ func TestApplyFactsAdd(t *testing.T) {
 		dir := workTree(t)
 		seedFacts(t, dir, "keycloak", "", nil, appOther)
 		result, err := topics.ApplyFacts(dir, []topics.FactOp{
-			{Kind: topics.FactAdd, Slug: "keycloak", Text: "Fact.", Sources: []string{"projects/HOME-dev-app/memory/ghost.md", appEntry}},
+			{Kind: topics.FactAdd, Slug: "keycloak", Text: "Fact.", Sources: []string{layout.Note("HOME-dev-app", "ghost.md"), appEntry}},
 		}, topics.FactScope{})
 		require.NoError(t, err)
 		assert.Equal(t, 1, result.Added)
@@ -119,7 +120,7 @@ func TestApplyFactsReplace(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, 1, result.Replaced)
 		assert.Equal(t, []topics.Fact{{Text: "Corrected.", Sources: []string{appEntry, libEntry}}}, factsOf(t, dir, "keycloak"))
-		assert.NotContains(t, readFile(t, dir, "topics/keycloak.md"), "Old.")
+		assert.NotContains(t, readFile(t, dir, layout.Topic("keycloak")), "Old.")
 	})
 
 	t.Run("without sources the old ones stay", func(t *testing.T) {
@@ -230,17 +231,12 @@ func TestApplyFactsRejections(t *testing.T) {
 	})
 
 	t.Run("source file missing", func(t *testing.T) {
-		rejected := reject(t, topics.FactOp{Kind: topics.FactAdd, Slug: "keycloak", Text: "New.", Sources: []string{"projects/HOME-dev-app/memory/ghost.md"}}, topics.FactScope{})
+		rejected := reject(t, topics.FactOp{Kind: topics.FactAdd, Slug: "keycloak", Text: "New.", Sources: []string{layout.Note("HOME-dev-app", "ghost.md")}}, topics.FactScope{})
 		assert.Equal(t, "no valid source", rejected.Reason)
 	})
 
 	t.Run("source path not shaped like a note", func(t *testing.T) {
-		rejected := reject(t, topics.FactOp{Kind: topics.FactAdd, Slug: "keycloak", Text: "New.", Sources: []string{"topics/keycloak.md"}}, topics.FactScope{})
-		assert.Equal(t, "no valid source", rejected.Reason)
-	})
-
-	t.Run("source is a MEMORY.md index", func(t *testing.T) {
-		rejected := reject(t, topics.FactOp{Kind: topics.FactAdd, Slug: "keycloak", Text: "New.", Sources: []string{"projects/HOME-dev-app/memory/MEMORY.md"}}, topics.FactScope{})
+		rejected := reject(t, topics.FactOp{Kind: topics.FactAdd, Slug: "keycloak", Text: "New.", Sources: []string{layout.Topic("keycloak")}}, topics.FactScope{})
 		assert.Equal(t, "no valid source", rejected.Reason)
 	})
 
@@ -333,11 +329,11 @@ func TestApplyFactsLift(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, 1, result.Lifted)
 		assert.Empty(t, result.Rejected)
-		assert.Equal(t, []string{"topics/identity.md", "topics/keycloak.md", "topics/ldap.md"}, result.Paths)
+		assert.Equal(t, []string{layout.Topic("identity"), layout.Topic("keycloak"), layout.Topic("ldap")}, result.Paths)
 		assert.Equal(t, []topics.Fact{{Text: "Tokens expire.", Sources: []string{appEntry, libEntry}}}, factsOf(t, dir, "identity"))
 		assert.Equal(t, []topics.Fact{{Text: "Keep.", Sources: []string{appEntry}}}, factsOf(t, dir, "keycloak"))
 		assert.Empty(t, factsOf(t, dir, "ldap"))
-		assert.Contains(t, readFile(t, dir, "topics/identity.md"), "- Tokens expire. (sources: [["+appEntry+"]], [["+libEntry+"]])\n")
+		assert.Contains(t, readFile(t, dir, layout.Topic("identity")), "- Tokens expire. (sources: [["+appEntry+"]], [["+libEntry+"]])\n")
 	})
 
 	t.Run("merges into an existing fact with the same text", func(t *testing.T) {
@@ -469,13 +465,13 @@ func TestApplyFactsSettle(t *testing.T) {
 		seedFacts(t, dir, "keycloak", "", []topics.Fact{{Text: "Fact.", Sources: []string{appEntry}}})
 		result, err := topics.ApplyFacts(dir, []topics.FactOp{{Kind: topics.FactDrop, Slug: "keycloak", Index: 1}}, topics.FactScope{})
 		require.NoError(t, err)
-		assert.Equal(t, []string{"topics/INDEX.md", "topics/keycloak.md"}, result.Paths)
+		assert.Equal(t, []string{layout.TopicsIndex(), layout.Topic("keycloak")}, result.Paths)
 		assert.NotContains(t, mustLoad(t, dir), "keycloak")
 	})
 
 	t.Run("Prune keeps an empty leaf that holds a fact", func(t *testing.T) {
 		dir := workTree(t)
-		seedFacts(t, dir, "keycloak", "", []topics.Fact{{Text: "Fact.", Sources: []string{appEntry}}}, "projects/HOME-dev-app/memory/ghost.md")
+		seedFacts(t, dir, "keycloak", "", []topics.Fact{{Text: "Fact.", Sources: []string{appEntry}}}, layout.Note("HOME-dev-app", "ghost.md"))
 		_, err := topics.Prune(dir)
 		require.NoError(t, err)
 		loaded := mustLoad(t, dir)
@@ -491,7 +487,7 @@ func TestApplyFactsPaths(t *testing.T) {
 		seedFacts(t, dir, "other", "", nil, libEntry)
 		result, err := topics.ApplyFacts(dir, []topics.FactOp{{Kind: topics.FactAdd, Slug: "other", Text: "Fact.", Sources: []string{appEntry}}}, topics.FactScope{})
 		require.NoError(t, err)
-		assert.Equal(t, []string{"topics/other.md"}, result.Paths)
+		assert.Equal(t, []string{layout.Topic("other")}, result.Paths)
 		assert.True(t, result.Changed())
 	})
 
@@ -528,6 +524,6 @@ func TestFactResultSummary(t *testing.T) {
 func TestFactResultChanged(t *testing.T) {
 	t.Run("false without paths and true with", func(t *testing.T) {
 		assert.False(t, topics.FactResult{}.Changed())
-		assert.True(t, topics.FactResult{Paths: []string{"topics/a.md"}}.Changed())
+		assert.True(t, topics.FactResult{Paths: []string{layout.Topic("a")}}.Changed())
 	})
 }

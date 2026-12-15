@@ -41,7 +41,8 @@ type rawDocument struct {
 	Metadata    struct {
 		Type string `yaml:"type"`
 	} `yaml:"metadata"`
-	Paths yaml.Node `yaml:"paths"`
+	Paths     yaml.Node `yaml:"paths"`
+	AppliesTo yaml.Node `yaml:"applies_to"`
 }
 
 func Parse(content []byte) (Document, error) {
@@ -71,14 +72,19 @@ func Parse(content []byte) (Document, error) {
 		doc.Type = raw.Type
 	}
 
-	if raw.Paths.Kind == yaml.ScalarNode {
-		doc.AppliesTo = []string{raw.Paths.Value}
+	globs := raw.AppliesTo
+	if globs.Kind == 0 {
+		globs = raw.Paths
+	}
+
+	if globs.Kind == yaml.ScalarNode {
+		doc.AppliesTo = []string{globs.Value}
 		return doc, nil
 	}
-	if raw.Paths.Kind != yaml.SequenceNode {
+	if globs.Kind != yaml.SequenceNode {
 		return doc, nil
 	}
-	if err := raw.Paths.Decode(&doc.AppliesTo); err != nil {
+	if err := globs.Decode(&doc.AppliesTo); err != nil {
 		return doc, domain.Error(ErrMalformed, "parse frontmatter paths failed", slog.String("cause", err.Error()))
 	}
 

@@ -22,10 +22,11 @@ const (
 )
 
 type ApplyOptions struct {
-	MemoryDir    string
-	AllowDelete  bool
-	ProposalsDir string
-	Submitter    ProposalSubmitter
+	MemoryDir        string
+	AllowDelete      bool
+	ProposalsDir     string
+	Submitter        ProposalSubmitter
+	ReservesNoteFile func(file string) bool
 }
 
 type SubmitOutcome struct {
@@ -77,8 +78,8 @@ func Apply(ctx context.Context, opts ApplyOptions, in io.Reader) (ApplyResult, e
 		}
 	}
 
-	applyFileOps(opts.MemoryDir, parsed.Files, &result)
-	applyDeleteOps(opts.MemoryDir, opts.AllowDelete, parsed.Deletes, &result)
+	applyFileOps(opts.MemoryDir, opts.ReservesNoteFile, parsed.Files, &result)
+	applyDeleteOps(opts.MemoryDir, opts.ReservesNoteFile, opts.AllowDelete, parsed.Deletes, &result)
 
 	if opts.Submitter != nil {
 		if err := submitProposalOps(ctx, opts.Submitter, parsed.Proposals, &result); err != nil {
@@ -86,12 +87,6 @@ func Apply(ctx context.Context, opts ApplyOptions, in io.Reader) (ApplyResult, e
 		}
 	} else {
 		applyProposalOps(opts.ProposalsDir, parsed.Proposals, &result)
-	}
-
-	if len(result.Applied) > 0 || len(result.Deleted) > 0 {
-		if err := guardrails.WriteIndexStub(opts.MemoryDir); err != nil {
-			return ApplyResult{}, domain.Error(err, "write memory index stub failed")
-		}
 	}
 
 	return result, nil
@@ -125,9 +120,9 @@ func reject(result *ApplyResult, name, reason string) {
 	result.Rejected = append(result.Rejected, RejectedOp{Name: name, Reason: reason})
 }
 
-func applyFileOps(memoryDir string, files []FileOp, result *ApplyResult) {
+func applyFileOps(memoryDir string, reserved func(file string) bool, files []FileOp, result *ApplyResult) {
 	for _, f := range files {
-		name, err := guardrails.NormalizeFilename(f.Name)
+		name, err := guardrails.NormalizeFilename(f.Name, reserved)
 		if err != nil {
 			reject(result, f.Name, err.Error())
 			continue
@@ -148,9 +143,9 @@ func applyFileOps(memoryDir string, files []FileOp, result *ApplyResult) {
 	}
 }
 
-func applyDeleteOps(memoryDir string, allowDelete bool, deletes []string, result *ApplyResult) {
+func applyDeleteOps(memoryDir string, reserved func(file string) bool, allowDelete bool, deletes []string, result *ApplyResult) {
 	for _, raw := range deletes {
-		name, err := guardrails.NormalizeFilename(raw)
+		name, err := guardrails.NormalizeFilename(raw, reserved)
 		if err != nil {
 			reject(result, raw, err.Error())
 			continue

@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"claude-memory-sync/internal/archive"
+	"claude-memory-sync/internal/layout"
 )
 
 func writeFile(t *testing.T, workDir, rel, content string) {
@@ -19,14 +20,14 @@ func writeFile(t *testing.T, workDir, rel, content string) {
 }
 
 func entryContent(name, kind, body string) string {
-	return "---\nname: " + name + "\ndescription: about " + name + "\nmetadata:\n  type: " + kind + "\n---\n" + body + "\n"
+	return "---\nname: " + name + "\ndescription: about " + name + "\ntype: " + kind + "\n---\n" + body + "\n"
 }
 
 func testFacts(t *testing.T) Facts {
 	t.Helper()
 	workDir := t.TempDir()
-	writeFile(t, workDir, "global/rules/some-rule.md", "rule\n")
-	writeFile(t, workDir, "projects/HOME-dev-lib/memory/taken.md", entryContent("taken", "project", "x"))
+	writeFile(t, workDir, layout.Rule("some-rule.md"), "rule\n")
+	writeFile(t, workDir, layout.Note("HOME-dev-lib", "taken.md"), entryContent("taken", "project", "x"))
 	return Facts{
 		WorkDir: workDir,
 		Project: "HOME-dev-app",
@@ -34,6 +35,8 @@ func testFacts(t *testing.T) Facts {
 			"a.md": "project", "b.md": "project", "c.md": "project", "keep.md": "project", "fb.md": "feedback", "taken.md": "project",
 		},
 		Projects: []string{"HOME-dev-app", "HOME-dev-lib"},
+
+		ReservesNoteFile: func(file string) bool { return file == "reserved-file.md" },
 	}
 }
 
@@ -42,12 +45,11 @@ func validMergeContent() []byte {
 }
 
 func TestReadEntries(t *testing.T) {
-	t.Run("reads types and skips the index", func(t *testing.T) {
+	t.Run("reads types and skips non-markdown files", func(t *testing.T) {
 		workDir := t.TempDir()
-		writeFile(t, workDir, "projects/HOME-dev-app/memory/a.md", entryContent("a", "feedback", "x"))
-		writeFile(t, workDir, "projects/HOME-dev-app/memory/b.md", "no frontmatter\n")
-		writeFile(t, workDir, "projects/HOME-dev-app/memory/MEMORY.md", "# Memory index\n")
-		writeFile(t, workDir, "projects/HOME-dev-app/memory/notes.txt", "x")
+		writeFile(t, workDir, layout.Note("HOME-dev-app", "a.md"), entryContent("a", "feedback", "x"))
+		writeFile(t, workDir, layout.Note("HOME-dev-app", "b.md"), "no frontmatter\n")
+		writeFile(t, workDir, layout.Note("HOME-dev-app", "notes.txt"), "x")
 
 		entries, err := ReadEntries(workDir, "HOME-dev-app")
 		require.NoError(t, err)
@@ -67,14 +69,14 @@ func TestValidate(t *testing.T) {
 		facts.Entries["Bad_Name.md"] = "project"
 		accepted, rejected := Validate([]Change{
 			{Kind: KindMove, File: "Bad_Name.md", Target: "HOME-dev-lib"},
-			{Kind: KindArchive, File: "MEMORY.md", Reason: archive.ReasonExpired},
+			{Kind: KindArchive, File: "reserved-file.md", Reason: archive.ReasonExpired},
 			{Kind: KindArchive, File: "a.md", Reason: archive.ReasonSuperseded, Ref: "Bad_Name.md"},
 			{Kind: KindMove, File: "a.md", Target: "HOME-dev-lib"},
 		}, facts)
 
 		assert.Equal(t, []Rejected{
 			{File: "Bad_Name.md", Reason: "invalid file name"},
-			{File: "MEMORY.md", Reason: "invalid file name"},
+			{File: "reserved-file.md", Reason: "invalid file name"},
 			{File: "a.md", Reason: "invalid file name"},
 		}, rejected)
 		assert.Len(t, accepted, 1)
@@ -262,7 +264,7 @@ func TestValidate(t *testing.T) {
 		facts := testFacts(t)
 		accepted, rejected := Validate([]Change{
 			{Kind: KindArchive, File: "fb.md", Reason: archive.ReasonExpired},
-			{Kind: KindArchive, File: "fb.md", Reason: archive.ReasonLifted, Ref: "global/rules/some-rule.md"},
+			{Kind: KindArchive, File: "fb.md", Reason: archive.ReasonLifted, Ref: layout.Rule("some-rule.md")},
 		}, facts)
 
 		assert.Equal(t, []Rejected{{File: "fb.md", Reason: "feedback entries are exempt"}}, rejected)
@@ -283,13 +285,13 @@ func TestValidate(t *testing.T) {
 
 	t.Run("lifted ref must be an existing rule or skill file", func(t *testing.T) {
 		facts := testFacts(t)
-		writeFile(t, facts.WorkDir, "global/skills/tool/SKILL.md", "skill\n")
+		writeFile(t, facts.WorkDir, layout.Skill("tool"), "skill\n")
 		accepted, rejected := Validate([]Change{
-			{Kind: KindArchive, File: "a.md", Reason: archive.ReasonLifted, Ref: "global/rules/missing.md"},
-			{Kind: KindArchive, File: "b.md", Reason: archive.ReasonLifted, Ref: "global/rules/../rules/some-rule.md"},
-			{Kind: KindArchive, File: "c.md", Reason: archive.ReasonLifted, Ref: "projects/HOME-dev-lib/memory/taken.md"},
-			{Kind: KindArchive, File: "keep.md", Reason: archive.ReasonLifted, Ref: "global/rules/some-rule.md"},
-			{Kind: KindArchive, File: "taken.md", Reason: archive.ReasonLifted, Ref: "global/skills/tool/SKILL.md"},
+			{Kind: KindArchive, File: "a.md", Reason: archive.ReasonLifted, Ref: layout.Rule("missing.md")},
+			{Kind: KindArchive, File: "b.md", Reason: archive.ReasonLifted, Ref: layout.RulesDir() + "/../rules/some-rule.md"},
+			{Kind: KindArchive, File: "c.md", Reason: archive.ReasonLifted, Ref: layout.Note("HOME-dev-lib", "taken.md")},
+			{Kind: KindArchive, File: "keep.md", Reason: archive.ReasonLifted, Ref: layout.Rule("some-rule.md")},
+			{Kind: KindArchive, File: "taken.md", Reason: archive.ReasonLifted, Ref: layout.Skill("tool")},
 		}, facts)
 
 		assert.Len(t, rejected, 3)

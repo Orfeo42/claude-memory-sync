@@ -14,16 +14,18 @@ import (
 
 	"claude-memory-sync/internal/archive"
 	"claude-memory-sync/internal/gitutil/gittest"
+	"claude-memory-sync/internal/layout"
 	"claude-memory-sync/internal/llm"
+	"claude-memory-sync/internal/machinestore"
 	"claude-memory-sync/internal/runs"
 	"claude-memory-sync/internal/synclist"
+	"claude-memory-sync/internal/tooladapter/supported"
 )
 
 const intakeEntry = "---\n" +
 	"name: foo\n" +
 	"description: a test entry\n" +
-	"metadata:\n" +
-	"  type: fact\n" +
+	"type: fact\n" +
 	"---\n" +
 	"body\n"
 
@@ -74,7 +76,7 @@ func newIntakeFixture(t *testing.T, llmOutput string, llmErr error) *intakeFixtu
 		},
 	}
 	f.runner = New(
-		Config{ReposDir: f.reposDir, WorkDir: f.workDir, Lock: filepath.Join(base, "state", "canonical.lock")},
+		Config{ReposDir: f.reposDir, WorkDir: f.workDir, Lock: filepath.Join(base, "state", "canonical.lock"), Converter: machinestore.New(supported.Registry())},
 		Deps{LLM: f.llm, Recorder: f.recorder, Settings: settings},
 	)
 	return f
@@ -124,7 +126,7 @@ func TestRunnerIntake(t *testing.T) {
 		assert.Equal(t, "sonnet", req.Model)
 		assert.True(t, strings.HasPrefix(req.Prompt, "judge prompt\n\n"))
 
-		content, err := os.ReadFile(filepath.Join(f.workDir, "projects", "proj1", "memory", "foo.md"))
+		content, err := os.ReadFile(filepath.Join(f.workDir, filepath.FromSlash(layout.Note("proj1", "foo.md"))))
 		require.NoError(t, err)
 		assert.Equal(t, intakeEntry, string(content))
 
@@ -142,7 +144,7 @@ func TestRunnerIntake(t *testing.T) {
 			"projects/proj1/memory/foo.md": intakeEntry,
 		}, "client change", time.Now())
 		scratch := t.TempDir()
-		entryDir := filepath.Join(scratch, "projects", "proj1", "memory")
+		entryDir := filepath.Join(scratch, filepath.FromSlash(layout.NotesDir("proj1")))
 		require.NoError(t, os.MkdirAll(entryDir, 0o750))
 		require.NoError(t, os.WriteFile(filepath.Join(entryDir, "foo.md"), []byte(intakeEntry), 0o600))
 		require.NoError(t, archive.Move(scratch, archive.Record{
@@ -186,14 +188,14 @@ func TestRunnerIntake(t *testing.T) {
 		f.params[ParamSyncExclude] = "global/skills"
 		gittest.CommitFiles(t, f.client, map[string]string{"global/CLAUDE.md": "claude"}, "client change", time.Now())
 		gittest.CommitFiles(t, f.canon, map[string]string{
-			"sync.yaml":                  "include: [global]\nexclude: []\n",
-			"global/skills/old/SKILL.md": "old",
+			"sync.yaml":         "include: [global]\nexclude: []\n",
+			layout.Skill("old"): "old",
 		}, "canonical skill", time.Now())
 
 		_, err := f.runner.Run(ctx, Intake, runs.TriggerManual)
 
 		require.NoError(t, err)
-		assert.FileExists(t, filepath.Join(f.workDir, "global", "skills", "old", "SKILL.md"))
+		assert.FileExists(t, filepath.Join(f.workDir, filepath.FromSlash(layout.Skill("old"))))
 		var counted map[string]int
 		finish := f.recorder.FinishCalls()
 		require.NoError(t, json.Unmarshal(finish[len(finish)-1].Summary, &counted))
@@ -221,17 +223,17 @@ func TestRunnerIntake(t *testing.T) {
 			"global/skills/s/SKILL.md": "skill",
 		}, "client change", time.Now())
 		gittest.CommitFiles(t, f.canon, map[string]string{
-			"global/skills/old/SKILL.md": "old",
+			layout.Skill("old"): "old",
 		}, "canonical skill", time.Now())
 
 		_, err := f.runner.Run(ctx, Intake, runs.TriggerManual)
 
 		require.NoError(t, err)
-		_, err = os.Stat(filepath.Join(f.workDir, "global", "CLAUDE.md"))
+		_, err = os.Stat(filepath.Join(f.workDir, filepath.FromSlash(layout.Instructions())))
 		require.NoError(t, err)
-		assert.NoFileExists(t, filepath.Join(f.workDir, "global", "rules", "a.md"))
-		assert.NoFileExists(t, filepath.Join(f.workDir, "global", "skills", "s", "SKILL.md"))
-		assert.NoFileExists(t, filepath.Join(f.workDir, "global", "skills", "old", "SKILL.md"))
+		assert.NoFileExists(t, filepath.Join(f.workDir, filepath.FromSlash(layout.Rule("a.md"))))
+		assert.NoFileExists(t, filepath.Join(f.workDir, filepath.FromSlash(layout.Skill("s"))))
+		assert.NoFileExists(t, filepath.Join(f.workDir, filepath.FromSlash(layout.Skill("old"))))
 		assert.FileExists(t, filepath.Join(f.workDir, synclist.FileName))
 		assert.Contains(t, f.stepNames(), "sync_lists:succeeded")
 		log := gittest.RunGit(t, f.canon, nil, "log", "--format=%s", "main")
@@ -248,18 +250,18 @@ func TestRunnerIntake(t *testing.T) {
 		f := newIntakeFixture(t, "", nil)
 		f.params[ParamSyncInclude] += "\nroots/tool"
 		gittest.CommitFiles(t, f.client, map[string]string{
-			"sync.yaml":       "conflict: local\n",
+			"sync.yaml":       "roots:\n  claude:\n    path: ~/.claude\n    kind: claude\n  tool:\n    path: ~/tool\n    kind: plain\n",
 			"roots/tool/a.md": "tool note",
 		}, "client change", time.Now())
 
 		_, err := f.runner.Run(ctx, Intake, runs.TriggerManual)
 
 		require.NoError(t, err)
-		content, err := os.ReadFile(filepath.Join(f.workDir, "roots", "tool", "a.md"))
+		content, err := os.ReadFile(filepath.Join(f.workDir, filepath.FromSlash(layout.PlainFile("tool", "a.md"))))
 		require.NoError(t, err)
 		assert.Equal(t, "tool note", string(content))
 		tree := gittest.RunGit(t, f.canon, nil, "ls-tree", "-r", "--name-only", "main")
-		assert.Contains(t, tree, "roots/tool/a.md")
+		assert.Contains(t, tree, layout.PlainFile("tool", "a.md"))
 	})
 
 	t.Run("a missing roots directory does not fail the commits", func(t *testing.T) {
@@ -269,6 +271,6 @@ func TestRunnerIntake(t *testing.T) {
 		_, err := f.runner.Run(ctx, Intake, runs.TriggerManual)
 
 		require.NoError(t, err)
-		assert.NoDirExists(t, filepath.Join(f.workDir, "roots"))
+		assert.NoDirExists(t, filepath.Join(f.workDir, filepath.FromSlash(layout.PlainDir())))
 	})
 }

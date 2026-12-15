@@ -15,6 +15,7 @@ import (
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/dream"
 	"claude-memory-sync/internal/gitutil/gittest"
+	"claude-memory-sync/internal/layout"
 	"claude-memory-sync/internal/pipeline/client"
 	"claude-memory-sync/internal/runs"
 	"claude-memory-sync/internal/topics"
@@ -22,11 +23,14 @@ import (
 
 const (
 	dreamFactsOK = "OK"
-	noteA        = "projects/HOME-dev-app/memory/a.md"
-	noteB        = "projects/HOME-dev-app/memory/b.md"
-	noteX        = "projects/HOME-dev-app/memory/x.md"
-	noteOld      = "projects/HOME-dev-app/memory/old.md"
-	noteL        = "projects/HOME-dev-lib/memory/l.md"
+)
+
+var (
+	noteA   = layout.Note("HOME-dev-app", "a.md")
+	noteB   = layout.Note("HOME-dev-app", "b.md")
+	noteX   = layout.Note("HOME-dev-app", "x.md")
+	noteOld = layout.Note("HOME-dev-app", "old.md")
+	noteL   = layout.Note("HOME-dev-lib", "l.md")
 )
 
 var dreamFactsTopicLine = regexp.MustCompile(`TOPIC: (\S+)`)
@@ -133,19 +137,19 @@ func factsSeed(t *testing.T, pages map[string]string) map[string]string {
 func hierarchySeed(t *testing.T) map[string]string {
 	t.Helper()
 	return factsSeed(t, map[string]string{
-		"topics/software.md": topicSeedFacts("software", "", nil, ""),
-		"topics/go.md":       topicSeedFacts("go", "software", []string{noteX, noteA}, ""),
-		"topics/gotest.md":   topicSeedFacts("gotest", "go", []string{noteB}, ""),
-		"topics/ops.md":      topicSeedFacts("ops", "software", []string{noteL}, ""),
+		layout.Topic("software"): topicSeedFacts("software", "", nil, ""),
+		layout.Topic("go"):       topicSeedFacts("go", "software", []string{noteX, noteA}, ""),
+		layout.Topic("gotest"):   topicSeedFacts("gotest", "go", []string{noteB}, ""),
+		layout.Topic("ops"):      topicSeedFacts("ops", "software", []string{noteL}, ""),
 	})
 }
 
 func liftSeed(t *testing.T) map[string]string {
 	t.Helper()
 	return factsSeed(t, map[string]string{
-		"topics/software.md": topicSeedFacts("software", "", nil, ""),
-		"topics/go.md":       topicSeedFacts("go", "software", []string{noteX, noteA}, factLine("Pin versions.", noteX)),
-		"topics/ops.md":      topicSeedFacts("ops", "software", []string{noteL}, factLine("Pin versions in lockfiles.", noteL)),
+		layout.Topic("software"): topicSeedFacts("software", "", nil, ""),
+		layout.Topic("go"):       topicSeedFacts("go", "software", []string{noteX, noteA}, factLine("Pin versions.", noteX)),
+		layout.Topic("ops"):      topicSeedFacts("ops", "software", []string{noteL}, factLine("Pin versions in lockfiles.", noteL)),
 	})
 }
 
@@ -175,13 +179,13 @@ func TestRunnerDreamFacts(t *testing.T) {
 		f.run(t)
 
 		assert.Equal(t, runs.StatusSucceeded, f.rec.status)
-		assert.Contains(t, f.read(t, "topics/go.md"), "- A client needs a grant. (sources: [["+noteX+"]])\n")
-		assert.Contains(t, f.read(t, "topics/go.md"), "- Pin the toolchain. (sources: [["+noteA+"]])\n")
+		assert.Contains(t, f.read(t, layout.Topic("go")), "- A client needs a grant. (sources: [["+noteX+"]])\n")
+		assert.Contains(t, f.read(t, layout.Topic("go")), "- Pin the toolchain. (sources: [["+noteA+"]])\n")
 		records := f.factRecords()
 		require.Len(t, records, 1)
 		assert.Equal(t, "facts from 2 notes", records[0].Reason)
 		assert.Equal(t, "facts: 2 added, 0 sourced, 0 replaced, 0 dropped, 0 lifted", records[0].Summary)
-		assert.Contains(t, records[0].Paths, "topics/go.md")
+		assert.Contains(t, records[0].Paths, layout.Topic("go"))
 		assert.Equal(t, 1, strings.Count(f.log(t), "dream: facts go"))
 		assert.Len(t, f.factsJudged, 1)
 	})
@@ -203,7 +207,7 @@ func TestRunnerDreamFacts(t *testing.T) {
 		f := newDreamFixture(t, hierarchySeed(t))
 		f.run(t)
 		f.factTopics, f.factInputs = nil, nil
-		f.pushToCanonical(t, map[string]string{noteX: "---\nname: x\ndescription: about x\nmetadata:\n  type: project\n---\nx changed body\n"})
+		f.pushToCanonical(t, map[string]string{noteX: "---\nname: x\ndescription: about x\ntype: project\n---\nx changed body\n"})
 
 		f.run(t)
 
@@ -216,21 +220,21 @@ func TestRunnerDreamFacts(t *testing.T) {
 
 	t.Run("input lists the numbered facts of the topic and its ancestors", func(t *testing.T) {
 		f := newDreamFixture(t, factsSeed(t, map[string]string{
-			"topics/software.md": topicSeedFacts("software", "", nil, factLine("S fact.", noteA)),
-			"topics/go.md":       topicSeedFacts("go", "software", []string{noteX, noteA}, factLine("G fact.", noteX)),
+			layout.Topic("software"): topicSeedFacts("software", "", nil, factLine("S fact.", noteA)),
+			layout.Topic("go"):       topicSeedFacts("go", "software", []string{noteX, noteA}, factLine("G fact.", noteX)),
 		}))
 
 		f.run(t)
 
 		require.Len(t, f.factInputs, 1)
 		assert.Equal(t, "PROMPT:dream-facts\n\nTOPIC: go\nDESCRIPTION: go\nANCESTORS:\nsoftware: software\nFACTS ALREADY STATED:\ngo#1: G fact.\nsoftware#1: S fact.\nALREADY TAKEN FROM THESE NOTES:\n-\nNOTES:\n"+
-			"--- "+noteA+" ---\n---\nname: a\ndescription: about a\nmetadata:\n  type: project\n---\na body\n"+
-			"--- "+noteX+" ---\n---\nname: x\ndescription: about x\nmetadata:\n  type: project\n---\nx body\n", f.factInputs[0])
+			"--- "+noteA+" ---\n---\nname: a\ndescription: about a\ntype: project\n---\na body\n"+
+			"--- "+noteX+" ---\n---\nname: x\ndescription: about x\ntype: project\n---\nx body\n", f.factInputs[0])
 	})
 
 	t.Run("a topic without facts and ancestors shows dashes", func(t *testing.T) {
 		f := newDreamFixture(t, factsSeed(t, map[string]string{
-			"topics/go.md": topicSeedFacts("go", "", []string{noteX}, ""),
+			layout.Topic("go"): topicSeedFacts("go", "", []string{noteX}, ""),
 		}))
 
 		f.run(t)
@@ -241,10 +245,10 @@ func TestRunnerDreamFacts(t *testing.T) {
 
 	t.Run("input lists facts of unrelated topics that cite a note of the call", func(t *testing.T) {
 		f := newDreamFixture(t, factsSeed(t, map[string]string{
-			"topics/software.md": topicSeedFacts("software", "", nil, factLine("S fact.", noteX)),
-			"topics/go.md":       topicSeedFacts("go", "software", []string{noteX}, factLine("G fact.", noteX)),
-			"topics/ops.md":      topicSeedFacts("ops", "", []string{noteL, noteX}, factLine("Ops other.", noteL)+factLine("Ops shared.", noteL, noteX)),
-			"topics/sre.md":      topicSeedFacts("sre", "", []string{noteA}, factLine("Sre fact.", noteA)),
+			layout.Topic("software"): topicSeedFacts("software", "", nil, factLine("S fact.", noteX)),
+			layout.Topic("go"):       topicSeedFacts("go", "software", []string{noteX}, factLine("G fact.", noteX)),
+			layout.Topic("ops"):      topicSeedFacts("ops", "", []string{noteL, noteX}, factLine("Ops other.", noteL)+factLine("Ops shared.", noteL, noteX)),
+			layout.Topic("sre"):      topicSeedFacts("sre", "", []string{noteA}, factLine("Sre fact.", noteA)),
 		}))
 
 		f.run(t)
@@ -263,8 +267,8 @@ func TestRunnerDreamFacts(t *testing.T) {
 
 	t.Run("a later topic sees the fact an earlier one wrote from the shared note", func(t *testing.T) {
 		f := newDreamFixture(t, factsSeed(t, map[string]string{
-			"topics/go.md":  topicSeedFacts("go", "", []string{noteX}, ""),
-			"topics/ops.md": topicSeedFacts("ops", "", []string{noteX}, ""),
+			layout.Topic("go"):  topicSeedFacts("go", "", []string{noteX}, ""),
+			layout.Topic("ops"): topicSeedFacts("ops", "", []string{noteX}, ""),
 		}))
 		f.factPlans["go"] = []string{factAdd("go", "Shared statement.", noteX)}
 
@@ -280,10 +284,10 @@ func TestRunnerDreamFacts(t *testing.T) {
 		var entries []string
 		for i := 1; i <= 25; i++ {
 			name := fmt.Sprintf("n%02d", i)
-			seed["projects/HOME-dev-app/memory/"+name+".md"] = dreamEntry(name)
-			entries = append(entries, "projects/HOME-dev-app/memory/"+name+".md")
+			seed[layout.Note("HOME-dev-app", name+".md")] = dreamEntry(name)
+			entries = append(entries, layout.Note("HOME-dev-app", name+".md"))
 		}
-		seed["topics/big.md"] = topicSeedFacts("big", "", entries, "")
+		seed[layout.Topic("big")] = topicSeedFacts("big", "", entries, "")
 		f := newDreamFixture(t, convertedSeed(t, seed))
 		f.factPlans["big"] = []string{
 			factAdd("big", "Big fact.", entries[0]),
@@ -297,7 +301,7 @@ func TestRunnerDreamFacts(t *testing.T) {
 		assert.Equal(t, 5, strings.Count(f.factInputs[1], "\n--- projects/"))
 		assert.NotContains(t, f.factInputs[0], "big#1")
 		assert.Contains(t, f.factInputs[1], "big#1: Big fact.\n")
-		assert.Contains(t, f.read(t, "topics/big.md"), "- Big fact. (sources: [["+entries[0]+"]], [["+entries[20]+"]])\n")
+		assert.Contains(t, f.read(t, layout.Topic("big")), "- Big fact. (sources: [["+entries[0]+"]], [["+entries[20]+"]])\n")
 		records := f.factRecords()
 		require.Len(t, records, 1)
 		assert.Equal(t, "facts from 25 notes", records[0].Reason)
@@ -311,8 +315,8 @@ func TestRunnerDreamFacts(t *testing.T) {
 
 		f.run(t)
 
-		assert.Contains(t, f.read(t, "topics/go.md"), "- Kept fact.")
-		assert.NotContains(t, f.read(t, "topics/software.md"), "General.")
+		assert.Contains(t, f.read(t, layout.Topic("go")), "- Kept fact.")
+		assert.NotContains(t, f.read(t, layout.Topic("software")), "General.")
 		assert.Equal(t, 1, f.factCounts(t)["facts_rejected"])
 		require.Len(t, f.factsJudged, 1)
 		assert.NotContains(t, f.factsJudged[0], "kind: lift")
@@ -325,7 +329,7 @@ func TestRunnerDreamFacts(t *testing.T) {
 
 		f.run(t)
 
-		assert.NotContains(t, f.read(t, "topics/go.md"), "Holds for all go.")
+		assert.NotContains(t, f.read(t, layout.Topic("go")), "Holds for all go.")
 		assert.Equal(t, 1, f.factCounts(t)["facts_rejected"])
 		assert.Empty(t, f.factsJudged)
 		assert.Empty(t, f.factRecords())
@@ -333,14 +337,14 @@ func TestRunnerDreamFacts(t *testing.T) {
 
 	t.Run("a source op on an ancestor fact still applies", func(t *testing.T) {
 		f := newDreamFixture(t, factsSeed(t, map[string]string{
-			"topics/go.md":     topicSeedFacts("go", "", []string{noteX}, factLine("Go fact.", noteX)),
-			"topics/gotest.md": topicSeedFacts("gotest", "go", []string{noteB}, ""),
+			layout.Topic("go"):     topicSeedFacts("go", "", []string{noteX}, factLine("Go fact.", noteX)),
+			layout.Topic("gotest"): topicSeedFacts("gotest", "go", []string{noteB}, ""),
 		}))
 		f.factPlans["gotest"] = []string{"===FACT-SOURCE: go#1 <= " + noteB + "===\n"}
 
 		f.run(t)
 
-		assert.Contains(t, f.read(t, "topics/go.md"), "- Go fact. (sources: [["+noteB+"]], [["+noteX+"]])\n")
+		assert.Contains(t, f.read(t, layout.Topic("go")), "- Go fact. (sources: [["+noteB+"]], [["+noteX+"]])\n")
 		assert.Zero(t, f.factCounts(t)["facts_rejected"])
 	})
 
@@ -350,7 +354,7 @@ func TestRunnerDreamFacts(t *testing.T) {
 
 		f.run(t)
 
-		assert.NotContains(t, f.read(t, "topics/ops.md"), "Wrong place.")
+		assert.NotContains(t, f.read(t, layout.Topic("ops")), "Wrong place.")
 		assert.Equal(t, 1, f.factCounts(t)["facts_rejected"])
 		assert.Empty(t, f.factRecords())
 	})
@@ -361,7 +365,7 @@ func TestRunnerDreamFacts(t *testing.T) {
 
 		f.run(t)
 
-		assert.NotContains(t, f.read(t, "topics/gotest.md"), "Cites a stranger.")
+		assert.NotContains(t, f.read(t, layout.Topic("gotest")), "Cites a stranger.")
 		assert.Equal(t, 1, f.factCounts(t)["facts_rejected"])
 	})
 
@@ -375,7 +379,7 @@ func TestRunnerDreamFacts(t *testing.T) {
 		assert.Equal(t, runs.StatusPartial, f.rec.status)
 		assert.Equal(t, runs.StepFailed, f.rec.stepNamed("facts:go").Status)
 		assert.Equal(t, runs.StepSucceeded, f.rec.stepNamed("facts:ops").Status)
-		assert.Contains(t, f.read(t, "topics/ops.md"), "- Ops fact.")
+		assert.Contains(t, f.read(t, layout.Topic("ops")), "- Ops fact.")
 		assert.Equal(t, runs.StepSucceeded, f.rec.stepNamed("topics:rebuild").Status)
 	})
 
@@ -388,7 +392,7 @@ func TestRunnerDreamFacts(t *testing.T) {
 
 		assert.Equal(t, runs.StatusPartial, f.rec.status)
 		assert.Equal(t, runs.StepFailed, f.rec.stepNamed("facts:go").Status)
-		assert.NotContains(t, f.read(t, "topics/go.md"), "A client needs a grant.")
+		assert.NotContains(t, f.read(t, layout.Topic("go")), "A client needs a grant.")
 		assert.Contains(t, f.log(t), "Revert")
 		assert.Empty(t, f.factsMarker(t))
 	})
@@ -430,8 +434,8 @@ func TestRunnerDreamFactsJudge(t *testing.T) {
 
 		f.run(t)
 
-		assert.Contains(t, f.read(t, "topics/go.md"), "- Fact A.")
-		assert.Contains(t, f.read(t, "topics/go.md"), "- Fact B.")
+		assert.Contains(t, f.read(t, layout.Topic("go")), "- Fact A.")
+		assert.Contains(t, f.read(t, layout.Topic("go")), "- Fact B.")
 		require.Len(t, f.factsJudged, 1)
 		assert.Contains(t, f.factsJudged[0], "OP 1\nkind: add\ntarget: go\ntext: Fact A.\nsources:\n--- "+noteX+" ---\n---\nname: x\n")
 		assert.Contains(t, f.factsJudged[0], "OP 2\nkind: add\ntarget: go\ntext: Fact B.\nsources:\n--- "+noteA+" ---\n")
@@ -445,8 +449,8 @@ func TestRunnerDreamFactsJudge(t *testing.T) {
 
 		f.run(t)
 
-		assert.Contains(t, f.read(t, "topics/go.md"), "- Fact A.")
-		assert.NotContains(t, f.read(t, "topics/go.md"), "Fact B.")
+		assert.Contains(t, f.read(t, layout.Topic("go")), "- Fact A.")
+		assert.NotContains(t, f.read(t, layout.Topic("go")), "Fact B.")
 		assert.Equal(t, 1, f.factCounts(t)["facts_blocked"])
 		assert.Equal(t, runs.StatusSucceeded, f.rec.status)
 	})
@@ -460,13 +464,13 @@ func TestRunnerDreamFactsJudge(t *testing.T) {
 
 		assert.Equal(t, runs.StatusPartial, f.rec.status)
 		assert.Equal(t, runs.StepFailed, f.rec.stepNamed("facts:go").Status)
-		assert.NotContains(t, f.read(t, "topics/go.md"), "Fact A.")
+		assert.NotContains(t, f.read(t, layout.Topic("go")), "Fact A.")
 		assert.Empty(t, f.factRecords())
 	})
 
 	t.Run("a plan with only source and drop ops is not judged", func(t *testing.T) {
 		f := newDreamFixture(t, factsSeed(t, map[string]string{
-			"topics/go.md": topicSeedFacts("go", "", []string{noteX, noteA}, factLine("Old one.", noteA)+factLine("Gone.", noteA)),
+			layout.Topic("go"): topicSeedFacts("go", "", []string{noteX, noteA}, factLine("Old one.", noteA)+factLine("Gone.", noteA)),
 		}))
 		f.markerAndFactsAtSeed(t)
 		f.pushToCanonical(t, map[string]string{noteX: dreamEntry("x") + "more\n"})
@@ -475,8 +479,8 @@ func TestRunnerDreamFactsJudge(t *testing.T) {
 		f.run(t)
 
 		assert.Empty(t, f.factsJudged)
-		assert.Contains(t, f.read(t, "topics/go.md"), "- Old one. (sources: [["+noteA+"]], [["+noteX+"]])\n")
-		assert.NotContains(t, f.read(t, "topics/go.md"), "Gone.")
+		assert.Contains(t, f.read(t, layout.Topic("go")), "- Old one. (sources: [["+noteA+"]], [["+noteX+"]])\n")
+		assert.NotContains(t, f.read(t, layout.Topic("go")), "Gone.")
 		records := f.factRecords()
 		require.Len(t, records, 1)
 		assert.Equal(t, "facts: 0 added, 1 sourced, 0 replaced, 1 dropped, 0 lifted", records[0].Summary)
@@ -484,7 +488,7 @@ func TestRunnerDreamFactsJudge(t *testing.T) {
 
 	t.Run("a replace shows the old text to the judge", func(t *testing.T) {
 		f := newDreamFixture(t, factsSeed(t, map[string]string{
-			"topics/go.md": topicSeedFacts("go", "", []string{noteX, noteA}, factLine("Old text.", noteA)),
+			layout.Topic("go"): topicSeedFacts("go", "", []string{noteX, noteA}, factLine("Old text.", noteA)),
 		}))
 		f.factPlans["go"] = []string{"===FACT-REPLACE: go#1===\nNew text.\nsources: " + noteX + "\n===END===\n"}
 
@@ -492,7 +496,7 @@ func TestRunnerDreamFactsJudge(t *testing.T) {
 
 		require.Len(t, f.factsJudged, 1)
 		assert.Contains(t, f.factsJudged[0], "OP 1\nkind: replace\ntarget: go#1\ntext: New text.\nold text: Old text.\nsources:\n--- "+noteX+" ---\n")
-		assert.Contains(t, f.read(t, "topics/go.md"), "- New text. (sources: [["+noteA+"]], [["+noteX+"]])\n")
+		assert.Contains(t, f.read(t, layout.Topic("go")), "- New text. (sources: [["+noteA+"]], [["+noteX+"]])\n")
 		assert.Equal(t, 1, f.factCounts(t)["facts_replaced"])
 	})
 }
@@ -590,9 +594,9 @@ func TestRunnerDreamFactsLift(t *testing.T) {
 
 		assert.Equal(t, runs.StatusSucceeded, f.rec.status)
 		assert.Equal(t, runs.StepSucceeded, f.rec.stepNamed("facts:lift:software").Status)
-		assert.Contains(t, f.read(t, "topics/software.md"), "- Pin dependency versions. (sources: [["+noteX+"]], [["+noteL+"]])\n")
-		assert.NotContains(t, f.read(t, "topics/go.md"), "Pin versions.")
-		assert.NotContains(t, f.read(t, "topics/ops.md"), "Pin versions in lockfiles.")
+		assert.Contains(t, f.read(t, layout.Topic("software")), "- Pin dependency versions. (sources: [["+noteX+"]], [["+noteL+"]])\n")
+		assert.NotContains(t, f.read(t, layout.Topic("go")), "Pin versions.")
+		assert.NotContains(t, f.read(t, layout.Topic("ops")), "Pin versions in lockfiles.")
 		records := f.factRecords()
 		require.Len(t, records, 1)
 		assert.Equal(t, "generalised from sub-topics", records[0].Reason)
@@ -617,9 +621,9 @@ func TestRunnerDreamFactsLift(t *testing.T) {
 
 	t.Run("one child with facts does not qualify", func(t *testing.T) {
 		f := newDreamFixture(t, factsSeed(t, map[string]string{
-			"topics/software.md": topicSeedFacts("software", "", nil, ""),
-			"topics/go.md":       topicSeedFacts("go", "software", []string{noteX}, factLine("Pin versions.", noteX)),
-			"topics/ops.md":      topicSeedFacts("ops", "software", []string{noteL}, ""),
+			layout.Topic("software"): topicSeedFacts("software", "", nil, ""),
+			layout.Topic("go"):       topicSeedFacts("go", "software", []string{noteX}, factLine("Pin versions.", noteX)),
+			layout.Topic("ops"):      topicSeedFacts("ops", "software", []string{noteL}, ""),
 		}))
 
 		f.run(t)
@@ -653,10 +657,10 @@ func TestRunnerDreamFactsLift(t *testing.T) {
 
 	t.Run("a changed child that holds no facts does not qualify the parent", func(t *testing.T) {
 		f := newDreamFixture(t, factsSeed(t, map[string]string{
-			"topics/software.md": topicSeedFacts("software", "", nil, ""),
-			"topics/go.md":       topicSeedFacts("go", "software", []string{noteX}, ""),
-			"topics/ops.md":      topicSeedFacts("ops", "software", []string{noteL}, factLine("Ops fact.", noteL)),
-			"topics/sre.md":      topicSeedFacts("sre", "software", []string{noteA}, factLine("Sre fact.", noteA)),
+			layout.Topic("software"): topicSeedFacts("software", "", nil, ""),
+			layout.Topic("go"):       topicSeedFacts("go", "software", []string{noteX}, ""),
+			layout.Topic("ops"):      topicSeedFacts("ops", "software", []string{noteL}, factLine("Ops fact.", noteL)),
+			layout.Topic("sre"):      topicSeedFacts("sre", "software", []string{noteA}, factLine("Sre fact.", noteA)),
 		}))
 		f.markerAndFactsAtSeed(t)
 		f.pushToCanonical(t, map[string]string{noteX: dreamEntry("x") + "more\n"})
@@ -669,11 +673,11 @@ func TestRunnerDreamFactsLift(t *testing.T) {
 
 	t.Run("parents are lifted deepest first", func(t *testing.T) {
 		f := newDreamFixture(t, factsSeed(t, map[string]string{
-			"topics/software.md": topicSeedFacts("software", "", nil, ""),
-			"topics/go.md":       topicSeedFacts("go", "software", []string{noteX}, factLine("Go fact.", noteX)),
-			"topics/ops.md":      topicSeedFacts("ops", "software", []string{noteL}, factLine("Ops fact.", noteL)),
-			"topics/g1.md":       topicSeedFacts("g1", "go", []string{noteB}, factLine("G1 fact.", noteB)),
-			"topics/g2.md":       topicSeedFacts("g2", "go", []string{noteOld}, factLine("G2 fact.", noteOld)),
+			layout.Topic("software"): topicSeedFacts("software", "", nil, ""),
+			layout.Topic("go"):       topicSeedFacts("go", "software", []string{noteX}, factLine("Go fact.", noteX)),
+			layout.Topic("ops"):      topicSeedFacts("ops", "software", []string{noteL}, factLine("Ops fact.", noteL)),
+			layout.Topic("g1"):       topicSeedFacts("g1", "go", []string{noteB}, factLine("G1 fact.", noteB)),
+			layout.Topic("g2"):       topicSeedFacts("g2", "go", []string{noteOld}, factLine("G2 fact.", noteOld)),
 		}))
 
 		f.run(t)
@@ -692,9 +696,9 @@ func TestRunnerDreamFactsLift(t *testing.T) {
 
 		f.run(t)
 
-		assert.Contains(t, f.read(t, "topics/software.md"), "- Pin dependency versions.")
-		assert.NotContains(t, f.read(t, "topics/software.md"), "Top fact.")
-		assert.NotContains(t, f.read(t, "topics/ops.md"), "Wrong target.")
+		assert.Contains(t, f.read(t, layout.Topic("software")), "- Pin dependency versions.")
+		assert.NotContains(t, f.read(t, layout.Topic("software")), "Top fact.")
+		assert.NotContains(t, f.read(t, layout.Topic("ops")), "Wrong target.")
 		assert.Equal(t, 2, f.factCounts(t)["facts_rejected"])
 	})
 
@@ -705,8 +709,8 @@ func TestRunnerDreamFactsLift(t *testing.T) {
 
 		f.run(t)
 
-		assert.NotContains(t, f.read(t, "topics/software.md"), "Pin dependency versions.")
-		assert.Contains(t, f.read(t, "topics/go.md"), "- Pin versions.")
+		assert.NotContains(t, f.read(t, layout.Topic("software")), "Pin dependency versions.")
+		assert.Contains(t, f.read(t, layout.Topic("go")), "- Pin versions.")
 		assert.Equal(t, 1, f.factCounts(t)["facts_blocked"])
 		assert.Empty(t, f.factRecords())
 	})
@@ -731,8 +735,8 @@ func TestRunnerDreamFactsLift(t *testing.T) {
 
 		assert.Equal(t, runs.StatusPartial, f.rec.status)
 		assert.Equal(t, runs.StepFailed, f.rec.stepNamed("facts:lift:software").Status)
-		assert.NotContains(t, f.read(t, "topics/software.md"), "Pin dependency versions.")
-		assert.Contains(t, f.read(t, "topics/go.md"), "- Pin versions.")
+		assert.NotContains(t, f.read(t, layout.Topic("software")), "Pin dependency versions.")
+		assert.Contains(t, f.read(t, layout.Topic("go")), "- Pin versions.")
 		assert.Contains(t, f.log(t), "Revert")
 	})
 }

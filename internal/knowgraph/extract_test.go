@@ -4,50 +4,46 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+
+	"claude-memory-sync/internal/layout"
 )
 
 func TestClassify(t *testing.T) {
 	t.Run("memory file", func(t *testing.T) {
-		loc, ok := classify("projects/alpha/memory/a.md")
+		loc, ok := classify(layout.Note("alpha", "a.md"))
 		assert.True(t, ok)
-		assert.Equal(t, location{id: "projects/alpha/memory/a.md", kind: KindMemory, project: "alpha"}, loc)
-	})
-
-	t.Run("memory index", func(t *testing.T) {
-		loc, ok := classify("projects/alpha/memory/MEMORY.md")
-		assert.True(t, ok)
-		assert.Equal(t, KindIndex, loc.kind)
+		assert.Equal(t, location{id: layout.Note("alpha", "a.md"), kind: KindMemory, project: "alpha"}, loc)
 	})
 
 	t.Run("nested memory path is ignored", func(t *testing.T) {
-		_, ok := classify("projects/alpha/memory/sub/a.md")
+		_, ok := classify(layout.NotesDir("alpha") + "/sub/a.md")
 		assert.False(t, ok)
 	})
 
 	t.Run("non markdown memory is ignored", func(t *testing.T) {
-		_, ok := classify("projects/alpha/memory/a.txt")
+		_, ok := classify(layout.Note("alpha", "a.txt"))
 		assert.False(t, ok)
 	})
 
-	t.Run("rule agent and claude md", func(t *testing.T) {
-		rule, okRule := classify("global/rules/r.md")
-		agent, okAgent := classify("global/agents/a.md")
-		claude, okClaude := classify("global/CLAUDE.md")
+	t.Run("rule agent and instructions", func(t *testing.T) {
+		rule, okRule := classify(layout.Rule("r.md"))
+		agent, okAgent := classify(layout.Agent("a.md"))
+		claude, okClaude := classify(layout.Instructions())
 		assert.True(t, okRule && okAgent && okClaude)
 		assert.Equal(t, KindRule, rule.kind)
 		assert.Equal(t, KindAgent, agent.kind)
-		assert.Equal(t, KindClaudeMD, claude.kind)
+		assert.Equal(t, KindInstructions, claude.kind)
 	})
 
 	t.Run("nested rule is ignored", func(t *testing.T) {
-		_, ok := classify("global/rules/sub/r.md")
+		_, ok := classify(layout.RulesDir() + "/sub/r.md")
 		assert.False(t, ok)
 	})
 
-	t.Run("skill sub file maps to SKILL.md id", func(t *testing.T) {
-		loc, ok := classify("global/skills/deploy/scripts/run.sh")
+	t.Run("skill sub file maps to the skill file id", func(t *testing.T) {
+		loc, ok := classify(layout.SkillFile("deploy", "scripts/run.sh"))
 		assert.True(t, ok)
-		assert.Equal(t, "global/skills/deploy/SKILL.md", loc.id)
+		assert.Equal(t, layout.Skill("deploy"), loc.id)
 		assert.Equal(t, KindSkill, loc.kind)
 	})
 
@@ -91,24 +87,6 @@ func TestWikiLinks(t *testing.T) {
 	})
 }
 
-func TestIndexTargets(t *testing.T) {
-	dir := "projects/alpha/memory"
-
-	t.Run("relative md links resolved in dir", func(t *testing.T) {
-		got := indexTargets("[a](a.md) [b](./b.md#anchor) [c](c.md \"title\")", dir)
-		assert.Equal(t, []string{dir + "/a.md", dir + "/b.md", dir + "/c.md"}, got)
-	})
-
-	t.Run("schemes non md and out of dir are skipped", func(t *testing.T) {
-		got := indexTargets("[x](https://e.com/x.md) [y](mailto:a@b.md) [z](z.txt) [up](../x.md) [sub](s/x.md) [self](MEMORY.md)", dir)
-		assert.Empty(t, got)
-	})
-
-	t.Run("deduped", func(t *testing.T) {
-		assert.Equal(t, []string{dir + "/a.md"}, indexTargets("[a](a.md) [again](./a.md)", dir))
-	})
-}
-
 func TestCountLines(t *testing.T) {
 	t.Run("empty", func(t *testing.T) {
 		assert.Equal(t, 0, countLines(nil))
@@ -125,7 +103,7 @@ func TestCountLines(t *testing.T) {
 
 func TestExtract(t *testing.T) {
 	t.Run("frontmatter fields", func(t *testing.T) {
-		loc := location{id: "projects/p/memory/x.md", kind: KindMemory, project: "p"}
+		loc := location{id: layout.Note("p", "x.md"), kind: KindMemory, project: "p"}
 		facts := extract(loc, []byte("---\nname: Pretty\ndescription: d\ntype: feedback\n---\n[[t]]\n"), 0)
 		assert.Equal(t, "Pretty", facts.Name)
 		assert.Equal(t, "d", facts.Description)
@@ -134,34 +112,22 @@ func TestExtract(t *testing.T) {
 	})
 
 	t.Run("no frontmatter falls back to stem", func(t *testing.T) {
-		loc := location{id: "projects/p/memory/my-note.md", kind: KindMemory, project: "p"}
+		loc := location{id: layout.Note("p", "my-note.md"), kind: KindMemory, project: "p"}
 		facts := extract(loc, []byte("body [[x]]\n"), 0)
 		assert.Equal(t, "my-note", facts.Name)
 		assert.Equal(t, []string{"x"}, facts.Links)
 	})
 
 	t.Run("malformed frontmatter keeps node with fallbacks", func(t *testing.T) {
-		loc := location{id: "projects/p/memory/broken.md", kind: KindMemory, project: "p"}
+		loc := location{id: layout.Note("p", "broken.md"), kind: KindMemory, project: "p"}
 		facts := extract(loc, []byte("---\nname: [unclosed\n---\n[[x]]\n"), 0)
 		assert.Equal(t, "broken", facts.Name)
 		assert.Empty(t, facts.Type)
 		assert.Equal(t, []string{"x"}, facts.Links)
 	})
 
-	t.Run("index node is named after its project", func(t *testing.T) {
-		loc := location{id: "projects/HOME-foo/memory/MEMORY.md", kind: KindIndex, project: "HOME-foo"}
-		facts := extract(loc, []byte("# Memory index\n"), 0)
-		assert.Equal(t, "HOME-foo", facts.Name)
-	})
-
-	t.Run("index frontmatter name does not override the project", func(t *testing.T) {
-		loc := location{id: "projects/HOME-foo/memory/MEMORY.md", kind: KindIndex, project: "HOME-foo"}
-		facts := extract(loc, []byte("---\nname: other\n---\n"), 0)
-		assert.Equal(t, "HOME-foo", facts.Name)
-	})
-
 	t.Run("skill uses directory name and given bytes", func(t *testing.T) {
-		loc := location{id: "global/skills/deploy/SKILL.md", kind: KindSkill}
+		loc := location{id: layout.Skill("deploy"), kind: KindSkill}
 		facts := extract(loc, []byte("body\n"), 99)
 		assert.Equal(t, "deploy", facts.Name)
 		assert.Equal(t, 99, facts.Bytes)
@@ -169,8 +135,8 @@ func TestExtract(t *testing.T) {
 	})
 
 	t.Run("rule with paths is scoped", func(t *testing.T) {
-		loc := location{id: "global/rules/r.md", kind: KindRule}
-		scoped := extract(loc, []byte("---\npaths:\n  - \"**/*.go\"\n---\nx\n"), 0)
+		loc := location{id: layout.Rule("r.md"), kind: KindRule}
+		scoped := extract(loc, []byte("---\napplies_to:\n  - \"**/*.go\"\n---\nx\n"), 0)
 		unscoped := extract(loc, []byte("x\n"), 0)
 		assert.True(t, scoped.Scoped)
 		assert.False(t, unscoped.Scoped)

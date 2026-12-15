@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"claude-memory-sync/internal/layout"
+
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/require"
@@ -89,7 +91,7 @@ func newChange(runID, flow string) changes.NewChange {
 		Kind:      changes.KindMerged,
 		Reason:    "duplicate",
 		Summary:   "merged a and b",
-		Paths:     []string{"global/a.md", "projects/x/memory/b.md"},
+		Paths:     []string{layout.Rule("a.md"), layout.Note("x", "b.md")},
 		CommitSHA: testSHA,
 	}
 }

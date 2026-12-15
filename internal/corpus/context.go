@@ -13,14 +13,14 @@ import (
 	"claude-memory-sync/internal/layout"
 )
 
-func WriteContext(ctx context.Context, out io.Writer, reposDir, workDir, project string, scan intake.ScanResult) error {
+func WriteContext(ctx context.Context, out io.Writer, reader intake.CandidateReader, workDir, project string, scan intake.ScanResult) error {
 	if _, err := fmt.Fprint(out, "ENTRIES:\n"); err != nil {
 		return domain.Error(err, "write context header failed")
 	}
 	if err := writeContextEntries(out, workDir, project); err != nil {
 		return err
 	}
-	return writeContextCandidates(ctx, out, reposDir, project, scan)
+	return writeContextCandidates(ctx, out, reader, project, scan)
 }
 
 func writeContextEntries(out io.Writer, workDir, project string) error {
@@ -55,7 +55,7 @@ func writeContextBlock(out io.Writer, name string, content []byte) error {
 	return nil
 }
 
-func writeContextCandidates(ctx context.Context, out io.Writer, reposDir, project string, scan intake.ScanResult) error {
+func writeContextCandidates(ctx context.Context, out io.Writer, reader intake.CandidateReader, project string, scan intake.ScanResult) error {
 	for _, client := range scan.Clients {
 		candidates := filterMemoryCandidates(client.Memory, project)
 		if len(candidates) == 0 {
@@ -66,7 +66,7 @@ func writeContextCandidates(ctx context.Context, out io.Writer, reposDir, projec
 			return domain.Error(err, "write candidates header failed")
 		}
 
-		if err := writeCandidateBlocks(ctx, out, reposDir, client, candidates); err != nil {
+		if err := writeCandidateBlocks(ctx, out, reader, client, candidates); err != nil {
 			return err
 		}
 	}
@@ -83,14 +83,14 @@ func filterMemoryCandidates(candidates []intake.MemoryCandidate, project string)
 	return filtered
 }
 
-func writeCandidateBlocks(ctx context.Context, out io.Writer, reposDir string, client intake.ClientScan, candidates []intake.MemoryCandidate) error {
+func writeCandidateBlocks(ctx context.Context, out io.Writer, reader intake.CandidateReader, client intake.ClientScan, candidates []intake.MemoryCandidate) error {
 	for _, cand := range candidates {
-		content, err := intake.ReadCandidate(ctx, reposDir, client, cand)
+		content, err := reader.StoreContent(ctx, client, cand)
 		if err != nil {
 			return err
 		}
 
-		basename := filepath.Base(cand.Path)
+		basename := filepath.Base(cand.StorePath)
 		if err := writeContextBlock(out, basename, content); err != nil {
 			return err
 		}

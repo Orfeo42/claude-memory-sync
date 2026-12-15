@@ -20,7 +20,7 @@ func TestGetFootprint(t *testing.T) {
 		var gotDir string
 		fn := func(workDir string, now time.Time) (footprint.Report, error) {
 			gotDir = workDir
-			return footprint.Report{GeneratedAt: now, Limits: footprint.Limits{MemoryLines: 200, MemoryBytes: 25600, WarnPct: 80}}, nil
+			return footprint.Report{GeneratedAt: now, Global: footprint.Global{InstructionsBytes: 321}}, nil
 		}
 		rec := do(t, New(Deps{Footprint: fn, WorkDir: "/work"}), http.MethodGet, "/api/report/footprint", "")
 
@@ -29,7 +29,7 @@ func TestGetFootprint(t *testing.T) {
 		assert.Contains(t, rec.Body.String(), `"projects":[]`)
 		assert.Contains(t, rec.Body.String(), `"rules_scoped":[]`)
 		assert.Contains(t, rec.Body.String(), `"rules_unconditional":[]`)
-		assert.Contains(t, rec.Body.String(), `"memory_lines":200`)
+		assert.Contains(t, rec.Body.String(), `"instructions_bytes":321`)
 	})
 
 	t.Run("upstream error is 502", func(t *testing.T) {

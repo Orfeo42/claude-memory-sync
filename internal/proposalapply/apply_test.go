@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"claude-memory-sync/internal/layout"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -27,8 +29,8 @@ func TestApplyApproved(t *testing.T) {
 		assert.Equal(t, []string{"p1", "p2"}, result.Applied)
 		assert.Empty(t, result.Failed)
 		assert.Equal(t, []AppliedProposal{
-			{ID: "p1", Kind: pipeline.KindRule, Name: "one.md", Targets: []string{"global/rules/one.md"}},
-			{ID: "p2", Kind: pipeline.KindRule, Name: "two.md", Targets: []string{"global/rules/two.md"}},
+			{ID: "p1", Kind: pipeline.KindRule, Name: "one.md", Targets: []string{layout.Rule("one.md")}},
+			{ID: "p2", Kind: pipeline.KindRule, Name: "two.md", Targets: []string{layout.Rule("two.md")}},
 		}, result.AppliedProposals)
 
 		head := strings.TrimSpace(gittest.RunGit(t, workDir, nil, "rev-parse", "HEAD"))
@@ -41,7 +43,7 @@ func TestApplyApproved(t *testing.T) {
 		assert.Contains(t, log, "proposal: apply rule one.md")
 		assert.Contains(t, log, "proposal: apply rule two.md")
 
-		content, err := os.ReadFile(filepath.Join(workDir, "global", "rules", "one.md"))
+		content, err := os.ReadFile(filepath.Join(workDir, filepath.FromSlash(layout.Rule("one.md"))))
 		require.NoError(t, err)
 		assert.Equal(t, "one\n", string(content))
 	})
@@ -86,7 +88,7 @@ func TestApplyApproved(t *testing.T) {
 		head := strings.TrimSpace(gittest.RunGit(t, workDir, nil, "rev-parse", "HEAD"))
 		assert.Equal(t, head, strings.TrimSpace(gittest.RunGit(t, bare, nil, "rev-parse", "main")))
 
-		_, statErr := os.Stat(filepath.Join(workDir, "global", "rules", "bad.md"))
+		_, statErr := os.Stat(filepath.Join(workDir, filepath.FromSlash(layout.Rule("bad.md"))))
 		assert.True(t, os.IsNotExist(statErr))
 	})
 
@@ -147,7 +149,7 @@ func TestApplyApproved(t *testing.T) {
 			t.Fatalf("apply finished while the lock was held: %v", doneErr)
 		case <-time.After(500 * time.Millisecond):
 		}
-		_, statErr := os.Stat(filepath.Join(workDir, "global", "rules", "one.md"))
+		_, statErr := os.Stat(filepath.Join(workDir, filepath.FromSlash(layout.Rule("one.md"))))
 		assert.True(t, os.IsNotExist(statErr))
 
 		require.NoError(t, syscall.Flock(int(held.Fd()), syscall.LOCK_UN))
@@ -181,7 +183,7 @@ func TestApplyApproved(t *testing.T) {
 			ID:    "evil",
 			Kind:  pipeline.KindRule,
 			Name:  "passwd",
-			Files: []pipeline.File{{TargetPath: "global/../../etc/passwd", Content: "x"}},
+			Files: []pipeline.File{{TargetPath: layout.RulesDir() + "/../../etc/passwd", Content: "x"}},
 		}
 		fake.claims = []pipeline.Proposal{evil}
 
@@ -202,7 +204,7 @@ func TestApplyApproved(t *testing.T) {
 	})
 
 	t.Run("base checks against the current target", func(t *testing.T) {
-		const target = "global/rules/one.md"
+		target := layout.Rule("one.md")
 		absent := pipeline.BaseAbsent
 		unchanged := pipeline.ContentSHA256([]byte("old\n"))
 		stale := pipeline.ContentSHA256([]byte("older\n"))
@@ -258,7 +260,7 @@ func TestApplyApproved(t *testing.T) {
 	t.Run("writes one skill and deletes another in one commit", func(t *testing.T) {
 		fake, c := newFakePipeline(t)
 		_, workDir, lock := newWorkRepo(t)
-		gone := filepath.Join(workDir, "global", "skills", "b", "SKILL.md")
+		gone := filepath.Join(workDir, filepath.FromSlash(layout.Skill("b")))
 		require.NoError(t, os.MkdirAll(filepath.Dir(gone), 0o750))
 		require.NoError(t, os.WriteFile(gone, []byte("old\n"), 0o600))
 		gittest.RunGit(t, workDir, nil, "add", "-A")
@@ -269,8 +271,8 @@ func TestApplyApproved(t *testing.T) {
 			Kind: pipeline.KindSkill,
 			Name: "a",
 			Files: []pipeline.File{
-				{TargetPath: "global/skills/a/SKILL.md", Content: "new\n"},
-				{TargetPath: "global/skills/b/SKILL.md", BaseSHA256: &base, Delete: true},
+				{TargetPath: layout.Skill("a"), Content: "new\n"},
+				{TargetPath: layout.Skill("b"), BaseSHA256: &base, Delete: true},
 			},
 		}}
 		before := strings.TrimSpace(gittest.RunGit(t, workDir, nil, "rev-parse", "HEAD"))
@@ -281,9 +283,9 @@ func TestApplyApproved(t *testing.T) {
 
 		assert.Equal(t, before, strings.TrimSpace(gittest.RunGit(t, workDir, nil, "rev-parse", "HEAD~1")))
 		changed := gittest.RunGit(t, workDir, nil, "diff-tree", "--no-commit-id", "--name-status", "-r", "HEAD")
-		assert.Contains(t, changed, "A\tglobal/skills/a/SKILL.md")
-		assert.Contains(t, changed, "D\tglobal/skills/b/SKILL.md")
-		_, statErr := os.Stat(filepath.Join(workDir, "global", "skills", "b"))
+		assert.Contains(t, changed, "A\t"+layout.Skill("a"))
+		assert.Contains(t, changed, "D\t"+layout.Skill("b"))
+		_, statErr := os.Stat(filepath.Join(workDir, filepath.FromSlash(layout.SkillDir("b"))))
 		assert.True(t, os.IsNotExist(statErr))
 		assert.Empty(t, strings.TrimSpace(gittest.RunGit(t, workDir, nil, "status", "--porcelain")))
 	})
@@ -291,7 +293,7 @@ func TestApplyApproved(t *testing.T) {
 	t.Run("deletion of a changed file is refused and nothing is written", func(t *testing.T) {
 		fake, c := newFakePipeline(t)
 		_, workDir, lock := newWorkRepo(t)
-		gone := filepath.Join(workDir, "global", "skills", "b", "SKILL.md")
+		gone := filepath.Join(workDir, filepath.FromSlash(layout.Skill("b")))
 		require.NoError(t, os.MkdirAll(filepath.Dir(gone), 0o750))
 		require.NoError(t, os.WriteFile(gone, []byte("changed\n"), 0o600))
 		base := pipeline.ContentSHA256([]byte("old\n"))
@@ -300,16 +302,16 @@ func TestApplyApproved(t *testing.T) {
 			Kind: pipeline.KindSkill,
 			Name: "a",
 			Files: []pipeline.File{
-				{TargetPath: "global/skills/a/SKILL.md", Content: "new\n"},
-				{TargetPath: "global/skills/b/SKILL.md", BaseSHA256: &base, Delete: true},
+				{TargetPath: layout.Skill("a"), Content: "new\n"},
+				{TargetPath: layout.Skill("b"), BaseSHA256: &base, Delete: true},
 			},
 		}}
 
 		result, err := ApplyApproved(t.Context(), c, ApplyApprovedOptions{WorkDir: workDir, Lock: lock, Worker: "w1"})
 		require.ErrorIs(t, err, ErrProposalsFailed)
 		assert.Equal(t, []string{"p1"}, result.Failed)
-		assert.Equal(t, "target changed since the proposal was written: global/skills/b/SKILL.md", fake.failed["p1"])
-		_, statErr := os.Stat(filepath.Join(workDir, "global", "skills", "a"))
+		assert.Equal(t, "target changed since the proposal was written: "+layout.Skill("b"), fake.failed["p1"])
+		_, statErr := os.Stat(filepath.Join(workDir, filepath.FromSlash(layout.SkillDir("a"))))
 		assert.True(t, os.IsNotExist(statErr))
 		kept, readErr := os.ReadFile(gone)
 		require.NoError(t, readErr)
@@ -320,15 +322,15 @@ func TestApplyApproved(t *testing.T) {
 		fake, c := newFakePipeline(t)
 		_, workDir, lock := newWorkRepo(t)
 		changed := pipeline.ContentSHA256([]byte("was\n"))
-		require.NoError(t, os.MkdirAll(filepath.Join(workDir, "global", "rules"), 0o750))
-		require.NoError(t, os.WriteFile(filepath.Join(workDir, "global", "rules", "b.md"), []byte("now\n"), 0o600))
+		require.NoError(t, os.MkdirAll(filepath.Join(workDir, filepath.FromSlash(layout.RulesDir())), 0o750))
+		require.NoError(t, os.WriteFile(filepath.Join(workDir, filepath.FromSlash(layout.Rule("b.md"))), []byte("now\n"), 0o600))
 		multi := pipeline.Proposal{
 			ID:   "multi",
 			Kind: pipeline.KindRule,
 			Name: "a.md",
 			Files: []pipeline.File{
-				{TargetPath: "global/rules/a.md", Content: "a\n"},
-				{TargetPath: "global/rules/b.md", Content: "b\n", BaseSHA256: &changed},
+				{TargetPath: layout.Rule("a.md"), Content: "a\n"},
+				{TargetPath: layout.Rule("b.md"), Content: "b\n", BaseSHA256: &changed},
 			},
 		}
 		fake.claims = []pipeline.Proposal{multi, ruleProposal("good", "good.md", "ok\n")}
@@ -337,8 +339,8 @@ func TestApplyApproved(t *testing.T) {
 		require.ErrorIs(t, err, ErrProposalsFailed)
 		assert.Equal(t, []string{"good"}, result.Applied)
 		assert.Equal(t, []string{"multi"}, result.Failed)
-		assert.Equal(t, "target changed since the proposal was written: global/rules/b.md", fake.failed["multi"])
-		_, statErr := os.Stat(filepath.Join(workDir, "global", "rules", "a.md"))
+		assert.Equal(t, "target changed since the proposal was written: "+layout.Rule("b.md"), fake.failed["multi"])
+		_, statErr := os.Stat(filepath.Join(workDir, filepath.FromSlash(layout.Rule("a.md"))))
 		assert.True(t, os.IsNotExist(statErr))
 	})
 }

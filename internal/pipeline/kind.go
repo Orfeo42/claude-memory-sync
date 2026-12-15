@@ -44,7 +44,7 @@ func KindOf(target string) Kind {
 		return KindRule
 	case layout.Within(target, layout.AgentsDir()):
 		return KindAgent
-	case layout.Within(target, layout.SharedDir()):
+	case layout.Classify(target).Kind == layout.KindInstructions:
 		return KindGlobal
 	}
 
@@ -72,5 +72,13 @@ func PathspecOf(target string) string {
 	if project, ok := layout.Project(target); ok {
 		return layout.ProjectDir(project)
 	}
-	return layout.SharedDir()
+	switch {
+	case layout.Within(target, layout.RulesDir()):
+		return layout.RulesDir()
+	case layout.Within(target, layout.AgentsDir()):
+		return layout.AgentsDir()
+	case layout.Within(target, layout.SkillsDir()):
+		return layout.SkillsDir()
+	}
+	return target
 }

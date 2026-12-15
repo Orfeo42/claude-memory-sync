@@ -179,10 +179,10 @@ describe("buildGraph", () => {
   const treeData = makeGraph({
     nodes: [
       makeGraphNode({ id: "topics/root.md", kind: "topic", name: "root", depth: 0, total: 2, children: 1 }),
-      makeGraphNode({ id: "topics/leaf.md", kind: "topic", name: "leaf", parent: "root", depth: 1, total: 1 }),
+      makeGraphNode({ id: "topics/leaf.md", kind: "topic", name: "leaf", parent: "root", parent_id: "topics/root.md", depth: 1, total: 1 }),
       makeGraphNode({ id: "topics/other.md", kind: "topic", name: "other", depth: 0, total: 1 }),
-      makeGraphNode({ id: "m1", kind: "memory", name: "m1", topics: ["leaf"], depth: 2 }),
-      makeGraphNode({ id: "m2", kind: "memory", name: "m2", topics: ["other"], depth: 1 }),
+      makeGraphNode({ id: "m1", kind: "memory", name: "m1", topics: ["leaf"], topic_ids: ["topics/leaf.md"], depth: 2 }),
+      makeGraphNode({ id: "m2", kind: "memory", name: "m2", topics: ["other"], topic_ids: ["topics/other.md"], depth: 1 }),
     ],
     edges: [
       makeEdge({ source: "topics/leaf.md", target: "topics/root.md", kind: "parent" }),

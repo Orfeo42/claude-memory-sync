@@ -154,6 +154,13 @@ func TestServiceGetPrompt(t *testing.T) {
 		assert.Equal(t, def, got.Default)
 		assert.True(t, got.Overridden)
 		require.NotNil(t, got.UpdatedAt)
+		assert.Equal(t, []string{}, got.Warnings)
+	})
+
+	t.Run("overridden with legacy terms warns", func(t *testing.T) {
+		got, err := New(overrideStore("prompt.intake-judge", "write global/rules with paths: and metadata.type"), "").GetPrompt(context.Background(), "intake-judge")
+		require.NoError(t, err)
+		assert.Equal(t, []string{"global/", "metadata.type", "paths:"}, got.Warnings)
 	})
 
 	t.Run("default", func(t *testing.T) {
@@ -162,6 +169,7 @@ func TestServiceGetPrompt(t *testing.T) {
 		assert.Equal(t, def, got.Content)
 		assert.False(t, got.Overridden)
 		assert.Nil(t, got.UpdatedAt)
+		assert.Equal(t, []string{}, got.Warnings)
 	})
 
 	t.Run("unknown name", func(t *testing.T) {
@@ -171,6 +179,12 @@ func TestServiceGetPrompt(t *testing.T) {
 }
 
 func TestServiceSetPrompt(t *testing.T) {
+	t.Run("legacy terms in new content warn", func(t *testing.T) {
+		got, err := New(notFoundStore(), "").SetPrompt(context.Background(), "intake-judge", "see MEMORY.md")
+		require.NoError(t, err)
+		assert.Equal(t, []string{"MEMORY.md"}, got.Warnings)
+	})
+
 	t.Run("stores with ui actor", func(t *testing.T) {
 		store := notFoundStore()
 		got, err := New(store, "").SetPrompt(context.Background(), "intake-judge", "new")
@@ -215,6 +229,7 @@ func TestServiceResetPrompt(t *testing.T) {
 		require.NoError(t, err)
 		assert.False(t, got.Overridden)
 		assert.Equal(t, got.Default, got.Content)
+		assert.Equal(t, []string{}, got.Warnings)
 		require.Len(t, store.DeleteSettingCalls(), 1)
 		assert.Equal(t, "prompt.intake-judge", store.DeleteSettingCalls()[0].Key)
 		assert.Equal(t, Actor, store.DeleteSettingCalls()[0].Actor)

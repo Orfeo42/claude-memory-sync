@@ -1,5 +1,5 @@
 import type { JSX } from "react";
-import { knowledgeHref, nodeHref, projectLabel, topicId } from "./graphStyle";
+import { knowledgeHref, nodeHref, projectLabel } from "./graphStyle";
 import { topicChain } from "./knowledgeTree";
 import type { GraphNode, PageRef, TopicPage, TopicSummary } from "./types";
 
@@ -33,7 +33,7 @@ export const TopicView = ({ node, page, topics }: TopicViewProps): JSX.Element =
               {topic.slug === node.name ? (
                 <span aria-current="page">{topic.slug}</span>
               ) : (
-                <a href={knowledgeHref(topicId(topic.slug))}>{topic.slug}</a>
+                <a href={knowledgeHref(topic.id)}>{topic.slug}</a>
               )}
             </span>
           ))}

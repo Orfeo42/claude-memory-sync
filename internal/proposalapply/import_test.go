@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"claude-memory-sync/internal/layout"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -20,9 +22,9 @@ func TestImport(t *testing.T) {
 		fake, c := newFakePipeline(t)
 		dir := filepath.Join(t.TempDir(), "job-123")
 		require.NoError(t, os.MkdirAll(dir, 0o750))
-		writeStaged(t, dir, "global__skills__foo__SKILL.md", "global/skills/foo/SKILL.md", "skill\n")
-		writeStaged(t, dir, "global__skills__foo__extra.md", "global/skills/foo/extra.md", "extra\n")
-		writeStaged(t, dir, "global__rules__r.md", "global/rules/r.md", "rule\n")
+		writeStaged(t, dir, "2-skill.md", layout.Skill("foo"), "skill\n")
+		writeStaged(t, dir, "3-skill-extra.md", layout.SkillFile("foo", "extra.md"), "extra\n")
+		writeStaged(t, dir, "1-rule.md", layout.Rule("r.md"), "rule\n")
 
 		outcome, err := Import(t.Context(), c, dir, "taskmine")
 		require.NoError(t, err)
@@ -42,7 +44,7 @@ func TestImport(t *testing.T) {
 		fake.createStatus = http.StatusConflict
 		fake.createMessage = "open proposal exists"
 		dir := t.TempDir()
-		writeStaged(t, dir, "global__rules__r.md", "global/rules/r.md", "rule\n")
+		writeStaged(t, dir, "1-rule.md", layout.Rule("r.md"), "rule\n")
 
 		outcome, err := Import(t.Context(), c, dir, "taskmine")
 		require.NoError(t, err)
@@ -53,7 +55,7 @@ func TestImport(t *testing.T) {
 	t.Run("invalid target is rejected without calling the api", func(t *testing.T) {
 		fake, c := newFakePipeline(t)
 		dir := t.TempDir()
-		writeStaged(t, dir, "evil.md", "global/../evil.md", "x")
+		writeStaged(t, dir, "evil.md", layout.RulesDir()+"/../evil.md", "x")
 
 		outcome, err := Import(t.Context(), c, dir, "taskmine")
 		require.NoError(t, err)

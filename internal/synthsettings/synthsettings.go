@@ -45,6 +45,7 @@ type Prompt struct {
 	Default    string     `json:"default"`
 	Overridden bool       `json:"overridden"`
 	UpdatedAt  *time.Time `json:"updated_at"`
+	Warnings   []string   `json:"warnings"`
 }
 
 type PromptVersion struct {

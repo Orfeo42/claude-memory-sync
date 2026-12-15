@@ -13,6 +13,7 @@ import (
 
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/machines"
+	"claude-memory-sync/internal/machinestore"
 	"claude-memory-sync/internal/syncwire"
 )
 
@@ -31,9 +32,10 @@ type Authenticator interface {
 type Handler struct {
 	auth      Authenticator
 	reposRoot string
+	converter machinestore.Converter
 
 	mu       sync.Mutex
-	snapshot canonicalSnapshot
+	rendered []renderedCommit
 }
 
 type httpError struct {
@@ -45,8 +47,8 @@ func (e *httpError) Error() string {
 	return http.StatusText(e.status)
 }
 
-func New(auth Authenticator, reposRoot string) *Handler {
-	return &Handler{auth: auth, reposRoot: reposRoot}
+func New(auth Authenticator, reposRoot string, converter machinestore.Converter) *Handler {
+	return &Handler{auth: auth, reposRoot: reposRoot, converter: converter}
 }
 
 func reject(status int, code syncwire.Code, paths []string) error {

@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
 	"maps"
 	"math"
@@ -18,7 +17,6 @@ import (
 	"time"
 
 	"claude-memory-sync/internal/archive"
-	"claude-memory-sync/internal/changes"
 	"claude-memory-sync/internal/corpus"
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/dream"
@@ -27,6 +25,7 @@ import (
 	"claude-memory-sync/internal/knowgraph"
 	"claude-memory-sync/internal/layout"
 	"claude-memory-sync/internal/pipeline/client"
+	"claude-memory-sync/internal/tooladapter/supported"
 	"claude-memory-sync/internal/workrepo"
 )
 
@@ -112,10 +111,6 @@ func (r *Runner) dream(ctx context.Context, x *run) error {
 	}
 	x.count("projects", len(scope.visit))
 
-	if err := r.dreamIndexStub(ctx, x); err != nil {
-		return err
-	}
-
 	if err := r.dreamProjects(ctx, x, scope); err != nil {
 		return err
 	}
@@ -132,46 +127,6 @@ func (r *Runner) dream(ctx context.Context, x *run) error {
 	}
 
 	return r.dreamAdvanceMarkers(ctx, x, scope.head, failed)
-}
-
-func (r *Runner) dreamIndexStub(ctx context.Context, x *run) error {
-	var sha string
-	var paths []string
-	err := x.step(ctx, "index_stub", func(ctx context.Context) (string, error) {
-		err := gitutil.WithFileLock(r.cfg.Lock, func() error {
-			var err error
-			paths, err = dream.StubIndexes(r.cfg.WorkDir)
-			if err == nil && len(paths) > 0 {
-				sha, err = workrepo.CommitPaths(ctx, r.cfg.WorkDir, "dream: index replaced by stub", paths)
-			}
-			if err == nil {
-				return nil
-			}
-			return r.dreamAbort(ctx, err)
-		})
-		if err != nil {
-			return "", err
-		}
-		return "", r.dreamRecordIndexStub(ctx, x, sha, paths)
-	})
-	if err != nil {
-		return err
-	}
-	x.count("index_stubbed", len(paths))
-	return nil
-}
-
-func (r *Runner) dreamRecordIndexStub(ctx context.Context, x *run, sha string, paths []string) error {
-	if sha == "" {
-		return nil
-	}
-	return r.dreamRecord(ctx, x, client.CreateChangeRequest{
-		Kind:      changes.KindRewritten,
-		Reason:    "index replaced by stub",
-		Summary:   fmt.Sprintf("%d MEMORY.md files replaced by the stub", len(paths)),
-		Paths:     paths,
-		CommitSHA: sha,
-	})
 }
 
 func (r *Runner) dreamAdvanceMarkers(ctx context.Context, x *run, head string, failed dreamTopicsFailed) error {
@@ -325,7 +280,7 @@ func (r *Runner) dreamProjectRun(ctx context.Context, x *run, scope dreamScope, 
 	}
 	changes := slices.Concat(planned, dreamUnusedChanges(scope.unused[key], planned))
 
-	valid, rejected := dream.Validate(changes, dream.Facts{WorkDir: r.cfg.WorkDir, Project: key, Entries: entries, Projects: scope.all})
+	valid, rejected := dream.Validate(changes, dream.Facts{WorkDir: r.cfg.WorkDir, Project: key, Entries: entries, Projects: scope.all, ReservesNoteFile: supported.Registry().ReservesNoteFile})
 	x.count("rejected", len(rejected))
 
 	judged, err := r.dreamJudge(ctx, x, scope, key, valid)
@@ -375,7 +330,7 @@ func (r *Runner) dreamPlan(ctx context.Context, x *run, scope dreamScope, key st
 		}
 	}
 	input.WriteString("RULES CITING THIS PROJECT:\n" + rules + "\nSAME NAME IN OTHER PROJECTS:\n" + namesakes + "\n")
-	if err := corpus.WriteContext(ctx, &input, r.cfg.ReposDir, r.cfg.WorkDir, key, intake.ScanResult{}); err != nil {
+	if err := corpus.WriteContext(ctx, &input, intake.CandidateReader{ReposDir: r.cfg.ReposDir, Converter: r.cfg.Converter}, r.cfg.WorkDir, key, intake.ScanResult{}); err != nil {
 		return nil, err
 	}
 
@@ -560,7 +515,7 @@ func dreamReadEntries(memoryDir string) (string, error) {
 
 	var out strings.Builder
 	for _, entry := range entries {
-		if entry.IsDir() || entry.Name() == layout.NotesIndexName() || !strings.HasSuffix(entry.Name(), ".md") {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".md") {
 			continue
 		}
 		content, err := os.ReadFile(filepath.Join(memoryDir, entry.Name()))

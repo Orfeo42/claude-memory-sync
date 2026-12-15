@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/gitutil/gittest"
 	"claude-memory-sync/internal/knowgraph"
+	"claude-memory-sync/internal/layout"
 	"claude-memory-sync/internal/pipeline"
 	"claude-memory-sync/internal/pipeline/client"
 	"claude-memory-sync/internal/usage"
@@ -23,13 +25,26 @@ import (
 const (
 	claudeMD   = "# Global\n\nrules\n"
 	gitRule    = "---\nname: git\ndescription: Git rules\n---\nuse small commits\n"
-	goRule     = "---\npaths:\n  - \"**/*.go\"\n---\n# Go style\n\nbody\n"
+	goRule     = "---\napplies_to:\n  - \"**/*.go\"\n---\n# Go style\n\nbody\n"
 	deploy     = "---\nname: deploy-skill\ndescription: Deploy it\n---\nsteps\n"
 	deployRef  = "reference\n"
 	otherSkill = "# Other skill\n"
 	agentFile  = "---\nname: helper\ndescription: Helps\n---\nbody"
 	notesTxt   = "plain notes\n"
-	note       = "---\nname: Setup\ndescription: How the app is set up\nmetadata:\n  type: project\n---\nbody\n"
+	note       = "---\nname: Setup\ndescription: How the app is set up\ntype: project\n---\nbody\n"
+)
+
+var (
+	instructionsPath = layout.Instructions()
+	rulePath         = layout.Rule("git.md")
+	goRulePath       = layout.Rule("go.md")
+	deployPath       = layout.Skill("deploy")
+	deployRefPath    = layout.SkillFile("deploy", "ref.md")
+	otherSkillPath   = layout.Skill("other")
+	agentPath        = layout.Agent("helper.md")
+	notesTxtPath     = layout.Rule("notes.txt")
+	notePath         = layout.Note("alpha-project", "note.md")
+	archivedPath     = layout.ArchivedNote("alpha-project", "a.md")
 )
 
 type fixture struct {
@@ -39,17 +54,16 @@ type fixture struct {
 
 func seedFiles() map[string]string {
 	return map[string]string{
-		"global/CLAUDE.md":                          claudeMD,
-		"global/rules/git.md":                       gitRule,
-		"global/rules/go.md":                        goRule,
-		"global/skills/deploy/SKILL.md":             deploy,
-		"global/skills/deploy/ref.md":               deployRef,
-		"global/skills/other/SKILL.md":              otherSkill,
-		"global/agents/helper.md":                   agentFile,
-		"global/notes.txt":                          notesTxt,
-		"projects/HOME-dev-app/memory/note.md":      note,
-		"projects/HOME-dev-app/memory/MEMORY.md":    "# Memory\n",
-		"archive/projects/HOME-dev-app/memory/a.md": "old\n",
+		instructionsPath: claudeMD,
+		rulePath:         gitRule,
+		goRulePath:       goRule,
+		deployPath:       deploy,
+		deployRefPath:    deployRef,
+		otherSkillPath:   otherSkill,
+		agentPath:        agentFile,
+		notesTxtPath:     notesTxt,
+		notePath:         note,
+		archivedPath:     "old\n",
 	}
 }
 
@@ -111,7 +125,7 @@ func entryByPath(t *testing.T, listing Listing, p string) Entry {
 }
 
 func TestList(t *testing.T) {
-	t.Run("lists every file under global sorted by path", func(t *testing.T) {
+	t.Run("lists the shared files sorted by path and skips other files", func(t *testing.T) {
 		f := newFixture(t)
 
 		got, err := f.service(emptyPipeline()).List(context.Background())
@@ -121,16 +135,9 @@ func TestList(t *testing.T) {
 		for _, entry := range got.Files {
 			paths = append(paths, entry.Path)
 		}
-		assert.Equal(t, []string{
-			"global/CLAUDE.md",
-			"global/agents/helper.md",
-			"global/notes.txt",
-			"global/rules/git.md",
-			"global/rules/go.md",
-			"global/skills/deploy/SKILL.md",
-			"global/skills/deploy/ref.md",
-			"global/skills/other/SKILL.md",
-		}, paths)
+		expected := []string{instructionsPath, agentPath, rulePath, goRulePath, deployPath, deployRefPath, otherSkillPath}
+		slices.Sort(expected)
+		assert.Equal(t, expected, paths)
 	})
 
 	t.Run("kinds", func(t *testing.T) {
@@ -139,12 +146,11 @@ func TestList(t *testing.T) {
 		got, err := f.service(emptyPipeline()).List(context.Background())
 
 		require.NoError(t, err)
-		assert.Equal(t, KindClaudeMD, entryByPath(t, got, "global/CLAUDE.md").Kind)
-		assert.Equal(t, KindRule, entryByPath(t, got, "global/rules/git.md").Kind)
-		assert.Equal(t, KindSkill, entryByPath(t, got, "global/skills/deploy/SKILL.md").Kind)
-		assert.Equal(t, KindSkillFile, entryByPath(t, got, "global/skills/deploy/ref.md").Kind)
-		assert.Equal(t, KindAgent, entryByPath(t, got, "global/agents/helper.md").Kind)
-		assert.Equal(t, KindOther, entryByPath(t, got, "global/notes.txt").Kind)
+		assert.Equal(t, KindInstructions, entryByPath(t, got, instructionsPath).Kind)
+		assert.Equal(t, KindRule, entryByPath(t, got, rulePath).Kind)
+		assert.Equal(t, KindSkill, entryByPath(t, got, deployPath).Kind)
+		assert.Equal(t, KindSkillFile, entryByPath(t, got, deployRefPath).Kind)
+		assert.Equal(t, KindAgent, entryByPath(t, got, agentPath).Kind)
 	})
 
 	t.Run("names come from frontmatter, then the stem, then the skill directory", func(t *testing.T) {
@@ -153,11 +159,11 @@ func TestList(t *testing.T) {
 		got, err := f.service(emptyPipeline()).List(context.Background())
 
 		require.NoError(t, err)
-		assert.Equal(t, "git", entryByPath(t, got, "global/rules/git.md").Name)
-		assert.Equal(t, "go", entryByPath(t, got, "global/rules/go.md").Name)
-		assert.Equal(t, "deploy-skill", entryByPath(t, got, "global/skills/deploy/SKILL.md").Name)
-		assert.Equal(t, "other", entryByPath(t, got, "global/skills/other/SKILL.md").Name)
-		assert.Equal(t, "ref", entryByPath(t, got, "global/skills/deploy/ref.md").Name)
+		assert.Equal(t, "git", entryByPath(t, got, rulePath).Name)
+		assert.Equal(t, "go", entryByPath(t, got, goRulePath).Name)
+		assert.Equal(t, "deploy-skill", entryByPath(t, got, deployPath).Name)
+		assert.Equal(t, "other", entryByPath(t, got, otherSkillPath).Name)
+		assert.Equal(t, "ref", entryByPath(t, got, deployRefPath).Name)
 	})
 
 	t.Run("descriptions fall back to the first heading, then empty", func(t *testing.T) {
@@ -166,10 +172,9 @@ func TestList(t *testing.T) {
 		got, err := f.service(emptyPipeline()).List(context.Background())
 
 		require.NoError(t, err)
-		assert.Equal(t, "Git rules", entryByPath(t, got, "global/rules/git.md").Description)
-		assert.Equal(t, "Go style", entryByPath(t, got, "global/rules/go.md").Description)
-		assert.Equal(t, "Other skill", entryByPath(t, got, "global/skills/other/SKILL.md").Description)
-		assert.Empty(t, entryByPath(t, got, "global/notes.txt").Description)
+		assert.Equal(t, "Git rules", entryByPath(t, got, rulePath).Description)
+		assert.Equal(t, "Go style", entryByPath(t, got, goRulePath).Description)
+		assert.Equal(t, "Other skill", entryByPath(t, got, otherSkillPath).Description)
 	})
 
 	t.Run("scope and paths", func(t *testing.T) {
@@ -178,14 +183,14 @@ func TestList(t *testing.T) {
 		got, err := f.service(emptyPipeline()).List(context.Background())
 
 		require.NoError(t, err)
-		assert.Equal(t, ScopeAlways, entryByPath(t, got, "global/CLAUDE.md").Scope)
-		assert.Equal(t, ScopeAlways, entryByPath(t, got, "global/rules/git.md").Scope)
-		assert.Equal(t, []string{}, entryByPath(t, got, "global/rules/git.md").Paths)
-		goEntry := entryByPath(t, got, "global/rules/go.md")
+		assert.Equal(t, ScopeAlways, entryByPath(t, got, instructionsPath).Scope)
+		assert.Equal(t, ScopeAlways, entryByPath(t, got, rulePath).Scope)
+		assert.Equal(t, []string{}, entryByPath(t, got, rulePath).Paths)
+		goEntry := entryByPath(t, got, goRulePath)
 		assert.Equal(t, ScopePaths, goEntry.Scope)
 		assert.Equal(t, []string{"**/*.go"}, goEntry.Paths)
-		assert.Equal(t, ScopeOnDemand, entryByPath(t, got, "global/skills/deploy/SKILL.md").Scope)
-		assert.Equal(t, ScopeOnDemand, entryByPath(t, got, "global/agents/helper.md").Scope)
+		assert.Equal(t, ScopeOnDemand, entryByPath(t, got, deployPath).Scope)
+		assert.Equal(t, ScopeOnDemand, entryByPath(t, got, agentPath).Scope)
 	})
 
 	t.Run("bytes, lines and the always-loaded total", func(t *testing.T) {
@@ -194,21 +199,21 @@ func TestList(t *testing.T) {
 		got, err := f.service(emptyPipeline()).List(context.Background())
 
 		require.NoError(t, err)
-		agent := entryByPath(t, got, "global/agents/helper.md")
+		agent := entryByPath(t, got, agentPath)
 		assert.Equal(t, len(agentFile), agent.Bytes)
 		assert.Equal(t, 5, agent.Lines)
-		assert.Equal(t, 3, entryByPath(t, got, "global/CLAUDE.md").Lines)
+		assert.Equal(t, 3, entryByPath(t, got, instructionsPath).Lines)
 		assert.Equal(t, len(claudeMD)+len(gitRule), got.AlwaysLoadedBytes)
 	})
 
 	t.Run("reads HEAD, not the working tree", func(t *testing.T) {
 		f := newFixture(t)
-		require.NoError(t, os.WriteFile(filepath.Join(f.opts.WorkDir, "global", "rules", "git.md"), []byte("edited"), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(f.opts.WorkDir, filepath.FromSlash(rulePath)), []byte("edited"), 0o600))
 
 		got, err := f.service(emptyPipeline()).List(context.Background())
 
 		require.NoError(t, err)
-		assert.Equal(t, len(gitRule), entryByPath(t, got, "global/rules/git.md").Bytes)
+		assert.Equal(t, len(gitRule), entryByPath(t, got, rulePath).Bytes)
 	})
 
 	t.Run("skill uses come from the usage data over 30 days", func(t *testing.T) {
@@ -216,7 +221,7 @@ func TestList(t *testing.T) {
 		var window int
 		src := &knowgraph.MockUsageSource{LoadFunc: func(_ context.Context, _ time.Time, windowDays int) (usage.Totals, error) {
 			window = windowDays
-			return usage.Totals{Paths: map[string]usage.PathUsage{"global/skills/deploy/SKILL.md": {Uses: 7}}}, nil
+			return usage.Totals{Paths: map[string]usage.PathUsage{layout.Skill("deploy"): {Uses: 7}}}, nil
 		}}
 		svc := f.service(emptyPipeline())
 		svc.Usage = src
@@ -225,9 +230,9 @@ func TestList(t *testing.T) {
 
 		require.NoError(t, err)
 		assert.Equal(t, 30, window)
-		assert.Equal(t, 7, entryByPath(t, got, "global/skills/deploy/SKILL.md").Uses)
-		assert.Equal(t, 0, entryByPath(t, got, "global/skills/other/SKILL.md").Uses)
-		assert.Equal(t, 0, entryByPath(t, got, "global/rules/git.md").Uses)
+		assert.Equal(t, 7, entryByPath(t, got, deployPath).Uses)
+		assert.Equal(t, 0, entryByPath(t, got, otherSkillPath).Uses)
+		assert.Equal(t, 0, entryByPath(t, got, rulePath).Uses)
 	})
 
 	t.Run("unavailable usage data does not fail the listing", func(t *testing.T) {
@@ -240,24 +245,24 @@ func TestList(t *testing.T) {
 		got, err := svc.List(context.Background())
 
 		require.NoError(t, err)
-		assert.Equal(t, 0, entryByPath(t, got, "global/skills/deploy/SKILL.md").Uses)
+		assert.Equal(t, 0, entryByPath(t, got, deployPath).Uses)
 	})
 
 	t.Run("pending flag is set for pending and approved proposals", func(t *testing.T) {
 		f := newFixture(t)
 		p := &MockPipeline{ListFunc: func(_ context.Context, params client.ListParams) ([]pipeline.Proposal, error) {
 			if *params.Status == pipeline.StatusPending {
-				return []pipeline.Proposal{{Files: []pipeline.File{{TargetPath: "global/rules/git.md"}}}}, nil
+				return []pipeline.Proposal{{Files: []pipeline.File{{TargetPath: rulePath}}}}, nil
 			}
-			return []pipeline.Proposal{{Files: []pipeline.File{{TargetPath: "global/rules/go.md"}}}}, nil
+			return []pipeline.Proposal{{Files: []pipeline.File{{TargetPath: goRulePath}}}}, nil
 		}}
 
 		got, err := f.service(p).List(context.Background())
 
 		require.NoError(t, err)
-		assert.True(t, entryByPath(t, got, "global/rules/git.md").PendingProposal)
-		assert.True(t, entryByPath(t, got, "global/rules/go.md").PendingProposal)
-		assert.False(t, entryByPath(t, got, "global/CLAUDE.md").PendingProposal)
+		assert.True(t, entryByPath(t, got, rulePath).PendingProposal)
+		assert.True(t, entryByPath(t, got, goRulePath).PendingProposal)
+		assert.False(t, entryByPath(t, got, instructionsPath).PendingProposal)
 		assert.Len(t, p.ListCalls(), 2)
 	})
 
@@ -277,18 +282,18 @@ func TestRead(t *testing.T) {
 	t.Run("returns content and hash at HEAD", func(t *testing.T) {
 		f := newFixture(t)
 
-		got, err := f.service(emptyPipeline()).Read(context.Background(), "global/rules/git.md")
+		got, err := f.service(emptyPipeline()).Read(context.Background(), rulePath)
 
 		require.NoError(t, err)
 		assert.Equal(t, gitRule, got.Content)
 		assert.Equal(t, Hash([]byte(gitRule)), got.SHA256)
-		assert.Equal(t, "global/rules/git.md", got.Path)
+		assert.Equal(t, rulePath, got.Path)
 	})
 
-	t.Run("a project memory note is allowed", func(t *testing.T) {
+	t.Run("a project note is allowed", func(t *testing.T) {
 		f := newFixture(t)
 
-		got, err := f.service(emptyPipeline()).Read(context.Background(), "projects/HOME-dev-app/memory/note.md")
+		got, err := f.service(emptyPipeline()).Read(context.Background(), notePath)
 
 		require.NoError(t, err)
 		assert.Equal(t, note, got.Content)
@@ -297,7 +302,7 @@ func TestRead(t *testing.T) {
 	t.Run("unknown file is not found", func(t *testing.T) {
 		f := newFixture(t)
 
-		_, err := f.service(emptyPipeline()).Read(context.Background(), "global/rules/none.md")
+		_, err := f.service(emptyPipeline()).Read(context.Background(), layout.Rule("none.md"))
 
 		require.ErrorIs(t, err, domain.ErrNotFound)
 	})
@@ -306,29 +311,26 @@ func TestRead(t *testing.T) {
 		f := newFixture(t)
 		svc := f.service(emptyPipeline())
 
-		_, err := svc.Read(context.Background(), "archive/projects/HOME-dev-app/memory/a.md")
+		_, err := svc.Read(context.Background(), archivedPath)
 		require.ErrorIs(t, err, domain.ErrValidation)
 
-		_, err = svc.Read(context.Background(), "projects/HOME-dev-app/memory/MEMORY.md")
-		require.ErrorIs(t, err, domain.ErrValidation)
-
-		_, err = svc.Read(context.Background(), "global/../x.md")
+		_, err = svc.Read(context.Background(), layout.RulesDir()+"/../x.md")
 		require.ErrorIs(t, err, domain.ErrValidation)
 	})
 }
 
 func TestDiff(t *testing.T) {
 	t.Run("returns a unified diff of the two texts", func(t *testing.T) {
-		got, err := Service{}.Diff(context.Background(), "global/rules/git.md", "a\nb\n", "a\nc\n")
+		got, err := Service{}.Diff(context.Background(), rulePath, "a\nb\n", "a\nc\n")
 
 		require.NoError(t, err)
 		assert.Contains(t, got, "-b")
 		assert.Contains(t, got, "+c")
-		assert.Contains(t, got, "global/rules/git.md")
+		assert.Contains(t, got, rulePath)
 	})
 
 	t.Run("identical texts give an empty diff", func(t *testing.T) {
-		got, err := Service{}.Diff(context.Background(), "global/rules/git.md", "a\n", "a\n")
+		got, err := Service{}.Diff(context.Background(), rulePath, "a\n", "a\n")
 
 		require.NoError(t, err)
 		assert.Empty(t, got)

@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { JSX } from "react";
 import { isTopicOpen, visibleTopics } from "./knowledgeTree";
 import type { Toggled } from "./knowledgeTree";
-import { knowledgeHref, topicId } from "./graphStyle";
+import { knowledgeHref } from "./graphStyle";
 import type { TopicSummary } from "./types";
 
 type KnowledgeTreeProps = {
@@ -58,7 +58,7 @@ export const KnowledgeTree = ({
                   <span className="tree-spacer" />
                 )}
                 <a
-                  href={knowledgeHref(topicId(topic.slug))}
+                  href={knowledgeHref(topic.id)}
                   aria-current={topic.slug === selectedSlug ? "page" : undefined}
                 >
                   {topic.slug}

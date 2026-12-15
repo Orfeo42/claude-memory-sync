@@ -6,6 +6,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"claude-memory-sync/internal/layout"
 )
 
 func TestParse(t *testing.T) {
@@ -45,13 +47,13 @@ func TestParse(t *testing.T) {
 	})
 
 	t.Run("PROPOSAL with slash path", func(t *testing.T) {
-		input := "===PROPOSAL: global/rules/x.md===\nproposed content\n===END===\n"
+		input := "===PROPOSAL: " + layout.Rule("x.md") + "===\nproposed content\n===END===\n"
 
 		result, err := Parse(strings.NewReader(input))
 
 		require.NoError(t, err)
 		require.Len(t, result.Proposals, 1)
-		assert.Equal(t, "global/rules/x.md", result.Proposals[0].Name)
+		assert.Equal(t, layout.Rule("x.md"), result.Proposals[0].Name)
 		assert.Equal(t, "proposed content\n", string(result.Proposals[0].Content))
 	})
 

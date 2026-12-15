@@ -18,7 +18,6 @@ func ruleCites(text, project string) bool {
 }
 
 func Scope(workDir string, changed []string, graph knowgraph.Graph) ([]string, error) {
-	changed = slices.DeleteFunc(slices.Clone(changed), func(file string) bool { return layout.Classify(file).Kind == layout.KindNotesIndex })
 	memoryProjects := map[string]bool{}
 	for _, node := range graph.Nodes {
 		if node.Kind == knowgraph.KindMemory {

@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"claude-memory-sync/internal/layout"
 	"claude-memory-sync/internal/usage"
 )
 
@@ -40,61 +41,61 @@ func futureStore(t *testing.T, dir string, source UsageSource) *Store {
 
 func TestForgetCandidates(t *testing.T) {
 	t.Run("old unused unlinked memory is a candidate", func(t *testing.T) {
-		got := forgetCandidates([]Node{candidateNode("projects/a/memory/x.md")}, completeTotals(), usageNow)
+		got := forgetCandidates([]Node{candidateNode(layout.Note("a", "x.md"))}, completeTotals(), usageNow)
 		require.Len(t, got, 1)
 	})
 
 	t.Run("no candidates while usage data is younger than the window", func(t *testing.T) {
 		totals := usage.Totals{Since: "2026-03-04", Paths: map[string]usage.PathUsage{}}
-		assert.Empty(t, forgetCandidates([]Node{candidateNode("projects/a/memory/x.md")}, totals, usageNow))
+		assert.Empty(t, forgetCandidates([]Node{candidateNode(layout.Note("a", "x.md"))}, totals, usageNow))
 	})
 
 	t.Run("candidates when usage data is exactly as old as the window", func(t *testing.T) {
 		totals := usage.Totals{Since: "2026-03-03", Paths: map[string]usage.PathUsage{}}
-		assert.Len(t, forgetCandidates([]Node{candidateNode("projects/a/memory/x.md")}, totals, usageNow), 1)
+		assert.Len(t, forgetCandidates([]Node{candidateNode(layout.Note("a", "x.md"))}, totals, usageNow), 1)
 	})
 
 	t.Run("no candidates without any usage file", func(t *testing.T) {
-		assert.Empty(t, forgetCandidates([]Node{candidateNode("projects/a/memory/x.md")}, usage.Totals{}, usageNow))
+		assert.Empty(t, forgetCandidates([]Node{candidateNode(layout.Note("a", "x.md"))}, usage.Totals{}, usageNow))
 	})
 
 	t.Run("used node is not a candidate", func(t *testing.T) {
-		node := candidateNode("projects/a/memory/x.md")
+		node := candidateNode(layout.Note("a", "x.md"))
 		node.Uses = 1
 		assert.Empty(t, forgetCandidates([]Node{node}, completeTotals(), usageNow))
 	})
 
 	t.Run("feedback type is not a candidate", func(t *testing.T) {
-		node := candidateNode("projects/a/memory/x.md")
+		node := candidateNode(layout.Note("a", "x.md"))
 		node.Type = "feedback"
 		assert.Empty(t, forgetCandidates([]Node{node}, completeTotals(), usageNow))
 	})
 
 	t.Run("inbound link keeps the node", func(t *testing.T) {
-		node := candidateNode("projects/a/memory/x.md")
+		node := candidateNode(layout.Note("a", "x.md"))
 		node.InDegree = 1
 		assert.Empty(t, forgetCandidates([]Node{node}, completeTotals(), usageNow))
 	})
 
 	t.Run("recent commit keeps the node", func(t *testing.T) {
-		node := candidateNode("projects/a/memory/x.md")
+		node := candidateNode(layout.Note("a", "x.md"))
 		node.LastCommit = usageNow.AddDate(0, 0, -89).Unix()
 		assert.Empty(t, forgetCandidates([]Node{node}, completeTotals(), usageNow))
 	})
 
 	t.Run("non memory kinds are never candidates", func(t *testing.T) {
-		rule := candidateNode("global/rules/r.md")
+		rule := candidateNode(layout.Rule("r.md"))
 		rule.Kind = KindRule
-		skill := candidateNode("global/skills/s/SKILL.md")
+		skill := candidateNode(layout.Skill("s"))
 		skill.Kind = KindSkill
 		assert.Empty(t, forgetCandidates([]Node{rule, skill}, completeTotals(), usageNow))
 	})
 
 	t.Run("sorted by oldest commit then id", func(t *testing.T) {
-		older := candidateNode("projects/a/memory/z.md")
+		older := candidateNode(layout.Note("a", "z.md"))
 		older.LastCommit -= 1000
-		tieB := candidateNode("projects/a/memory/b.md")
-		tieA := candidateNode("projects/a/memory/a.md")
+		tieB := candidateNode(layout.Note("a", "b.md"))
+		tieA := candidateNode(layout.Note("a", "a.md"))
 
 		got := forgetCandidates([]Node{tieB, older, tieA}, completeTotals(), usageNow)
 		require.Len(t, got, 3)
@@ -205,7 +206,7 @@ func TestStoreReportForget(t *testing.T) {
 		dir := newRepo(ctx, t)
 		files := map[string]string{}
 		for i := range 55 {
-			files[fmt.Sprintf("projects/p/memory/m%02d.md", i)] = "x\n"
+			files[layout.Note("p", fmt.Sprintf("m%02d.md", i))] = "x\n"
 		}
 		commit(ctx, t, dir, files)
 
@@ -213,7 +214,7 @@ func TestStoreReportForget(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, 55, report.Counts.ForgetCandidates)
 		require.Len(t, report.ForgetCandidates, 50)
-		assert.Equal(t, "projects/p/memory/m00.md", report.ForgetCandidates[0].ID)
+		assert.Equal(t, layout.Note("p", "m00.md"), report.ForgetCandidates[0].ID)
 	})
 }
 

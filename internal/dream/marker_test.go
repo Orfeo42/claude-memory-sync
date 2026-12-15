@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"claude-memory-sync/internal/gitutil/gittest"
+	"claude-memory-sync/internal/layout"
 )
 
 func TestMarker(t *testing.T) {
@@ -26,7 +27,7 @@ func TestMarker(t *testing.T) {
 		reposDir := filepath.Join(t.TempDir(), "repos")
 		repo := filepath.Join(reposDir, "canonical.git")
 		gittest.InitBareRepo(t, repo)
-		head := gittest.CommitFiles(t, repo, map[string]string{"global/CLAUDE.md": "v1"}, "seed", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+		head := gittest.CommitFiles(t, repo, map[string]string{layout.Instructions(): "v1"}, "seed", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 		require.NoError(t, AdvanceMarker(context.Background(), reposDir, head))
 
 		sha, err := Marker(context.Background(), reposDir)
@@ -45,7 +46,7 @@ func TestAdvanceMarker(t *testing.T) {
 		reposDir := filepath.Join(t.TempDir(), "repos")
 		repo := filepath.Join(reposDir, "canonical.git")
 		gittest.InitBareRepo(t, repo)
-		head := gittest.CommitFiles(t, repo, map[string]string{"global/CLAUDE.md": "v1"}, "seed", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+		head := gittest.CommitFiles(t, repo, map[string]string{layout.Instructions(): "v1"}, "seed", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 
 		require.NoError(t, AdvanceMarker(context.Background(), reposDir, head))
 
@@ -75,7 +76,7 @@ func TestFactsMarker(t *testing.T) {
 		reposDir := filepath.Join(t.TempDir(), "repos")
 		repo := filepath.Join(reposDir, "canonical.git")
 		gittest.InitBareRepo(t, repo)
-		head := gittest.CommitFiles(t, repo, map[string]string{"global/CLAUDE.md": "v1"}, "seed", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+		head := gittest.CommitFiles(t, repo, map[string]string{layout.Instructions(): "v1"}, "seed", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 		require.NoError(t, AdvanceFactsMarker(context.Background(), reposDir, head))
 
 		sha, err := FactsMarker(context.Background(), reposDir)
@@ -97,7 +98,7 @@ func TestAdvanceFactsMarker(t *testing.T) {
 		reposDir := filepath.Join(t.TempDir(), "repos")
 		repo := filepath.Join(reposDir, "canonical.git")
 		gittest.InitBareRepo(t, repo)
-		head := gittest.CommitFiles(t, repo, map[string]string{"global/CLAUDE.md": "v1"}, "seed", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+		head := gittest.CommitFiles(t, repo, map[string]string{layout.Instructions(): "v1"}, "seed", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 
 		require.NoError(t, AdvanceFactsMarker(context.Background(), reposDir, head))
 
@@ -127,7 +128,7 @@ func TestRulesMarker(t *testing.T) {
 		reposDir := filepath.Join(t.TempDir(), "repos")
 		repo := filepath.Join(reposDir, "canonical.git")
 		gittest.InitBareRepo(t, repo)
-		head := gittest.CommitFiles(t, repo, map[string]string{"global/CLAUDE.md": "v1"}, "seed", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+		head := gittest.CommitFiles(t, repo, map[string]string{layout.Instructions(): "v1"}, "seed", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 		require.NoError(t, AdvanceRulesMarker(context.Background(), reposDir, head))
 
 		sha, err := RulesMarker(context.Background(), reposDir)
@@ -149,7 +150,7 @@ func TestAdvanceRulesMarker(t *testing.T) {
 		reposDir := filepath.Join(t.TempDir(), "repos")
 		repo := filepath.Join(reposDir, "canonical.git")
 		gittest.InitBareRepo(t, repo)
-		head := gittest.CommitFiles(t, repo, map[string]string{"global/CLAUDE.md": "v1"}, "seed", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+		head := gittest.CommitFiles(t, repo, map[string]string{layout.Instructions(): "v1"}, "seed", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 
 		require.NoError(t, AdvanceRulesMarker(context.Background(), reposDir, head))
 

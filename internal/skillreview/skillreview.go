@@ -144,10 +144,14 @@ func checkNames(c Candidate, facts Facts, taken map[string]bool) string {
 	return ""
 }
 
+func extraFilesReason(name string) string {
+	return name + " has files besides " + layout.SkillFileName()
+}
+
 func checkMerge(c Candidate, facts Facts) string {
 	for _, name := range c.Skills[1:] {
 		if facts.Skills[name].ExtraFiles > 0 {
-			return name + " has files besides SKILL.md"
+			return extraFilesReason(name)
 		}
 	}
 	return ""
@@ -155,7 +159,7 @@ func checkMerge(c Candidate, facts Facts) string {
 
 func checkRetire(facts Facts, skill Skill) string {
 	if skill.ExtraFiles > 0 {
-		return skill.Name + " has files besides SKILL.md"
+		return extraFilesReason(skill.Name)
 	}
 	if !facts.UsageCovered {
 		return "usage data does not cover the window"
@@ -221,7 +225,7 @@ func resolveRename(old string, file File, facts Facts) (Change, string) {
 		return Change{}, file.Name + " already exists"
 	}
 	if facts.Skills[old].ExtraFiles > 0 {
-		return Change{}, old + " has files besides SKILL.md"
+		return Change{}, extraFilesReason(old)
 	}
 	if reason := checkFiles([]File{file}); reason != "" {
 		return Change{}, reason

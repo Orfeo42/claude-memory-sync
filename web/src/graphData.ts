@@ -10,7 +10,6 @@ export const makeGraphNode = (overrides: Partial<GraphNode> = {}): GraphNode => 
   bytes: 2048,
   lines: 40,
   last_commit: 1760000000,
-  indexed: true,
   scoped: false,
   in_degree: 3,
   out_degree: 1,
@@ -19,6 +18,8 @@ export const makeGraphNode = (overrides: Partial<GraphNode> = {}): GraphNode => 
   promotion_candidate: false,
   uses: 0,
   topics: [],
+  topic_ids: [],
+  parent_id: "",
   depth: -1,
   total: 0,
   children: 0,
@@ -70,8 +71,8 @@ export const makeReport = (): GraphReport => ({
   usage_since: "2026-09-07",
   broken_links: [{ source: "projects/alpha/memory/a.md", target: "missing.md" }],
   topics: [
-    { slug: "testing", description: "How we test", parent: "", members: 5, depth: 0, total: 7, children: 1 },
-    { slug: "unit-tests", description: "Unit test style", parent: "testing", members: 2, depth: 1, total: 2, children: 0 },
+    { id: "topics/testing.md", slug: "testing", description: "How we test", parent: "", members: 5, depth: 0, total: 7, children: 1 },
+    { id: "topics/unit-tests.md", slug: "unit-tests", description: "Unit test style", parent: "testing", members: 2, depth: 1, total: 2, children: 0 },
   ],
   untopiced: [{ project: "alpha", count: 4 }],
 });
@@ -83,6 +84,7 @@ export const makeNodeDetail = (): NodeDetail => ({
     project: "alpha",
     kind: "memory",
     topics: ["testing"],
+    topic_ids: ["topics/testing.md"],
     depth: 2,
   }),
   content: "# Heading\n\nbody text",
@@ -90,7 +92,7 @@ export const makeNodeDetail = (): NodeDetail => ({
     { id: "global/rules/go.md", name: "go.md", project: "", kind: "rule", edge_kind: "link", provenance: "extracted" },
   ],
   links_in: [
-    { id: "projects/alpha/memory/MEMORY.md", name: "MEMORY.md", project: "alpha", kind: "index", edge_kind: "index", provenance: "extracted" },
+    { id: "projects/alpha/memory/b.md", name: "b.md", project: "alpha", kind: "memory", edge_kind: "link", provenance: "extracted" },
   ],
   broken: ["missing.md"],
 });
@@ -102,6 +104,7 @@ export const makeTopicDetail = (): NodeDetail => ({
     name: "unit-tests",
     description: "Unit test style",
     parent: "testing",
+    parent_id: "topics/testing.md",
     members: 2,
     depth: 1,
     total: 3,
@@ -137,10 +140,10 @@ export const makeProjectDetail = (): NodeDetail => ({
 export const makeKnowledgeReport = (): GraphReport => ({
   ...makeReport(),
   topics: [
-    { slug: "testing", description: "How we test", parent: "", members: 5, depth: 0, total: 7, children: 1 },
-    { slug: "unit-tests", description: "Unit test style", parent: "testing", members: 2, depth: 1, total: 3, children: 1 },
-    { slug: "mocks", description: "Mock generation", parent: "unit-tests", members: 1, depth: 2, total: 1, children: 0 },
-    { slug: "deploy", description: "Shipping to the cluster", parent: "", members: 2, depth: 0, total: 2, children: 0 },
+    { id: "topics/testing.md", slug: "testing", description: "How we test", parent: "", members: 5, depth: 0, total: 7, children: 1 },
+    { id: "topics/unit-tests.md", slug: "unit-tests", description: "Unit test style", parent: "testing", members: 2, depth: 1, total: 3, children: 1 },
+    { id: "topics/mocks.md", slug: "mocks", description: "Mock generation", parent: "unit-tests", members: 1, depth: 2, total: 1, children: 0 },
+    { id: "topics/deploy.md", slug: "deploy", description: "Shipping to the cluster", parent: "", members: 2, depth: 0, total: 2, children: 0 },
   ],
 });
 
@@ -159,6 +162,7 @@ export const makeTopicPageDetail = (): NodeDetail => ({
     name: "unit-tests",
     description: "Unit test style",
     parent: "testing",
+    parent_id: "topics/testing.md",
     members: 2,
     depth: 1,
     total: 3,
@@ -185,6 +189,7 @@ export const makeNoteDetail = (): NodeDetail => ({
     name: "a.md",
     description: "About a",
     topics: ["testing", "unit-tests"],
+    topic_ids: ["topics/testing.md", "topics/unit-tests.md"],
   }),
   content: "---\nname: a\ndescription: About a\n---\n# Heading\n\nbody text",
   links_out: [],

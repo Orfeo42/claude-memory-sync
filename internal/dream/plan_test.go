@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"claude-memory-sync/internal/archive"
+	"claude-memory-sync/internal/layout"
 )
 
 func TestParse(t *testing.T) {
@@ -37,9 +38,9 @@ func TestParse(t *testing.T) {
 	})
 
 	t.Run("archive lifted", func(t *testing.T) {
-		plan, err := Parse(strings.NewReader("===ARCHIVE: y.md lifted global/rules/some-rule.md===\n"))
+		plan, err := Parse(strings.NewReader("===ARCHIVE: y.md lifted " + layout.Rule("some-rule.md") + "===\n"))
 		require.NoError(t, err)
-		assert.Equal(t, []Change{{Kind: KindArchive, File: "y.md", Reason: archive.ReasonLifted, Ref: "global/rules/some-rule.md"}}, plan.Changes)
+		assert.Equal(t, []Change{{Kind: KindArchive, File: "y.md", Reason: archive.ReasonLifted, Ref: layout.Rule("some-rule.md")}}, plan.Changes)
 	})
 
 	t.Run("merge into block", func(t *testing.T) {
@@ -194,7 +195,7 @@ func TestFormat(t *testing.T) {
 			{Kind: KindMove, File: "x.md", Target: "HOME-dev-lib"},
 			{Kind: KindArchive, File: "y.md", Reason: archive.ReasonSuperseded, Ref: "z.md"},
 			{Kind: KindArchive, File: "y2.md", Reason: archive.ReasonExpired},
-			{Kind: KindArchive, File: "y3.md", Reason: archive.ReasonLifted, Ref: "global/rules/some-rule.md"},
+			{Kind: KindArchive, File: "y3.md", Reason: archive.ReasonLifted, Ref: layout.Rule("some-rule.md")},
 		}
 
 		plan, err := Parse(strings.NewReader(Format(changes)))

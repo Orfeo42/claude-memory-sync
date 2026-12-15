@@ -10,12 +10,21 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"claude-memory-sync/internal/gitutil"
+	"claude-memory-sync/internal/layout"
+	"claude-memory-sync/internal/machinestore"
+	"claude-memory-sync/internal/tooladapter/supported"
 	"claude-memory-sync/internal/usage"
 )
 
 const (
 	pathA = "projects/alpha/memory/a.md"
 	pathB = "global/skills/deploy/SKILL.md"
+)
+
+var (
+	converter = machinestore.New(supported.Registry())
+	storeA    = layout.Note("alpha", "a.md")
+	storeB    = layout.Skill("deploy")
 )
 
 func newClientRepo(t *testing.T, reposDir, id string, files map[string]string) {
@@ -59,7 +68,7 @@ func TestLoad(t *testing.T) {
 	now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
 
 	t.Run("no clients directory", func(t *testing.T) {
-		totals, err := usage.Load(t.Context(), t.TempDir(), now, 90)
+		totals, err := usage.Load(t.Context(), t.TempDir(), converter, now, 90)
 		require.NoError(t, err)
 		assert.Empty(t, totals.Since)
 		assert.Empty(t, totals.Paths)
@@ -72,28 +81,28 @@ func TestLoad(t *testing.T) {
 		newClientRepo(t, reposDir, "one", usageJSON(t, "2026-01-01", map[string]map[string]int{pathA: {"2026-05-01": 2, "2026-05-02": 1}}))
 		newClientRepo(t, reposDir, "two", usageJSON(t, "2026-01-01", map[string]map[string]int{pathA: {"2026-05-03": 4}, pathB: {"2026-05-04": 1}}))
 
-		totals, err := usage.Load(t.Context(), reposDir, now, 90)
+		totals, err := usage.Load(t.Context(), reposDir, converter, now, 90)
 		require.NoError(t, err)
-		assert.Equal(t, usage.PathUsage{Uses: 7, LastUsed: "2026-05-03"}, totals.Paths[pathA])
-		assert.Equal(t, usage.PathUsage{Uses: 1, LastUsed: "2026-05-04"}, totals.Paths[pathB])
+		assert.Equal(t, usage.PathUsage{Uses: 7, LastUsed: "2026-05-03"}, totals.Paths[storeA])
+		assert.Equal(t, usage.PathUsage{Uses: 1, LastUsed: "2026-05-04"}, totals.Paths[storeB])
 	})
 
 	t.Run("window boundary", func(t *testing.T) {
 		reposDir := t.TempDir()
 		newClientRepo(t, reposDir, "one", usageJSON(t, "2026-01-01", map[string]map[string]int{pathA: {"2026-03-04": 5, "2026-03-03": 3}}))
 
-		totals, err := usage.Load(t.Context(), reposDir, now, 90)
+		totals, err := usage.Load(t.Context(), reposDir, converter, now, 90)
 		require.NoError(t, err)
-		assert.Equal(t, 5, totals.Paths[pathA].Uses)
+		assert.Equal(t, 5, totals.Paths[storeA].Uses)
 	})
 
 	t.Run("last used beyond the window is still reported", func(t *testing.T) {
 		reposDir := t.TempDir()
 		newClientRepo(t, reposDir, "one", usageJSON(t, "2025-01-01", map[string]map[string]int{pathA: {"2026-01-10": 2}}))
 
-		totals, err := usage.Load(t.Context(), reposDir, now, 90)
+		totals, err := usage.Load(t.Context(), reposDir, converter, now, 90)
 		require.NoError(t, err)
-		assert.Equal(t, usage.PathUsage{Uses: 0, LastUsed: "2026-01-10"}, totals.Paths[pathA])
+		assert.Equal(t, usage.PathUsage{Uses: 0, LastUsed: "2026-01-10"}, totals.Paths[storeA])
 	})
 
 	t.Run("client without file or branch contributes nothing", func(t *testing.T) {
@@ -102,10 +111,10 @@ func TestLoad(t *testing.T) {
 		newClientRepo(t, reposDir, "nofile", map[string]string{"other.txt": "x"})
 		newClientRepo(t, reposDir, "one", usageJSON(t, "2026-02-01", map[string]map[string]int{pathA: {"2026-05-01": 1}}))
 
-		totals, err := usage.Load(t.Context(), reposDir, now, 90)
+		totals, err := usage.Load(t.Context(), reposDir, converter, now, 90)
 		require.NoError(t, err)
 		assert.Equal(t, "2026-02-01", totals.Since)
-		assert.Equal(t, 1, totals.Paths[pathA].Uses)
+		assert.Equal(t, 1, totals.Paths[storeA].Uses)
 	})
 
 	t.Run("since is the latest among clients", func(t *testing.T) {
@@ -113,7 +122,7 @@ func TestLoad(t *testing.T) {
 		newClientRepo(t, reposDir, "one", usageJSON(t, "2026-01-01", nil))
 		newClientRepo(t, reposDir, "two", usageJSON(t, "2026-03-15", nil))
 
-		totals, err := usage.Load(t.Context(), reposDir, now, 90)
+		totals, err := usage.Load(t.Context(), reposDir, converter, now, 90)
 		require.NoError(t, err)
 		assert.Equal(t, "2026-03-15", totals.Since)
 	})
@@ -123,10 +132,45 @@ func TestLoad(t *testing.T) {
 		newClientRepo(t, reposDir, "bad", map[string]string{usage.FileName: "not json"})
 		newClientRepo(t, reposDir, "one", usageJSON(t, "2026-01-01", map[string]map[string]int{pathA: {"2026-05-01": 1}}))
 
-		totals, err := usage.Load(t.Context(), reposDir, now, 90)
+		totals, err := usage.Load(t.Context(), reposDir, converter, now, 90)
 		require.NoError(t, err)
 		assert.Equal(t, "2026-01-01", totals.Since)
-		assert.Equal(t, 1, totals.Paths[pathA].Uses)
+		assert.Equal(t, 1, totals.Paths[storeA].Uses)
+	})
+}
+
+func TestLoadTranslatesKeys(t *testing.T) {
+	now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+
+	t.Run("a skill key and a note key become store paths", func(t *testing.T) {
+		reposDir := t.TempDir()
+		newClientRepo(t, reposDir, "one", usageJSON(t, "2026-01-01", map[string]map[string]int{pathA: {"2026-05-01": 1}, pathB: {"2026-05-02": 2}}))
+
+		totals, err := usage.Load(t.Context(), reposDir, converter, now, 90)
+		require.NoError(t, err)
+		assert.Equal(t, map[string]usage.PathUsage{
+			storeA: {Uses: 1, LastUsed: "2026-05-01"},
+			storeB: {Uses: 2, LastUsed: "2026-05-02"},
+		}, totals.Paths)
+	})
+
+	t.Run("a key that does not translate is dropped", func(t *testing.T) {
+		reposDir := t.TempDir()
+		newClientRepo(t, reposDir, "one", usageJSON(t, "2026-01-01", map[string]map[string]int{"projects/alpha/memory/MEMORY.md": {"2026-05-01": 1}, pathA: {"2026-05-01": 1}}))
+
+		totals, err := usage.Load(t.Context(), reposDir, converter, now, 90)
+		require.NoError(t, err)
+		assert.Equal(t, map[string]usage.PathUsage{storeA: {Uses: 1, LastUsed: "2026-05-01"}}, totals.Paths)
+	})
+
+	t.Run("two machines sum onto the same store key", func(t *testing.T) {
+		reposDir := t.TempDir()
+		newClientRepo(t, reposDir, "one", usageJSON(t, "2026-01-01", map[string]map[string]int{pathB: {"2026-05-01": 2}}))
+		newClientRepo(t, reposDir, "two", usageJSON(t, "2026-01-01", map[string]map[string]int{pathB: {"2026-05-03": 3}}))
+
+		totals, err := usage.Load(t.Context(), reposDir, converter, now, 90)
+		require.NoError(t, err)
+		assert.Equal(t, map[string]usage.PathUsage{storeB: {Uses: 5, LastUsed: "2026-05-03"}}, totals.Paths)
 	})
 }
 
@@ -143,7 +187,7 @@ func TestLoadTokens(t *testing.T) {
 			"HOME-dev-app": {"2026-05-04": {Sessions: 2, Requests: 3, CacheWrite: 7, StartContext: 8}},
 		}))
 
-		totals, err := usage.Load(t.Context(), reposDir, now, 90)
+		totals, err := usage.Load(t.Context(), reposDir, converter, now, 90)
 		require.NoError(t, err)
 		assert.Equal(t, usage.Tokens{Sessions: 3, Requests: 6, Input: 11, CacheWrite: 7, Output: 5, StartContext: 8}, totals.Projects["HOME-dev-app"])
 		assert.Equal(t, usage.Tokens{Requests: 4, CacheRead: 9}, totals.Projects["HOME-dev-lib"])
@@ -156,7 +200,7 @@ func TestLoadTokens(t *testing.T) {
 			"HOME-dev-lib": {"2026-03-03": {Requests: 2}},
 		}))
 
-		totals, err := usage.Load(t.Context(), reposDir, now, 90)
+		totals, err := usage.Load(t.Context(), reposDir, converter, now, 90)
 		require.NoError(t, err)
 		assert.Equal(t, usage.Tokens{Requests: 5}, totals.Projects["HOME-dev-app"])
 		assert.NotContains(t, totals.Projects, "HOME-dev-lib")
@@ -166,7 +210,7 @@ func TestLoadTokens(t *testing.T) {
 		reposDir := t.TempDir()
 		newClientRepo(t, reposDir, "one", usageJSON(t, "2026-01-01", map[string]map[string]int{pathA: {"2026-05-01": 1}}))
 
-		totals, err := usage.Load(t.Context(), reposDir, now, 90)
+		totals, err := usage.Load(t.Context(), reposDir, converter, now, 90)
 		require.NoError(t, err)
 		assert.Empty(t, totals.Projects)
 	})
@@ -177,9 +221,9 @@ func TestSourceLoad(t *testing.T) {
 		reposDir := t.TempDir()
 		newClientRepo(t, reposDir, "one", usageJSON(t, "2026-01-01", map[string]map[string]int{pathA: {"2026-05-01": 1}}))
 
-		totals, err := usage.Source{ReposDir: reposDir}.Load(t.Context(), time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC), 90)
+		totals, err := usage.Source{ReposDir: reposDir, Converter: converter}.Load(t.Context(), time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC), 90)
 		require.NoError(t, err)
-		assert.Equal(t, 1, totals.Paths[pathA].Uses)
+		assert.Equal(t, 1, totals.Paths[storeA].Uses)
 	})
 }
 

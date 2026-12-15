@@ -13,10 +13,10 @@ const maxPromptChars = 200000
 
 func buildPrompt(name, def string, override settings.Setting, overridden bool) Prompt {
 	if !overridden {
-		return Prompt{Name: name, Content: def, Default: def}
+		return Prompt{Name: name, Content: def, Default: def, Warnings: []string{}}
 	}
 	updated := override.UpdatedAt
-	return Prompt{Name: name, Content: *override.Value, Default: def, Overridden: true, UpdatedAt: &updated}
+	return Prompt{Name: name, Content: *override.Value, Default: def, Overridden: true, UpdatedAt: &updated, Warnings: prompts.LegacyTerms(*override.Value)}
 }
 
 func (s *Service) Prompt(ctx context.Context, name string) (string, error) {

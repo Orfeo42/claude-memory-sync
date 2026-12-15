@@ -9,52 +9,60 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func reservesNothing(string) bool {
+	return false
+}
+
+func reservesFile(file string) bool {
+	return file == "reserved-file.md"
+}
+
 func TestNormalizeFilename(t *testing.T) {
 	t.Run("lowercases uppercase input", func(t *testing.T) {
-		got, err := guardrails.NormalizeFilename("MyEntry.md")
+		got, err := guardrails.NormalizeFilename("MyEntry.md", reservesNothing)
 		require.NoError(t, err)
 		assert.Equal(t, "myentry.md", got)
 	})
 
 	t.Run("converts underscores to dashes", func(t *testing.T) {
-		got, err := guardrails.NormalizeFilename("my_entry_name.md")
+		got, err := guardrails.NormalizeFilename("my_entry_name.md", reservesNothing)
 		require.NoError(t, err)
 		assert.Equal(t, "my-entry-name.md", got)
 	})
 
 	t.Run("accepts an already normalized name", func(t *testing.T) {
-		got, err := guardrails.NormalizeFilename("already-normalized.md")
+		got, err := guardrails.NormalizeFilename("already-normalized.md", reservesNothing)
 		require.NoError(t, err)
 		assert.Equal(t, "already-normalized.md", got)
 	})
 
 	t.Run("rejects a name containing spaces", func(t *testing.T) {
-		_, err := guardrails.NormalizeFilename("my entry.md")
+		_, err := guardrails.NormalizeFilename("my entry.md", reservesNothing)
 		require.Error(t, err)
 		assert.ErrorIs(t, err, guardrails.ErrInvalidFilename)
 	})
 
 	t.Run("rejects a name missing the .md extension", func(t *testing.T) {
-		_, err := guardrails.NormalizeFilename("my-entry")
+		_, err := guardrails.NormalizeFilename("my-entry", reservesNothing)
 		require.Error(t, err)
 		assert.ErrorIs(t, err, guardrails.ErrInvalidFilename)
 	})
 
 	t.Run("rejects a name with double dashes", func(t *testing.T) {
-		_, err := guardrails.NormalizeFilename("my--entry.md")
+		_, err := guardrails.NormalizeFilename("my--entry.md", reservesNothing)
 		require.Error(t, err)
 		assert.ErrorIs(t, err, guardrails.ErrInvalidFilename)
 	})
 
-	t.Run("rejects memory.md", func(t *testing.T) {
-		_, err := guardrails.NormalizeFilename("memory.md")
+	t.Run("rejects a reserved name", func(t *testing.T) {
+		_, err := guardrails.NormalizeFilename("reserved-file.md", reservesFile)
 		require.Error(t, err)
-		assert.ErrorIs(t, err, guardrails.ErrIndexTarget)
+		assert.ErrorIs(t, err, guardrails.ErrReservedFilename)
 	})
 
-	t.Run("rejects a normalized form of memory.md", func(t *testing.T) {
-		_, err := guardrails.NormalizeFilename("MEMORY.md")
+	t.Run("rejects a name whose normalized form is reserved", func(t *testing.T) {
+		_, err := guardrails.NormalizeFilename("Reserved_File.md", reservesFile)
 		require.Error(t, err)
-		assert.ErrorIs(t, err, guardrails.ErrIndexTarget)
+		assert.ErrorIs(t, err, guardrails.ErrReservedFilename)
 	})
 }

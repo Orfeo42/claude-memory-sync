@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"claude-memory-sync/internal/layout"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -76,8 +78,8 @@ func TestServiceBaseSHA256(t *testing.T) {
 
 func TestValidateDeletions(t *testing.T) {
 	hash := ContentSHA256([]byte("old"))
-	skillA := "global/skills/a/SKILL.md"
-	skillB := "global/skills/b/SKILL.md"
+	skillA := layout.Skill("a")
+	skillB := layout.Skill("b")
 	cases := []struct {
 		name  string
 		files []File
@@ -91,7 +93,7 @@ func TestValidateDeletions(t *testing.T) {
 		{"write and delete of two skills", []File{{TargetPath: skillA, Content: "x"}, {TargetPath: skillB, BaseSHA256: &hash, Delete: true}}, "a", true},
 		{"several skills", []File{{TargetPath: skillB, Content: "x"}, {TargetPath: skillA, Content: "y"}}, "b", true},
 		{"skill and rule", []File{{TargetPath: skillA, Content: "x"}, {TargetPath: rulePath, Content: "y"}}, "", false},
-		{"two rules", []File{{TargetPath: rulePath, Content: "x"}, {TargetPath: "global/rules/other.md", Content: "y"}}, "", false},
+		{"two rules", []File{{TargetPath: rulePath, Content: "x"}, {TargetPath: layout.Rule("other.md"), Content: "y"}}, "", false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -108,9 +110,9 @@ func TestValidateDeletions(t *testing.T) {
 
 func TestReviseDeletions(t *testing.T) {
 	hash := ContentSHA256([]byte("old"))
-	skillA := "global/skills/a/SKILL.md"
-	skillB := "global/skills/b/SKILL.md"
-	skillC := "global/skills/c/SKILL.md"
+	skillA := layout.Skill("a")
+	skillB := layout.Skill("b")
+	skillC := layout.Skill("c")
 	stored := []File{{TargetPath: skillA, Content: "old"}, {TargetPath: skillB, BaseSHA256: &hash, Delete: true}}
 	newRepo := func() *MockRepository {
 		return &MockRepository{
@@ -173,8 +175,8 @@ func TestReviseDeletions(t *testing.T) {
 
 func TestReviseKeepsNotes(t *testing.T) {
 	hash := ContentSHA256([]byte("old"))
-	skillA := "global/skills/a/SKILL.md"
-	skillB := "global/skills/b/SKILL.md"
+	skillA := layout.Skill("a")
+	skillB := layout.Skill("b")
 	stored := []File{{TargetPath: skillA, Content: "old", Note: "first"}, {TargetPath: skillB, BaseSHA256: &hash, Delete: true, Note: "obsolete"}}
 	var replaced []File
 	repo := &MockRepository{

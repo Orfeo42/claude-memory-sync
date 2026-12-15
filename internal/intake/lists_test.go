@@ -11,8 +11,11 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"claude-memory-sync/internal/gitutil/gittest"
+	"claude-memory-sync/internal/layout"
 	"claude-memory-sync/internal/synclist"
 )
+
+var storeFileWithoutMachinePath = layout.Rule("notes.txt")
 
 type listsFixture struct {
 	reposDir string
@@ -30,9 +33,13 @@ func newListsFixture(t *testing.T) *listsFixture {
 	}
 }
 
+func (f *listsFixture) storeFile(storePath string) string {
+	return filepath.Join(f.workDir, filepath.FromSlash(storePath))
+}
+
 func (f *listsFixture) writeWork(t *testing.T, path, content string) {
 	t.Helper()
-	full := filepath.Join(f.workDir, filepath.FromSlash(path))
+	full := f.storeFile(path)
 	require.NoError(t, os.MkdirAll(filepath.Dir(full), 0o750))
 	require.NoError(t, os.WriteFile(full, []byte(content), 0o600))
 }
@@ -46,7 +53,7 @@ func (f *listsFixture) addClient(t *testing.T, id string, files map[string]strin
 
 func (f *listsFixture) scan(ctx context.Context, t *testing.T) ScanResult {
 	t.Helper()
-	result, err := Scan(ctx, f.reposDir, synclist.DefaultServer())
+	result, err := Scan(ctx, f.reposDir, synclist.DefaultServer(), newConverter())
 	require.NoError(t, err)
 	return result
 }
@@ -66,34 +73,34 @@ func TestApplyLists(t *testing.T) {
 	t.Run("equal lists do nothing", func(t *testing.T) {
 		f := newListsFixture(t)
 		f.writeLists(t, defaults)
-		f.writeWork(t, "global/hooks/run.sh", "x")
+		f.writeWork(t, storeFileWithoutMachinePath, "x")
 
-		result, err := ApplyLists(ctx, f.reposDir, f.workDir, defaults, ScanResult{}, f.now)
+		result, err := ApplyLists(ctx, f.reposDir, f.workDir, defaults, ScanResult{}, f.now, newConverter())
 
 		require.NoError(t, err)
 		assert.False(t, result.Changed)
 		assert.Empty(t, result.Removed)
-		assert.FileExists(t, filepath.Join(f.workDir, "global", "hooks", "run.sh"))
+		assert.FileExists(t, f.storeFile(storeFileWithoutMachinePath))
 	})
 
 	t.Run("first run removes unmanaged global files and writes the lists", func(t *testing.T) {
 		f := newListsFixture(t)
-		f.writeWork(t, "global/CLAUDE.md", "keep")
-		f.writeWork(t, "global/skills/a/SKILL.md", "drop")
-		f.writeWork(t, "projects/p/memory/skills.md", "untouched")
-		f.writeWork(t, "topics/t.md", "untouched")
+		f.writeWork(t, layout.Instructions(), "keep")
+		f.writeWork(t, layout.Skill("a"), "drop")
+		f.writeWork(t, layout.Note("p", "skills.md"), "untouched")
+		f.writeWork(t, layout.Topic("t"), "untouched")
 
-		result, err := ApplyLists(ctx, f.reposDir, f.workDir, noSkills, ScanResult{}, f.now)
+		result, err := ApplyLists(ctx, f.reposDir, f.workDir, noSkills, ScanResult{}, f.now, newConverter())
 
 		require.NoError(t, err)
 		assert.True(t, result.Changed)
-		assert.Equal(t, []string{"global/skills/a/SKILL.md"}, result.Removed)
+		assert.Equal(t, []string{layout.Skill("a")}, result.Removed)
 		assert.Empty(t, result.Restored)
-		assert.FileExists(t, filepath.Join(f.workDir, "global", "CLAUDE.md"))
-		assert.NoDirExists(t, filepath.Join(f.workDir, "global", "skills"))
-		assert.DirExists(t, filepath.Join(f.workDir, "global"))
-		assert.FileExists(t, filepath.Join(f.workDir, "projects", "p", "memory", "skills.md"))
-		assert.FileExists(t, filepath.Join(f.workDir, "topics", "t.md"))
+		assert.FileExists(t, f.storeFile(layout.Instructions()))
+		assert.NoDirExists(t, f.storeFile(layout.SkillsDir()))
+		assert.DirExists(t, f.storeFile(layout.SharedDir()))
+		assert.FileExists(t, f.storeFile(layout.Note("p", "skills.md")))
+		assert.FileExists(t, f.storeFile(layout.Topic("t")))
 		data, err := os.ReadFile(filepath.Join(f.workDir, synclist.FileName))
 		require.NoError(t, err)
 		written, err := synclist.ParseServer(data)
@@ -105,38 +112,38 @@ func TestApplyLists(t *testing.T) {
 		f := newListsFixture(t)
 		f.addClient(t, "alpha-pc", map[string]string{"global/CLAUDE.md": "x"}, f.now.Add(-24*time.Hour))
 		f.addClient(t, "beta-laptop", map[string]string{"global/CLAUDE.md": "x", "sync.yaml": "conflict: local\n"}, f.now.Add(-24*time.Hour))
-		f.writeWork(t, "global/skills/a/SKILL.md", "keep for now")
+		f.writeWork(t, layout.Skill("a"), "keep for now")
 
-		result, err := ApplyLists(ctx, f.reposDir, f.workDir, noSkills, f.scan(ctx, t), f.now)
+		result, err := ApplyLists(ctx, f.reposDir, f.workDir, noSkills, f.scan(ctx, t), f.now, newConverter())
 
 		require.NoError(t, err)
 		assert.False(t, result.Changed)
 		assert.Equal(t, []string{"alpha-pc"}, result.Waiting)
 		assert.Empty(t, result.Removed)
-		assert.FileExists(t, filepath.Join(f.workDir, "global", "skills", "a", "SKILL.md"))
+		assert.FileExists(t, f.storeFile(layout.Skill("a")))
 		assert.NoFileExists(t, filepath.Join(f.workDir, synclist.FileName))
 	})
 
 	t.Run("a client older than 30 days does not block", func(t *testing.T) {
 		f := newListsFixture(t)
 		f.addClient(t, "alpha-pc", map[string]string{"global/CLAUDE.md": "x"}, f.now.Add(-40*24*time.Hour))
-		f.writeWork(t, "global/skills/a/SKILL.md", "drop")
+		f.writeWork(t, layout.Skill("a"), "drop")
 
-		result, err := ApplyLists(ctx, f.reposDir, f.workDir, noSkills, f.scan(ctx, t), f.now)
+		result, err := ApplyLists(ctx, f.reposDir, f.workDir, noSkills, f.scan(ctx, t), f.now, newConverter())
 
 		require.NoError(t, err)
 		assert.True(t, result.Changed)
 		assert.Empty(t, result.Waiting)
-		assert.Equal(t, []string{"global/skills/a/SKILL.md"}, result.Removed)
+		assert.Equal(t, []string{layout.Skill("a")}, result.Removed)
 	})
 
 	t.Run("a client without lists does not block when nothing is removed", func(t *testing.T) {
 		f := newListsFixture(t)
 		f.addClient(t, "alpha-pc", map[string]string{"global/CLAUDE.md": "x"}, f.now.Add(-24*time.Hour))
 		f.writeLists(t, defaults)
-		f.writeWork(t, "global/CLAUDE.md", "x")
+		f.writeWork(t, layout.Instructions(), "x")
 
-		result, err := ApplyLists(ctx, f.reposDir, f.workDir, noSkills, f.scan(ctx, t), f.now)
+		result, err := ApplyLists(ctx, f.reposDir, f.workDir, noSkills, f.scan(ctx, t), f.now, newConverter())
 
 		require.NoError(t, err)
 		assert.True(t, result.Changed)
@@ -149,12 +156,12 @@ func TestApplyLists(t *testing.T) {
 		f.addClient(t, "beta-laptop", map[string]string{"global/skills/a/SKILL.md": "newer", "sync.yaml": "conflict: local\n"}, f.now.Add(-24*time.Hour))
 		f.writeLists(t, noSkills)
 
-		result, err := ApplyLists(ctx, f.reposDir, f.workDir, defaults, f.scan(ctx, t), f.now)
+		result, err := ApplyLists(ctx, f.reposDir, f.workDir, defaults, f.scan(ctx, t), f.now, newConverter())
 
 		require.NoError(t, err)
 		assert.True(t, result.Changed)
-		assert.Equal(t, []string{"global/skills/a/SKILL.md"}, result.Restored)
-		content, err := os.ReadFile(filepath.Join(f.workDir, "global", "skills", "a", "SKILL.md"))
+		assert.Equal(t, []string{layout.Skill("a")}, result.Restored)
+		content, err := os.ReadFile(f.storeFile(layout.Skill("a")))
 		require.NoError(t, err)
 		assert.Equal(t, "newer", string(content))
 	})
@@ -168,24 +175,24 @@ func TestApplyLists(t *testing.T) {
 		}, f.now.Add(-24*time.Hour))
 		f.writeLists(t, noSkills)
 
-		result, err := ApplyLists(ctx, f.reposDir, f.workDir, defaults, f.scan(ctx, t), f.now)
+		result, err := ApplyLists(ctx, f.reposDir, f.workDir, defaults, f.scan(ctx, t), f.now, newConverter())
 
 		require.NoError(t, err)
-		assert.Equal(t, []string{"global/skills/a/SKILL.md"}, result.Restored)
-		assert.NoFileExists(t, filepath.Join(f.workDir, "global", "CLAUDE.md"))
+		assert.Equal(t, []string{layout.Skill("a")}, result.Restored)
+		assert.NoFileExists(t, f.storeFile(layout.Instructions()))
 	})
 
 	t.Run("an existing file is not overwritten on restore", func(t *testing.T) {
 		f := newListsFixture(t)
 		f.addClient(t, "alpha-pc", map[string]string{"global/skills/a/SKILL.md": "client", "sync.yaml": "conflict: local\n"}, f.now.Add(-24*time.Hour))
 		f.writeLists(t, noSkills)
-		f.writeWork(t, "global/skills/a/SKILL.md", "canonical")
+		f.writeWork(t, layout.Skill("a"), "canonical")
 
-		result, err := ApplyLists(ctx, f.reposDir, f.workDir, defaults, f.scan(ctx, t), f.now)
+		result, err := ApplyLists(ctx, f.reposDir, f.workDir, defaults, f.scan(ctx, t), f.now, newConverter())
 
 		require.NoError(t, err)
 		assert.Empty(t, result.Restored)
-		content, err := os.ReadFile(filepath.Join(f.workDir, "global", "skills", "a", "SKILL.md"))
+		content, err := os.ReadFile(f.storeFile(layout.Skill("a")))
 		require.NoError(t, err)
 		assert.Equal(t, "canonical", string(content))
 	})
@@ -199,43 +206,84 @@ func TestApplyLists(t *testing.T) {
 		}, f.now.Add(-24*time.Hour))
 		f.writeLists(t, noSkills)
 
-		result, err := ApplyLists(ctx, f.reposDir, f.workDir, defaults, f.scan(ctx, t), f.now)
+		result, err := ApplyLists(ctx, f.reposDir, f.workDir, defaults, f.scan(ctx, t), f.now, newConverter())
 
 		require.NoError(t, err)
-		assert.Equal(t, []string{"global/skills/b/SKILL.md"}, result.Restored)
-		assert.NoFileExists(t, filepath.Join(f.workDir, "global", "skills", "a", "SKILL.md"))
+		assert.Equal(t, []string{layout.Skill("b")}, result.Restored)
+		assert.NoFileExists(t, f.storeFile(layout.Skill("a")))
 	})
 
 	t.Run("newly excluded roots files are removed and empty directories cleaned", func(t *testing.T) {
 		f := newListsFixture(t)
 		withTool := synclist.Rules{Include: append([]string{"roots/tool"}, defaults.Include...), Exclude: defaults.Exclude}
 		f.writeLists(t, withTool)
-		f.writeWork(t, "roots/tool/sub/a.md", "drop")
-		f.writeWork(t, "roots/tool/b.md", "drop too")
+		f.writeWork(t, layout.PlainFile("tool", "sub/a.md"), "drop")
+		f.writeWork(t, layout.PlainFile("tool", "b.md"), "drop too")
 
-		result, err := ApplyLists(ctx, f.reposDir, f.workDir, defaults, ScanResult{}, f.now)
+		result, err := ApplyLists(ctx, f.reposDir, f.workDir, defaults, ScanResult{}, f.now, newConverter())
 
 		require.NoError(t, err)
 		assert.True(t, result.Changed)
-		assert.Equal(t, []string{"roots/tool/b.md", "roots/tool/sub/a.md"}, result.Removed)
-		assert.NoDirExists(t, filepath.Join(f.workDir, "roots", "tool"))
-		assert.DirExists(t, filepath.Join(f.workDir, "roots"))
+		assert.Equal(t, []string{layout.PlainFile("tool", "b.md"), layout.PlainFile("tool", "sub/a.md")}, result.Removed)
+		assert.NoDirExists(t, f.storeFile(layout.PlainFile("tool", "")))
+		assert.DirExists(t, f.storeFile(layout.PlainDir()))
 	})
 
 	t.Run("newly included roots files are restored from the client", func(t *testing.T) {
 		f := newListsFixture(t)
 		withTool := synclist.Rules{Include: append([]string{"roots/tool"}, defaults.Include...), Exclude: defaults.Exclude}
-		f.addClient(t, "alpha-pc", map[string]string{"roots/tool/a.md": "from client", "sync.yaml": "conflict: local\n"}, f.now.Add(-24*time.Hour))
+		f.addClient(t, "alpha-pc", map[string]string{"roots/tool/a.md": "from client", "sync.yaml": claudeAndToolConfig}, f.now.Add(-24*time.Hour))
 		f.writeLists(t, defaults)
-		scan, err := Scan(ctx, f.reposDir, withTool)
+		scan, err := Scan(ctx, f.reposDir, withTool, newConverter())
 		require.NoError(t, err)
 
-		result, err := ApplyLists(ctx, f.reposDir, f.workDir, withTool, scan, f.now)
+		result, err := ApplyLists(ctx, f.reposDir, f.workDir, withTool, scan, f.now, newConverter())
 
 		require.NoError(t, err)
-		assert.Equal(t, []string{"roots/tool/a.md"}, result.Restored)
-		content, err := os.ReadFile(filepath.Join(f.workDir, "roots", "tool", "a.md"))
+		assert.Equal(t, []string{layout.PlainFile("tool", "a.md")}, result.Restored)
+		content, err := os.ReadFile(f.storeFile(layout.PlainFile("tool", "a.md")))
 		require.NoError(t, err)
 		assert.Equal(t, "from client", string(content))
+	})
+
+	t.Run("restore stores the converted content", func(t *testing.T) {
+		f := newListsFixture(t)
+		f.addClient(t, "alpha-pc", map[string]string{
+			"global/skills/a/SKILL.md": "---\nname: a\nmetadata:\n  type: fact\n---\nbody\n",
+			"sync.yaml":                "conflict: local\n",
+		}, f.now.Add(-24*time.Hour))
+		f.writeLists(t, noSkills)
+
+		result, err := ApplyLists(ctx, f.reposDir, f.workDir, defaults, f.scan(ctx, t), f.now, newConverter())
+
+		require.NoError(t, err)
+		assert.Equal(t, []string{layout.Skill("a")}, result.Restored)
+		content, err := os.ReadFile(f.storeFile(layout.Skill("a")))
+		require.NoError(t, err)
+		assert.Equal(t, "---\nname: a\ntype: fact\n---\nbody\n", string(content))
+	})
+
+	t.Run("a path without a store place is not restored", func(t *testing.T) {
+		f := newListsFixture(t)
+		f.addClient(t, "alpha-pc", map[string]string{"global/skills/a/SKILL.md": "x", "sync.yaml": toolOnlyConfig}, f.now.Add(-24*time.Hour))
+		f.writeLists(t, noSkills)
+
+		result, err := ApplyLists(ctx, f.reposDir, f.workDir, defaults, f.scan(ctx, t), f.now, newConverter())
+
+		require.NoError(t, err)
+		assert.Empty(t, result.Restored)
+		assert.NoFileExists(t, f.storeFile(layout.Skill("a")))
+	})
+
+	t.Run("a store file with no machine path is kept", func(t *testing.T) {
+		f := newListsFixture(t)
+		f.writeLists(t, defaults)
+		f.writeWork(t, storeFileWithoutMachinePath, "x")
+
+		result, err := ApplyLists(ctx, f.reposDir, f.workDir, noSkills, ScanResult{}, f.now, newConverter())
+
+		require.NoError(t, err)
+		assert.Empty(t, result.Removed)
+		assert.FileExists(t, f.storeFile(storeFileWithoutMachinePath))
 	})
 }

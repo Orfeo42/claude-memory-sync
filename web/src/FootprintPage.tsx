@@ -57,7 +57,7 @@ export const FootprintPage = (): JSX.Element => {
     return <p className="hint">Loading…</p>;
   }
 
-  const { global, limits, projects } = footprint;
+  const { global, projects } = footprint;
 
   return (
     <div className="stack">
@@ -66,7 +66,8 @@ export const FootprintPage = (): JSX.Element => {
       <section className="group" aria-label="Global">
         <h3>Global</h3>
         <p>
-          <strong>CLAUDE.md</strong>: {formatBytes(global.claude_md_bytes)}
+          <strong>Instructions</strong>:{" "}
+          {formatBytes(global.instructions_bytes)}
         </p>
         <FileList
           title="Unconditional rules"
@@ -91,62 +92,28 @@ export const FootprintPage = (): JSX.Element => {
             <thead>
               <tr>
                 <th scope="col">Project</th>
-                <th scope="col">Lines</th>
-                <th scope="col">Bytes</th>
+                <th scope="col">Notes size</th>
                 <th scope="col">Entries</th>
-                <th scope="col">Usage</th>
                 <th scope="col">Sessions</th>
                 <th scope="col">Start context</th>
                 <th scope="col">Tokens / session</th>
               </tr>
             </thead>
             <tbody>
-              {projects.map((project) => {
-                const warn = project.pct_of_limit >= limits.warn_pct;
-                return (
-                  <tr
-                    key={project.key}
-                    className={warn ? "warn" : undefined}
-                    data-warn={warn ? "true" : "false"}
-                  >
-                    <th scope="row">{project.key}</th>
-                    <td>
-                      {project.memory_lines} / {limits.memory_lines}
-                    </td>
-                    <td>
-                      {project.memory_bytes} / {limits.memory_bytes}
-                    </td>
-                    <td>{project.entries}</td>
-                    <td>
-                      <div
-                        className="bar"
-                        role="progressbar"
-                        aria-label={`${project.key} usage`}
-                        aria-valuemin={0}
-                        aria-valuemax={100}
-                        aria-valuenow={Math.min(project.pct_of_limit, 100)}
-                      >
-                        <div
-                          className="bar-fill"
-                          style={{
-                            width: `${String(Math.min(project.pct_of_limit, 100))}%`,
-                          }}
-                        />
-                      </div>
-                      <small>{project.pct_of_limit}%</small>
-                    </td>
-                    <td>{project.sessions === 0 ? "–" : project.sessions}</td>
-                    <td>
-                      {project.sessions === 0 ? "–" : project.start_context_avg}
-                    </td>
-                    <td>
-                      {project.sessions === 0
-                        ? "–"
-                        : project.tokens_per_session}
-                    </td>
-                  </tr>
-                );
-              })}
+              {projects.map((project) => (
+                <tr key={project.key}>
+                  <th scope="row">{project.key}</th>
+                  <td>{formatBytes(project.notes_bytes)}</td>
+                  <td>{project.entries}</td>
+                  <td>{project.sessions === 0 ? "–" : project.sessions}</td>
+                  <td>
+                    {project.sessions === 0 ? "–" : project.start_context_avg}
+                  </td>
+                  <td>
+                    {project.sessions === 0 ? "–" : project.tokens_per_session}
+                  </td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>

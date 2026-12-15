@@ -6,16 +6,17 @@ import (
 	"testing"
 	"time"
 
+	"claude-memory-sync/internal/layout"
+
 	"claude-memory-sync/internal/domain"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-const (
-	secretContent = "api_key = abcdefghijklmnopqrstuvwxyz123456"
-	rulePath      = "global/rules/go.md"
-)
+const secretContent = "api_key = abcdefghijklmnopqrstuvwxyz123456"
+
+var rulePath = layout.Rule("go.md")
 
 func strPtr(v string) *string {
 	return &v
@@ -54,8 +55,8 @@ func TestServiceCreate(t *testing.T) {
 			},
 		}
 		files := []File{
-			{TargetPath: "global/skills/foo/SKILL.md", Content: "a"},
-			{TargetPath: "global/skills/foo/run.sh", Content: "b"},
+			{TargetPath: layout.Skill("foo"), Content: "a"},
+			{TargetPath: layout.SkillFile("foo", "run.sh"), Content: "b"},
 		}
 
 		got, err := NewService(repo).Create(context.Background(), "f", "r", "", files)
@@ -113,7 +114,7 @@ func TestServiceCreate(t *testing.T) {
 
 	t.Run("rejects files from different groups", func(t *testing.T) {
 		repo := &MockRepository{}
-		files := []File{{TargetPath: rulePath, Content: "a"}, {TargetPath: "global/rules/py.md", Content: "b"}}
+		files := []File{{TargetPath: rulePath, Content: "a"}, {TargetPath: layout.Rule("py.md"), Content: "b"}}
 
 		_, err := NewService(repo).Create(context.Background(), "f", "r", "", files)
 

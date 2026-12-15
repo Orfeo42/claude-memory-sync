@@ -15,9 +15,8 @@ import (
 )
 
 const (
-	ruleFilePath = "global/rules/git.md"
-	ruleText     = "---\nname: git\n---\nold\n"
-	ruleHash     = "abc123"
+	ruleText = "---\nname: git\n---\nold\n"
+	ruleHash = "abc123"
 )
 
 func libraryReader() *MockLibrary {
@@ -44,7 +43,7 @@ func TestListLibrary(t *testing.T) {
 		rec := do(t, New(Deps{Library: lib}), http.MethodGet, "/api/library", "")
 
 		require.Equal(t, http.StatusOK, rec.Code)
-		assert.JSONEq(t, `{"always_loaded_bytes":12,"files":[{"path":"global/rules/git.md","kind":"rule","name":"git","description":"","bytes":12,"lines":2,"scope":"always","paths":[],"uses":0,"pending_proposal":false}]}`, rec.Body.String())
+		assert.JSONEq(t, `{"always_loaded_bytes":12,"files":[{"path":"`+ruleFilePath+`","kind":"rule","name":"git","description":"","bytes":12,"lines":2,"scope":"always","paths":[],"uses":0,"pending_proposal":false}]}`, rec.Body.String())
 	})
 
 	t.Run("upstream error is 502", func(t *testing.T) {
@@ -59,17 +58,17 @@ func TestListLibrary(t *testing.T) {
 
 func TestGetLibraryFile(t *testing.T) {
 	t.Run("returns path, content and hash", func(t *testing.T) {
-		rec := do(t, New(Deps{Library: libraryReader()}), http.MethodGet, "/api/library/file?path=global/rules/git.md", "")
+		rec := do(t, New(Deps{Library: libraryReader()}), http.MethodGet, "/api/library/file?path="+ruleFilePath, "")
 
 		require.Equal(t, http.StatusOK, rec.Code)
-		assert.JSONEq(t, `{"path":"global/rules/git.md","content":"---\nname: git\n---\nold\n","sha256":"abc123"}`, rec.Body.String())
+		assert.JSONEq(t, `{"path":"`+ruleFilePath+`","content":"---\nname: git\n---\nold\n","sha256":"abc123"}`, rec.Body.String())
 	})
 
 	t.Run("unknown file is 404", func(t *testing.T) {
 		lib := &MockLibrary{ReadFunc: func(_ context.Context, _ string) (library.Document, error) {
 			return library.Document{}, domain.Error(domain.ErrNotFound, "file not found")
 		}}
-		rec := do(t, New(Deps{Library: lib}), http.MethodGet, "/api/library/file?path=global/rules/none.md", "")
+		rec := do(t, New(Deps{Library: lib}), http.MethodGet, "/api/library/file?path="+ruleNonePath, "")
 
 		assert.Equal(t, http.StatusNotFound, rec.Code)
 	})
@@ -94,12 +93,12 @@ func TestChatLibrary(t *testing.T) {
 	t.Run("assembles the prompt exactly", func(t *testing.T) {
 		st := promptSettings()
 		lm := llmReply("hello")
-		body := `{"path":"global/rules/git.md","message":"now?","model":"opus","history":[{"role":"user","content":"hi"},{"role":"assistant","content":"yo"}]}`
+		body := `{"path":"` + ruleFilePath + `","message":"now?","model":"opus","history":[{"role":"user","content":"hi"},{"role":"assistant","content":"yo"}]}`
 		rec := do(t, New(Deps{Library: libraryReader(), Settings: st, LLM: lm}), http.MethodPost, "/api/library/chat", body)
 
 		require.Equal(t, http.StatusOK, rec.Code)
 		assert.JSONEq(t, `{"reply":"hello"}`, rec.Body.String())
-		want := "SYSTEM\n\n=== file: global/rules/git.md ===\n" + ruleText + "\n\n=== conversation ===\n[user]\nhi\n[assistant]\nyo\n[user]\nnow?\n\n[assistant]"
+		want := "SYSTEM\n\n=== file: " + ruleFilePath + " ===\n" + ruleText + "\n\n=== conversation ===\n[user]\nhi\n[assistant]\nyo\n[user]\nnow?\n\n[assistant]"
 		require.Len(t, lm.RunCalls(), 1)
 		assert.Equal(t, want, lm.RunCalls()[0].Req.Prompt)
 		assert.Equal(t, "opus", lm.RunCalls()[0].Req.Model)
@@ -107,7 +106,7 @@ func TestChatLibrary(t *testing.T) {
 	})
 
 	t.Run("invalid model is 422", func(t *testing.T) {
-		rec := do(t, New(Deps{Library: libraryReader(), Settings: promptSettings(), LLM: llmReply("x")}), http.MethodPost, "/api/library/chat", `{"path":"global/rules/git.md","message":"m","model":"gpt","history":[]}`)
+		rec := do(t, New(Deps{Library: libraryReader(), Settings: promptSettings(), LLM: llmReply("x")}), http.MethodPost, "/api/library/chat", `{"path":"`+ruleFilePath+`","message":"m","model":"gpt","history":[]}`)
 
 		assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
 	})
@@ -116,7 +115,7 @@ func TestChatLibrary(t *testing.T) {
 		lib := &MockLibrary{ReadFunc: func(_ context.Context, _ string) (library.Document, error) {
 			return library.Document{}, domain.Error(domain.ErrNotFound, "file not found")
 		}}
-		rec := do(t, New(Deps{Library: lib}), http.MethodPost, "/api/library/chat", `{"path":"global/rules/none.md","message":"m","model":"haiku","history":[]}`)
+		rec := do(t, New(Deps{Library: lib}), http.MethodPost, "/api/library/chat", `{"path":"`+ruleNonePath+`","message":"m","model":"haiku","history":[]}`)
 
 		assert.Equal(t, http.StatusNotFound, rec.Code)
 	})
@@ -125,14 +124,14 @@ func TestChatLibrary(t *testing.T) {
 		lm := &MockLLM{RunFunc: func(_ context.Context, _ llm.Request) (string, error) {
 			return "", domain.Error(domain.ErrUpstream, "claude failed")
 		}}
-		rec := do(t, New(Deps{Library: libraryReader(), Settings: promptSettings(), LLM: lm}), http.MethodPost, "/api/library/chat", `{"path":"global/rules/git.md","message":"m","model":"haiku","history":[]}`)
+		rec := do(t, New(Deps{Library: libraryReader(), Settings: promptSettings(), LLM: lm}), http.MethodPost, "/api/library/chat", `{"path":"`+ruleFilePath+`","message":"m","model":"haiku","history":[]}`)
 
 		assert.Equal(t, http.StatusBadGateway, rec.Code)
 	})
 }
 
 func TestReviseLibrary(t *testing.T) {
-	const body = `{"path":"global/rules/git.md","model":"sonnet","history":[{"role":"user","content":"shorten it"}]}`
+	body := `{"path":"` + ruleFilePath + `","model":"sonnet","history":[{"role":"user","content":"shorten it"}]}`
 
 	t.Run("returns the proposed file, its base hash and the diff", func(t *testing.T) {
 		lib := libraryReader()
@@ -143,7 +142,7 @@ func TestReviseLibrary(t *testing.T) {
 
 		require.Equal(t, http.StatusOK, rec.Code)
 		assert.JSONEq(t, `{"content":"---\nname: git\n---\nnew\n","base_sha256":"abc123","diff":"DIFF"}`, rec.Body.String())
-		want := "SYSTEM\n\n=== file: global/rules/git.md ===\n" + ruleText + "\n\n=== conversation ===\n[user]\nshorten it\n\n[assistant]"
+		want := "SYSTEM\n\n=== file: " + ruleFilePath + " ===\n" + ruleText + "\n\n=== conversation ===\n[user]\nshorten it\n\n[assistant]"
 		assert.Equal(t, want, lm.RunCalls()[0].Req.Prompt)
 		assert.Equal(t, "library-revise", st.PromptCalls()[0].Name)
 		require.Len(t, lib.DiffCalls(), 1)
@@ -167,7 +166,7 @@ func TestReviseLibrary(t *testing.T) {
 	})
 
 	t.Run("an empty history is 422", func(t *testing.T) {
-		rec := do(t, New(Deps{Library: libraryReader(), Settings: promptSettings(), LLM: llmReply("x")}), http.MethodPost, "/api/library/revision", `{"path":"global/rules/git.md","model":"sonnet","history":[]}`)
+		rec := do(t, New(Deps{Library: libraryReader(), Settings: promptSettings(), LLM: llmReply("x")}), http.MethodPost, "/api/library/revision", `{"path":"`+ruleFilePath+`","model":"sonnet","history":[]}`)
 
 		assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
 	})
@@ -192,7 +191,7 @@ func TestReviseLibrary(t *testing.T) {
 }
 
 func TestSaveLibraryFile(t *testing.T) {
-	const body = `{"path":"global/rules/git.md","content":"new\n","base_sha256":"abc123","reason":"tidy"}`
+	body := `{"path":"` + ruleFilePath + `","content":"new\n","base_sha256":"abc123","reason":"tidy"}`
 
 	t.Run("passes the request on and wraps the change", func(t *testing.T) {
 		lib := &MockLibrary{SaveFunc: func(_ context.Context, req library.SaveRequest) (changes.Change, error) {
@@ -210,7 +209,7 @@ func TestSaveLibraryFile(t *testing.T) {
 		lib := &MockLibrary{SaveFunc: func(_ context.Context, _ library.SaveRequest) (changes.Change, error) {
 			return changes.Change{ID: "c1"}, nil
 		}}
-		rec := do(t, New(Deps{Library: lib}), http.MethodPut, "/api/library/file", `{"path":"global/rules/git.md","content":"new\n","base_sha256":"abc123"}`)
+		rec := do(t, New(Deps{Library: lib}), http.MethodPut, "/api/library/file", `{"path":"`+ruleFilePath+`","content":"new\n","base_sha256":"abc123"}`)
 
 		require.Equal(t, http.StatusOK, rec.Code)
 		assert.Empty(t, lib.SaveCalls()[0].Req.Reason)
@@ -222,7 +221,7 @@ func TestSaveLibraryFile(t *testing.T) {
 		for i := range long {
 			long[i] = 'a'
 		}
-		rec := do(t, New(Deps{Library: lib}), http.MethodPut, "/api/library/file", `{"path":"global/rules/git.md","content":"new\n","base_sha256":"abc123","reason":"`+string(long)+`"}`)
+		rec := do(t, New(Deps{Library: lib}), http.MethodPut, "/api/library/file", `{"path":"`+ruleFilePath+`","content":"new\n","base_sha256":"abc123","reason":"`+string(long)+`"}`)
 
 		assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
 		assert.Empty(t, lib.SaveCalls())

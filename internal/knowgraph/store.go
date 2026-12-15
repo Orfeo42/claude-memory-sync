@@ -31,10 +31,6 @@ func nodeRef(node Node) NodeRef {
 }
 
 func matches(filter Filter, node Node) bool {
-	return (filter.Index || filter.Kind == KindIndex || node.Kind != KindIndex) && matchesFields(filter, node)
-}
-
-func matchesFields(filter Filter, node Node) bool {
 	return (filter.Project == "" || node.Project == filter.Project) &&
 		(filter.Kind == "" || node.Kind == filter.Kind) &&
 		(filter.Type == "" || node.Type == filter.Type) &&
@@ -184,7 +180,7 @@ func (o *Overview) addTopics(nodes []Node) {
 	perProject := map[string]int{}
 	for _, node := range nodes {
 		if node.Kind == KindTopic {
-			o.Topics = append(o.Topics, TopicSummary{Slug: node.Name, Description: node.Description, Parent: node.Parent, Members: node.Members, Depth: node.Depth, Total: node.Total, Children: node.Children})
+			o.Topics = append(o.Topics, TopicSummary{ID: node.ID, Slug: node.Name, Description: node.Description, Parent: node.Parent, Members: node.Members, Depth: node.Depth, Total: node.Total, Children: node.Children})
 		}
 		if node.Kind == KindMemory && len(node.Topics) == 0 {
 			perProject[node.Project]++

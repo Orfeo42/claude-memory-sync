@@ -65,7 +65,7 @@ describe("graph guards", () => {
     const report = makeReport();
     expect(isGraphReport({ ...report, counts: { ...report.counts, roots: undefined } })).toBe(false);
     expect(isGraphReport({ ...report, counts: { ...report.counts, max_depth: undefined } })).toBe(false);
-    expect(isGraphReport({ ...report, topics: [{ slug: "x", description: "", parent: "", members: 1 }] })).toBe(false);
+    expect(isGraphReport({ ...report, topics: [{ id: "topics/x.md", slug: "x", description: "", parent: "", members: 1 }] })).toBe(false);
   });
 
   it("rejects an unknown node kind", () => {

@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"claude-memory-sync/internal/layout"
+
 	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/require"
 	"github.com/testcontainers/testcontainers-go/modules/postgres"
@@ -85,7 +87,7 @@ func skillProposal(name string) pipeline.NewProposal {
 		SourceRun:  "run-1",
 		Kind:       pipeline.KindSkill,
 		Name:       name,
-		Files:      []pipeline.File{{TargetPath: "global/skills/" + name + "/SKILL.md", Content: "body of " + name}},
+		Files:      []pipeline.File{{TargetPath: layout.Skill(name), Content: "body of " + name}},
 	}
 }
 
@@ -95,7 +97,7 @@ func ruleProposal(name string) pipeline.NewProposal {
 		SourceRun:  "run-2",
 		Kind:       pipeline.KindRule,
 		Name:       name + ".md",
-		Files:      []pipeline.File{{TargetPath: "global/rules/" + name + ".md", Content: "rule " + name}},
+		Files:      []pipeline.File{{TargetPath: layout.Rule(name + ".md"), Content: "rule " + name}},
 	}
 }
 

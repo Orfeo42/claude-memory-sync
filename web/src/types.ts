@@ -72,7 +72,7 @@ export type ChatTurn = {
 };
 
 export type LibraryKind =
-  | "claude-md"
+  | "instructions"
   | "rule"
   | "skill"
   | "skill-file"
@@ -170,6 +170,7 @@ export type Prompt = {
   default: string;
   overridden: boolean;
   updated_at?: string | null;
+  warnings: string[];
 };
 
 export type PromptVersion = {
@@ -265,17 +266,15 @@ export type Change = {
 
 export type FootprintProject = {
   key: string;
-  memory_lines: number;
-  memory_bytes: number;
+  notes_bytes: number;
   entries: number;
-  pct_of_limit: number;
   sessions: number;
   start_context_avg: number;
   tokens_per_session: number;
 };
 
 export type FootprintGlobal = {
-  claude_md_bytes: number;
+  instructions_bytes: number;
   rules_unconditional_bytes: number;
   rules_scoped_bytes: number;
   rules_unconditional: string[];
@@ -283,15 +282,8 @@ export type FootprintGlobal = {
   skills: number;
 };
 
-export type FootprintLimits = {
-  memory_lines: number;
-  memory_bytes: number;
-  warn_pct: number;
-};
-
 export type Footprint = {
   generated_at: string;
-  limits: FootprintLimits;
   projects: FootprintProject[];
   global: FootprintGlobal;
   usage_window_days: number;
@@ -300,11 +292,10 @@ export type Footprint = {
 
 export const NODE_KINDS = [
   "memory",
-  "index",
   "rule",
   "skill",
   "agent",
-  "claude-md",
+  "instructions",
   "topic",
   "project",
 ] as const;
@@ -320,7 +311,6 @@ export type GraphNode = {
   bytes: number;
   lines: number;
   last_commit: number;
-  indexed: boolean;
   scoped: boolean;
   in_degree: number;
   out_degree: number;
@@ -330,15 +320,17 @@ export type GraphNode = {
   uses: number;
   last_used?: string;
   topics: string[];
+  topic_ids: string[];
   members?: number;
   parent?: string;
+  parent_id: string;
   depth: number;
   total: number;
   children: number;
 };
 
 export type EdgeKind =
-  "link" | "index" | "topic" | "parent" | "project" | "related";
+  "link" | "topic" | "parent" | "project" | "related";
 export type Provenance = "extracted" | "inferred";
 
 export type GraphEdge = {
@@ -391,6 +383,7 @@ export type GraphCounts = {
 };
 
 export type TopicSummary = {
+  id: string;
   slug: string;
   description: string;
   parent: string;
@@ -617,7 +610,8 @@ export const isPrompt = (value: unknown): value is Prompt =>
   typeof value.content === "string" &&
   typeof value.default === "string" &&
   typeof value.overridden === "boolean" &&
-  isOptionalString(value.updated_at);
+  isOptionalString(value.updated_at) &&
+  isStringArray(value.warnings);
 
 const isPromptVersion = (value: unknown): value is PromptVersion =>
   isRecord(value) &&
@@ -729,33 +723,24 @@ export const isChangeList = (value: unknown): value is { changes: Change[] } =>
 const isFootprintProject = (value: unknown): value is FootprintProject =>
   isRecord(value) &&
   typeof value.key === "string" &&
-  typeof value.memory_lines === "number" &&
-  typeof value.memory_bytes === "number" &&
+  typeof value.notes_bytes === "number" &&
   typeof value.entries === "number" &&
-  typeof value.pct_of_limit === "number" &&
   typeof value.sessions === "number" &&
   typeof value.start_context_avg === "number" &&
   typeof value.tokens_per_session === "number";
 
 const isFootprintGlobal = (value: unknown): value is FootprintGlobal =>
   isRecord(value) &&
-  typeof value.claude_md_bytes === "number" &&
+  typeof value.instructions_bytes === "number" &&
   typeof value.rules_unconditional_bytes === "number" &&
   typeof value.rules_scoped_bytes === "number" &&
   isStringArray(value.rules_unconditional) &&
   isStringArray(value.rules_scoped) &&
   typeof value.skills === "number";
 
-const isFootprintLimits = (value: unknown): value is FootprintLimits =>
-  isRecord(value) &&
-  typeof value.memory_lines === "number" &&
-  typeof value.memory_bytes === "number" &&
-  typeof value.warn_pct === "number";
-
 export const isFootprint = (value: unknown): value is Footprint =>
   isRecord(value) &&
   typeof value.generated_at === "string" &&
-  isFootprintLimits(value.limits) &&
   isArrayOf(value.projects, isFootprintProject) &&
   isFootprintGlobal(value.global) &&
   typeof value.usage_window_days === "number" &&
@@ -766,7 +751,6 @@ export const isNodeKind = (value: unknown): value is NodeKind =>
 
 const isEdgeKind = (value: unknown): value is EdgeKind =>
   value === "link" ||
-  value === "index" ||
   value === "topic" ||
   value === "parent" ||
   value === "project" ||
@@ -786,7 +770,6 @@ export const isGraphNode = (value: unknown): value is GraphNode =>
   typeof value.bytes === "number" &&
   typeof value.lines === "number" &&
   typeof value.last_commit === "number" &&
-  typeof value.indexed === "boolean" &&
   typeof value.scoped === "boolean" &&
   typeof value.in_degree === "number" &&
   typeof value.out_degree === "number" &&
@@ -796,8 +779,10 @@ export const isGraphNode = (value: unknown): value is GraphNode =>
   typeof value.uses === "number" &&
   (value.last_used === undefined || typeof value.last_used === "string") &&
   isStringArray(value.topics) &&
+  isStringArray(value.topic_ids) &&
   (value.members === undefined || typeof value.members === "number") &&
   (value.parent === undefined || typeof value.parent === "string") &&
+  typeof value.parent_id === "string" &&
   typeof value.depth === "number" &&
   typeof value.total === "number" &&
   typeof value.children === "number";
@@ -860,6 +845,7 @@ const isGraphCounts = (value: unknown): value is GraphCounts =>
 
 const isTopicSummary = (value: unknown): value is TopicSummary =>
   isRecord(value) &&
+  typeof value.id === "string" &&
   typeof value.slug === "string" &&
   typeof value.description === "string" &&
   typeof value.parent === "string" &&
@@ -926,7 +912,7 @@ export const isProblem = (
   (value.detail === undefined || typeof value.detail === "string");
 
 const isLibraryKind = (value: unknown): value is LibraryKind =>
-  value === "claude-md" ||
+  value === "instructions" ||
   value === "rule" ||
   value === "skill" ||
   value === "skill-file" ||

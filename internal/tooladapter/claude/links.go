@@ -1,40 +1,36 @@
 package claude
 
 import (
-	"path"
 	"regexp"
 
 	"claude-memory-sync/internal/layout"
+	"claude-memory-sync/internal/machinelayout"
 )
 
 const (
-	linkOpen      = "[["
-	linkClose     = "]]"
-	noteFileGroup = 2
+	linkOpen    = "[["
+	linkClose   = "]]"
+	targetGroup = 1
 )
 
-var (
-	toolNoteLink = regexp.MustCompile(`\[\[projects/([^/\]\n]+)/memory/([^/\]\n]+\.md)\]\]`)
-	anyWikiLink  = regexp.MustCompile(`\[\[([^\]\n]+)\]\]`)
-)
+var anyWikiLink = regexp.MustCompile(`\[\[([^\]\n]+)\]\]`)
 
 func linksToKnowledge(content string) string {
-	return toolNoteLink.ReplaceAllStringFunc(content, func(link string) string {
-		parts := toolNoteLink.FindStringSubmatch(link)
-		if parts[noteFileGroup] == notesIndexName {
+	return anyWikiLink.ReplaceAllStringFunc(content, func(link string) string {
+		note, ok := machinelayout.NoteFile(anyWikiLink.FindStringSubmatch(link)[targetGroup])
+		if !ok {
 			return link
 		}
-		return linkOpen + layout.Note(parts[1], parts[noteFileGroup]) + linkClose
+		return linkOpen + layout.Note(note.Project, note.File) + linkClose
 	})
 }
 
 func linksFromKnowledge(content string) string {
 	return anyWikiLink.ReplaceAllStringFunc(content, func(link string) string {
-		target := anyWikiLink.FindStringSubmatch(link)[1]
-		place := layout.Classify(target)
+		place := layout.Classify(anyWikiLink.FindStringSubmatch(link)[targetGroup])
 		if place.Kind != layout.KindNote {
 			return link
 		}
-		return linkOpen + path.Join(projectsDirName, place.Project, notesDirName, place.File) + linkClose
+		return linkOpen + machinelayout.Note(place.Project, place.File) + linkClose
 	})
 }

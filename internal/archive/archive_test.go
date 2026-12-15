@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"claude-memory-sync/internal/domain"
+	"claude-memory-sync/internal/layout"
 )
 
 var testTime = time.Date(2026, 12, 6, 3, 0, 0, 0, time.UTC)
@@ -20,7 +21,7 @@ var testTime = time.Date(2026, 12, 6, 3, 0, 0, 0, time.UTC)
 func seed(t *testing.T, content string) string {
 	t.Helper()
 	workDir := t.TempDir()
-	dir := filepath.Join(workDir, "projects", "p", "memory")
+	dir := filepath.Join(workDir, filepath.FromSlash(layout.NotesDir("p")))
 	require.NoError(t, os.MkdirAll(dir, 0o750))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "a.md"), []byte(content), 0o600))
 	return workDir
@@ -32,7 +33,7 @@ func record(project, file string) Record {
 
 func TestPath(t *testing.T) {
 	t.Run("builds archive path", func(t *testing.T) {
-		assert.Equal(t, "archive/projects/p/memory/a.md", Path("p", "a.md"))
+		assert.Equal(t, layout.ArchivedNote("p", "a.md"), Path("p", "a.md"))
 	})
 }
 
@@ -43,9 +44,9 @@ func TestMove(t *testing.T) {
 
 		require.NoError(t, Move(workDir, record("p", "a.md")))
 
-		_, err := os.Stat(filepath.Join(workDir, "projects", "p", "memory", "a.md"))
+		_, err := os.Stat(filepath.Join(workDir, filepath.FromSlash(layout.Note("p", "a.md"))))
 		assert.True(t, os.IsNotExist(err))
-		data, err := os.ReadFile(filepath.Join(workDir, "archive", "projects", "p", "memory", "a.md"))
+		data, err := os.ReadFile(filepath.Join(workDir, filepath.FromSlash(layout.ArchivedNote("p", "a.md"))))
 		require.NoError(t, err)
 		sum := sha256.Sum256([]byte(original))
 		want := "<!-- archived\nreason: superseded\ndetail: by other.md\nrun: run-1\nat: 2026-12-06T03:00:00Z\nsha256: " +
@@ -60,7 +61,7 @@ func TestMove(t *testing.T) {
 
 	t.Run("directory source is not found", func(t *testing.T) {
 		workDir := t.TempDir()
-		require.NoError(t, os.MkdirAll(filepath.Join(workDir, "projects", "p", "memory", "a.md"), 0o750))
+		require.NoError(t, os.MkdirAll(filepath.Join(workDir, filepath.FromSlash(layout.Note("p", "a.md"))), 0o750))
 		err := Move(workDir, record("p", "a.md"))
 		require.ErrorIs(t, err, domain.ErrNotFound)
 	})
@@ -77,7 +78,6 @@ func TestMove(t *testing.T) {
 		require.ErrorIs(t, Move(workDir, record("p", "")), domain.ErrValidation)
 		require.ErrorIs(t, Move(workDir, record("p", "../a.md")), domain.ErrValidation)
 		require.ErrorIs(t, Move(workDir, record("p", "a.txt")), domain.ErrValidation)
-		require.ErrorIs(t, Move(workDir, record("p", "MEMORY.md")), domain.ErrValidation)
 	})
 
 	t.Run("invalid reason", func(t *testing.T) {
@@ -94,7 +94,7 @@ func TestMove(t *testing.T) {
 
 		require.NoError(t, Move(workDir, rec))
 
-		data, err := os.ReadFile(filepath.Join(workDir, "archive", "projects", "p", "memory", "a.md"))
+		data, err := os.ReadFile(filepath.Join(workDir, filepath.FromSlash(layout.ArchivedNote("p", "a.md"))))
 		require.NoError(t, err)
 		assert.Contains(t, string(data), "detail: line one line two - > evil\n")
 		assert.Equal(t, 1, strings.Count(string(data), "-->"))
@@ -103,7 +103,7 @@ func TestMove(t *testing.T) {
 	t.Run("overwrites existing archive file", func(t *testing.T) {
 		workDir := seed(t, "first")
 		require.NoError(t, Move(workDir, record("p", "a.md")))
-		require.NoError(t, os.WriteFile(filepath.Join(workDir, "projects", "p", "memory", "a.md"), []byte("second"), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(workDir, filepath.FromSlash(layout.Note("p", "a.md"))), []byte("second"), 0o600))
 
 		require.NoError(t, Move(workDir, record("p", "a.md")))
 
@@ -140,7 +140,7 @@ func TestKnown(t *testing.T) {
 
 	t.Run("malformed header errors", func(t *testing.T) {
 		workDir := t.TempDir()
-		dir := filepath.Join(workDir, "archive", "projects", "p", "memory")
+		dir := filepath.Join(workDir, filepath.Dir(filepath.FromSlash(layout.ArchivedNote("p", "a.md"))))
 		require.NoError(t, os.MkdirAll(dir, 0o750))
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "a.md"), []byte("no header"), 0o600))
 

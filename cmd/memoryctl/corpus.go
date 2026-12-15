@@ -9,7 +9,8 @@ import (
 	"claude-memory-sync/internal/corpus"
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/intake"
-	"claude-memory-sync/internal/layout"
+	"claude-memory-sync/internal/machinestore"
+	"claude-memory-sync/internal/tooladapter/supported"
 )
 
 const errUnknownCorpusSubcommand cliError = "unknown corpus subcommand"
@@ -53,9 +54,12 @@ func cmdCorpusRead(args []string) error {
 	fs := flag.NewFlagSet("corpus read", flag.ExitOnError)
 	workDir := fs.String("work-dir", "", "work directory")
 	project := fs.String("project", "", "project key")
-	file := fs.String("file", layout.NotesIndexName(), "entry file name")
+	file := fs.String("file", "", "entry file name")
 	if err := fs.Parse(args); err != nil {
 		return domain.Error(err, "parse corpus read flags failed")
+	}
+	if *file == "" {
+		return domain.Error(domain.ErrValidation, "file flag is required")
 	}
 
 	return corpus.ReadEntry(os.Stdout, *workDir, *project, *file)
@@ -94,5 +98,6 @@ func cmdContext(ctx context.Context, args []string) error {
 		return domain.Error(err, "decode scan input failed")
 	}
 
-	return corpus.WriteContext(ctx, os.Stdout, *reposDir, *workDir, *project, scan)
+	reader := intake.CandidateReader{ReposDir: *reposDir, Converter: machinestore.New(supported.Registry())}
+	return corpus.WriteContext(ctx, os.Stdout, reader, *workDir, *project, scan)
 }

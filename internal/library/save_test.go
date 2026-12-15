@@ -13,12 +13,11 @@ import (
 	"claude-memory-sync/internal/changes"
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/gitutil/gittest"
+	"claude-memory-sync/internal/layout"
 	"claude-memory-sync/internal/pipeline/client"
 )
 
 const (
-	rulePath    = "global/rules/git.md"
-	notePath    = "projects/HOME-dev-app/memory/note.md"
 	newRuleText = "---\nname: git\ndescription: Git rules\n---\nuse tiny commits\n"
 )
 
@@ -69,7 +68,7 @@ func TestSave(t *testing.T) {
 		assert.Equal(t, DefaultReason, rec.Reason)
 	})
 
-	t.Run("a memory note with valid frontmatter is saved", func(t *testing.T) {
+	t.Run("a project note with valid frontmatter is saved", func(t *testing.T) {
 		f := newFixture(t)
 		var rec client.CreateChangeRequest
 		updated := strings.Replace(note, "body", "new body", 1)
@@ -80,7 +79,7 @@ func TestSave(t *testing.T) {
 		assert.Equal(t, updated, f.originFile(t, notePath))
 	})
 
-	t.Run("a memory note without frontmatter is rejected", func(t *testing.T) {
+	t.Run("a project note without frontmatter is rejected", func(t *testing.T) {
 		f := newFixture(t)
 		p := &MockPipeline{}
 
@@ -145,7 +144,7 @@ func TestSave(t *testing.T) {
 	t.Run("a path outside the allowed locations is rejected", func(t *testing.T) {
 		f := newFixture(t)
 
-		_, err := f.service(&MockPipeline{}).Save(context.Background(), SaveRequest{Path: "archive/projects/HOME-dev-app/memory/a.md", Content: "x\n", BaseSHA256: Hash([]byte("old\n"))})
+		_, err := f.service(&MockPipeline{}).Save(context.Background(), SaveRequest{Path: archivedPath, Content: "x\n", BaseSHA256: Hash([]byte("old\n"))})
 
 		require.ErrorIs(t, err, domain.ErrValidation)
 	})
@@ -153,7 +152,7 @@ func TestSave(t *testing.T) {
 	t.Run("a missing file is not found", func(t *testing.T) {
 		f := newFixture(t)
 
-		_, err := f.service(&MockPipeline{}).Save(context.Background(), SaveRequest{Path: "global/rules/none.md", Content: "x\n", BaseSHA256: Hash(nil)})
+		_, err := f.service(&MockPipeline{}).Save(context.Background(), SaveRequest{Path: layout.Rule("none.md"), Content: "x\n", BaseSHA256: Hash(nil)})
 
 		require.ErrorIs(t, err, domain.ErrNotFound)
 	})
@@ -168,7 +167,7 @@ func TestSave(t *testing.T) {
 
 		require.ErrorIs(t, err, domain.ErrUpstream)
 		assert.Equal(t, gitRule, f.originFile(t, rulePath))
-		onDisk, readErr := os.ReadFile(filepath.Join(f.opts.WorkDir, rulePath))
+		onDisk, readErr := os.ReadFile(filepath.Join(f.opts.WorkDir, filepath.FromSlash(rulePath)))
 		require.NoError(t, readErr)
 		assert.Equal(t, gitRule, string(onDisk))
 		assert.Contains(t, gittest.RunGit(t, f.origin, nil, "log", "-1", "--format=%s"), "Revert")
@@ -187,7 +186,7 @@ func TestSave(t *testing.T) {
 		require.Error(t, err)
 		assert.Equal(t, before, f.originHead(t))
 		assert.Equal(t, before, strings.TrimSpace(gittest.RunGit(t, f.opts.WorkDir, nil, "rev-parse", "HEAD")))
-		onDisk, readErr := os.ReadFile(filepath.Join(f.opts.WorkDir, rulePath))
+		onDisk, readErr := os.ReadFile(filepath.Join(f.opts.WorkDir, filepath.FromSlash(rulePath)))
 		require.NoError(t, readErr)
 		assert.Equal(t, gitRule, string(onDisk))
 		assert.Empty(t, p.CreateChangeCalls())

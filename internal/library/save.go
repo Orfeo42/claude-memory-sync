@@ -69,7 +69,7 @@ func validate(p, content string) error {
 	if err := guardrails.ScanHidden(raw); err != nil {
 		return domain.Error(domain.ErrValidation, err.Error())
 	}
-	if kind := layout.Classify(p).Kind; kind != layout.KindNote && kind != layout.KindNotesIndex {
+	if kind := layout.Classify(p).Kind; kind != layout.KindNote {
 		return nil
 	}
 	if err := guardrails.ValidateFrontmatter(raw); err != nil {

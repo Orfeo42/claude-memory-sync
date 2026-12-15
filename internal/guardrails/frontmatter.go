@@ -21,7 +21,7 @@ func ValidateFrontmatter(content []byte) error {
 	case errors.Is(err, frontmatter.ErrNoDescription):
 		return ErrMissingDescription
 	case errors.Is(err, frontmatter.ErrNoType):
-		return ErrMissingMetadataType
+		return ErrMissingType
 	}
 	return nil
 }

@@ -9,6 +9,8 @@ import (
 
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/gitutil"
+	"claude-memory-sync/internal/machinestore"
+	"claude-memory-sync/internal/synclist"
 )
 
 const mainBlob = "refs/heads/main:" + FileName
@@ -29,14 +31,15 @@ type PathUsage struct {
 }
 
 type Source struct {
-	ReposDir string
+	ReposDir  string
+	Converter machinestore.Converter
 }
 
 func (s Source) Load(ctx context.Context, now time.Time, windowDays int) (Totals, error) {
-	return Load(ctx, s.ReposDir, now, windowDays)
+	return Load(ctx, s.ReposDir, s.Converter, now, windowDays)
 }
 
-func Load(ctx context.Context, reposDir string, now time.Time, windowDays int) (Totals, error) {
+func Load(ctx context.Context, reposDir string, converter machinestore.Converter, now time.Time, windowDays int) (Totals, error) {
 	dirs, err := gitutil.ClientRepoDirs(reposDir)
 	if err != nil {
 		return Totals{}, err
@@ -44,6 +47,7 @@ func Load(ctx context.Context, reposDir string, now time.Time, windowDays int) (
 
 	cutoff := now.UTC().AddDate(0, 0, -windowDays).Format(DayLayout)
 	totals := Totals{Paths: map[string]PathUsage{}, Projects: map[string]Tokens{}}
+	client := synclist.DefaultClient()
 	for _, dir := range dirs {
 		repoDir := filepath.Join(reposDir, "clients", dir)
 		file, found, err := readClientFile(ctx, repoDir)
@@ -53,7 +57,7 @@ func Load(ctx context.Context, reposDir string, now time.Time, windowDays int) (
 		if !found {
 			continue
 		}
-		totals.add(file, cutoff)
+		totals.add(file, converter, client, cutoff)
 	}
 
 	return totals, nil
@@ -79,12 +83,16 @@ func readClientFile(ctx context.Context, repoDir string) (File, bool, error) {
 	return file, true, nil
 }
 
-func (t *Totals) add(file File, cutoff string) {
+func (t *Totals) add(file File, converter machinestore.Converter, client synclist.Client, cutoff string) {
 	if file.Since > t.Since {
 		t.Since = file.Since
 	}
 
-	for path, days := range file.Counts {
+	for machinePath, days := range file.Counts {
+		path, ok := converter.MachinePathToStorePath(client, machinePath)
+		if !ok {
+			continue
+		}
 		current := t.Paths[path]
 		for day, count := range days {
 			if day > current.LastUsed {

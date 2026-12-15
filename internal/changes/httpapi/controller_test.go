@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"claude-memory-sync/internal/layout"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -25,7 +27,11 @@ const (
 	changeID    = "11111111-1111-1111-1111-111111111111"
 	runID       = "22222222-2222-2222-2222-222222222222"
 	sha         = "0123456789abcdef0123456789abcdef01234567"
-	createBody  = `{"run_id":"` + runID + `","flow":"dream","kind":"merged","reason":"duplicate","summary":"merged a and b","paths":["global/a.md"],"commit_sha":"` + sha + `"}`
+)
+
+var (
+	changedPath = layout.Rule("a.md")
+	createBody  = `{"run_id":"` + runID + `","flow":"dream","kind":"merged","reason":"duplicate","summary":"merged a and b","paths":["` + changedPath + `"],"commit_sha":"` + sha + `"}`
 )
 
 func newHandler(repo *changes.MockRepository) http.Handler {
@@ -98,7 +104,7 @@ func TestCreateChange(t *testing.T) {
 			Kind:      changes.KindMerged,
 			Reason:    "duplicate",
 			Summary:   "merged a and b",
-			Paths:     []string{"global/a.md"},
+			Paths:     []string{changedPath},
 			CommitSHA: sha,
 		}, repo.CreateChangeCalls()[0].N)
 	})
@@ -174,13 +180,13 @@ func TestCreateChange(t *testing.T) {
 	})
 
 	t.Run("empty paths are rejected", func(t *testing.T) {
-		body := strings.Replace(createBody, `["global/a.md"]`, `[]`, 1)
+		body := strings.Replace(createBody, `["`+changedPath+`"]`, `[]`, 1)
 		rec := do(t, newHandler(&changes.MockRepository{}), http.MethodPost, "/v1/changes", writerToken, body)
 		assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
 	})
 
 	t.Run("path traversal is 400", func(t *testing.T) {
-		body := strings.Replace(createBody, `global/a.md`, `../a.md`, 1)
+		body := strings.Replace(createBody, changedPath, `../a.md`, 1)
 		rec := do(t, newHandler(&changes.MockRepository{}), http.MethodPost, "/v1/changes", writerToken, body)
 		assert.Equal(t, http.StatusBadRequest, rec.Code)
 	})
@@ -252,14 +258,14 @@ func TestGetChange(t *testing.T) {
 	t.Run("returns the change", func(t *testing.T) {
 		repo := &changes.MockRepository{
 			GetChangeFunc: func(_ context.Context, id string) (changes.Change, error) {
-				return changes.Change{ID: id, Flow: "dream", Paths: []string{"global/a.md"}}, nil
+				return changes.Change{ID: id, Flow: "dream", Paths: []string{changedPath}}, nil
 			},
 		}
 
 		rec := do(t, newHandler(repo), http.MethodGet, "/v1/changes/"+changeID, writerToken, "")
 		require.Equal(t, http.StatusOK, rec.Code)
 		assert.Equal(t, changeID, repo.GetChangeCalls()[0].ID)
-		assert.Contains(t, rec.Body.String(), `"paths":["global/a.md"]`)
+		assert.Contains(t, rec.Body.String(), `"paths":["`+changedPath+`"]`)
 	})
 
 	t.Run("unknown id is 404", func(t *testing.T) {

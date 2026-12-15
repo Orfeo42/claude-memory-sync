@@ -9,13 +9,14 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"claude-memory-sync/internal/layout"
 	"claude-memory-sync/internal/topics"
 )
 
-const (
-	appEntry = "projects/HOME-dev-app/memory/keycloak-init.md"
-	appOther = "projects/HOME-dev-app/memory/tokens.md"
-	libEntry = "projects/HOME-dev-lib/memory/audience.md"
+var (
+	appEntry = layout.Note("HOME-dev-app", "keycloak-init.md")
+	appOther = layout.Note("HOME-dev-app", "tokens.md")
+	libEntry = layout.Note("HOME-dev-lib", "audience.md")
 )
 
 func writeFile(t *testing.T, dir, rel, content string) {
@@ -28,7 +29,7 @@ func writeFile(t *testing.T, dir, rel, content string) {
 func workTree(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	for _, entry := range []string{appEntry, appOther, libEntry, "projects/HOME-dev-app/memory/MEMORY.md"} {
+	for _, entry := range []string{appEntry, appOther, libEntry} {
 		writeFile(t, dir, entry, "entry\n")
 	}
 	return dir

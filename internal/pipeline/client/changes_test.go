@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"claude-memory-sync/internal/layout"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -12,9 +14,11 @@ import (
 	"claude-memory-sync/internal/domain"
 )
 
-const (
-	changeSHA  = "0123456789abcdef0123456789abcdef01234567"
-	changeJSON = `{"id":"c1","run_id":"r1","flow":"dream","kind":"merged","reason":"duplicate","summary":"merged a and b","paths":["global/a.md"],"commit_sha":"` + changeSHA + `","created_at":"2026-01-01T00:00:00Z"}`
+const changeSHA = "0123456789abcdef0123456789abcdef01234567"
+
+var (
+	changedPath = layout.Rule("a.md")
+	changeJSON  = `{"id":"c1","run_id":"r1","flow":"dream","kind":"merged","reason":"duplicate","summary":"merged a and b","paths":["` + changedPath + `"],"commit_sha":"` + changeSHA + `","created_at":"2026-01-01T00:00:00Z"}`
 )
 
 func TestCreateChange(t *testing.T) {
@@ -27,7 +31,7 @@ func TestCreateChange(t *testing.T) {
 			Kind:      changes.KindMerged,
 			Reason:    "duplicate",
 			Summary:   "merged a and b",
-			Paths:     []string{"global/a.md"},
+			Paths:     []string{changedPath},
 			CommitSHA: changeSHA,
 		})
 		require.NoError(t, err)
@@ -39,7 +43,7 @@ func TestCreateChange(t *testing.T) {
 		assert.Equal(t, "dream", rec.body["flow"])
 		assert.Equal(t, "merged", rec.body["kind"])
 		assert.Equal(t, changeSHA, rec.body["commit_sha"])
-		assert.Equal(t, []any{"global/a.md"}, rec.body["paths"])
+		assert.Equal(t, []any{changedPath}, rec.body["paths"])
 	})
 
 	t.Run("400 maps to validation", func(t *testing.T) {
@@ -85,7 +89,7 @@ func TestGetChange(t *testing.T) {
 		got, err := c.GetChange(t.Context(), "c1")
 		require.NoError(t, err)
 		assert.Equal(t, "c1", got.ID)
-		assert.Equal(t, []string{"global/a.md"}, got.Paths)
+		assert.Equal(t, []string{changedPath}, got.Paths)
 		assert.Equal(t, "/v1/changes/c1", rec.path)
 	})
 

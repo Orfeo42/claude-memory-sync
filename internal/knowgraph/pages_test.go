@@ -6,23 +6,24 @@ import (
 	"path/filepath"
 	"testing"
 
+	"claude-memory-sync/internal/layout"
 	"claude-memory-sync/internal/topics"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-const (
-	pageApp       = "projects/HOME-dev-app/memory/keycloak-init-timeout.md"
-	pageLib       = "projects/HOME-dev-lib/memory/m2m-audience-mapper.md"
-	pageArchived  = "archive/projects/HOME-dev-app/memory/old-note.md"
-	pageIdentity  = "topics/identity.md"
-	pageKeycloak  = "topics/keycloak.md"
-	pageTerraform = "topics/terraform.md"
-	pageLegacy    = "topics/legacy.md"
-	pageEmpty     = "topics/empty.md"
-	pageOneSided  = "topics/one-sided.md"
-	pageIndex     = "topics/INDEX.md"
+var (
+	pageApp       = layout.Note("HOME-dev-app", "keycloak-init-timeout.md")
+	pageLib       = layout.Note("HOME-dev-lib", "m2m-audience-mapper.md")
+	pageArchived  = layout.ArchivedNote("HOME-dev-app", "old-note.md")
+	pageIdentity  = layout.Topic("identity")
+	pageKeycloak  = layout.Topic("keycloak")
+	pageTerraform = layout.Topic("terraform")
+	pageLegacy    = layout.Topic("legacy")
+	pageEmpty     = layout.Topic("empty")
+	pageOneSided  = layout.Topic("one-sided")
+	pageIndex     = layout.TopicsIndex()
 )
 
 func pageFixture() map[string]string {
@@ -40,21 +41,21 @@ func pageFixture() map[string]string {
 				{Text: "A client needs a role and a mapper.", Sources: []string{pageApp, pageLib}},
 				{Text: "Old fact.", Sources: []string{pageArchived}},
 			},
-		}.Render(topics.View{Notes: []topics.Ref{{Target: pageLib}, {Target: pageApp}, {Target: "projects/HOME-dev-app/memory/gone.md"}}})),
+		}.Render(topics.View{Notes: []topics.Ref{{Target: pageLib}, {Target: pageApp}, {Target: layout.Note("HOME-dev-app", "gone.md")}}})),
 		pageTerraform: string(topics.Topic{
 			Slug:        "terraform",
 			Description: "Terraform",
 			Related:     []topics.Relation{{Slug: "keycloak", Reason: "realms are resources"}},
 		}.Render(view)),
-		"topics/keycloak-orgs.md": string(topics.Topic{Slug: "keycloak-orgs", Description: "Organizations", Parent: "keycloak"}.Render(view)),
-		"topics/keycloak-a.md":    string(topics.Topic{Slug: "keycloak-a", Description: "A", Parent: "keycloak"}.Render(view)),
+		layout.Topic("keycloak-orgs"): string(topics.Topic{Slug: "keycloak-orgs", Description: "Organizations", Parent: "keycloak"}.Render(view)),
+		layout.Topic("keycloak-a"):    string(topics.Topic{Slug: "keycloak-a", Description: "A", Parent: "keycloak"}.Render(view)),
 		pageOneSided: string(topics.Topic{
 			Slug:        "one-sided",
 			Description: "One sided",
 			Related:     []topics.Relation{{Slug: "identity", Reason: "only here"}},
 		}.Render(view)),
 		pageEmpty: string(topics.Topic{Slug: "empty", Description: "Empty"}.Render(view)),
-		pageLegacy: "---\nname: legacy\ndescription: Legacy\nmetadata:\n  type: topic\n---\n\nParent: [[identity]]\n\n## Entries\n\n- " +
+		pageLegacy: "---\nname: legacy\ndescription: Legacy\ntype: topic\n---\n\nParent: [[identity]]\n\n## Entries\n\n- " +
 			pageApp + "\n- " + pageLib + "\n",
 		pageIndex: "# Topics\n\n- [[nowhere]]\n- [[keycloak]]\n",
 	}
@@ -122,8 +123,8 @@ func TestBuildGraphRelated(t *testing.T) {
 	})
 
 	t.Run("relation to a missing topic is a broken link and no edge", func(t *testing.T) {
-		assert.Contains(t, graph.BrokenLinks, BrokenLink{Source: pageKeycloak, Target: "topics/ghost.md"})
-		assert.Empty(t, edgesBetween(graph, pageKeycloak, "topics/ghost.md"))
+		assert.Contains(t, graph.BrokenLinks, BrokenLink{Source: pageKeycloak, Target: layout.Topic("ghost")})
+		assert.Empty(t, edgesBetween(graph, pageKeycloak, layout.Topic("ghost")))
 	})
 
 	t.Run("other edge kinds carry no reason", func(t *testing.T) {
@@ -168,7 +169,7 @@ func TestBuildGraphRelated(t *testing.T) {
 func TestLoadSnapshotVersion(t *testing.T) {
 	t.Run("snapshot of the previous format is rebuilt", func(t *testing.T) {
 		file := filepath.Join(t.TempDir(), "graph.json")
-		old := `{"version":2,"built_from":"abc","files":{"topics/INDEX.md":{"kind":"topic","name":"INDEX"}}}`
+		old := `{"version":2,"built_from":"abc","files":{layout.TopicsIndex():{"kind":"topic","name":"INDEX"}}}`
 		require.NoError(t, os.WriteFile(file, []byte(old), 0o600))
 
 		_, ok := loadSnapshot(file)
@@ -190,7 +191,7 @@ func TestStoreNodePage(t *testing.T) {
 
 	t.Run("related with reasons and a missing target", func(t *testing.T) {
 		assert.Equal(t, []PageRelation{
-			{PageRef: PageRef{ID: "topics/ghost.md", Name: "ghost"}, Reason: "gone"},
+			{PageRef: PageRef{ID: layout.Topic("ghost"), Name: "ghost"}, Reason: "gone"},
 			{PageRef: PageRef{ID: pageTerraform, Name: "terraform", Description: "Terraform"}, Reason: "realms are resources"},
 		}, page.Related)
 	})
@@ -207,14 +208,14 @@ func TestStoreNodePage(t *testing.T) {
 
 	t.Run("children from parent edges sorted by slug", func(t *testing.T) {
 		assert.Equal(t, []PageRef{
-			{ID: "topics/keycloak-a.md", Name: "keycloak-a", Description: "A"},
-			{ID: "topics/keycloak-orgs.md", Name: "keycloak-orgs", Description: "Organizations"},
+			{ID: layout.Topic("keycloak-a"), Name: "keycloak-a", Description: "A"},
+			{ID: layout.Topic("keycloak-orgs"), Name: "keycloak-orgs", Description: "Organizations"},
 		}, page.Children)
 	})
 
 	t.Run("notes sorted by id including a missing one", func(t *testing.T) {
 		assert.Equal(t, []PageRef{
-			{ID: "projects/HOME-dev-app/memory/gone.md", Name: "gone"},
+			{ID: layout.Note("HOME-dev-app", "gone.md"), Name: "gone"},
 			{ID: pageApp, Name: "init timeout", Project: "HOME-dev-app", Description: "the init timeout"},
 			{ID: pageLib, Name: "mapper", Project: "HOME-dev-lib", Description: "audience mapper"},
 		}, page.Notes)
@@ -257,8 +258,8 @@ func TestStoreNodePageShapes(t *testing.T) {
 	t.Run("unparsable topic gets an empty page", func(t *testing.T) {
 		ctx := t.Context()
 		dir := newRepo(ctx, t)
-		commit(ctx, t, dir, map[string]string{"topics/bad.md": "no frontmatter\n"})
-		detail, err := newStoreFor(t, dir).Node(ctx, "topics/bad.md")
+		commit(ctx, t, dir, map[string]string{layout.Topic("bad"): "no frontmatter\n"})
+		detail, err := newStoreFor(t, dir).Node(ctx, layout.Topic("bad"))
 		require.NoError(t, err)
 		require.NotNil(t, detail.Page)
 		assert.Empty(t, detail.Page.Notes)

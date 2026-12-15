@@ -3,7 +3,7 @@ import type { JSX } from "react";
 import { errorMessage, getGraphReport } from "./api";
 import { KnowledgeDetail } from "./KnowledgeDetail";
 import { KnowledgeTree } from "./KnowledgeTree";
-import { knowledgeHref, topicId, topicSlug } from "./graphStyle";
+import { knowledgeHref } from "./graphStyle";
 import type { TopicSummary } from "./types";
 
 type KnowledgePageProps = {
@@ -22,8 +22,8 @@ const Roots = ({ topics }: RootsProps): JSX.Element => (
       {topics
         .filter((topic) => topic.depth === 0)
         .map((topic) => (
-          <li key={topic.slug}>
-            <a href={knowledgeHref(topicId(topic.slug))}>{topic.slug}</a>{" "}
+          <li key={topic.id}>
+            <a href={knowledgeHref(topic.id)}>{topic.slug}</a>{" "}
             {topic.description}
           </li>
         ))}
@@ -68,7 +68,7 @@ export const KnowledgePage = ({ selectedId }: KnowledgePageProps): JSX.Element =
     <div className="knowledge">
       <KnowledgeTree
         topics={topics}
-        selectedSlug={selectedId === null ? null : topicSlug(selectedId)}
+        selectedSlug={topics.find((topic) => topic.id === selectedId)?.slug ?? null}
       />
       <div className="knowledge-main">
         {selectedId === null ? (

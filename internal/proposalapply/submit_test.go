@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"testing"
 
+	"claude-memory-sync/internal/layout"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -17,9 +19,9 @@ func TestSubmit(t *testing.T) {
 		submitter := NewSubmitter(c, "daily-synth", "run-1")
 
 		outcome, err := submitter.Submit(t.Context(), []pipeline.File{
-			{TargetPath: "global/skills/foo/SKILL.md", Content: "skill\n"},
-			{TargetPath: "global/skills/foo/ref.md", Content: "ref\n"},
-			{TargetPath: "global/rules/r.md", Content: "rule\n"},
+			{TargetPath: layout.Skill("foo"), Content: "skill\n"},
+			{TargetPath: layout.SkillFile("foo", "ref.md"), Content: "ref\n"},
+			{TargetPath: layout.Rule("r.md"), Content: "rule\n"},
 		})
 		require.NoError(t, err)
 		assert.Equal(t, []string{"new-foo", "new-r.md"}, outcome.Created)
@@ -36,7 +38,7 @@ func TestSubmit(t *testing.T) {
 		fake.createMessage = "open proposal exists"
 		submitter := NewSubmitter(c, "f", "r")
 
-		outcome, err := submitter.Submit(t.Context(), []pipeline.File{{TargetPath: "global/rules/r.md", Content: "rule\n"}})
+		outcome, err := submitter.Submit(t.Context(), []pipeline.File{{TargetPath: layout.Rule("r.md"), Content: "rule\n"}})
 		require.NoError(t, err)
 		assert.Empty(t, outcome.Created)
 		assert.Equal(t, []ops.RejectedOp{{Name: "r.md", Reason: "open proposal exists"}}, outcome.Rejected)
@@ -48,7 +50,7 @@ func TestSubmit(t *testing.T) {
 		fake.createMessage = "boom"
 		submitter := NewSubmitter(c, "f", "r")
 
-		_, err := submitter.Submit(t.Context(), []pipeline.File{{TargetPath: "global/rules/r.md", Content: "rule\n"}})
+		_, err := submitter.Submit(t.Context(), []pipeline.File{{TargetPath: layout.Rule("r.md"), Content: "rule\n"}})
 		require.Error(t, err)
 	})
 
@@ -66,9 +68,9 @@ func TestSubmit(t *testing.T) {
 func TestGroupFiles(t *testing.T) {
 	t.Run("skill files share a group and keep first-seen order", func(t *testing.T) {
 		groups := groupFiles([]pipeline.File{
-			{TargetPath: "global/rules/a.md"},
-			{TargetPath: "global/skills/s/SKILL.md"},
-			{TargetPath: "global/skills/s/ref.md"},
+			{TargetPath: layout.Rule("a.md")},
+			{TargetPath: layout.Skill("s")},
+			{TargetPath: layout.SkillFile("s", "ref.md")},
 		})
 
 		require.Len(t, groups, 2)

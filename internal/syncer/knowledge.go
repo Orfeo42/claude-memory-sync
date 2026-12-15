@@ -12,7 +12,7 @@ import (
 	"regexp"
 
 	"claude-memory-sync/internal/domain"
-	"claude-memory-sync/internal/layout"
+	"claude-memory-sync/internal/machinelayout"
 	"claude-memory-sync/internal/syncwire"
 )
 
@@ -21,7 +21,7 @@ const knowledgeDir = "knowledge"
 //go:embed knowledge_protocol.md
 var knowledgeProtocol []byte
 
-var noteLink = regexp.MustCompile(`\[\[(projects/[^\]\n]+)\]\]`)
+var noteLink = regexp.MustCompile(`\[\[(` + regexp.QuoteMeta(machinelayout.ProjectsDir()) + `/[^\]\n]+)\]\]`)
 
 func (a *Agent) syncKnowledge(ctx context.Context, roots rootSet, remote syncwire.ManifestResponse) error {
 	claudeDir, ok := roots.claudeDir()
@@ -65,11 +65,11 @@ func topicPaths(remote syncwire.ManifestResponse) ([]string, bool) {
 	var paths []string
 	hasIndex := false
 	for _, entry := range remote.Files {
-		kind := layout.Classify(entry.Path).Kind
-		if kind != layout.KindTopic && kind != layout.KindTopicsIndex {
+		isIndex := machinelayout.IsTopicsIndex(entry.Path)
+		if !isIndex && !machinelayout.IsTopicPage(entry.Path) {
 			continue
 		}
-		hasIndex = hasIndex || kind == layout.KindTopicsIndex
+		hasIndex = hasIndex || isIndex
 		paths = append(paths, entry.Path)
 	}
 	return paths, hasIndex
@@ -121,11 +121,11 @@ func agentMadeKnowledge(claudeRoot *os.Root) (bool, error) {
 
 func (a *Agent) desiredKnowledge(claudeDir string, contents map[string][]byte) map[string][]byte {
 	desired := map[string][]byte{
-		"PROTOCOL.md": knowledgeProtocol,
-		layout.Classify(layout.TopicsIndex()).File: contents[layout.TopicsIndex()],
+		"PROTOCOL.md":                          knowledgeProtocol,
+		path.Base(machinelayout.TopicsIndex()): contents[machinelayout.TopicsIndex()],
 	}
 	for path, page := range contents {
-		if path != layout.TopicsIndex() {
+		if path != machinelayout.TopicsIndex() {
 			desired[path] = a.rewriteNoteLinks(page, claudeDir)
 		}
 	}
@@ -163,7 +163,7 @@ func openKnowledgeRoot(claudeRoot *os.Root) (*os.Root, error) {
 }
 
 func pruneKnowledge(root *os.Root, desired map[string][]byte) error {
-	keptDirs := map[string]bool{".": true, layout.TopicsDir(): len(desired) > 2}
+	keptDirs := map[string]bool{".": true, machinelayout.TopicsDir(): len(desired) > 2}
 	var stale []string
 	err := fs.WalkDir(root.FS(), ".", func(rel string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {

@@ -3,7 +3,6 @@ package footprint_test
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -12,6 +11,7 @@ import (
 
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/footprint"
+	"claude-memory-sync/internal/layout"
 )
 
 func write(t *testing.T, root, rel, content string) {
@@ -33,113 +33,87 @@ func TestBuild(t *testing.T) {
 		got, err := footprint.Build(t.TempDir(), now)
 		require.NoError(t, err)
 		assert.Equal(t, now, got.GeneratedAt)
-		assert.Equal(t, footprint.Limits{MemoryLines: 200, MemoryBytes: 25600, WarnPct: 80}, got.Limits)
 		assert.NotNil(t, got.Projects)
 		assert.Empty(t, got.Projects)
 		assert.NotNil(t, got.Global.RulesScoped)
 		assert.NotNil(t, got.Global.RulesUnconditional)
 		assert.Equal(t, 0, got.Global.Skills)
-		assert.Equal(t, 0, got.Global.ClaudeMDBytes)
+		assert.Equal(t, 0, got.Global.InstructionsBytes)
 	})
 
-	t.Run("line count with trailing newline", func(t *testing.T) {
+	t.Run("notes bytes sum the note files and exclude the index", func(t *testing.T) {
 		root := t.TempDir()
-		write(t, root, "projects/a/memory/MEMORY.md", "x\ny\nz\n")
+		write(t, root, layout.NotesIndex("alpha-project"), "index content")
+		write(t, root, layout.Note("alpha-project", "one.md"), "12345")
+		write(t, root, layout.Note("alpha-project", "two.md"), "123")
 		got, err := footprint.Build(root, now)
 		require.NoError(t, err)
 		require.Len(t, got.Projects, 1)
-		assert.Equal(t, 3, got.Projects[0].MemoryLines)
-		assert.Equal(t, 6, got.Projects[0].MemoryBytes)
-	})
-
-	t.Run("line count without trailing newline", func(t *testing.T) {
-		root := t.TempDir()
-		write(t, root, "projects/a/memory/MEMORY.md", "x\ny\nz")
-		got, err := footprint.Build(root, now)
-		require.NoError(t, err)
-		assert.Equal(t, 3, got.Projects[0].MemoryLines)
-	})
-
-	t.Run("pct from lines", func(t *testing.T) {
-		root := t.TempDir()
-		write(t, root, "projects/a/memory/MEMORY.md", strings.Repeat("\n", 100))
-		got, err := footprint.Build(root, now)
-		require.NoError(t, err)
-		assert.Equal(t, 50, got.Projects[0].PctOfLimit)
-	})
-
-	t.Run("pct from bytes", func(t *testing.T) {
-		root := t.TempDir()
-		write(t, root, "projects/a/memory/MEMORY.md", strings.Repeat("a", 12800))
-		got, err := footprint.Build(root, now)
-		require.NoError(t, err)
-		assert.Equal(t, 1, got.Projects[0].MemoryLines)
-		assert.Equal(t, 50, got.Projects[0].PctOfLimit)
-	})
-
-	t.Run("entries exclude MEMORY.md and non markdown", func(t *testing.T) {
-		root := t.TempDir()
-		write(t, root, "projects/a/memory/MEMORY.md", "x\n")
-		write(t, root, "projects/a/memory/one.md", "1")
-		write(t, root, "projects/a/memory/two.md", "2")
-		write(t, root, "projects/a/memory/notes.txt", "3")
-		write(t, root, "projects/a/memory/sub/three.md", "4")
-		got, err := footprint.Build(root, now)
-		require.NoError(t, err)
+		assert.Equal(t, int64(8), got.Projects[0].NotesBytes)
 		assert.Equal(t, 2, got.Projects[0].Entries)
 	})
 
-	t.Run("projects without memory dir are skipped and missing MEMORY.md is zero", func(t *testing.T) {
+	t.Run("entries exclude non markdown and subdirectories", func(t *testing.T) {
 		root := t.TempDir()
-		write(t, root, "projects/nomem/other.md", "x")
-		write(t, root, "projects/empty/memory/one.md", "x")
+		write(t, root, layout.Note("alpha-project", "one.md"), "1")
+		write(t, root, layout.Note("alpha-project", "notes.txt"), "3")
+		write(t, root, layout.Note("alpha-project", "sub/three.md"), "4")
+		got, err := footprint.Build(root, now)
+		require.NoError(t, err)
+		assert.Equal(t, 1, got.Projects[0].Entries)
+		assert.Equal(t, int64(1), got.Projects[0].NotesBytes)
+	})
+
+	t.Run("projects without notes dir are skipped", func(t *testing.T) {
+		root := t.TempDir()
+		write(t, root, layout.ProjectDir("alpha-nonotes")+"/other.md", "x")
+		write(t, root, layout.Note("alpha-empty", "one.md"), "x")
 		got, err := footprint.Build(root, now)
 		require.NoError(t, err)
 		require.Len(t, got.Projects, 1)
-		assert.Equal(t, "empty", got.Projects[0].Key)
-		assert.Equal(t, 0, got.Projects[0].MemoryLines)
+		assert.Equal(t, "alpha-empty", got.Projects[0].Key)
 		assert.Equal(t, 1, got.Projects[0].Entries)
 	})
 
-	t.Run("projects sorted by pct desc then key asc", func(t *testing.T) {
+	t.Run("projects sorted by notes bytes desc then key asc", func(t *testing.T) {
 		root := t.TempDir()
-		write(t, root, "projects/b/memory/MEMORY.md", strings.Repeat("\n", 20))
-		write(t, root, "projects/a/memory/MEMORY.md", strings.Repeat("\n", 20))
-		write(t, root, "projects/c/memory/MEMORY.md", strings.Repeat("\n", 100))
+		write(t, root, layout.Note("alpha-b", "n.md"), "12")
+		write(t, root, layout.Note("alpha-a", "n.md"), "12")
+		write(t, root, layout.Note("alpha-c", "n.md"), "12345")
 		got, err := footprint.Build(root, now)
 		require.NoError(t, err)
 		require.Len(t, got.Projects, 3)
-		assert.Equal(t, "c", got.Projects[0].Key)
-		assert.Equal(t, "a", got.Projects[1].Key)
-		assert.Equal(t, "b", got.Projects[2].Key)
+		assert.Equal(t, "alpha-c", got.Projects[0].Key)
+		assert.Equal(t, "alpha-a", got.Projects[1].Key)
+		assert.Equal(t, "alpha-b", got.Projects[2].Key)
 	})
 
 	t.Run("rules split into scoped and unconditional", func(t *testing.T) {
 		root := t.TempDir()
-		write(t, root, "global/CLAUDE.md", "12345")
-		scoped := "---\npaths:\n  - src/**\n---\nbody\n"
-		write(t, root, "global/rules/z-scoped.md", scoped)
-		write(t, root, "global/rules/a-scoped.md", scoped)
-		write(t, root, "global/rules/body-only.md", "---\nname: x\n---\npaths: in body\n")
-		write(t, root, "global/rules/no-paths.md", "---\ndescription: d\n---\nbody\n")
-		write(t, root, "global/rules/plain.md", "plain")
-		write(t, root, "global/rules/unclosed.md", "---\npaths: x\n")
-		write(t, root, "global/rules/ignored.txt", "x")
+		write(t, root, layout.Instructions(), "12345")
+		scoped := "---\napplies_to:\n  - src/**\n---\nbody\n"
+		write(t, root, layout.Rule("z-scoped.md"), scoped)
+		write(t, root, layout.Rule("a-scoped.md"), scoped)
+		write(t, root, layout.Rule("body-only.md"), "---\nname: x\n---\napplies_to: in body\n")
+		write(t, root, layout.Rule("no-paths.md"), "---\ndescription: d\n---\nbody\n")
+		write(t, root, layout.Rule("plain.md"), "plain")
+		write(t, root, layout.Rule("unclosed.md"), "---\napplies_to: x\n")
+		write(t, root, layout.Rule("ignored.txt"), "x")
 		got, err := footprint.Build(root, now)
 		require.NoError(t, err)
-		assert.Equal(t, 5, got.Global.ClaudeMDBytes)
+		assert.Equal(t, 5, got.Global.InstructionsBytes)
 		assert.Equal(t, []string{"a-scoped.md", "z-scoped.md"}, got.Global.RulesScoped)
 		assert.Equal(t, 2*len(scoped), got.Global.RulesScopedBytes)
 		assert.Equal(t, []string{"body-only.md", "no-paths.md", "plain.md", "unclosed.md"}, got.Global.RulesUnconditional)
-		assert.Equal(t, len("---\nname: x\n---\npaths: in body\n")+len("---\ndescription: d\n---\nbody\n")+len("plain")+len("---\npaths: x\n"), got.Global.RulesUnconditionalBytes)
+		assert.Equal(t, len("---\nname: x\n---\napplies_to: in body\n")+len("---\ndescription: d\n---\nbody\n")+len("plain")+len("---\napplies_to: x\n"), got.Global.RulesUnconditionalBytes)
 	})
 
-	t.Run("skills count ignores dirs without SKILL.md", func(t *testing.T) {
+	t.Run("skills count ignores dirs without a skill file", func(t *testing.T) {
 		root := t.TempDir()
-		write(t, root, "global/skills/one/SKILL.md", "x")
-		write(t, root, "global/skills/two/SKILL.md", "x")
-		write(t, root, "global/skills/three/readme.md", "x")
-		write(t, root, "global/skills/file.md", "x")
+		write(t, root, layout.Skill("one"), "x")
+		write(t, root, layout.Skill("two"), "x")
+		write(t, root, layout.SkillFile("three", "readme.md"), "x")
+		write(t, root, layout.SkillsDir()+"/file.md", "x")
 		got, err := footprint.Build(root, now)
 		require.NoError(t, err)
 		assert.Equal(t, 2, got.Global.Skills)
@@ -149,22 +123,22 @@ func TestBuild(t *testing.T) {
 		root := t.TempDir()
 		outside := t.TempDir()
 		write(t, outside, "secret.md", "outside content")
-		write(t, outside, "SKILL.md", "x")
-		require.NoError(t, os.MkdirAll(filepath.Join(root, "global", "rules"), 0o755))
-		require.NoError(t, os.MkdirAll(filepath.Join(root, "global", "skills"), 0o755))
-		require.NoError(t, os.MkdirAll(filepath.Join(root, "projects", "p", "memory"), 0o755))
-		require.NoError(t, os.Symlink(filepath.Join(outside, "secret.md"), filepath.Join(root, "global", "rules", "link.md")))
-		require.NoError(t, os.Symlink(filepath.Join(outside, "secret.md"), filepath.Join(root, "global", "CLAUDE.md")))
-		require.NoError(t, os.Symlink(outside, filepath.Join(root, "global", "skills", "linked")))
-		require.NoError(t, os.Symlink(filepath.Join(outside, "secret.md"), filepath.Join(root, "projects", "p", "memory", "MEMORY.md")))
-		require.NoError(t, os.Symlink(outside, filepath.Join(root, "projects", "linkedproj")))
+		write(t, outside, layout.SkillFileName(), "x")
+		require.NoError(t, os.MkdirAll(filepath.Join(root, layout.RulesDir()), 0o755))
+		require.NoError(t, os.MkdirAll(filepath.Join(root, layout.SkillsDir()), 0o755))
+		require.NoError(t, os.MkdirAll(filepath.Join(root, layout.NotesDir("alpha-p")), 0o755))
+		require.NoError(t, os.Symlink(filepath.Join(outside, "secret.md"), filepath.Join(root, layout.Rule("link.md"))))
+		require.NoError(t, os.Symlink(filepath.Join(outside, "secret.md"), filepath.Join(root, layout.Instructions())))
+		require.NoError(t, os.Symlink(outside, filepath.Join(root, layout.SkillDir("linked"))))
+		require.NoError(t, os.Symlink(filepath.Join(outside, "secret.md"), filepath.Join(root, layout.Note("alpha-p", "linked.md"))))
+		require.NoError(t, os.Symlink(outside, filepath.Join(root, layout.ProjectDir("alpha-linked"))))
 		got, err := footprint.Build(root, now)
 		require.NoError(t, err)
 		assert.Empty(t, got.Global.RulesUnconditional)
 		assert.Empty(t, got.Global.RulesScoped)
-		assert.Equal(t, 0, got.Global.ClaudeMDBytes)
+		assert.Equal(t, 0, got.Global.InstructionsBytes)
 		assert.Equal(t, 0, got.Global.Skills)
 		require.Len(t, got.Projects, 1)
-		assert.Equal(t, 0, got.Projects[0].MemoryBytes)
+		assert.Equal(t, int64(0), got.Projects[0].NotesBytes)
 	})
 }

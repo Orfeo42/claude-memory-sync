@@ -412,7 +412,6 @@ export type GraphFilter = {
   type: string;
   orphans: boolean;
   broken: boolean;
-  index: boolean;
   projects: boolean;
 };
 
@@ -435,9 +434,6 @@ export const getGraph = async (
   }
   if (filter.broken) {
     params.set("broken", "true");
-  }
-  if (filter.index) {
-    params.set("index", "true");
   }
   if (filter.projects) {
     params.set("projects", "true");

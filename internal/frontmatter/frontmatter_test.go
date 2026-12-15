@@ -37,6 +37,24 @@ func TestParse(t *testing.T) {
 		assert.Equal(t, []string{"**/*.go", "**/go.mod"}, doc.AppliesTo)
 	})
 
+	t.Run("applies_to as list", func(t *testing.T) {
+		doc, err := Parse([]byte("---\napplies_to:\n  - \"**/*.go\"\n  - \"**/go.mod\"\n---\nbody"))
+		require.NoError(t, err)
+		assert.Equal(t, []string{"**/*.go", "**/go.mod"}, doc.AppliesTo)
+	})
+
+	t.Run("applies_to as string", func(t *testing.T) {
+		doc, err := Parse([]byte("---\napplies_to: \"**/*.go\"\n---\nbody"))
+		require.NoError(t, err)
+		assert.Equal(t, []string{"**/*.go"}, doc.AppliesTo)
+	})
+
+	t.Run("applies_to wins over paths", func(t *testing.T) {
+		doc, err := Parse([]byte("---\npaths: \"**/*.py\"\napplies_to: \"**/*.go\"\n---\nbody"))
+		require.NoError(t, err)
+		assert.Equal(t, []string{"**/*.go"}, doc.AppliesTo)
+	})
+
 	t.Run("paths as string", func(t *testing.T) {
 		doc, err := Parse([]byte("---\npaths: \"**/*.go\"\n---\nbody"))
 		require.NoError(t, err)

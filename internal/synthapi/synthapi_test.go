@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"claude-memory-sync/internal/domain"
+	"claude-memory-sync/internal/layout"
 	"claude-memory-sync/internal/pipeline"
 
 	"github.com/stretchr/testify/assert"
@@ -26,12 +27,27 @@ func do(t *testing.T, h http.Handler, method, path, body string) *httptest.Respo
 	return rec
 }
 
+var (
+	ruleFilePath       = layout.Rule("git.md")
+	ruleNonePath       = layout.Rule("none.md")
+	skillAPath         = layout.Skill("a")
+	skillARefPath      = layout.SkillFile("a", "ref.md")
+	skillAExtraPath    = layout.SkillFile("a", "extra.md")
+	skillBPath         = layout.Skill("b")
+	skillZzzPath       = layout.SkillFile("zzz", "x.md")
+	noteXPath          = layout.Note("a", "x.md")
+	appNoteXPath       = layout.Note("HOME-dev-app", "x.md")
+	topicIdentityPath  = layout.Topic("identity")
+	topicTerraformPath = layout.Topic("terraform")
+	topicKeycloakPath  = layout.Topic("keycloak")
+)
+
 func testProposal(id string, status pipeline.Status, created time.Time) pipeline.Proposal {
 	return pipeline.Proposal{
 		ID:        id,
 		Status:    status,
 		CreatedAt: created,
-		Files:     []pipeline.File{{TargetPath: "global/skills/a/SKILL.md", Content: "old\n"}},
+		Files:     []pipeline.File{{TargetPath: skillAPath, Content: "old\n"}},
 	}
 }
 

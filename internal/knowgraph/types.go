@@ -2,26 +2,24 @@ package knowgraph
 
 import "time"
 
-const FormatVersion = 3
+const FormatVersion = 4
 
 type NodeKind string
 
 const (
-	KindMemory   NodeKind = "memory"
-	KindIndex    NodeKind = "index"
-	KindRule     NodeKind = "rule"
-	KindSkill    NodeKind = "skill"
-	KindAgent    NodeKind = "agent"
-	KindClaudeMD NodeKind = "claude-md"
-	KindTopic    NodeKind = "topic"
-	KindProject  NodeKind = "project"
+	KindMemory       NodeKind = "memory"
+	KindRule         NodeKind = "rule"
+	KindSkill        NodeKind = "skill"
+	KindAgent        NodeKind = "agent"
+	KindInstructions NodeKind = "instructions"
+	KindTopic        NodeKind = "topic"
+	KindProject      NodeKind = "project"
 )
 
 type EdgeKind string
 
 const (
 	EdgeLink    EdgeKind = "link"
-	EdgeIndex   EdgeKind = "index"
 	EdgeTopic   EdgeKind = "topic"
 	EdgeParent  EdgeKind = "parent"
 	EdgeRelated EdgeKind = "related"
@@ -45,7 +43,6 @@ type Node struct {
 	Bytes              int      `json:"bytes"`
 	Lines              int      `json:"lines"`
 	LastCommit         int64    `json:"last_commit"`
-	Indexed            bool     `json:"indexed"`
 	Scoped             bool     `json:"scoped"`
 	InDegree           int      `json:"in_degree"`
 	OutDegree          int      `json:"out_degree"`
@@ -55,8 +52,10 @@ type Node struct {
 	Uses               int      `json:"uses"`
 	LastUsed           string   `json:"last_used,omitempty"`
 	Topics             []string `json:"topics"`
+	TopicIDs           []string `json:"topic_ids"`
 	Members            int      `json:"members"`
 	Parent             string   `json:"parent,omitempty"`
+	ParentID           string   `json:"parent_id"`
 	Depth              int      `json:"depth"`
 	Total              int      `json:"total"`
 	Children           int      `json:"children"`
@@ -91,7 +90,6 @@ type Filter struct {
 	Type     string
 	Orphans  bool
 	Broken   bool
-	Index    bool
 	Projects bool
 }
 
@@ -139,6 +137,7 @@ type Overview struct {
 }
 
 type TopicSummary struct {
+	ID          string `json:"id"`
 	Slug        string `json:"slug"`
 	Description string `json:"description"`
 	Parent      string `json:"parent"`

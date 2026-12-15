@@ -12,7 +12,7 @@ import (
 	"claude-memory-sync/internal/archive"
 	"claude-memory-sync/internal/changes"
 	"claude-memory-sync/internal/domain"
-	"claude-memory-sync/internal/guardrails"
+	"claude-memory-sync/internal/layout"
 	"claude-memory-sync/internal/topics"
 )
 
@@ -30,7 +30,7 @@ func opts(workDir string) ApplyOptions {
 }
 
 func TestApply(t *testing.T) {
-	const memory = "projects/HOME-dev-app/memory/"
+	memory := layout.NotesDir("HOME-dev-app") + "/"
 
 	t.Run("merge", func(t *testing.T) {
 		workDir := t.TempDir()
@@ -48,20 +48,19 @@ func TestApply(t *testing.T) {
 		assert.Equal(t, changes.KindMerged, applied.Kind)
 		assert.Equal(t, "duplicate", applied.Reason)
 		assert.Equal(t, "merged a.md, b.md into keep.md in HOME-dev-app", applied.Summary)
-		assert.Equal(t, []string{memory + "MEMORY.md", memory + "a.md", memory + "b.md", memory + "c.md", memory + "d.md", memory + "keep.md"}, applied.Paths)
+		assert.Equal(t, []string{memory + "a.md", memory + "b.md", memory + "c.md", memory + "d.md", memory + "keep.md"}, applied.Paths)
 		assert.Equal(t, content, readFile(t, workDir, memory+"keep.md"))
 		assert.NoFileExists(t, filepath.Join(workDir, memory, "a.md"))
 		assert.NoFileExists(t, filepath.Join(workDir, memory, "b.md"))
 		assert.Contains(t, readFile(t, workDir, memory+"c.md"), "see [[merged-name]] and [[merged-name]] and [[merged-name]] and [[other]]")
 		assert.Contains(t, readFile(t, workDir, memory+"d.md"), "see [[merged-name]]")
 		assert.Equal(t, entryContent("e", "project", "no links"), readFile(t, workDir, memory+"e.md"))
-		assert.Equal(t, guardrails.IndexStub, readFile(t, workDir, memory+"MEMORY.md"))
 	})
 
 	t.Run("merge into", func(t *testing.T) {
 		workDir := t.TempDir()
 		writeFile(t, workDir, memory+"x.md", entryContent("x", "project", "app side"))
-		writeFile(t, workDir, "projects/HOME-dev-lib/memory/x.md", entryContent("x", "project", "lib side"))
+		writeFile(t, workDir, layout.Note("HOME-dev-lib", "x.md"), entryContent("x", "project", "lib side"))
 		content := entryContent("x", "project", "both sides")
 
 		applied, err := Apply(opts(workDir), Change{Kind: KindMergeInto, File: "x.md", Target: "HOME-dev-lib", Content: []byte(content)})
@@ -71,20 +70,18 @@ func TestApply(t *testing.T) {
 		assert.Equal(t, "duplicate", applied.Reason)
 		assert.Equal(t, "merged x.md from HOME-dev-app into HOME-dev-lib", applied.Summary)
 		assert.Equal(t, []string{
-			memory + "MEMORY.md", memory + "x.md",
-			"projects/HOME-dev-lib/memory/MEMORY.md", "projects/HOME-dev-lib/memory/x.md",
+			memory + "x.md",
+			layout.Note("HOME-dev-lib", "x.md"),
 		}, applied.Paths)
-		assert.Equal(t, content, readFile(t, workDir, "projects/HOME-dev-lib/memory/x.md"))
+		assert.Equal(t, content, readFile(t, workDir, layout.Note("HOME-dev-lib", "x.md")))
 		assert.NoFileExists(t, filepath.Join(workDir, memory, "x.md"))
-		assert.Equal(t, guardrails.IndexStub, readFile(t, workDir, "projects/HOME-dev-lib/memory/MEMORY.md"))
-		assert.FileExists(t, filepath.Join(workDir, memory, "MEMORY.md"))
 	})
 
 	t.Run("merge falls back to the file stem", func(t *testing.T) {
 		workDir := t.TempDir()
 		writeFile(t, workDir, memory+"a.md", entryContent("a", "project", "a"))
 		writeFile(t, workDir, memory+"c.md", entryContent("c", "project", "see [[a]]"))
-		content := "---\ndescription: d\nmetadata:\n  type: project\n---\nbody\n"
+		content := "---\ndescription: d\ntype: project\n---\nbody\n"
 
 		_, err := Apply(opts(workDir), Change{Kind: KindMerge, File: "keep.md", From: []string{"a.md"}, Content: []byte(content)})
 
@@ -109,14 +106,12 @@ func TestApply(t *testing.T) {
 		applied, err := Apply(opts(workDir), Change{Kind: KindMove, File: "x.md", Target: "HOME-dev-lib"})
 
 		require.NoError(t, err)
-		lib := "projects/HOME-dev-lib/memory/"
+		lib := layout.NotesDir("HOME-dev-lib") + "/"
 		assert.Equal(t, changes.KindMoved, applied.Kind)
 		assert.Equal(t, "misfiled", applied.Reason)
 		assert.Equal(t, "moved x.md from HOME-dev-app to HOME-dev-lib", applied.Summary)
-		assert.Equal(t, []string{memory + "MEMORY.md", memory + "x.md", lib + "MEMORY.md", lib + "x.md"}, applied.Paths)
+		assert.Equal(t, []string{memory + "x.md", lib + "x.md"}, applied.Paths)
 		assert.NoFileExists(t, filepath.Join(workDir, memory, "x.md"))
-		assert.Equal(t, guardrails.IndexStub, readFile(t, workDir, lib+"MEMORY.md"))
-		assert.Equal(t, guardrails.IndexStub, readFile(t, workDir, memory+"MEMORY.md"))
 	})
 
 	t.Run("move of a missing entry fails", func(t *testing.T) {
@@ -138,15 +133,14 @@ func TestApply(t *testing.T) {
 		assert.Equal(t, changes.KindArchived, applied.Kind)
 		assert.Equal(t, "superseded", applied.Reason)
 		assert.Equal(t, "archived old.md in HOME-dev-app: superseded (new.md)", applied.Summary)
-		assert.Equal(t, []string{"archive/projects/HOME-dev-app/memory/old.md", memory + "MEMORY.md", memory + "c.md", memory + "old.md"}, applied.Paths)
+		assert.Equal(t, []string{layout.ArchivedNote("HOME-dev-app", "old.md"), memory + "c.md", memory + "old.md"}, applied.Paths)
 		assert.Contains(t, readFile(t, workDir, memory+"c.md"), "see [[new-name]] and [[new-name]]")
 		assert.NoFileExists(t, filepath.Join(workDir, memory, "old.md"))
-		archived := readFile(t, workDir, "archive/projects/HOME-dev-app/memory/old.md")
+		archived := readFile(t, workDir, layout.ArchivedNote("HOME-dev-app", "old.md"))
 		assert.Contains(t, archived, "reason: superseded\ndetail: new.md\nrun: run-1\nat: 2026-12-07T03:00:00Z\n")
 		known, err := archive.Known(workDir, "HOME-dev-app", "old.md", []byte(old))
 		require.NoError(t, err)
 		assert.True(t, known)
-		assert.Equal(t, guardrails.IndexStub, readFile(t, workDir, memory+"MEMORY.md"))
 	})
 
 	t.Run("archive unused", func(t *testing.T) {
@@ -159,7 +153,7 @@ func TestApply(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "unused", applied.Reason)
 		assert.Equal(t, "archived old.md in HOME-dev-app: unused", applied.Summary)
-		assert.Equal(t, []string{"archive/projects/HOME-dev-app/memory/old.md", memory + "MEMORY.md", memory + "old.md"}, applied.Paths)
+		assert.Equal(t, []string{layout.ArchivedNote("HOME-dev-app", "old.md"), memory + "old.md"}, applied.Paths)
 		assert.Contains(t, readFile(t, workDir, memory+"c.md"), "see [[old]]")
 	})
 
@@ -187,8 +181,8 @@ func writeTopic(t *testing.T, workDir string, entries ...string) {
 }
 
 func TestApplyTopics(t *testing.T) {
-	const memory = "projects/HOME-dev-app/memory/"
-	const lib = "projects/HOME-dev-lib/memory/"
+	memory := layout.NotesDir("HOME-dev-app") + "/"
+	lib := layout.NotesDir("HOME-dev-lib") + "/"
 
 	t.Run("merge", func(t *testing.T) {
 		workDir := t.TempDir()
@@ -199,8 +193,8 @@ func TestApplyTopics(t *testing.T) {
 		applied, err := Apply(opts(workDir), Change{Kind: KindMerge, File: "keep.md", From: []string{"a.md"}, Content: []byte(entryContent("keep", "project", "merged"))})
 
 		require.NoError(t, err)
-		assert.Contains(t, applied.Paths, "topics/tooling.md")
-		topic := readFile(t, workDir, "topics/tooling.md")
+		assert.Contains(t, applied.Paths, layout.Topic("tooling"))
+		topic := readFile(t, workDir, layout.Topic("tooling"))
 		assert.Contains(t, topic, memory+"keep.md")
 		assert.NotContains(t, topic, memory+"a.md")
 	})
@@ -214,8 +208,8 @@ func TestApplyTopics(t *testing.T) {
 		applied, err := Apply(opts(workDir), Change{Kind: KindMergeInto, File: "x.md", Target: "HOME-dev-lib", Content: []byte(entryContent("x", "project", "both"))})
 
 		require.NoError(t, err)
-		assert.Contains(t, applied.Paths, "topics/tooling.md")
-		topic := readFile(t, workDir, "topics/tooling.md")
+		assert.Contains(t, applied.Paths, layout.Topic("tooling"))
+		topic := readFile(t, workDir, layout.Topic("tooling"))
 		assert.Contains(t, topic, lib+"x.md")
 		assert.NotContains(t, topic, memory+"x.md")
 	})
@@ -228,8 +222,8 @@ func TestApplyTopics(t *testing.T) {
 		applied, err := Apply(opts(workDir), Change{Kind: KindMove, File: "x.md", Target: "HOME-dev-lib"})
 
 		require.NoError(t, err)
-		assert.Contains(t, applied.Paths, "topics/tooling.md")
-		topic := readFile(t, workDir, "topics/tooling.md")
+		assert.Contains(t, applied.Paths, layout.Topic("tooling"))
+		topic := readFile(t, workDir, layout.Topic("tooling"))
 		assert.Contains(t, topic, lib+"x.md")
 		assert.NotContains(t, topic, memory+"x.md")
 	})
@@ -243,8 +237,8 @@ func TestApplyTopics(t *testing.T) {
 		applied, err := Apply(opts(workDir), Change{Kind: KindArchive, File: "old.md", Reason: archive.ReasonSuperseded, Ref: "new.md"})
 
 		require.NoError(t, err)
-		assert.Contains(t, applied.Paths, "topics/tooling.md")
-		topic := readFile(t, workDir, "topics/tooling.md")
+		assert.Contains(t, applied.Paths, layout.Topic("tooling"))
+		topic := readFile(t, workDir, layout.Topic("tooling"))
 		assert.Contains(t, topic, memory+"new.md")
 		assert.NotContains(t, topic, memory+"old.md")
 	})
@@ -258,8 +252,8 @@ func TestApplyTopics(t *testing.T) {
 		applied, err := Apply(opts(workDir), Change{Kind: KindArchive, File: "old.md", Reason: archive.ReasonUnused})
 
 		require.NoError(t, err)
-		assert.Contains(t, applied.Paths, "topics/tooling.md")
-		topic := readFile(t, workDir, "topics/tooling.md")
+		assert.Contains(t, applied.Paths, layout.Topic("tooling"))
+		topic := readFile(t, workDir, layout.Topic("tooling"))
 		assert.Contains(t, topic, memory+"keep.md")
 		assert.NotContains(t, topic, memory+"old.md")
 	})
@@ -270,11 +264,11 @@ func TestApplyTopics(t *testing.T) {
 		writeFile(t, workDir, memory+"keep.md", entryContent("keep", "project", "keep"))
 		writeTopic(t, workDir, memory+"old.md", memory+"keep.md")
 
-		applied, err := Apply(opts(workDir), Change{Kind: KindArchive, File: "old.md", Reason: archive.ReasonLifted, Ref: "global/rules/r.md"})
+		applied, err := Apply(opts(workDir), Change{Kind: KindArchive, File: "old.md", Reason: archive.ReasonLifted, Ref: layout.Rule("r.md")})
 
 		require.NoError(t, err)
-		assert.Contains(t, applied.Paths, "topics/tooling.md")
-		assert.NotContains(t, readFile(t, workDir, "topics/tooling.md"), memory+"old.md")
+		assert.Contains(t, applied.Paths, layout.Topic("tooling"))
+		assert.NotContains(t, readFile(t, workDir, layout.Topic("tooling")), memory+"old.md")
 	})
 
 	t.Run("rewrite leaves topics alone", func(t *testing.T) {
@@ -285,12 +279,12 @@ func TestApplyTopics(t *testing.T) {
 		applied, err := Apply(opts(workDir), Change{Kind: KindRewrite, File: "x.md", Content: []byte(entryContent("x", "project", "new"))})
 
 		require.NoError(t, err)
-		assert.NotContains(t, applied.Paths, "topics/tooling.md")
+		assert.NotContains(t, applied.Paths, layout.Topic("tooling"))
 	})
 }
 
 func TestApplyRewrite(t *testing.T) {
-	const memory = "projects/HOME-dev-app/memory/"
+	memory := layout.NotesDir("HOME-dev-app") + "/"
 
 	t.Run("content replaced and index stubbed", func(t *testing.T) {
 		workDir := t.TempDir()
@@ -304,9 +298,8 @@ func TestApplyRewrite(t *testing.T) {
 		assert.Equal(t, changes.KindRewritten, applied.Kind)
 		assert.Equal(t, "unclear", applied.Reason)
 		assert.Equal(t, "rewrote a.md in HOME-dev-app", applied.Summary)
-		assert.Equal(t, []string{memory + "MEMORY.md", memory + "a.md"}, applied.Paths)
+		assert.Equal(t, []string{memory + "a.md"}, applied.Paths)
 		assert.Equal(t, content, readFile(t, workDir, memory+"a.md"))
-		assert.Equal(t, guardrails.IndexStub, readFile(t, workDir, memory+"MEMORY.md"))
 		assert.Equal(t, entryContent("b", "project", "see [[a]]"), readFile(t, workDir, memory+"b.md"))
 	})
 
@@ -319,7 +312,7 @@ func TestApplyRewrite(t *testing.T) {
 		applied, err := Apply(opts(workDir), Change{Kind: KindRewrite, File: "a.md", Content: []byte(entryContent("new-name", "project", "new"))})
 
 		require.NoError(t, err)
-		assert.Equal(t, []string{memory + "MEMORY.md", memory + "a.md", memory + "b.md"}, applied.Paths)
+		assert.Equal(t, []string{memory + "a.md", memory + "b.md"}, applied.Paths)
 		assert.Contains(t, readFile(t, workDir, memory+"b.md"), "see [[new-name]] and [[new-name]]")
 		assert.Equal(t, entryContent("c", "project", "no links"), readFile(t, workDir, memory+"c.md"))
 	})

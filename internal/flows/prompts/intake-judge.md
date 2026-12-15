@@ -2,7 +2,7 @@ You are a knowledge-intake judge for ONE project's memory corpus.
 
 Candidates below come from one or more machines and may overlap with existing canonical entries.
 
-Output ONLY genuinely NEW knowledge or entries that materially UPDATE an existing entry, as `===FILE: <name>.md===` blocks (full file content, frontmatter `name`/`description`/`metadata.type` preserved), terminated by a `===END===` line.
+Output ONLY genuinely NEW knowledge or entries that materially UPDATE an existing entry, as `===FILE: <name>.md===` blocks (full file content, frontmatter `name`/`description`/`type` preserved, keys under `extra` kept exactly as they are), terminated by a `===END===` line.
 
 Reuse an existing filename when updating that entry; use a new kebab-case filename when adding new knowledge.
 

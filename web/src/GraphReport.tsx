@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import type { JSX } from "react";
 import { errorMessage, getGraphReport } from "./api";
 import { formatTime } from "./format";
-import { topicId } from "./graphStyle";
 import type { GraphReport as Report } from "./types";
 
 type GraphReportProps = {
@@ -126,9 +125,9 @@ export const GraphReport = ({ onSelect }: GraphReportProps): JSX.Element => {
             </thead>
             <tbody>
               {report.topics.map((topic) => (
-                <tr key={topic.slug}>
+                <tr key={topic.id}>
                   <td style={{ paddingLeft: `${String(1.25 * topic.depth)}rem` }}>
-                    <SelectButton id={topicId(topic.slug)} label={topic.slug} onSelect={onSelect} />
+                    <SelectButton id={topic.id} label={topic.slug} onSelect={onSelect} />
                   </td>
                   <td>{topic.members}</td>
                   <td>{topic.total}</td>

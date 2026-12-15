@@ -4,12 +4,14 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"claude-memory-sync/internal/layout"
 )
 
-const (
-	noteApp  = "projects/HOME-dev-app/memory/deploy.md"
-	noteLib  = "projects/HOME-dev-lib/memory/release.md"
-	noteApp2 = "projects/HOME-dev-app/memory/other.md"
+var (
+	noteApp  = layout.Note("HOME-dev-app", "deploy.md")
+	noteLib  = layout.Note("HOME-dev-lib", "release.md")
+	noteApp2 = layout.Note("HOME-dev-app", "other.md")
 )
 
 func writeFile(t *testing.T, dir, rel, content string) {

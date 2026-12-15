@@ -103,7 +103,7 @@ func corpusEntryNames(memoryDir string) ([]string, error) {
 
 	names := make([]string, 0, len(entries))
 	for _, entry := range entries {
-		if entry.IsDir() || entry.Name() == layout.NotesIndexName() || !strings.HasSuffix(entry.Name(), ".md") {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".md") {
 			continue
 		}
 		names = append(names, entry.Name())

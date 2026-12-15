@@ -205,7 +205,7 @@ func parseFact(item string) (Fact, bool) {
 }
 
 func (t Topic) Render(view View) []byte {
-	front := "---\nname: " + t.Slug + "\ndescription: " + yamlScalar(t.Description) + "\nmetadata:\n  type: topic\n---\n"
+	front := "---\nname: " + t.Slug + "\ndescription: " + yamlScalar(t.Description) + "\ntype: topic\n---\n"
 	blocks := []string{front}
 	if t.Parent != "" {
 		blocks = append(blocks, parentLine+t.Parent+linkClose+"\n")

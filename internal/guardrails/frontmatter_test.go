@@ -11,7 +11,7 @@ import (
 
 func TestValidateFrontmatter(t *testing.T) {
 	t.Run("accepts a fully valid frontmatter block", func(t *testing.T) {
-		content := []byte("---\nname: My Entry\ndescription: Something useful\nmetadata:\n  type: fact\n---\nbody\n")
+		content := []byte("---\nname: My Entry\ndescription: Something useful\ntype: fact\n---\nbody\n")
 		err := guardrails.ValidateFrontmatter(content)
 		require.NoError(t, err)
 	})
@@ -31,48 +31,48 @@ func TestValidateFrontmatter(t *testing.T) {
 	})
 
 	t.Run("rejects a missing name field", func(t *testing.T) {
-		content := []byte("---\ndescription: Something useful\nmetadata:\n  type: fact\n---\n")
+		content := []byte("---\ndescription: Something useful\ntype: fact\n---\n")
 		err := guardrails.ValidateFrontmatter(content)
 		require.Error(t, err)
 		assert.ErrorIs(t, err, guardrails.ErrMissingName)
 	})
 
 	t.Run("rejects an empty name field", func(t *testing.T) {
-		content := []byte("---\nname:\ndescription: Something useful\nmetadata:\n  type: fact\n---\n")
+		content := []byte("---\nname:\ndescription: Something useful\ntype: fact\n---\n")
 		err := guardrails.ValidateFrontmatter(content)
 		require.Error(t, err)
 		assert.ErrorIs(t, err, guardrails.ErrMissingName)
 	})
 
 	t.Run("rejects a missing description field", func(t *testing.T) {
-		content := []byte("---\nname: My Entry\nmetadata:\n  type: fact\n---\n")
+		content := []byte("---\nname: My Entry\ntype: fact\n---\n")
 		err := guardrails.ValidateFrontmatter(content)
 		require.Error(t, err)
 		assert.ErrorIs(t, err, guardrails.ErrMissingDescription)
 	})
 
-	t.Run("rejects a missing metadata type", func(t *testing.T) {
+	t.Run("rejects a missing type", func(t *testing.T) {
 		content := []byte("---\nname: My Entry\ndescription: Something useful\n---\n")
 		err := guardrails.ValidateFrontmatter(content)
 		require.Error(t, err)
-		assert.ErrorIs(t, err, guardrails.ErrMissingMetadataType)
+		assert.ErrorIs(t, err, guardrails.ErrMissingType)
 	})
 
-	t.Run("rejects an empty metadata type", func(t *testing.T) {
-		content := []byte("---\nname: My Entry\ndescription: Something useful\nmetadata:\n  type:\n---\n")
+	t.Run("rejects an empty type", func(t *testing.T) {
+		content := []byte("---\nname: My Entry\ndescription: Something useful\ntype:\n---\n")
 		err := guardrails.ValidateFrontmatter(content)
 		require.Error(t, err)
-		assert.ErrorIs(t, err, guardrails.ErrMissingMetadataType)
+		assert.ErrorIs(t, err, guardrails.ErrMissingType)
 	})
 
 	t.Run("accepts double-quoted values and strips the quotes", func(t *testing.T) {
-		content := []byte("---\nname: \"My Entry\"\ndescription: \"Something useful\"\nmetadata:\n  type: \"fact\"\n---\n")
+		content := []byte("---\nname: \"My Entry\"\ndescription: \"Something useful\"\ntype: \"fact\"\n---\n")
 		err := guardrails.ValidateFrontmatter(content)
 		require.NoError(t, err)
 	})
 
 	t.Run("accepts single-quoted values and strips the quotes", func(t *testing.T) {
-		content := []byte("---\nname: 'My Entry'\ndescription: 'Something useful'\nmetadata:\n  type: 'fact'\n---\n")
+		content := []byte("---\nname: 'My Entry'\ndescription: 'Something useful'\ntype: 'fact'\n---\n")
 		err := guardrails.ValidateFrontmatter(content)
 		require.NoError(t, err)
 	})
@@ -83,7 +83,7 @@ func TestValidateFrontmatter(t *testing.T) {
 	})
 
 	t.Run("rejects frontmatter that is not valid YAML", func(t *testing.T) {
-		content := []byte("---\nname: [unclosed\ndescription: Something useful\nmetadata:\n  type: fact\n---\n")
+		content := []byte("---\nname: [unclosed\ndescription: Something useful\ntype: fact\n---\n")
 		err := guardrails.ValidateFrontmatter(content)
 		require.Error(t, err)
 		assert.ErrorIs(t, err, guardrails.ErrNoFrontmatter)

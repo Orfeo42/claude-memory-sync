@@ -40,8 +40,8 @@ const (
 	dreamRulesRetryStep         = "rules:save_retry"
 	dreamRulesProposalMax       = 500
 	dreamRulesWaitingText       = "a proposal for this file is waiting for a decision"
-	dreamRulesReviewReasonLoads = "New rule without paths: it would load in every session."
-	dreamRulesReviewReasonLost  = "This change removes the rule's paths: it would then load in every session."
+	dreamRulesReviewReasonLoads = "New rule without applies_to: it would load in every session."
+	dreamRulesReviewReasonLost  = "This change removes the rule's applies_to: it would then load in every session."
 	dreamRulesRetryNote         = "PREVIOUS ANSWER REJECTED:\n"
 	dreamRulesRetryTail         = "\nOutput only operations in the required format, or NOTHING."
 )
@@ -373,7 +373,7 @@ func dreamRulesDescribe(content string, rule bool) string {
 	}
 	description := doc.Summary()
 	if rule && len(doc.AppliesTo) > 0 {
-		description += " [paths: " + strings.Join(doc.AppliesTo, ", ") + "]"
+		description += " [applies_to: " + strings.Join(doc.AppliesTo, ", ") + "]"
 	}
 	return description
 }

@@ -27,7 +27,7 @@ func newLookup(files map[string]fileFacts, ids []string) lookup {
 	projects := map[string]bool{}
 	for _, id := range ids {
 		facts := files[id]
-		if facts.Kind == KindIndex || facts.Kind == KindTopic {
+		if facts.Kind == KindTopic {
 			continue
 		}
 		add(l.byName, facts.Project, facts.Name, id)
@@ -87,7 +87,6 @@ type builder struct {
 	lookup   lookup
 	result   built
 	edgeSeen map[Edge]bool
-	indexed  map[string]map[string]bool
 }
 
 func (b *builder) addTopic(id string, facts fileFacts) {
@@ -124,23 +123,34 @@ func (b *builder) addRelated(id string, facts fileFacts) {
 	}
 }
 
-func (b *builder) topicIndex(ids []string) (map[string]int, map[string][]string) {
-	members := map[string]int{}
-	topicsOf := map[string][]string{}
+type topicMembership struct {
+	members map[string]int
+	slugs   map[string][]string
+	ids     map[string][]string
+}
+
+func (b *builder) newTopicMembership(ids []string) topicMembership {
+	index := topicMembership{members: map[string]int{}, slugs: map[string][]string{}, ids: map[string][]string{}}
 	for _, id := range ids {
-		topicsOf[id] = []string{}
+		index.slugs[id] = []string{}
+		index.ids[id] = []string{}
 	}
 	for _, edge := range b.result.edges {
 		if edge.Kind != EdgeTopic {
 			continue
 		}
-		members[edge.Source]++
-		topicsOf[edge.Target] = append(topicsOf[edge.Target], b.files[edge.Source].Name)
+		index.members[edge.Source]++
+		index.ids[edge.Target] = append(index.ids[edge.Target], edge.Source)
 	}
-	for _, slugs := range topicsOf {
-		slices.Sort(slugs)
+	for member, topicIDs := range index.ids {
+		slices.SortFunc(topicIDs, func(x, y string) int {
+			return cmp.Or(strings.Compare(b.files[x].Name, b.files[y].Name), strings.Compare(x, y))
+		})
+		for _, topicID := range topicIDs {
+			index.slugs[member] = append(index.slugs[member], b.files[topicID].Name)
+		}
 	}
-	return members, topicsOf
+	return index
 }
 
 func (b *builder) addEdge(edge Edge) {
@@ -164,17 +174,6 @@ func (b *builder) addLinks(id string, facts fileFacts) {
 		for _, target := range targets {
 			b.addEdge(Edge{Source: id, Target: target, Kind: EdgeLink, Provenance: ProvenanceExtracted, CrossProject: cross, Ambiguous: len(targets) > 1})
 		}
-	}
-}
-
-func (b *builder) addIndex(id string, facts fileFacts) {
-	b.indexed[facts.Project] = map[string]bool{}
-	for _, target := range facts.IndexTargets {
-		if targetFacts, ok := b.files[target]; !ok || targetFacts.Kind != KindMemory {
-			continue
-		}
-		b.indexed[facts.Project][target] = true
-		b.addEdge(Edge{Source: id, Target: target, Kind: EdgeIndex, Provenance: ProvenanceExtracted})
 	}
 }
 
@@ -208,7 +207,7 @@ func (b *builder) addNodes(ids []string) {
 		brokenCount[link.Source]++
 	}
 	linkProjects := b.linkProjects()
-	members, topicsOf := b.topicIndex(ids)
+	index := b.newTopicMembership(ids)
 
 	for _, id := range ids {
 		facts := b.files[id]
@@ -216,13 +215,12 @@ func (b *builder) addNodes(ids []string) {
 			ID: id, Kind: facts.Kind, Project: facts.Project, Name: facts.Name, Type: facts.Type,
 			Description: facts.Description, Bytes: facts.Bytes, Lines: facts.Lines, LastCommit: facts.LastCommit,
 			Scoped: facts.Scoped, InDegree: in[id], OutDegree: out[id], BrokenLinks: brokenCount[id],
-			Topics: topicsOf[id], Members: members[id], Parent: facts.Parent, Depth: -1,
+			Topics: index.slugs[id], TopicIDs: index.ids[id], Members: index.members[id], Parent: facts.Parent, Depth: -1,
 		}
 		b.result.linking[id] = len(linkProjects[id])
 		if facts.Kind == KindMemory {
 			node.Orphan = in[id] == 0 && out[id] == 0
 			node.PromotionCandidate = b.result.linking[id] >= 2
-			node.Indexed = b.indexed[facts.Project][id]
 		}
 		b.result.nodes = append(b.result.nodes, node)
 	}
@@ -298,6 +296,7 @@ func (b *builder) addHierarchy() {
 		node := &b.result.nodes[i]
 		if node.Kind == KindTopic {
 			node.Depth = h.depth[node.ID]
+			node.ParentID = h.parentOf[node.ID]
 			node.Total = len(h.subtree[node.ID])
 			node.Children = h.children[node.ID]
 		}
@@ -321,14 +320,10 @@ func buildGraph(files map[string]fileFacts) built {
 			linking: map[string]int{},
 		},
 		edgeSeen: map[Edge]bool{},
-		indexed:  map[string]map[string]bool{},
 	}
 
 	for _, id := range ids {
 		b.addLinks(id, files[id])
-		if files[id].Kind == KindIndex {
-			b.addIndex(id, files[id])
-		}
 		if files[id].Kind == KindTopic {
 			b.addTopic(id, files[id])
 		}

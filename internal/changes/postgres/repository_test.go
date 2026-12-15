@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"claude-memory-sync/internal/layout"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -31,7 +33,7 @@ func TestRepositoryCreateChange(t *testing.T) {
 		assert.Equal(t, changes.KindMerged, got.Kind)
 		assert.Equal(t, "duplicate", got.Reason)
 		assert.Equal(t, "merged a and b", got.Summary)
-		assert.Equal(t, []string{"global/a.md", "projects/x/memory/b.md"}, got.Paths)
+		assert.Equal(t, []string{layout.Rule("a.md"), layout.Note("x", "b.md")}, got.Paths)
 		assert.Equal(t, testSHA, got.CommitSHA)
 		assert.False(t, got.CreatedAt.IsZero())
 		assert.Nil(t, got.UndoneAt)
@@ -42,7 +44,7 @@ func TestRepositoryCreateChange(t *testing.T) {
 		ctx := t.Context()
 		repo := setup(ctx, t)
 		n := newChange(runA, "dream")
-		n.Paths = []string{`global/a,b "c".md`, `global/{x}.md`}
+		n.Paths = []string{layout.RulesDir() + `/a,b "c".md`, layout.RulesDir() + "/{x}.md"}
 
 		created, err := repo.CreateChange(ctx, n)
 		require.NoError(t, err)

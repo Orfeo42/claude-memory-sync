@@ -38,10 +38,16 @@ func Commit(ctx context.Context, opts CommitOptions) (bool, error) {
 
 func CommitPathspec(ctx context.Context, workDir, message, pathspec string) (bool, error) {
 	if _, err := os.Stat(filepath.Join(workDir, pathspec)); err != nil {
-		if os.IsNotExist(err) {
+		if !os.IsNotExist(err) {
+			return false, domain.Error(err, "stat pathspec failed", slog.String("pathspec", pathspec))
+		}
+		tracked, lsErr := gitutil.RunOutput(ctx, workDir, "ls-files", "--", pathspec)
+		if lsErr != nil {
+			return false, domain.Error(lsErr, "list tracked pathspec files failed", slog.String("pathspec", pathspec))
+		}
+		if tracked == "" {
 			return false, nil
 		}
-		return false, domain.Error(err, "stat pathspec failed", slog.String("pathspec", pathspec))
 	}
 
 	if err := gitutil.Run(ctx, workDir, "add", "-A", "--", pathspec); err != nil {

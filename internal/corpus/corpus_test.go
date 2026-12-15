@@ -11,13 +11,13 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"claude-memory-sync/internal/gitutil/gittest"
+	"claude-memory-sync/internal/layout"
 )
 
 const validEntry = "---\n" +
 	"name: foo\n" +
 	"description: a test entry\n" +
-	"metadata:\n" +
-	"  type: fact\n" +
+	"type: fact\n" +
 	"---\n" +
 	"body\n"
 
@@ -32,10 +32,9 @@ func newCorpusWorkDir(t *testing.T) string {
 	gittest.RunGit(t, workDir, nil, "config", "user.name", "memory-synthesizer")
 	gittest.RunGit(t, workDir, nil, "config", "user.email", "memory-synthesizer@local")
 
-	memoryDir := filepath.Join(workDir, "projects", "proj1", "memory")
+	memoryDir := filepath.Join(workDir, filepath.FromSlash(layout.NotesDir("proj1")))
 	require.NoError(t, os.MkdirAll(memoryDir, 0o750))
 	require.NoError(t, os.WriteFile(filepath.Join(memoryDir, "foo.md"), []byte(validEntry+"needle here\n"), 0o600))
-	require.NoError(t, os.WriteFile(filepath.Join(memoryDir, "MEMORY.md"), []byte("# Memory index\n"), 0o600))
 
 	gittest.RunGit(t, workDir, nil, "add", "-A")
 	gittest.RunGit(t, workDir, nil, "commit", "-m", "seed")
@@ -79,13 +78,13 @@ func TestSearch(t *testing.T) {
 }
 
 func TestReadEntry(t *testing.T) {
-	t.Run("reads default MEMORY.md when file is omitted", func(t *testing.T) {
+	t.Run("reads an entry", func(t *testing.T) {
 		workDir := newCorpusWorkDir(t)
 
 		var buf bytes.Buffer
-		err := ReadEntry(&buf, workDir, "proj1", "MEMORY.md")
+		err := ReadEntry(&buf, workDir, "proj1", "foo.md")
 		require.NoError(t, err)
-		assert.Contains(t, buf.String(), "# Memory index")
+		assert.Contains(t, buf.String(), "needle here")
 	})
 
 	t.Run("rejects unsafe file names", func(t *testing.T) {

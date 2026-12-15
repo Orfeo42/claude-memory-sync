@@ -14,20 +14,24 @@ import (
 	"claude-memory-sync/internal/changes"
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/gitutil/gittest"
+	"claude-memory-sync/internal/layout"
 	"claude-memory-sync/internal/pipeline/client"
 	"claude-memory-sync/internal/runs"
 	"claude-memory-sync/internal/topics"
 )
 
 const (
-	topicGo      = "===TOPIC: go===\nthe go language\n===END===\n"
-	topicLinkX   = "===LINK: x.md => go===\n"
-	topicSeedGo  = "---\nname: go\ndescription: the go language\nmetadata:\n  type: topic\n---\n\n## Entries\n\n- projects/HOME-dev-app/memory/x.md\n"
-	topicSeedOps = "---\nname: ops\ndescription: operations\nmetadata:\n  type: topic\n---\n\n## Entries\n\n- projects/HOME-dev-app/memory/a.md\n"
+	topicGo    = "===TOPIC: go===\nthe go language\n===END===\n"
+	topicLinkX = "===LINK: x.md => go===\n"
+)
+
+var (
+	topicSeedGo  = "---\nname: go\ndescription: the go language\ntype: topic\n---\n\n## Entries\n\n- " + noteX + "\n"
+	topicSeedOps = "---\nname: ops\ndescription: operations\ntype: topic\n---\n\n## Entries\n\n- " + noteA + "\n"
 )
 
 func topicSeedEmpty(slug, parent string) string {
-	out := "---\nname: " + slug + "\ndescription: " + slug + "\nmetadata:\n  type: topic\n---\n\n"
+	out := "---\nname: " + slug + "\ndescription: " + slug + "\ntype: topic\n---\n\n"
 	if parent != "" {
 		out += "Parent: [[" + parent + "]]\n\n"
 	}
@@ -59,7 +63,7 @@ func convertedSeed(t *testing.T, seed map[string]string) map[string]string {
 func topicsSeed(t *testing.T) map[string]string {
 	t.Helper()
 	seed := dreamSeed()
-	seed["topics/go.md"] = topicSeedGo
+	seed[layout.Topic("go")] = topicSeedGo
 	return convertedSeed(t, seed)
 }
 
@@ -72,11 +76,11 @@ func TestRunnerDreamTopics(t *testing.T) {
 
 		assert.Equal(t, runs.StatusSucceeded, f.rec.status)
 		assert.Equal(t, runs.StepSucceeded, f.rec.stepNamed("topics:HOME-dev-app").Status)
-		assert.Contains(t, f.read(t, "topics/go.md"), "- [[projects/HOME-dev-app/memory/x.md]]: about x")
+		assert.Contains(t, f.read(t, layout.Topic("go")), "- [["+noteX+"]]: about x")
 		require.Len(t, f.created, 1)
 		assert.Equal(t, changes.KindTopics, f.created[0].Kind)
 		assert.Equal(t, "sorted by topic", f.created[0].Reason)
-		assert.Equal(t, []string{"topics/INDEX.md", "topics/go.md"}, f.created[0].Paths)
+		assert.Equal(t, []string{layout.TopicsIndex(), layout.Topic("go")}, f.created[0].Paths)
 		assert.Contains(t, gittest.RunGit(t, f.cfg.WorkDir, nil, "log", "--format=%s", f.seedHead+"..HEAD"), "dream: topics for HOME-dev-app")
 		assert.Equal(t, 1, f.counts(t)["topics_created"])
 		assert.Equal(t, 1, f.counts(t)["topics_linked"])
@@ -85,7 +89,7 @@ func TestRunnerDreamTopics(t *testing.T) {
 
 	t.Run("project outside the scope with an unsorted entry is visited", func(t *testing.T) {
 		seed := dreamSeed()
-		seed["topics/go.md"] = topicSeedGo + "- projects/HOME-dev-lib/memory/l.md\n"
+		seed[layout.Topic("go")] = topicSeedGo + "- " + noteL + "\n"
 		f := newDreamFixture(t, seed)
 		f.markerAtSeed(t)
 
@@ -98,8 +102,8 @@ func TestRunnerDreamTopics(t *testing.T) {
 
 	t.Run("project outside the scope with every entry sorted is not visited", func(t *testing.T) {
 		seed := dreamSeed()
-		seed["topics/go.md"] = topicSeedGo + "- projects/HOME-dev-lib/memory/l.md\n"
-		seed["topics/ops.md"] = topicSeedOps + "- projects/HOME-dev-app/memory/b.md\n- projects/HOME-dev-app/memory/old.md\n"
+		seed[layout.Topic("go")] = topicSeedGo + "- " + noteL + "\n"
+		seed[layout.Topic("ops")] = topicSeedOps + "- " + noteB + "\n- " + noteOld + "\n"
 		f := newDreamFixture(t, seed)
 		f.markerAtSeed(t)
 
@@ -119,7 +123,7 @@ func TestRunnerDreamTopics(t *testing.T) {
 		assert.Equal(t, runs.StepSucceeded, f.rec.stepNamed("topics:HOME-dev-app").Status)
 		assert.Empty(t, f.created)
 		assert.Empty(t, gittest.RunGit(t, f.cfg.WorkDir, nil, "log", "--format=%s", f.seedHead+"..HEAD"))
-		assert.False(t, f.exists("topics"))
+		assert.False(t, f.exists(layout.TopicsDir()))
 	})
 
 	t.Run("malformed plan fails the step and the next project still runs", func(t *testing.T) {
@@ -132,13 +136,13 @@ func TestRunnerDreamTopics(t *testing.T) {
 		assert.Equal(t, runs.StatusPartial, f.rec.status)
 		assert.Equal(t, runs.StepFailed, f.rec.stepNamed("topics:HOME-dev-app").Status)
 		assert.Equal(t, runs.StepSucceeded, f.rec.stepNamed("topics:HOME-dev-lib").Status)
-		assert.Contains(t, f.read(t, "topics/go.md"), "projects/HOME-dev-lib/memory/l.md")
+		assert.Contains(t, f.read(t, layout.Topic("go")), layout.Note("HOME-dev-lib", "l.md"))
 		assert.Empty(t, f.marker(t))
 	})
 
 	t.Run("curate runs after a stage one commit and applies a merge", func(t *testing.T) {
 		seed := dreamSeed()
-		seed["topics/ops.md"] = topicSeedOps
+		seed[layout.Topic("ops")] = topicSeedOps
 		f := newDreamFixture(t, seed)
 		f.topicPlans[dreamApp] = topicGo + topicLinkX
 		f.curatePlan = "===TOPIC-MERGE: go <= ops===\n"
@@ -146,8 +150,8 @@ func TestRunnerDreamTopics(t *testing.T) {
 		f.run(t)
 
 		assert.Equal(t, runs.StepSucceeded, f.rec.stepNamed("topics:curate").Status)
-		assert.False(t, f.exists("topics/ops.md"))
-		assert.Contains(t, f.read(t, "topics/go.md"), "projects/HOME-dev-app/memory/a.md")
+		assert.False(t, f.exists(layout.Topic("ops")))
+		assert.Contains(t, f.read(t, layout.Topic("go")), layout.Note("HOME-dev-app", "a.md"))
 		require.Len(t, f.created, 2)
 		assert.Equal(t, "topics curated", f.created[1].Reason)
 		assert.Equal(t, changes.KindTopics, f.created[1].Kind)
@@ -167,10 +171,10 @@ func TestRunnerDreamTopics(t *testing.T) {
 
 	t.Run("curate runs when more than seven topics have no parent", func(t *testing.T) {
 		seed := dreamSeed()
-		seed["topics/go.md"] = topicSeedGo + "- projects/HOME-dev-lib/memory/l.md\n"
-		seed["topics/ops.md"] = topicSeedOps + "- projects/HOME-dev-app/memory/b.md\n- projects/HOME-dev-app/memory/old.md\n"
+		seed[layout.Topic("go")] = topicSeedGo + "- " + noteL + "\n"
+		seed[layout.Topic("ops")] = topicSeedOps + "- " + noteB + "\n- " + noteOld + "\n"
 		for _, slug := range []string{"t1", "t2", "t3", "t4", "t5", "t6"} {
-			seed["topics/"+slug+".md"] = topicSeedEmpty(slug, "")
+			seed[layout.Topic(slug)] = topicSeedEmpty(slug, "")
 		}
 		f := newDreamFixture(t, seed)
 		f.markerAtSeed(t)
@@ -183,10 +187,10 @@ func TestRunnerDreamTopics(t *testing.T) {
 
 	t.Run("curate does not run with seven roots and nothing changed", func(t *testing.T) {
 		seed := dreamSeed()
-		seed["topics/go.md"] = topicSeedGo + "- projects/HOME-dev-lib/memory/l.md\n"
-		seed["topics/ops.md"] = topicSeedOps + "- projects/HOME-dev-app/memory/b.md\n- projects/HOME-dev-app/memory/old.md\n"
+		seed[layout.Topic("go")] = topicSeedGo + "- " + noteL + "\n"
+		seed[layout.Topic("ops")] = topicSeedOps + "- " + noteB + "\n- " + noteOld + "\n"
 		for _, slug := range []string{"t1", "t2", "t3", "t4", "t5"} {
-			seed["topics/"+slug+".md"] = topicSeedEmpty(slug, "")
+			seed[layout.Topic(slug)] = topicSeedEmpty(slug, "")
 		}
 		f := newDreamFixture(t, seed)
 		f.markerAtSeed(t)
@@ -200,8 +204,8 @@ func TestRunnerDreamTopics(t *testing.T) {
 		f := newDreamFixture(t, dreamSeed())
 		f.markerAtSeed(t)
 		f.pushToCanonical(t, map[string]string{
-			"topics/go.md":    topicSeedEmpty("go", "tools") + "- projects/HOME-dev-app/memory/x.md\n",
-			"topics/tools.md": topicSeedEmpty("tools", ""),
+			layout.Topic("go"):    topicSeedEmpty("go", "tools") + "- " + noteX + "\n",
+			layout.Topic("tools"): topicSeedEmpty("tools", ""),
 		})
 
 		f.run(t)
@@ -214,7 +218,7 @@ func TestRunnerDreamTopics(t *testing.T) {
 	t.Run("curate runs when a topic file changed since the marker", func(t *testing.T) {
 		f := newDreamFixture(t, dreamSeed())
 		f.markerAtSeed(t)
-		f.pushToCanonical(t, map[string]string{"topics/go.md": topicSeedGo})
+		f.pushToCanonical(t, map[string]string{layout.Topic("go"): topicSeedGo})
 
 		f.run(t)
 
@@ -239,13 +243,13 @@ func TestRunnerDreamTopics(t *testing.T) {
 
 		assert.Equal(t, runs.StatusPartial, f.rec.status)
 		assert.Equal(t, runs.StepFailed, f.rec.stepNamed("topics:HOME-dev-app").Status)
-		assert.False(t, f.exists("topics/go.md"))
+		assert.False(t, f.exists(layout.Topic("go")))
 		assert.Contains(t, gittest.RunGit(t, f.cfg.WorkDir, nil, "log", "--format=%s", f.seedHead+"..HEAD"), "Revert")
 	})
 
 	t.Run("model input of both prompts follows the contract", func(t *testing.T) {
 		seed := dreamSeed()
-		seed["topics/ops.md"] = topicSeedOps
+		seed[layout.Topic("ops")] = topicSeedOps
 		f := newDreamFixture(t, seed)
 		f.topicPlans[dreamApp] = topicGo + topicLinkX
 
@@ -259,15 +263,15 @@ func TestRunnerDreamTopics(t *testing.T) {
 			"--- x.md ---\nname: x\ntype: project\ntopics: -\ndescription: about x\n", f.topicInputs[0])
 		require.Len(t, f.curateInputs, 1)
 		assert.Equal(t, "PROMPT:dream-topics-curate\n\nTOPICS:\n"+
-			"--- go ---\ndescription: the go language\nparent: -\nrelated: -\nentries:\nprojects/HOME-dev-app/memory/x.md | x | about x\n"+
-			"--- ops ---\ndescription: operations\nparent: -\nrelated: -\nentries:\nprojects/HOME-dev-app/memory/a.md | a | about a\n", f.curateInputs[0])
+			"--- go ---\ndescription: the go language\nparent: -\nrelated: -\nentries:\n"+noteX+" | x | about x\n"+
+			"--- ops ---\ndescription: operations\nparent: -\nrelated: -\nentries:\n"+noteA+" | a | about a\n", f.curateInputs[0])
 	})
 }
 
 func sortedTopicsSeed() map[string]string {
 	seed := dreamSeed()
-	seed["topics/go.md"] = topicSeedGo + "- projects/HOME-dev-lib/memory/l.md\n"
-	seed["topics/ops.md"] = topicSeedOps + "- projects/HOME-dev-app/memory/b.md\n- projects/HOME-dev-app/memory/old.md\n"
+	seed[layout.Topic("go")] = topicSeedGo + "- " + noteL + "\n"
+	seed[layout.Topic("ops")] = topicSeedOps + "- " + noteB + "\n- " + noteOld + "\n"
 	return seed
 }
 
@@ -275,30 +279,30 @@ func TestRunnerDreamTopicsCurate(t *testing.T) {
 	t.Run("relate is applied to both pages and recorded", func(t *testing.T) {
 		f := newDreamFixture(t, dreamSeed())
 		f.markerAtSeed(t)
-		f.pushToCanonical(t, map[string]string{"topics/go.md": topicSeedGo, "topics/ops.md": topicSeedOps})
+		f.pushToCanonical(t, map[string]string{layout.Topic("go"): topicSeedGo, layout.Topic("ops"): topicSeedOps})
 		f.curatePlan = "===RELATE: go <=> ops===\ngo services are deployed and run through ops\n===END===\n"
 
 		f.run(t)
 
 		assert.Equal(t, runs.StatusSucceeded, f.rec.status)
 		assert.Equal(t, runs.StepSucceeded, f.rec.stepNamed("topics:curate").Status)
-		assert.Contains(t, f.read(t, "topics/go.md"), "- [[ops]]: go services are deployed and run through ops")
-		assert.Contains(t, f.read(t, "topics/ops.md"), "- [[go]]: go services are deployed and run through ops")
+		assert.Contains(t, f.read(t, layout.Topic("go")), "- [[ops]]: go services are deployed and run through ops")
+		assert.Contains(t, f.read(t, layout.Topic("ops")), "- [[go]]: go services are deployed and run through ops")
 		index := slices.IndexFunc(f.created, func(req client.CreateChangeRequest) bool { return req.Reason == "topics curated" })
 		require.GreaterOrEqual(t, index, 0)
 		assert.Equal(t, changes.KindTopics, f.created[index].Kind)
 		assert.Contains(t, f.created[index].Summary, "1 related")
-		assert.Contains(t, f.created[index].Paths, "topics/go.md")
-		assert.Contains(t, f.created[index].Paths, "topics/ops.md")
+		assert.Contains(t, f.created[index].Paths, layout.Topic("go"))
+		assert.Contains(t, f.created[index].Paths, layout.Topic("ops"))
 	})
 
 	t.Run("input lists the current relations of each topic", func(t *testing.T) {
 		f := newDreamFixture(t, dreamSeed())
 		f.markerAtSeed(t)
 		f.pushToCanonical(t, map[string]string{
-			"topics/go.md":  "---\nname: go\ndescription: the go language\nmetadata:\n  type: topic\n---\n\n## Related\n\n- [[ops]]: go ships through ops\n\n## Notes\n\n- [[projects/HOME-dev-app/memory/x.md]]: about x\n",
-			"topics/ops.md": "---\nname: ops\ndescription: operations\nmetadata:\n  type: topic\n---\n\n## Related\n\n- [[go]]: go ships through ops\n\n## Notes\n\n- [[projects/HOME-dev-app/memory/a.md]]: about a\n",
-			"topics/sre.md": "---\nname: sre\ndescription: reliability\nmetadata:\n  type: topic\n---\n\n## Notes\n\n- [[projects/HOME-dev-app/memory/b.md]]: about b\n",
+			layout.Topic("go"):  "---\nname: go\ndescription: the go language\ntype: topic\n---\n\n## Related\n\n- [[ops]]: go ships through ops\n\n## Notes\n\n- [[" + noteX + "]]: about x\n",
+			layout.Topic("ops"): "---\nname: ops\ndescription: operations\ntype: topic\n---\n\n## Related\n\n- [[go]]: go ships through ops\n\n## Notes\n\n- [[" + noteA + "]]: about a\n",
+			layout.Topic("sre"): "---\nname: sre\ndescription: reliability\ntype: topic\n---\n\n## Notes\n\n- [[" + noteB + "]]: about b\n",
 		})
 
 		f.run(t)
@@ -334,13 +338,13 @@ func TestRunnerDreamTopicsRebuild(t *testing.T) {
 
 		assert.Equal(t, runs.StatusSucceeded, f.rec.status)
 		assert.Equal(t, runs.StepSucceeded, f.rec.stepNamed("topics:rebuild").Status)
-		assert.Contains(t, f.read(t, "topics/go.md"), "## Notes\n\n- [[projects/HOME-dev-app/memory/x.md]]: about x")
-		assert.NotContains(t, f.read(t, "topics/go.md"), "## Entries")
-		assert.Contains(t, f.read(t, "topics/INDEX.md"), "- go: the go language")
+		assert.Contains(t, f.read(t, layout.Topic("go")), "## Notes\n\n- [["+noteX+"]]: about x")
+		assert.NotContains(t, f.read(t, layout.Topic("go")), "## Entries")
+		assert.Contains(t, f.read(t, layout.TopicsIndex()), "- go: the go language")
 		require.Len(t, f.created, 1)
 		assert.Equal(t, changes.KindTopics, f.created[0].Kind)
 		assert.Equal(t, "rebuilt topic pages and index", f.created[0].Reason)
-		assert.Equal(t, []string{"topics/INDEX.md", "topics/go.md", "topics/ops.md"}, f.created[0].Paths)
+		assert.Equal(t, []string{layout.TopicsIndex(), layout.Topic("go"), layout.Topic("ops")}, f.created[0].Paths)
 		assert.Equal(t, "dream: rebuild topic pages\n", gittest.RunGit(t, f.cfg.WorkDir, nil, "log", "--format=%s", f.seedHead+"..HEAD"))
 	})
 
@@ -365,8 +369,8 @@ func TestRunnerDreamTopicsRebuild(t *testing.T) {
 
 		assert.Equal(t, runs.StatusPartial, f.rec.status)
 		assert.Equal(t, runs.StepFailed, f.rec.stepNamed("topics:rebuild").Status)
-		assert.Contains(t, f.read(t, "topics/go.md"), "## Entries")
-		assert.False(t, f.exists("topics/INDEX.md"))
+		assert.Contains(t, f.read(t, layout.Topic("go")), "## Entries")
+		assert.False(t, f.exists(layout.TopicsIndex()))
 		assert.Contains(t, gittest.RunGit(t, f.cfg.WorkDir, nil, "log", "--format=%s", f.seedHead+"..HEAD"), "Revert")
 	})
 }

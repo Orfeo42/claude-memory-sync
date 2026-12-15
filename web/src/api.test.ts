@@ -6,6 +6,7 @@ import {
   getGraph,
   getGraphNode,
   getGraphReport,
+  getPrompt,
   getRun,
   getSettings,
   issueMachineToken,
@@ -160,11 +161,23 @@ describe("api", () => {
       await expect(getSettings()).rejects.toThrow("Malformed settings");
     });
 
+    it("rejects a prompt without the warnings list", async () => {
+      fetchMock.mockResolvedValue(
+        json({
+          name: "intake-judge",
+          content: "c",
+          default: "d",
+          overridden: false,
+          updated_at: null,
+        }),
+      );
+      await expect(getPrompt("intake-judge")).rejects.toThrow("Malformed prompt");
+    });
+
     it("rejects a footprint missing the global block", async () => {
       fetchMock.mockResolvedValue(
         json({
           generated_at: "2026-11-06T10:00:00Z",
-          limits: { memory_lines: 200, memory_bytes: 25600, warn_pct: 80 },
           projects: [],
         }),
       );
@@ -313,7 +326,6 @@ describe("graph api", () => {
     type: "",
     orphans: false,
     broken: false,
-    index: false,
     projects: false,
   } as const;
 
@@ -331,7 +343,6 @@ describe("graph api", () => {
       type: "",
       orphans: true,
       broken: false,
-      index: false,
       projects: false,
     });
     expect(lastCall().url).toBe(
@@ -339,10 +350,10 @@ describe("graph api", () => {
     );
   });
 
-  it("sends the index and projects flags when set", async () => {
+  it("sends the projects flag when set", async () => {
     fetchMock.mockResolvedValue(json(makeGraph()));
-    await getGraph({ ...empty, index: true, projects: true });
-    expect(lastCall().url).toBe("/api/graph?index=true&projects=true");
+    await getGraph({ ...empty, projects: true });
+    expect(lastCall().url).toBe("/api/graph?projects=true");
   });
 
   it("rejects a malformed graph", async () => {

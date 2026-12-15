@@ -20,10 +20,10 @@ func TestGetGraph(t *testing.T) {
 			got = f
 			return knowgraph.Graph{BuiltFrom: "abc", Nodes: []knowgraph.Node{}}, nil
 		}}
-		rec := do(t, New(Deps{Graph: g}), http.MethodGet, "/api/graph?project=p&kind=rule&type=feedback&orphans=true&broken=true&index=true", "")
+		rec := do(t, New(Deps{Graph: g}), http.MethodGet, "/api/graph?project=p&kind=rule&type=feedback&orphans=true&broken=true", "")
 
 		require.Equal(t, http.StatusOK, rec.Code)
-		assert.Equal(t, knowgraph.Filter{Project: "p", Kind: knowgraph.KindRule, Type: "feedback", Orphans: true, Broken: true, Index: true}, got)
+		assert.Equal(t, knowgraph.Filter{Project: "p", Kind: knowgraph.KindRule, Type: "feedback", Orphans: true, Broken: true}, got)
 		assert.Contains(t, rec.Body.String(), `"built_from":"abc"`)
 		assert.Contains(t, rec.Body.String(), `"nodes":[]`)
 	})
@@ -63,7 +63,6 @@ func TestGetGraph(t *testing.T) {
 
 		require.Equal(t, http.StatusOK, rec.Code)
 		assert.Equal(t, knowgraph.KindTopic, got.Kind)
-		assert.False(t, got.Index)
 	})
 
 	t.Run("invalid kind is 422 and view not called", func(t *testing.T) {
@@ -110,14 +109,14 @@ func TestGetGraphReport(t *testing.T) {
 			return knowgraph.Overview{
 				UsageSince:       "2026-01-01",
 				Counts:           knowgraph.Counts{ForgetCandidates: 1},
-				ForgetCandidates: []knowgraph.NodeRef{{ID: "projects/a/memory/x.md", Name: "x", Project: "a", Kind: knowgraph.KindMemory}},
+				ForgetCandidates: []knowgraph.NodeRef{{ID: noteXPath, Name: "x", Project: "a", Kind: knowgraph.KindMemory}},
 			}, nil
 		}}
 		rec := do(t, New(Deps{Graph: g}), http.MethodGet, "/api/graph/report", "")
 
 		require.Equal(t, http.StatusOK, rec.Code)
 		assert.Contains(t, rec.Body.String(), `"usage_since":"2026-01-01"`)
-		assert.Contains(t, rec.Body.String(), `"forget_candidates":[{"id":"projects/a/memory/x.md"`)
+		assert.Contains(t, rec.Body.String(), `"forget_candidates":[{"id":"`+noteXPath+`"`)
 		assert.Contains(t, rec.Body.String(), `"forget_candidates":1`)
 	})
 
@@ -147,10 +146,10 @@ func TestGetGraphNode(t *testing.T) {
 			gotID = id
 			return knowgraph.NodeDetail{LinksOut: []knowgraph.Neighbour{}}, nil
 		}}
-		rec := do(t, New(Deps{Graph: g}), http.MethodGet, "/api/graph/node?id=projects/a/memory/x.md", "")
+		rec := do(t, New(Deps{Graph: g}), http.MethodGet, "/api/graph/node?id="+noteXPath, "")
 
 		require.Equal(t, http.StatusOK, rec.Code)
-		assert.Equal(t, "projects/a/memory/x.md", gotID)
+		assert.Equal(t, noteXPath, gotID)
 		assert.Contains(t, rec.Body.String(), `"links_out":[]`)
 	})
 
@@ -192,20 +191,20 @@ func TestGetGraphNode(t *testing.T) {
 
 func TestGetGraphNodePage(t *testing.T) {
 	t.Run("topic node returns the page json", func(t *testing.T) {
-		parent := knowgraph.PageRef{ID: "topics/identity.md", Name: "identity", Description: "Identity"}
+		parent := knowgraph.PageRef{ID: topicIdentityPath, Name: "identity", Description: "Identity"}
 		g := &MockGraph{NodeFunc: func(_ context.Context, _ string) (knowgraph.NodeDetail, error) {
 			return knowgraph.NodeDetail{
 				LinksOut: []knowgraph.Neighbour{},
 				Page: &knowgraph.TopicPage{
 					Parent:   &parent,
-					Related:  []knowgraph.PageRelation{{PageRef: knowgraph.PageRef{ID: "topics/terraform.md", Name: "terraform"}, Reason: "why"}},
-					Facts:    []knowgraph.PageFact{{Text: "fact", Sources: []knowgraph.PageRef{{ID: "projects/HOME-dev-app/memory/x.md", Name: "x", Project: "HOME-dev-app"}}}},
+					Related:  []knowgraph.PageRelation{{PageRef: knowgraph.PageRef{ID: topicTerraformPath, Name: "terraform"}, Reason: "why"}},
+					Facts:    []knowgraph.PageFact{{Text: "fact", Sources: []knowgraph.PageRef{{ID: appNoteXPath, Name: "x", Project: "HOME-dev-app"}}}},
 					Children: []knowgraph.PageRef{},
 					Notes:    []knowgraph.PageRef{},
 				},
 			}, nil
 		}}
-		rec := do(t, New(Deps{Graph: g}), http.MethodGet, "/api/graph/node?id=topics/keycloak.md", "")
+		rec := do(t, New(Deps{Graph: g}), http.MethodGet, "/api/graph/node?id="+topicKeycloakPath, "")
 
 		require.Equal(t, http.StatusOK, rec.Code)
 		var body struct {
@@ -213,9 +212,9 @@ func TestGetGraphNodePage(t *testing.T) {
 		}
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
 		assert.JSONEq(t, `{
-			"parent":{"id":"topics/identity.md","name":"identity","project":"","description":"Identity"},
-			"related":[{"id":"topics/terraform.md","name":"terraform","project":"","description":"","reason":"why"}],
-			"facts":[{"text":"fact","sources":[{"id":"projects/HOME-dev-app/memory/x.md","name":"x","project":"HOME-dev-app","description":""}]}],
+			"parent":{"id":"`+topicIdentityPath+`","name":"identity","project":"","description":"Identity"},
+			"related":[{"id":"`+topicTerraformPath+`","name":"terraform","project":"","description":"","reason":"why"}],
+			"facts":[{"text":"fact","sources":[{"id":"`+appNoteXPath+`","name":"x","project":"HOME-dev-app","description":""}]}],
 			"children":[],
 			"notes":[]
 		}`, string(body.Page))
@@ -225,7 +224,7 @@ func TestGetGraphNodePage(t *testing.T) {
 		g := &MockGraph{NodeFunc: func(_ context.Context, _ string) (knowgraph.NodeDetail, error) {
 			return knowgraph.NodeDetail{LinksOut: []knowgraph.Neighbour{}}, nil
 		}}
-		rec := do(t, New(Deps{Graph: g}), http.MethodGet, "/api/graph/node?id=projects/a/memory/x.md", "")
+		rec := do(t, New(Deps{Graph: g}), http.MethodGet, "/api/graph/node?id="+noteXPath, "")
 
 		require.Equal(t, http.StatusOK, rec.Code)
 		assert.NotContains(t, rec.Body.String(), `"page"`)

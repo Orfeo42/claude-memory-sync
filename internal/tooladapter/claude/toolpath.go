@@ -7,31 +7,13 @@ import (
 
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/layout"
+	"claude-memory-sync/internal/machinelayout"
 	"claude-memory-sync/internal/tooladapter"
 )
 
 const (
-	sharedDirName    = "global"
-	instructionsName = "CLAUDE.md"
-	rulesDirName     = "rules"
-	skillsDirName    = "skills"
-	skillFileName    = "SKILL.md"
-	agentsDirName    = "agents"
-	projectsDirName  = "projects"
-	notesDirName     = "memory"
-	notesIndexName   = "MEMORY.md"
-	topicsDirName    = "topics"
-	topicsIndexName  = "INDEX.md"
-	markdownSuffix   = ".md"
-	pathSeparator    = "/"
-)
-
-const (
-	flatDepth        = 3
-	skillMinDepth    = 4
-	noteDepth        = 4
-	instructionDepth = 2
-	topicDepth       = 2
+	pathSeparator = "/"
+	notesIndex    = layout.Kind("claude-notes-index")
 )
 
 type placement struct {
@@ -40,108 +22,90 @@ type placement struct {
 }
 
 func placeToolPath(toolPath string) (placement, error) {
-	place, ok := lookupToolPath(strings.Split(toolPath, pathSeparator))
+	place, ok := lookupToolPath(toolPath)
 	if !ok {
 		return placement{}, domain.Error(tooladapter.ErrUnknownPath, "place tool path failed", slog.String("path", toolPath))
 	}
 	return place, nil
 }
 
-func lookupToolPath(segments []string) (placement, bool) {
-	for _, segment := range segments {
-		if segment == "" || segment == "." || segment == ".." {
-			return placement{}, false
-		}
-	}
-	switch segments[0] {
-	case sharedDirName:
-		return placeShared(segments)
-	case projectsDirName:
-		return placeProject(segments)
-	case topicsDirName:
-		return placeTopic(segments)
-	}
-	return placement{}, false
-}
-
-func isMarkdown(name string) bool {
-	return strings.HasSuffix(name, markdownSuffix)
-}
-
-func placeShared(segments []string) (placement, bool) {
-	if len(segments) == instructionDepth && segments[1] == instructionsName {
-		return placement{kind: layout.KindInstructions, storePath: layout.Instructions()}, true
-	}
-	if len(segments) < flatDepth {
+func lookupToolPath(toolPath string) (placement, bool) {
+	if !machinelayout.WellFormed(toolPath) {
 		return placement{}, false
 	}
-	switch segments[1] {
-	case rulesDirName:
-		return placeFlat(segments, layout.KindRule, layout.Rule(segments[2]))
-	case agentsDirName:
-		return placeFlat(segments, layout.KindAgent, layout.Agent(segments[2]))
-	case skillsDirName:
-		return placeSkill(segments)
+	switch {
+	case toolPath == machinelayout.Instructions():
+		return placement{kind: layout.KindInstructions, storePath: layout.Instructions()}, true
+	case machinelayout.Within(toolPath, machinelayout.RulesDir()):
+		return placeFlat(layout.Rule(withoutDir(toolPath, machinelayout.RulesDir())), layout.KindRule)
+	case machinelayout.Within(toolPath, machinelayout.AgentsDir()):
+		return placeFlat(layout.Agent(withoutDir(toolPath, machinelayout.AgentsDir())), layout.KindAgent)
+	case machinelayout.Within(toolPath, machinelayout.SkillsDir()):
+		return placeSkill(withoutDir(toolPath, machinelayout.SkillsDir()))
+	case machinelayout.IsTopicsIndex(toolPath):
+		return placement{kind: layout.KindTopicsIndex, storePath: layout.TopicsIndex()}, true
+	case machinelayout.IsTopicPage(toolPath):
+		slug := strings.TrimSuffix(path.Base(toolPath), path.Ext(toolPath))
+		return placement{kind: layout.KindTopic, storePath: layout.Topic(slug)}, true
 	}
-	return placement{}, false
+	return placeProject(toolPath)
 }
 
-func placeFlat(segments []string, kind layout.Kind, storePath string) (placement, bool) {
-	if len(segments) != flatDepth || !isMarkdown(segments[2]) {
+func withoutDir(toolPath, dir string) string {
+	return strings.TrimPrefix(toolPath, dir+pathSeparator)
+}
+
+func placeFlat(storePath string, kind layout.Kind) (placement, bool) {
+	if layout.Classify(storePath).Kind != kind {
 		return placement{}, false
 	}
 	return placement{kind: kind, storePath: storePath}, true
 }
 
-func placeSkill(segments []string) (placement, bool) {
-	if len(segments) < skillMinDepth {
+func placeSkill(rest string) (placement, bool) {
+	name, rel, found := strings.Cut(rest, pathSeparator)
+	if !found {
 		return placement{}, false
 	}
-	if len(segments) == skillMinDepth && segments[3] == skillFileName {
-		return placement{kind: layout.KindSkill, storePath: layout.Skill(segments[2])}, true
+	if rel == machinelayout.SkillFileName() {
+		return placement{kind: layout.KindSkill, storePath: layout.Skill(name)}, true
 	}
-	rel := strings.Join(segments[3:], pathSeparator)
-	return placement{kind: layout.KindSkillFile, storePath: layout.SkillFile(segments[2], rel)}, true
+	if strings.EqualFold(rel, layout.SkillFileName()) {
+		return placement{}, false
+	}
+	return placement{kind: layout.KindSkillFile, storePath: layout.SkillFile(name, rel)}, true
 }
 
-func placeProject(segments []string) (placement, bool) {
-	if len(segments) != noteDepth || segments[2] != notesDirName || !isMarkdown(segments[3]) {
+func placeProject(toolPath string) (placement, bool) {
+	project := path.Base(path.Dir(path.Dir(toolPath)))
+	if toolPath == machinelayout.NotesIndex(project) {
+		return placement{kind: notesIndex}, true
+	}
+	note, ok := machinelayout.NoteFile(toolPath)
+	if !ok {
 		return placement{}, false
 	}
-	if segments[3] == notesIndexName {
-		return placement{kind: layout.KindNotesIndex, storePath: layout.NotesIndex(segments[1])}, true
-	}
-	return placement{kind: layout.KindNote, storePath: layout.Note(segments[1], segments[3])}, true
-}
-
-func placeTopic(segments []string) (placement, bool) {
-	if len(segments) != topicDepth || !isMarkdown(segments[1]) {
-		return placement{}, false
-	}
-	if segments[1] == topicsIndexName {
-		return placement{kind: layout.KindTopicsIndex, storePath: layout.TopicsIndex()}, true
-	}
-	return placement{kind: layout.KindTopic, storePath: layout.Topic(strings.TrimSuffix(segments[1], markdownSuffix))}, true
+	return placement{kind: layout.KindNote, storePath: layout.Note(note.Project, note.File)}, true
 }
 
 func toolPathFor(place layout.Place) (string, bool) {
 	switch place.Kind {
 	case layout.KindInstructions:
-		return path.Join(sharedDirName, instructionsName), true
+		return machinelayout.Instructions(), true
 	case layout.KindRule:
-		return path.Join(sharedDirName, rulesDirName, place.File), true
+		return path.Join(machinelayout.RulesDir(), place.File), true
 	case layout.KindSkill:
-		return path.Join(sharedDirName, skillsDirName, place.Name, skillFileName), true
+		return path.Join(machinelayout.SkillsDir(), place.Name, machinelayout.SkillFileName()), true
 	case layout.KindSkillFile:
-		return path.Join(sharedDirName, skillsDirName, place.Name, place.File), true
+		return path.Join(machinelayout.SkillsDir(), place.Name, place.File), true
 	case layout.KindAgent:
-		return path.Join(sharedDirName, agentsDirName, place.File), true
+		return path.Join(machinelayout.AgentsDir(), place.File), true
 	case layout.KindNote:
-		return path.Join(projectsDirName, place.Project, notesDirName, place.File), true
+		return machinelayout.Note(place.Project, place.File), true
 	case layout.KindTopic:
-		return path.Join(topicsDirName, place.File), true
+		return path.Join(machinelayout.TopicsDir(), place.File), true
 	case layout.KindTopicsIndex:
-		return path.Join(topicsDirName, topicsIndexName), true
+		return machinelayout.TopicsIndex(), true
 	default:
 		return "", false
 	}

@@ -33,3 +33,34 @@ func Default(name string) (string, error) {
 	}
 	return string(data), nil
 }
+
+const (
+	legacyGlobalDir     = "global/"
+	legacyNotesIndex    = "MEMORY.md"
+	legacyInstructions  = "CLAUDE.md"
+	legacySkillFile     = "SKILL.md"
+	legacyMetadataType  = "metadata.type"
+	legacyMetadataBlock = "metadata:"
+	legacyRuleGlobs     = "paths:"
+	legacyNotesDir      = "/memory/"
+)
+
+func LegacyTerms(content string) []string {
+	terms := []string{
+		legacyGlobalDir,
+		legacyNotesIndex,
+		legacyInstructions,
+		legacySkillFile,
+		legacyMetadataType,
+		legacyMetadataBlock,
+		legacyRuleGlobs,
+		legacyNotesDir,
+	}
+	found := []string{}
+	for _, term := range terms {
+		if strings.Contains(content, term) {
+			found = append(found, term)
+		}
+	}
+	return found
+}

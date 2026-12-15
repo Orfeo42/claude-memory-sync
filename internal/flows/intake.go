@@ -17,6 +17,7 @@ import (
 	"claude-memory-sync/internal/layout"
 	"claude-memory-sync/internal/ops"
 	"claude-memory-sync/internal/synclist"
+	"claude-memory-sync/internal/tooladapter/supported"
 	"claude-memory-sync/internal/workrepo"
 )
 
@@ -124,7 +125,7 @@ func (r *Runner) intakeJudgeAll(ctx context.Context, x *run, keys []string, scan
 
 func (r *Runner) intakeDropArchived(ctx context.Context, scan *intake.ScanResult) (string, error) {
 	before := scan.MemoryCount()
-	filtered, err := intake.DropArchived(ctx, r.cfg.ReposDir, r.cfg.WorkDir, *scan)
+	filtered, err := intake.DropArchived(ctx, intake.CandidateReader{ReposDir: r.cfg.ReposDir, Converter: r.cfg.Converter}, r.cfg.WorkDir, *scan)
 	if err != nil {
 		return "", err
 	}
@@ -137,11 +138,11 @@ func (r *Runner) intakeDropArchived(ctx context.Context, scan *intake.ScanResult
 }
 
 func (r *Runner) intakeConfigMerge(ctx context.Context, scan intake.ScanResult) (string, error) {
-	merged, err := intake.MergeConfig(ctx, r.cfg.ReposDir, r.cfg.WorkDir, scan)
+	merged, err := intake.MergeConfig(ctx, r.cfg.ReposDir, r.cfg.WorkDir, scan, r.cfg.Converter)
 	if err != nil {
 		return "", err
 	}
-	for _, area := range intake.ConfigAreas() {
+	for _, area := range layout.ConfigAreas() {
 		_, err = workrepo.Commit(ctx, workrepo.CommitOptions{
 			WorkDir:  r.cfg.WorkDir,
 			Lock:     r.cfg.Lock,
@@ -161,7 +162,7 @@ func (r *Runner) intakeConfigMerge(ctx context.Context, scan intake.ScanResult) 
 
 func (r *Runner) intakeScan(ctx context.Context, rules synclist.Rules, scan *intake.ScanResult) (string, error) {
 	var err error
-	*scan, err = intake.Scan(ctx, r.cfg.ReposDir, rules)
+	*scan, err = intake.Scan(ctx, r.cfg.ReposDir, rules, r.cfg.Converter)
 	if err != nil {
 		return "", err
 	}
@@ -195,7 +196,7 @@ func (r *Runner) intakeSyncLists(ctx context.Context, x *run, rules synclist.Rul
 	var applied intake.ListsResult
 	err := gitutil.WithFileLock(r.cfg.Lock, func() error {
 		var err error
-		applied, err = intake.ApplyLists(ctx, r.cfg.ReposDir, r.cfg.WorkDir, rules, scan, time.Now())
+		applied, err = intake.ApplyLists(ctx, r.cfg.ReposDir, r.cfg.WorkDir, rules, scan, time.Now(), r.cfg.Converter)
 		return err
 	})
 	if err != nil {
@@ -204,7 +205,7 @@ func (r *Runner) intakeSyncLists(ctx context.Context, x *run, rules synclist.Rul
 	x.count("lists_removed", len(applied.Removed))
 	x.count("lists_restored", len(applied.Restored))
 	x.count("lists_waiting", len(applied.Waiting))
-	for _, pathspec := range append(intake.ConfigAreas(), synclist.FileName) {
+	for _, pathspec := range append(layout.ConfigAreas(), synclist.FileName) {
 		_, err = workrepo.Commit(ctx, workrepo.CommitOptions{
 			WorkDir:  r.cfg.WorkDir,
 			Lock:     r.cfg.Lock,
@@ -236,7 +237,7 @@ func (r *Runner) intakeAdvanceMarkers(ctx context.Context, scan intake.ScanResul
 
 func (r *Runner) intakeJudge(ctx context.Context, x *run, key string, scan intake.ScanResult) (ops.ApplyResult, error) {
 	var input bytes.Buffer
-	if err := corpus.WriteContext(ctx, &input, r.cfg.ReposDir, r.cfg.WorkDir, key, scan); err != nil {
+	if err := corpus.WriteContext(ctx, &input, intake.CandidateReader{ReposDir: r.cfg.ReposDir, Converter: r.cfg.Converter}, r.cfg.WorkDir, key, scan); err != nil {
 		return ops.ApplyResult{}, domain.WrapError(err, slog.String("project", key))
 	}
 
@@ -245,7 +246,7 @@ func (r *Runner) intakeJudge(ctx context.Context, x *run, key string, scan intak
 		return ops.ApplyResult{}, domain.WrapError(err, slog.String("project", key))
 	}
 
-	opts := ops.ApplyOptions{MemoryDir: filepath.Join(r.cfg.WorkDir, filepath.FromSlash(layout.NotesDir(key)))}
+	opts := ops.ApplyOptions{MemoryDir: filepath.Join(r.cfg.WorkDir, filepath.FromSlash(layout.NotesDir(key))), ReservesNoteFile: supported.Registry().ReservesNoteFile}
 	applied, err := ops.Apply(ctx, opts, strings.NewReader(output))
 	if err != nil {
 		return ops.ApplyResult{}, domain.WrapError(err, slog.String("project", key))

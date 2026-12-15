@@ -6,19 +6,21 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"claude-memory-sync/internal/layout"
 )
 
-const (
-	hierMemA    = "projects/HOME-dev-app/memory/a.md"
-	hierMemB    = "projects/HOME-dev-app/memory/b.md"
-	hierMemC    = "projects/HOME-dev-lib/memory/c.md"
-	hierMemLose = "projects/HOME-dev-lib/memory/lose.md"
-	hierRule    = "global/rules/r.md"
+var (
+	hierMemA    = layout.Note("HOME-dev-app", "a.md")
+	hierMemB    = layout.Note("HOME-dev-app", "b.md")
+	hierMemC    = layout.Note("HOME-dev-lib", "c.md")
+	hierMemLose = layout.Note("HOME-dev-lib", "lose.md")
+	hierRule    = layout.Rule("r.md")
 )
 
 func hierTopic(name, parent string, members ...string) string {
 	var body strings.Builder
-	body.WriteString("---\nname: " + name + "\ndescription: d\nmetadata:\n  type: topic\n---\n\n")
+	body.WriteString("---\nname: " + name + "\ndescription: d\ntype: topic\n---\n\n")
 	if parent != "" {
 		body.WriteString("Parent: [[" + parent + "]]\n\n")
 	}
@@ -53,9 +55,9 @@ func hierStore(t *testing.T, topicFiles map[string]string) *Store {
 
 func chainFiles() map[string]string {
 	return map[string]string{
-		"topics/root.md": hierTopic("root", "", hierMemA),
-		"topics/mid.md":  hierTopic("mid", "root", hierMemA, hierMemB),
-		"topics/leaf.md": hierTopic("leaf", "mid", hierMemC),
+		layout.Topic("root"): hierTopic("root", "", hierMemA),
+		layout.Topic("mid"):  hierTopic("mid", "root", hierMemA, hierMemB),
+		layout.Topic("leaf"): hierTopic("leaf", "mid", hierMemC),
 	}
 }
 
@@ -64,9 +66,9 @@ func TestHierarchyChain(t *testing.T) {
 	require.NoError(t, err)
 
 	t.Run("topic depths", func(t *testing.T) {
-		assert.Equal(t, 0, nodeByID(t, graph, "topics/root.md").Depth)
-		assert.Equal(t, 1, nodeByID(t, graph, "topics/mid.md").Depth)
-		assert.Equal(t, 2, nodeByID(t, graph, "topics/leaf.md").Depth)
+		assert.Equal(t, 0, nodeByID(t, graph, layout.Topic("root")).Depth)
+		assert.Equal(t, 1, nodeByID(t, graph, layout.Topic("mid")).Depth)
+		assert.Equal(t, 2, nodeByID(t, graph, layout.Topic("leaf")).Depth)
 	})
 
 	t.Run("memory depth is deepest topic plus one", func(t *testing.T) {
@@ -81,15 +83,15 @@ func TestHierarchyChain(t *testing.T) {
 	})
 
 	t.Run("total counts shared entry once", func(t *testing.T) {
-		assert.Equal(t, 3, nodeByID(t, graph, "topics/root.md").Total)
-		assert.Equal(t, 3, nodeByID(t, graph, "topics/mid.md").Total)
-		assert.Equal(t, 1, nodeByID(t, graph, "topics/leaf.md").Total)
+		assert.Equal(t, 3, nodeByID(t, graph, layout.Topic("root")).Total)
+		assert.Equal(t, 3, nodeByID(t, graph, layout.Topic("mid")).Total)
+		assert.Equal(t, 1, nodeByID(t, graph, layout.Topic("leaf")).Total)
 	})
 
 	t.Run("children and non topic totals", func(t *testing.T) {
-		assert.Equal(t, 1, nodeByID(t, graph, "topics/root.md").Children)
-		assert.Equal(t, 1, nodeByID(t, graph, "topics/mid.md").Children)
-		assert.Equal(t, 0, nodeByID(t, graph, "topics/leaf.md").Children)
+		assert.Equal(t, 1, nodeByID(t, graph, layout.Topic("root")).Children)
+		assert.Equal(t, 1, nodeByID(t, graph, layout.Topic("mid")).Children)
+		assert.Equal(t, 0, nodeByID(t, graph, layout.Topic("leaf")).Children)
 		assert.Equal(t, 0, nodeByID(t, graph, hierMemA).Total)
 		assert.Equal(t, 0, nodeByID(t, graph, hierMemA).Children)
 	})
@@ -97,25 +99,25 @@ func TestHierarchyChain(t *testing.T) {
 
 func TestHierarchyMissingParentIsRoot(t *testing.T) {
 	graph, err := hierStore(t, map[string]string{
-		"topics/lonely.md": hierTopic("lonely", "ghost", hierMemA),
+		layout.Topic("lonely"): hierTopic("lonely", "ghost", hierMemA),
 	}).View(t.Context(), Filter{})
 	require.NoError(t, err)
-	assert.Equal(t, 0, nodeByID(t, graph, "topics/lonely.md").Depth)
+	assert.Equal(t, 0, nodeByID(t, graph, layout.Topic("lonely")).Depth)
 	assert.Equal(t, 1, nodeByID(t, graph, hierMemA).Depth)
 }
 
 func TestHierarchyCycle(t *testing.T) {
 	store := hierStore(t, map[string]string{
-		"topics/x.md": hierTopic("x", "y", hierMemA),
-		"topics/y.md": hierTopic("y", "x", hierMemB),
+		layout.Topic("x"): hierTopic("x", "y", hierMemA),
+		layout.Topic("y"): hierTopic("y", "x", hierMemB),
 	})
 
 	t.Run("finite depths", func(t *testing.T) {
 		graph, err := store.View(t.Context(), Filter{})
 		require.NoError(t, err)
-		assert.Equal(t, 1, nodeByID(t, graph, "topics/x.md").Depth)
-		assert.Equal(t, 1, nodeByID(t, graph, "topics/y.md").Depth)
-		assert.Equal(t, 2, nodeByID(t, graph, "topics/x.md").Total)
+		assert.Equal(t, 1, nodeByID(t, graph, layout.Topic("x")).Depth)
+		assert.Equal(t, 1, nodeByID(t, graph, layout.Topic("y")).Depth)
+		assert.Equal(t, 2, nodeByID(t, graph, layout.Topic("x")).Total)
 	})
 
 	t.Run("overview still lists both topics", func(t *testing.T) {
@@ -127,7 +129,7 @@ func TestHierarchyCycle(t *testing.T) {
 
 func TestHierarchyOverview(t *testing.T) {
 	files := chainFiles()
-	files["topics/solo.md"] = hierTopic("solo", "", hierMemLose)
+	files[layout.Topic("solo")] = hierTopic("solo", "", hierMemLose)
 	report, err := hierStore(t, files).Report(t.Context())
 	require.NoError(t, err)
 
@@ -140,7 +142,7 @@ func TestHierarchyOverview(t *testing.T) {
 	})
 
 	t.Run("summary fields", func(t *testing.T) {
-		assert.Equal(t, TopicSummary{Slug: "mid", Description: "d", Parent: "root", Members: 2, Depth: 1, Total: 3, Children: 1}, report.Topics[1])
+		assert.Equal(t, TopicSummary{ID: layout.Topic("mid"), Slug: "mid", Description: "d", Parent: "root", Members: 2, Depth: 1, Total: 3, Children: 1}, report.Topics[1])
 	})
 
 	t.Run("counts", func(t *testing.T) {

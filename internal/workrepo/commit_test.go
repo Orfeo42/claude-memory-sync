@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"claude-memory-sync/internal/layout"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -60,20 +62,32 @@ func TestCommit(t *testing.T) {
 		workDir := newTestWorkDir(t)
 		lock := filepath.Join(t.TempDir(), "canonical.lock")
 
-		committed, err := Commit(context.Background(), CommitOptions{WorkDir: workDir, Lock: lock, Message: "no-op", Pathspec: "projects/new/memory"})
+		committed, err := Commit(context.Background(), CommitOptions{WorkDir: workDir, Lock: lock, Message: "no-op", Pathspec: layout.NotesDir("new")})
 		require.NoError(t, err)
 		assert.False(t, committed)
+	})
+
+	t.Run("removed tracked pathspec is committed", func(t *testing.T) {
+		workDir := newTestWorkDir(t)
+		lock := filepath.Join(t.TempDir(), "canonical.lock")
+		commitFile(t, workDir, layout.Rule("a.md"), "a")
+		require.NoError(t, os.RemoveAll(filepath.Join(workDir, filepath.FromSlash(layout.RulesDir()))))
+
+		committed, err := Commit(context.Background(), CommitOptions{WorkDir: workDir, Lock: lock, Message: "drop rules", Pathspec: layout.RulesDir()})
+		require.NoError(t, err)
+		assert.True(t, committed)
+		assert.Empty(t, strings.TrimSpace(gittest.RunGit(t, workDir, nil, "status", "--porcelain")))
 	})
 
 	t.Run("existing pathspec is committed", func(t *testing.T) {
 		workDir := newTestWorkDir(t)
 		lock := filepath.Join(t.TempDir(), "canonical.lock")
 
-		memoryDir := filepath.Join(workDir, "projects", "new", "memory")
+		memoryDir := filepath.Join(workDir, filepath.FromSlash(layout.NotesDir("new")))
 		require.NoError(t, os.MkdirAll(memoryDir, 0o750))
 		require.NoError(t, os.WriteFile(filepath.Join(memoryDir, "foo.md"), []byte("x"), 0o600))
 
-		committed, err := Commit(context.Background(), CommitOptions{WorkDir: workDir, Lock: lock, Message: "add foo", Pathspec: "projects/new/memory"})
+		committed, err := Commit(context.Background(), CommitOptions{WorkDir: workDir, Lock: lock, Message: "add foo", Pathspec: layout.NotesDir("new")})
 		require.NoError(t, err)
 		assert.True(t, committed)
 	})

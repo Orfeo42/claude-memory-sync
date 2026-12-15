@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"claude-memory-sync/internal/layout"
+	"claude-memory-sync/internal/machinelayout"
 	"claude-memory-sync/internal/tooladapter"
 	"claude-memory-sync/internal/tooladapter/claude"
 )
@@ -308,7 +309,7 @@ func TestFromKnowledge(t *testing.T) {
 	})
 	t.Run("other kinds are skipped", func(t *testing.T) {
 		entries := []tooladapter.Entry{
-			{Path: layout.NotesIndex("alpha-project"), Content: []byte("x")},
+			{Path: machinelayout.NotesIndex("alpha-project"), Content: []byte("x")},
 			{Path: layout.ArchivedNote("alpha-project", "old.md"), Content: []byte("x")},
 			{Path: layout.PlainFile("scratch", "a.txt"), Content: []byte("x")},
 			{Path: layout.ListsFile(), Content: []byte("x")},
@@ -420,7 +421,7 @@ func TestFromKnowledgeTopicLinks(t *testing.T) {
 		require.Equal(t, "See [[projects/alpha-project/memory/deploy.md]].\n", fromKnowledgeContent(t, layout.Topic("release"), in))
 	})
 	t.Run("other links untouched", func(t *testing.T) {
-		in := "[[" + layout.Topic("other") + "]] [[" + layout.Rule("go.md") + "]] [[plain]] [[" + layout.NotesIndex("alpha-project") + "]]\n"
+		in := "[[" + layout.Topic("other") + "]] [[" + layout.Rule("go.md") + "]] [[plain]] [[" + machinelayout.NotesIndex("alpha-project") + "]]\n"
 		require.Equal(t, in, fromKnowledgeContent(t, layout.Topic("release"), in))
 	})
 	t.Run("links outside topics untouched", func(t *testing.T) {
@@ -473,5 +474,150 @@ func TestRoundTrip(t *testing.T) {
 	})
 	t.Run("topics index", func(t *testing.T) {
 		roundTrip(t, tooladapter.File{Path: "topics/INDEX.md", Content: []byte("- [[release]]\n")})
+	})
+}
+
+func TestToKnowledgeReservedSkillFileName(t *testing.T) {
+	t.Run("lowercase skill file next to the skill file is malformed", func(t *testing.T) {
+		entries, err := claude.New().ToKnowledge(tooladapter.File{Path: "global/skills/x/skill.md", Content: []byte("x")})
+		require.ErrorIs(t, err, tooladapter.ErrUnknownPath)
+		require.Nil(t, entries)
+	})
+	t.Run("nested file with the same name is stored", func(t *testing.T) {
+		entries, err := claude.New().ToKnowledge(tooladapter.File{Path: "global/skills/x/sub/skill.md", Content: []byte("x")})
+		require.NoError(t, err)
+		require.Equal(t, layout.SkillFile("x", "sub/skill.md"), entries[0].Path)
+	})
+}
+
+func TestToKnowledgePath(t *testing.T) {
+	toKnowledgePath := claude.New().ToKnowledgePath
+	t.Run("instructions", func(t *testing.T) {
+		got, ok := toKnowledgePath("global/CLAUDE.md")
+		require.True(t, ok)
+		require.Equal(t, layout.Instructions(), got)
+	})
+	t.Run("rule", func(t *testing.T) {
+		got, ok := toKnowledgePath("global/rules/go.md")
+		require.True(t, ok)
+		require.Equal(t, layout.Rule("go.md"), got)
+	})
+	t.Run("skill", func(t *testing.T) {
+		got, ok := toKnowledgePath("global/skills/deploy-checks/SKILL.md")
+		require.True(t, ok)
+		require.Equal(t, layout.Skill("deploy-checks"), got)
+	})
+	t.Run("skill file", func(t *testing.T) {
+		got, ok := toKnowledgePath("global/skills/deploy-checks/scripts/run.sh")
+		require.True(t, ok)
+		require.Equal(t, layout.SkillFile("deploy-checks", "scripts/run.sh"), got)
+	})
+	t.Run("agent", func(t *testing.T) {
+		got, ok := toKnowledgePath("global/agents/reviewer.md")
+		require.True(t, ok)
+		require.Equal(t, layout.Agent("reviewer.md"), got)
+	})
+	t.Run("note", func(t *testing.T) {
+		got, ok := toKnowledgePath("projects/alpha-project/memory/deploy.md")
+		require.True(t, ok)
+		require.Equal(t, layout.Note("alpha-project", "deploy.md"), got)
+	})
+	t.Run("topic", func(t *testing.T) {
+		got, ok := toKnowledgePath("topics/release.md")
+		require.True(t, ok)
+		require.Equal(t, layout.Topic("release"), got)
+	})
+	t.Run("topics index", func(t *testing.T) {
+		got, ok := toKnowledgePath("topics/INDEX.md")
+		require.True(t, ok)
+		require.Equal(t, layout.TopicsIndex(), got)
+	})
+	t.Run("notes index", func(t *testing.T) {
+		_, ok := toKnowledgePath("projects/alpha-project/memory/MEMORY.md")
+		require.False(t, ok)
+	})
+	t.Run("unknown path", func(t *testing.T) {
+		_, ok := toKnowledgePath("global/settings.json")
+		require.False(t, ok)
+	})
+	t.Run("malformed path", func(t *testing.T) {
+		_, ok := toKnowledgePath("global/../CLAUDE.md")
+		require.False(t, ok)
+	})
+	t.Run("reserved skill file name", func(t *testing.T) {
+		_, ok := toKnowledgePath("global/skills/x/skill.md")
+		require.False(t, ok)
+	})
+}
+
+func TestFromKnowledgePath(t *testing.T) {
+	fromKnowledgePath := claude.New().FromKnowledgePath
+	t.Run("instructions", func(t *testing.T) {
+		got, ok := fromKnowledgePath(layout.Instructions())
+		require.True(t, ok)
+		require.Equal(t, "global/CLAUDE.md", got)
+	})
+	t.Run("rule", func(t *testing.T) {
+		got, ok := fromKnowledgePath(layout.Rule("go.md"))
+		require.True(t, ok)
+		require.Equal(t, "global/rules/go.md", got)
+	})
+	t.Run("skill", func(t *testing.T) {
+		got, ok := fromKnowledgePath(layout.Skill("deploy-checks"))
+		require.True(t, ok)
+		require.Equal(t, "global/skills/deploy-checks/SKILL.md", got)
+	})
+	t.Run("skill file", func(t *testing.T) {
+		got, ok := fromKnowledgePath(layout.SkillFile("deploy-checks", "scripts/run.sh"))
+		require.True(t, ok)
+		require.Equal(t, "global/skills/deploy-checks/scripts/run.sh", got)
+	})
+	t.Run("agent", func(t *testing.T) {
+		got, ok := fromKnowledgePath(layout.Agent("reviewer.md"))
+		require.True(t, ok)
+		require.Equal(t, "global/agents/reviewer.md", got)
+	})
+	t.Run("note", func(t *testing.T) {
+		got, ok := fromKnowledgePath(layout.Note("alpha-project", "deploy.md"))
+		require.True(t, ok)
+		require.Equal(t, "projects/alpha-project/memory/deploy.md", got)
+	})
+	t.Run("topic", func(t *testing.T) {
+		got, ok := fromKnowledgePath(layout.Topic("release"))
+		require.True(t, ok)
+		require.Equal(t, "topics/release.md", got)
+	})
+	t.Run("topics index", func(t *testing.T) {
+		got, ok := fromKnowledgePath(layout.TopicsIndex())
+		require.True(t, ok)
+		require.Equal(t, "topics/INDEX.md", got)
+	})
+	t.Run("archived note", func(t *testing.T) {
+		_, ok := fromKnowledgePath(layout.ArchivedNote("alpha-project", "old.md"))
+		require.False(t, ok)
+	})
+	t.Run("plain", func(t *testing.T) {
+		_, ok := fromKnowledgePath(layout.PlainFile("scratch", "a.txt"))
+		require.False(t, ok)
+	})
+	t.Run("legacy notes index", func(t *testing.T) {
+		_, ok := fromKnowledgePath(machinelayout.NotesIndex("alpha-project"))
+		require.False(t, ok)
+	})
+	t.Run("other", func(t *testing.T) {
+		_, ok := fromKnowledgePath("unknown/place.md")
+		require.False(t, ok)
+	})
+}
+
+func TestReservesNoteFile(t *testing.T) {
+	t.Run("notes index name", func(t *testing.T) {
+		require.True(t, claude.New().ReservesNoteFile("MEMORY.md"))
+	})
+	t.Run("case insensitive", func(t *testing.T) {
+		require.True(t, claude.New().ReservesNoteFile("memory.MD"))
+	})
+	t.Run("other note", func(t *testing.T) {
+		require.False(t, claude.New().ReservesNoteFile("deploy.md"))
 	})
 }

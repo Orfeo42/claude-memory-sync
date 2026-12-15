@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"claude-memory-sync/internal/gitutil/gittest"
+	"claude-memory-sync/internal/layout"
 	"claude-memory-sync/internal/llm"
 	"claude-memory-sync/internal/pipeline"
 	"claude-memory-sync/internal/runs"
@@ -21,7 +22,7 @@ func secretRuleProposal(id string) pipeline.Proposal {
 		ID:    id,
 		Kind:  pipeline.KindRule,
 		Name:  id + ".md",
-		Files: []pipeline.File{{TargetPath: "global/rules/" + id + ".md", Content: "token ghp_abcdefghijklmnopqrstuvwxyz0123456789\n"}},
+		Files: []pipeline.File{{TargetPath: layout.Rule(id + ".md"), Content: "token ghp_abcdefghijklmnopqrstuvwxyz0123456789\n"}},
 	}
 }
 
@@ -89,7 +90,7 @@ func TestRunnerProposalApply(t *testing.T) {
 			ID:    "p1",
 			Kind:  pipeline.KindRule,
 			Name:  "one.md",
-			Files: []pipeline.File{{TargetPath: "global/rules/one.md", Content: "one\n"}},
+			Files: []pipeline.File{{TargetPath: layout.Rule("one.md"), Content: "one\n"}},
 		})
 		llmMock := &MockLLM{}
 		r := New(cfg, Deps{LLM: llmMock, Recorder: recorder, Settings: newApplySettings(), Pipeline: p})
@@ -114,8 +115,8 @@ func TestRunnerProposalApply(t *testing.T) {
 	t.Run("approved skill proposal triggers the cleanup llm call and commits", func(t *testing.T) {
 		recorder, rec := newRecorder()
 		cfg := newTestConfig(t, map[string]string{
-			"projects/proj/memory/entry.md": "---\nname: entry\ndescription: d\ntype: feedback\n---\nbody\n",
-			"projects/proj/memory/keep.md":  "---\nname: keep\ndescription: d\ntype: feedback\n---\nkeep\n",
+			layout.Note("proj", "entry.md"): "---\nname: entry\ndescription: d\ntype: feedback\n---\nbody\n",
+			layout.Note("proj", "keep.md"):  "---\nname: keep\ndescription: d\ntype: feedback\n---\nkeep\n",
 		})
 		p := newIdlePipeline()
 		claimQueue(p, pipeline.Proposal{
@@ -123,7 +124,7 @@ func TestRunnerProposalApply(t *testing.T) {
 			Kind: pipeline.KindSkill,
 			Name: "foo",
 			Files: []pipeline.File{{
-				TargetPath: "global/skills/foo/SKILL.md",
+				TargetPath: layout.Skill("foo"),
 				Content:    "# foo\n\n## Evidence\n- proj/entry.md\n- proj/missing.md\n\n## Other\nproj/keep.md\n",
 			}},
 		})
@@ -146,22 +147,22 @@ func TestRunnerProposalApply(t *testing.T) {
 		assert.NotContains(t, gotRequest.Prompt, "===ENTRY: keep.md===")
 		assert.Equal(t, "cleaned=1", *rec.stepNamed("cleanup").OutputTail)
 
-		_, statErr := os.Stat(filepath.Join(cfg.WorkDir, "projects", "proj", "memory", "entry.md"))
+		_, statErr := os.Stat(filepath.Join(cfg.WorkDir, filepath.FromSlash(layout.Note("proj", "entry.md"))))
 		assert.True(t, os.IsNotExist(statErr))
 
 		bare := filepath.Join(cfg.ReposDir, "canonical.git")
 		assert.Contains(t, gittest.RunGit(t, bare, nil, "log", "--format=%s", "main"), "taskmine: cleanup proj after foo")
 		tree := gittest.RunGit(t, bare, nil, "ls-tree", "-r", "--name-only", "main")
-		assert.NotContains(t, tree, "projects/proj/memory/entry.md")
-		assert.Contains(t, tree, "projects/proj/memory/keep.md")
+		assert.NotContains(t, tree, layout.Note("proj", "entry.md"))
+		assert.Contains(t, tree, layout.Note("proj", "keep.md"))
 	})
 
 	t.Run("a deleted skill gets no cleanup llm call", func(t *testing.T) {
 		recorder, rec := newRecorder()
 		skill := "# foo\n\n## Evidence\n- proj/entry.md\n"
 		cfg := newTestConfig(t, map[string]string{
-			"global/skills/foo/SKILL.md":    skill,
-			"projects/proj/memory/entry.md": "---\nname: entry\ndescription: d\ntype: feedback\n---\nbody\n",
+			layout.Skill("foo"):             skill,
+			layout.Note("proj", "entry.md"): "---\nname: entry\ndescription: d\ntype: feedback\n---\nbody\n",
 		})
 		base := pipeline.ContentSHA256([]byte(skill))
 		p := newIdlePipeline()
@@ -169,7 +170,7 @@ func TestRunnerProposalApply(t *testing.T) {
 			ID:    "s1",
 			Kind:  pipeline.KindSkill,
 			Name:  "foo",
-			Files: []pipeline.File{{TargetPath: "global/skills/foo/SKILL.md", Delete: true, BaseSHA256: &base}},
+			Files: []pipeline.File{{TargetPath: layout.Skill("foo"), Delete: true, BaseSHA256: &base}},
 		})
 		llmMock := &MockLLM{}
 		r := New(cfg, Deps{LLM: llmMock, Recorder: recorder, Settings: newApplySettings(), Pipeline: p})
@@ -179,21 +180,21 @@ func TestRunnerProposalApply(t *testing.T) {
 		assert.Equal(t, runs.StatusSucceeded, rec.status)
 		assert.Empty(t, llmMock.RunCalls())
 		assert.Equal(t, "cleaned=0", *rec.stepNamed("cleanup").OutputTail)
-		_, statErr := os.Stat(filepath.Join(cfg.WorkDir, "global", "skills", "foo", "SKILL.md"))
+		_, statErr := os.Stat(filepath.Join(cfg.WorkDir, filepath.FromSlash(layout.Skill("foo"))))
 		assert.True(t, os.IsNotExist(statErr))
 	})
 
 	t.Run("cleanup llm failure fails the run", func(t *testing.T) {
 		recorder, rec := newRecorder()
 		cfg := newTestConfig(t, map[string]string{
-			"projects/proj/memory/entry.md": "---\nname: entry\ndescription: d\ntype: feedback\n---\nbody\n",
+			layout.Note("proj", "entry.md"): "---\nname: entry\ndescription: d\ntype: feedback\n---\nbody\n",
 		})
 		p := newIdlePipeline()
 		claimQueue(p, pipeline.Proposal{
 			ID:    "s1",
 			Kind:  pipeline.KindSkill,
 			Name:  "foo",
-			Files: []pipeline.File{{TargetPath: "global/skills/foo/SKILL.md", Content: "# foo\n\n## Evidence\n- proj/entry.md\n"}},
+			Files: []pipeline.File{{TargetPath: layout.Skill("foo"), Content: "# foo\n\n## Evidence\n- proj/entry.md\n"}},
 		})
 		llmMock := &MockLLM{RunFunc: func(context.Context, llm.Request) (string, error) { return "", errCleanupLLM }}
 		r := New(cfg, Deps{LLM: llmMock, Recorder: recorder, Settings: newApplySettings(), Pipeline: p})
@@ -213,7 +214,7 @@ func TestRunnerProposalApply(t *testing.T) {
 			ID:    "good",
 			Kind:  pipeline.KindRule,
 			Name:  "good.md",
-			Files: []pipeline.File{{TargetPath: "global/rules/good.md", Content: "ok\n"}},
+			Files: []pipeline.File{{TargetPath: layout.Rule("good.md"), Content: "ok\n"}},
 		})
 		r := New(cfg, Deps{LLM: &MockLLM{}, Recorder: recorder, Settings: newApplySettings(), Pipeline: p})
 

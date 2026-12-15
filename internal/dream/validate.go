@@ -37,6 +37,8 @@ type Facts struct {
 	Project  string
 	Entries  map[string]string
 	Projects []string
+
+	ReservesNoteFile func(file string) bool
 }
 
 type Rejected struct {
@@ -76,7 +78,7 @@ func ReadEntries(workDir, project string) (map[string]string, error) {
 
 func isMemoryEntry(dirEntry fs.DirEntry) bool {
 	name := dirEntry.Name()
-	return dirEntry.Type().IsRegular() && strings.HasSuffix(name, ".md") && name != layout.NotesIndexName()
+	return dirEntry.Type().IsRegular() && strings.HasSuffix(name, ".md")
 }
 
 type validator struct {
@@ -121,8 +123,8 @@ func (v *validator) checkNames(change Change) string {
 		names = append(names, change.Ref)
 	}
 	for _, name := range names {
-		normalized, err := guardrails.NormalizeFilename(name)
-		if err != nil || normalized != name || name == layout.NotesIndexName() {
+		normalized, err := guardrails.NormalizeFilename(name, v.facts.ReservesNoteFile)
+		if err != nil || normalized != name {
 			return reasonInvalidName
 		}
 	}

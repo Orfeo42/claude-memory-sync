@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"claude-memory-sync/internal/domain"
+	"claude-memory-sync/internal/layout"
 )
 
 const hiddenChar = "\u200b"
@@ -30,7 +31,7 @@ func testFacts() Facts {
 }
 
 func TestTarget(t *testing.T) {
-	if got := Target("alpha-tool"); got != "global/skills/alpha-tool/SKILL.md" {
+	if got := Target("alpha-tool"); got != layout.Skill("alpha-tool") {
 		t.Fatalf("got %q", got)
 	}
 }
@@ -177,9 +178,9 @@ func TestCheck(t *testing.T) {
 		},
 		{"rejected does not take", []Candidate{retire("delta-used"), retire("alpha-tool")}, 0, true, []string{"delta-used was used", ""}},
 		{"pending", []Candidate{{Action: ActionSplit, Skills: []string{"zeta-wait"}}}, 0, true, []string{"proposal waiting for zeta-wait"}},
-		{"merge extra on merged away", []Candidate{merge("alpha-tool", "gamma-extra")}, 0, true, []string{"gamma-extra has files besides SKILL.md"}},
+		{"merge extra on merged away", []Candidate{merge("alpha-tool", "gamma-extra")}, 0, true, []string{"gamma-extra has files besides " + layout.SkillFileName()}},
 		{"merge extra on kept ok", []Candidate{merge("gamma-extra", "alpha-tool")}, 0, true, []string{""}},
-		{"retire extra", []Candidate{retire("gamma-extra")}, 0, true, []string{"gamma-extra has files besides SKILL.md"}},
+		{"retire extra", []Candidate{retire("gamma-extra")}, 0, true, []string{"gamma-extra has files besides " + layout.SkillFileName()}},
 		{"retire no usage", []Candidate{retire("alpha-tool")}, 0, false, []string{"usage data does not cover the window"}},
 		{"retire used", []Candidate{retire("delta-used")}, 0, true, []string{"delta-used was used"}},
 		{"retire new", []Candidate{retire("eps-new")}, 0, true, []string{"eps-new is too new"}},
@@ -234,7 +235,7 @@ func TestResolve(t *testing.T) {
 		{"generalise rename", genC, []File{good("release-checklist")}, Change{Write: []File{good("release-checklist")}, Delete: []string{"alpha-tool"}}, ""},
 		{"generalise rename invalid name", genC, []File{good("Bad_Name")}, Change{}, "Bad_Name is not a valid skill name"},
 		{"generalise rename existing", genC, []File{good("beta-guide")}, Change{}, "beta-guide already exists"},
-		{"generalise rename extra files", Candidate{Action: ActionGeneralise, Skills: []string{"gamma-extra"}}, []File{good("release-checklist")}, Change{}, "gamma-extra has files besides SKILL.md"},
+		{"generalise rename extra files", Candidate{Action: ActionGeneralise, Skills: []string{"gamma-extra"}}, []File{good("release-checklist")}, Change{}, "gamma-extra has files besides " + layout.SkillFileName()},
 		{
 			"split", splitC,
 			[]File{good("zz-part"), good("alpha-tool"), good("aa-part")},

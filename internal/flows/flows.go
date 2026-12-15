@@ -12,6 +12,7 @@ import (
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/knowgraph"
 	"claude-memory-sync/internal/llm"
+	"claude-memory-sync/internal/machinestore"
 	"claude-memory-sync/internal/notify"
 	"claude-memory-sync/internal/pipeline"
 	"claude-memory-sync/internal/pipeline/client"
@@ -96,10 +97,11 @@ type Notifier interface {
 }
 
 type Config struct {
-	ReposDir string
-	WorkDir  string
-	Lock     string
-	Worker   string
+	ReposDir  string
+	WorkDir   string
+	Lock      string
+	Worker    string
+	Converter machinestore.Converter
 }
 
 type Deps struct {

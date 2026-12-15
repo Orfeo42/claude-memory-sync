@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"claude-memory-sync/internal/layout"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -19,7 +21,7 @@ func TestCreate(t *testing.T) {
 	t.Run("persists proposal files and pending event", func(t *testing.T) {
 		repo := setup(ctx, t)
 		p := skillProposal("alpha")
-		p.Files = append(p.Files, pipeline.File{TargetPath: "global/skills/alpha/extra.md", Content: "extra"})
+		p.Files = append(p.Files, pipeline.File{TargetPath: layout.SkillFile("alpha", "extra.md"), Content: "extra"})
 
 		created, err := repo.Create(ctx, p)
 		require.NoError(t, err)
@@ -31,8 +33,8 @@ func TestCreate(t *testing.T) {
 		assert.Equal(t, "daily-synth", created.SourceFlow)
 		assert.Equal(t, "run-1", created.SourceRun)
 		assert.Equal(t, []pipeline.File{
-			{TargetPath: "global/skills/alpha/SKILL.md", Content: "body of alpha"},
-			{TargetPath: "global/skills/alpha/extra.md", Content: "extra"},
+			{TargetPath: layout.Skill("alpha"), Content: "body of alpha"},
+			{TargetPath: layout.SkillFile("alpha", "extra.md"), Content: "extra"},
 		}, created.Files)
 
 		events, err := repo.Events(ctx, created.ID)
@@ -49,9 +51,9 @@ func TestCreate(t *testing.T) {
 		absent := pipeline.BaseAbsent
 		p := skillProposal("alpha")
 		p.Files = []pipeline.File{
-			{TargetPath: "global/skills/alpha/SKILL.md", Content: "body", BaseSHA256: &base},
-			{TargetPath: "global/skills/alpha/extra.md", Content: "extra", BaseSHA256: &absent},
-			{TargetPath: "global/skills/alpha/none.md", Content: "none"},
+			{TargetPath: layout.Skill("alpha"), Content: "body", BaseSHA256: &base},
+			{TargetPath: layout.SkillFile("alpha", "extra.md"), Content: "extra", BaseSHA256: &absent},
+			{TargetPath: layout.SkillFile("alpha", "none.md"), Content: "none"},
 		}
 		created, err := repo.Create(ctx, p)
 		require.NoError(t, err)
@@ -78,8 +80,8 @@ func TestCreate(t *testing.T) {
 		base := pipeline.ContentSHA256([]byte("old"))
 		p := skillProposal("alpha")
 		p.Files = []pipeline.File{
-			{TargetPath: "global/skills/alpha/SKILL.md", Content: "body"},
-			{TargetPath: "global/skills/beta/SKILL.md", BaseSHA256: &base, Delete: true},
+			{TargetPath: layout.Skill("alpha"), Content: "body"},
+			{TargetPath: layout.Skill("beta"), BaseSHA256: &base, Delete: true},
 		}
 		created, err := repo.Create(ctx, p)
 		require.NoError(t, err)
@@ -96,8 +98,8 @@ func TestCreate(t *testing.T) {
 		p := skillProposal("alpha")
 		p.Reason = "the skill is outdated"
 		p.Files = []pipeline.File{
-			{TargetPath: "global/skills/alpha/SKILL.md", Content: "body", Note: "rewritten"},
-			{TargetPath: "global/skills/beta/SKILL.md", BaseSHA256: &base, Delete: true, Note: "superseded by alpha"},
+			{TargetPath: layout.Skill("alpha"), Content: "body", Note: "rewritten"},
+			{TargetPath: layout.Skill("beta"), BaseSHA256: &base, Delete: true, Note: "superseded by alpha"},
 		}
 		created, err := repo.Create(ctx, p)
 		require.NoError(t, err)
@@ -485,7 +487,7 @@ func TestReplaceFiles(t *testing.T) {
 		p := skillProposal("alpha")
 		p.Reason = "why"
 		created := mustCreate(ctx, t, repo, p)
-		files := []pipeline.File{{TargetPath: "global/skills/alpha/NEW.md", Content: "new", Note: "added"}}
+		files := []pipeline.File{{TargetPath: layout.SkillFile("alpha", "NEW.md"), Content: "new", Note: "added"}}
 
 		replaced, err := repo.ReplaceFiles(ctx, created.ID, "marco", files)
 		require.NoError(t, err)
@@ -501,7 +503,7 @@ func TestReplaceFiles(t *testing.T) {
 	t.Run("replaces files and records revised event", func(t *testing.T) {
 		repo := setup(ctx, t)
 		created := mustCreate(ctx, t, repo, skillProposal("alpha"))
-		files := []pipeline.File{{TargetPath: "global/skills/alpha/NEW.md", Content: "new"}}
+		files := []pipeline.File{{TargetPath: layout.SkillFile("alpha", "NEW.md"), Content: "new"}}
 
 		replaced, err := repo.ReplaceFiles(ctx, created.ID, "marco", files)
 		require.NoError(t, err)
@@ -524,7 +526,7 @@ func TestReplaceFiles(t *testing.T) {
 		repo := setup(ctx, t)
 		created := mustCreate(ctx, t, repo, skillProposal("alpha"))
 		base := pipeline.ContentSHA256([]byte("old"))
-		files := []pipeline.File{{TargetPath: "global/skills/alpha/SKILL.md", Content: "revised", BaseSHA256: &base}}
+		files := []pipeline.File{{TargetPath: layout.Skill("alpha"), Content: "revised", BaseSHA256: &base}}
 
 		replaced, err := repo.ReplaceFiles(ctx, created.ID, "marco", files)
 		require.NoError(t, err)
@@ -536,8 +538,8 @@ func TestReplaceFiles(t *testing.T) {
 		created := mustCreate(ctx, t, repo, skillProposal("alpha"))
 		base := pipeline.ContentSHA256([]byte("old"))
 		files := []pipeline.File{
-			{TargetPath: "global/skills/alpha/SKILL.md", Content: "revised"},
-			{TargetPath: "global/skills/beta/SKILL.md", BaseSHA256: &base, Delete: true},
+			{TargetPath: layout.Skill("alpha"), Content: "revised"},
+			{TargetPath: layout.Skill("beta"), BaseSHA256: &base, Delete: true},
 		}
 
 		replaced, err := repo.ReplaceFiles(ctx, created.ID, "marco", files)
@@ -548,7 +550,7 @@ func TestReplaceFiles(t *testing.T) {
 	t.Run("keeping the same target is not a conflict with itself", func(t *testing.T) {
 		repo := setup(ctx, t)
 		created := mustCreate(ctx, t, repo, skillProposal("alpha"))
-		files := []pipeline.File{{TargetPath: "global/skills/alpha/SKILL.md", Content: "revised"}}
+		files := []pipeline.File{{TargetPath: layout.Skill("alpha"), Content: "revised"}}
 
 		replaced, err := repo.ReplaceFiles(ctx, created.ID, "marco", files)
 		require.NoError(t, err)

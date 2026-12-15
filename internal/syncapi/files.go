@@ -29,7 +29,7 @@ func (h *Handler) files(ctx context.Context, w http.ResponseWriter, r *http.Requ
 		return nil, reject(http.StatusUnprocessableEntity, syncwire.CodeUnknownVersion, nil)
 	}
 
-	blobs, err := listTree(ctx, dir, req.Version)
+	rendered, err := h.render(ctx, req.Version)
 	if err != nil {
 		return nil, err
 	}
@@ -37,17 +37,13 @@ func (h *Handler) files(ctx context.Context, w http.ResponseWriter, r *http.Requ
 	var missing []string
 	resp := syncwire.FilesResponse{Files: make([]syncwire.File, 0, len(req.Paths))}
 	for _, path := range req.Paths {
-		blob, found := blobs[path]
+		file, found := rendered.files[path]
 		if !found {
 			missing = append(missing, path)
 			continue
 		}
 
-		content, err := readBlob(ctx, dir, blob)
-		if err != nil {
-			return nil, err
-		}
-		resp.Files = append(resp.Files, syncwire.File{Path: path, SHA256: syncwire.Sum(content), Content: &content})
+		resp.Files = append(resp.Files, syncwire.File{Path: path, SHA256: file.sha256, Content: &file.content})
 	}
 
 	if len(missing) > 0 {

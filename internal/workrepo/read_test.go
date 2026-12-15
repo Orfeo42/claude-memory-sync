@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"claude-memory-sync/internal/layout"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -27,18 +29,18 @@ func commitFile(t *testing.T, workDir, name, content string) string {
 func TestListHead(t *testing.T) {
 	t.Run("lists committed files under the prefix only", func(t *testing.T) {
 		workDir := newTestWorkDir(t)
-		commitFile(t, workDir, "global/rules/a.md", "a")
-		commitFile(t, workDir, "projects/HOME-dev-app/memory/n.md", "n")
-		require.NoError(t, os.WriteFile(filepath.Join(workDir, "global", "rules", "dirty.md"), []byte("d"), 0o600))
+		commitFile(t, workDir, layout.Rule("a.md"), "a")
+		commitFile(t, workDir, layout.Note("HOME-dev-app", "n.md"), "n")
+		require.NoError(t, os.WriteFile(filepath.Join(workDir, filepath.FromSlash(layout.Rule("dirty.md"))), []byte("d"), 0o600))
 
-		got, err := ListHead(context.Background(), workDir, "global/")
+		got, err := ListHead(context.Background(), workDir, layout.RulesDir()+"/")
 
 		require.NoError(t, err)
-		assert.Equal(t, []string{"global/rules/a.md"}, got)
+		assert.Equal(t, []string{layout.Rule("a.md")}, got)
 	})
 
 	t.Run("no match gives no paths", func(t *testing.T) {
-		got, err := ListHead(context.Background(), newTestWorkDir(t), "global/")
+		got, err := ListHead(context.Background(), newTestWorkDir(t), layout.RulesDir()+"/")
 
 		require.NoError(t, err)
 		assert.Empty(t, got)
@@ -48,25 +50,25 @@ func TestListHead(t *testing.T) {
 func TestReadHead(t *testing.T) {
 	t.Run("returns the committed content, not the working tree", func(t *testing.T) {
 		workDir := newTestWorkDir(t)
-		commitFile(t, workDir, "global/rules/a.md", "committed")
-		require.NoError(t, os.WriteFile(filepath.Join(workDir, "global", "rules", "a.md"), []byte("edited"), 0o600))
+		commitFile(t, workDir, layout.Rule("a.md"), "committed")
+		require.NoError(t, os.WriteFile(filepath.Join(workDir, filepath.FromSlash(layout.Rule("a.md"))), []byte("edited"), 0o600))
 
-		got, err := ReadHead(context.Background(), workDir, "global/rules/a.md")
+		got, err := ReadHead(context.Background(), workDir, layout.Rule("a.md"))
 
 		require.NoError(t, err)
 		assert.Equal(t, "committed", string(got))
 	})
 
 	t.Run("unknown file is not found", func(t *testing.T) {
-		_, err := ReadHead(context.Background(), newTestWorkDir(t), "global/rules/none.md")
+		_, err := ReadHead(context.Background(), newTestWorkDir(t), layout.Rule("none.md"))
 		require.ErrorIs(t, err, domain.ErrNotFound)
 	})
 
 	t.Run("a directory is not found", func(t *testing.T) {
 		workDir := newTestWorkDir(t)
-		commitFile(t, workDir, "global/rules/a.md", "a")
+		commitFile(t, workDir, layout.Rule("a.md"), "a")
 
-		_, err := ReadHead(context.Background(), workDir, "global/rules")
+		_, err := ReadHead(context.Background(), workDir, layout.RulesDir())
 		require.ErrorIs(t, err, domain.ErrNotFound)
 	})
 }
@@ -74,11 +76,11 @@ func TestReadHead(t *testing.T) {
 func TestShowPaths(t *testing.T) {
 	t.Run("shows the commit limited to the given paths", func(t *testing.T) {
 		workDir := newTestWorkDir(t)
-		require.NoError(t, os.MkdirAll(filepath.Join(workDir, "global", "rules"), 0o750))
+		require.NoError(t, os.MkdirAll(filepath.Join(workDir, filepath.FromSlash(layout.RulesDir())), 0o750))
 		require.NoError(t, os.WriteFile(filepath.Join(workDir, "other.md"), []byte("other"), 0o600))
-		sha := commitFile(t, workDir, "global/rules/a.md", "line one\n")
+		sha := commitFile(t, workDir, layout.Rule("a.md"), "line one\n")
 
-		got, err := ShowPaths(context.Background(), workDir, sha, []string{"global/rules/a.md"})
+		got, err := ShowPaths(context.Background(), workDir, sha, []string{layout.Rule("a.md")})
 
 		require.NoError(t, err)
 		assert.Contains(t, got, "+line one")
@@ -87,9 +89,9 @@ func TestShowPaths(t *testing.T) {
 
 	t.Run("a long diff is cut with a final truncation line", func(t *testing.T) {
 		workDir := newTestWorkDir(t)
-		sha := commitFile(t, workDir, "global/rules/big.md", strings.Repeat("é line\n", ShowMaxBytes))
+		sha := commitFile(t, workDir, layout.Rule("big.md"), strings.Repeat("é line\n", ShowMaxBytes))
 
-		got, err := ShowPaths(context.Background(), workDir, sha, []string{"global/rules/big.md"})
+		got, err := ShowPaths(context.Background(), workDir, sha, []string{layout.Rule("big.md")})
 
 		require.NoError(t, err)
 		assert.LessOrEqual(t, len(got), ShowMaxBytes+len(showTruncated))

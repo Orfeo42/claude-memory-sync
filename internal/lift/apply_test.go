@@ -6,6 +6,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"claude-memory-sync/internal/layout"
 )
 
 func readFile(t *testing.T, dir, rel string) string {
@@ -19,10 +21,10 @@ func readFile(t *testing.T, dir, rel string) string {
 
 func assertMoved(t *testing.T, dir, project, file string) {
 	t.Helper()
-	if _, err := os.Stat(filepath.Join(dir, "projects", project, "memory", file)); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(layout.Note(project, file)))); !os.IsNotExist(err) {
 		t.Errorf("%s/%s still in memory: %v", project, file, err)
 	}
-	if got := readFile(t, dir, "archive/projects/"+project+"/memory/"+file); got == "" {
+	if got := readFile(t, dir, layout.ArchivedNote(project, file)); got == "" {
 		t.Errorf("%s/%s not archived", project, file)
 	}
 }
@@ -40,12 +42,13 @@ func TestApplySkill(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{
-		"archive/projects/HOME-dev-app/memory/deploy.md",
-		"archive/projects/HOME-dev-lib/memory/release.md",
-		"global/skills/deploy-app/SKILL.md",
+		layout.ArchivedNote("HOME-dev-app", "deploy.md"),
+		layout.ArchivedNote("HOME-dev-lib", "release.md"),
+		layout.Skill("deploy-app"),
 		noteApp,
 		noteLib,
 	}
+	slices.Sort(want)
 	if !slices.Equal(got, want) {
 		t.Errorf("paths = %v, want %v", got, want)
 	}
@@ -54,25 +57,26 @@ func TestApplySkill(t *testing.T) {
 	}
 	assertMoved(t, dir, "HOME-dev-app", "deploy.md")
 	assertMoved(t, dir, "HOME-dev-lib", "release.md")
-	if _, err := os.Stat(filepath.Join(dir, "projects/HOME-dev-app/memory/other.md")); err != nil {
+	if _, err := os.Stat(filepath.Join(dir, layout.Note("HOME-dev-app", "other.md"))); err != nil {
 		t.Errorf("untouched note gone: %v", err)
 	}
 }
 
 func TestApplyRuleOverwrite(t *testing.T) {
 	dir := newWorkDir(t)
-	writeFile(t, dir, "global/rules/go.md", "old\n")
+	writeFile(t, dir, layout.Rule("go.md"), "old\n")
 	op := ruleOp("go.md", "new\n", noteApp)
 
 	got, err := Apply(opts(dir), op)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"archive/projects/HOME-dev-app/memory/deploy.md", "global/rules/go.md", noteApp}
+	want := []string{layout.ArchivedNote("HOME-dev-app", "deploy.md"), layout.Rule("go.md"), noteApp}
+	slices.Sort(want)
 	if !slices.Equal(got, want) {
 		t.Errorf("paths = %v, want %v", got, want)
 	}
-	if readFile(t, dir, "global/rules/go.md") != "new\n" {
+	if readFile(t, dir, layout.Rule("go.md")) != "new\n" {
 		t.Error("rule not overwritten")
 	}
 	assertMoved(t, dir, "HOME-dev-app", "deploy.md")
@@ -80,23 +84,24 @@ func TestApplyRuleOverwrite(t *testing.T) {
 
 func TestApplyCovered(t *testing.T) {
 	dir := newWorkDir(t)
-	writeFile(t, dir, "global/rules/git.md", "rule\n")
-	op := Op{Kind: KindCovered, Target: "global/rules/git.md", Covers: []string{noteApp, noteLib}}
+	writeFile(t, dir, layout.Rule("git.md"), "rule\n")
+	op := Op{Kind: KindCovered, Target: layout.Rule("git.md"), Covers: []string{noteApp, noteLib}}
 
 	got, err := Apply(opts(dir), op)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := []string{
-		"archive/projects/HOME-dev-app/memory/deploy.md",
-		"archive/projects/HOME-dev-lib/memory/release.md",
+		layout.ArchivedNote("HOME-dev-app", "deploy.md"),
+		layout.ArchivedNote("HOME-dev-lib", "release.md"),
 		noteApp,
 		noteLib,
 	}
+	slices.Sort(want)
 	if !slices.Equal(got, want) {
 		t.Errorf("paths = %v, want %v", got, want)
 	}
-	if readFile(t, dir, "global/rules/git.md") != "rule\n" {
+	if readFile(t, dir, layout.Rule("git.md")) != "rule\n" {
 		t.Error("covering file changed")
 	}
 	assertMoved(t, dir, "HOME-dev-app", "deploy.md")
@@ -105,13 +110,14 @@ func TestApplyCovered(t *testing.T) {
 func TestApplyUnchanged(t *testing.T) {
 	dir := newWorkDir(t)
 	op := ruleOp("go.md", "same\n", noteApp)
-	writeFile(t, dir, "global/rules/go.md", "same\n")
+	writeFile(t, dir, layout.Rule("go.md"), "same\n")
 
 	got, err := Apply(opts(dir), op)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"archive/projects/HOME-dev-app/memory/deploy.md", noteApp}
+	want := []string{layout.ArchivedNote("HOME-dev-app", "deploy.md"), noteApp}
+	slices.Sort(want)
 	if !slices.Equal(got, want) {
 		t.Errorf("paths = %v, want %v", got, want)
 	}
@@ -119,10 +125,10 @@ func TestApplyUnchanged(t *testing.T) {
 
 func TestApplyErrors(t *testing.T) {
 	dir := newWorkDir(t)
-	if _, err := Apply(opts(dir), ruleOp("go.md", "x\n", "projects/HOME-dev-app/memory/ghost.md")); err == nil {
+	if _, err := Apply(opts(dir), ruleOp("go.md", "x\n", layout.Note("HOME-dev-app", "ghost.md"))); err == nil {
 		t.Error("missing cover: want error")
 	}
-	if _, err := Apply(opts(dir), ruleOp("go.md", "x\n", "global/rules/x.md")); err == nil {
+	if _, err := Apply(opts(dir), ruleOp("go.md", "x\n", layout.Rule("x.md"))); err == nil {
 		t.Error("bad cover path: want error")
 	}
 	if _, err := Apply(opts(dir), ruleOp("../../../escape.md", "x\n", noteApp)); err == nil {

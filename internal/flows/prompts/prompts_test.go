@@ -52,3 +52,27 @@ func TestDefault(t *testing.T) {
 		require.ErrorIs(t, err, domain.ErrNotFound)
 	})
 }
+
+func TestLegacyTerms(t *testing.T) {
+	t.Run("no term returns empty slice", func(t *testing.T) {
+		assert.Equal(t, []string{}, prompts.LegacyTerms("a rule with applies_to"))
+	})
+
+	t.Run("terms come in fixed order without duplicates", func(t *testing.T) {
+		content := "paths: x, /memory/, paths: y, global/rules, SKILL.md"
+		assert.Equal(t, []string{"global/", "SKILL.md", "paths:", "/memory/"}, prompts.LegacyTerms(content))
+	})
+
+	t.Run("every legacy term is detected", func(t *testing.T) {
+		content := "global/ MEMORY.md CLAUDE.md SKILL.md metadata.type metadata: paths: /memory/"
+		assert.Equal(t, []string{"global/", "MEMORY.md", "CLAUDE.md", "SKILL.md", "metadata.type", "metadata:", "paths:", "/memory/"}, prompts.LegacyTerms(content))
+	})
+
+	t.Run("embedded defaults have no legacy term", func(t *testing.T) {
+		for _, name := range prompts.Names() {
+			content, err := prompts.Default(name)
+			require.NoError(t, err)
+			assert.Empty(t, prompts.LegacyTerms(content), name)
+		}
+	})
+}

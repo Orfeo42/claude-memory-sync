@@ -14,16 +14,12 @@ const (
 	typeTopic = "topic"
 )
 
-var (
-	wikiLinkRe  = regexp.MustCompile(`\[\[([^\[\]\n]*)\]\]`)
-	indexLinkRe = regexp.MustCompile(`\[[^\]\n]*\]\(([^)\s]+)(?:\s[^)]*)?\)`)
-	schemeRe    = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9+.-]*:`)
-)
+var wikiLinkRe = regexp.MustCompile(`\[\[([^\[\]\n]*)\]\]`)
 
 func nodeKindOf(kind layout.Kind) (NodeKind, bool) {
 	switch kind {
 	case layout.KindInstructions:
-		return KindClaudeMD, true
+		return KindInstructions, true
 	case layout.KindSkill, layout.KindSkillFile:
 		return KindSkill, true
 	case layout.KindRule:
@@ -32,14 +28,11 @@ func nodeKindOf(kind layout.Kind) (NodeKind, bool) {
 		return KindAgent, true
 	case layout.KindTopic:
 		return KindTopic, true
-	case layout.KindNotesIndex:
-		return KindIndex, true
 	case layout.KindNote:
 		return KindMemory, true
-	case layout.KindTopicsIndex, layout.KindArchivedNote, layout.KindPlain, layout.KindOther:
+	default:
 		return "", false
 	}
-	return "", false
 }
 
 type location struct {
@@ -54,20 +47,19 @@ type relationFact struct {
 }
 
 type fileFacts struct {
-	Kind         NodeKind       `json:"kind"`
-	Project      string         `json:"project"`
-	Name         string         `json:"name"`
-	Type         string         `json:"type"`
-	Description  string         `json:"description"`
-	Bytes        int            `json:"bytes"`
-	Lines        int            `json:"lines"`
-	LastCommit   int64          `json:"last_commit"`
-	Scoped       bool           `json:"scoped"`
-	Links        []string       `json:"links,omitempty"`
-	IndexTargets []string       `json:"index_targets,omitempty"`
-	Members      []string       `json:"members,omitempty"`
-	Parent       string         `json:"parent,omitempty"`
-	Related      []relationFact `json:"related,omitempty"`
+	Kind        NodeKind       `json:"kind"`
+	Project     string         `json:"project"`
+	Name        string         `json:"name"`
+	Type        string         `json:"type"`
+	Description string         `json:"description"`
+	Bytes       int            `json:"bytes"`
+	Lines       int            `json:"lines"`
+	LastCommit  int64          `json:"last_commit"`
+	Scoped      bool           `json:"scoped"`
+	Links       []string       `json:"links,omitempty"`
+	Members     []string       `json:"members,omitempty"`
+	Parent      string         `json:"parent,omitempty"`
+	Related     []relationFact `json:"related,omitempty"`
 }
 
 func classify(p string) (location, bool) {
@@ -139,10 +131,6 @@ func extract(loc location, content []byte, skillBytes int) fileFacts {
 	if loc.kind == KindSkill {
 		facts.Bytes = skillBytes
 	}
-	if loc.kind == KindIndex {
-		facts.Name = loc.project
-		facts.IndexTargets = indexTargets(string(content), layout.NotesDir(loc.project))
-	}
 	return facts
 }
 
@@ -199,30 +187,4 @@ func stripInlineCode(line string) string {
 		i += run + end + run
 	}
 	return out.String()
-}
-
-func indexTargets(content, dir string) []string {
-	var targets []string
-	seen := map[string]bool{}
-	for _, match := range indexLinkRe.FindAllStringSubmatch(content, -1) {
-		target := match[1]
-		if schemeRe.MatchString(target) {
-			continue
-		}
-		target, _, _ = strings.Cut(target, "#")
-		for strings.HasPrefix(target, "./") {
-			target = strings.TrimPrefix(target, "./")
-		}
-		if !strings.HasSuffix(target, ".md") {
-			continue
-		}
-		resolved := path.Join(dir, target)
-		place := layout.Classify(resolved)
-		if place.Kind != layout.KindNote || layout.NotesDir(place.Project) != dir || seen[resolved] {
-			continue
-		}
-		seen[resolved] = true
-		targets = append(targets, resolved)
-	}
-	return targets
 }

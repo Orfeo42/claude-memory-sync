@@ -1,7 +1,6 @@
 package footprint
 
 import (
-	"bytes"
 	"errors"
 	"io/fs"
 	"log/slog"
@@ -39,7 +38,6 @@ func Build(workDir string, now time.Time) (Report, error) {
 
 	return Report{
 		GeneratedAt: now,
-		Limits:      Limits{MemoryLines: MemoryLinesLimit, MemoryBytes: MemoryBytesLimit, WarnPct: WarnPct},
 		Projects:    projects,
 		Global:      global,
 	}, nil
@@ -102,8 +100,8 @@ func buildProjects(workDir string) ([]Project, error) {
 	}
 
 	sort.Slice(projects, func(i, j int) bool {
-		if projects[i].PctOfLimit != projects[j].PctOfLimit {
-			return projects[i].PctOfLimit > projects[j].PctOfLimit
+		if projects[i].NotesBytes != projects[j].NotesBytes {
+			return projects[i].NotesBytes > projects[j].NotesBytes
 		}
 		return projects[i].Key < projects[j].Key
 	})
@@ -111,37 +109,28 @@ func buildProjects(workDir string) ([]Project, error) {
 }
 
 func buildProject(key, memDir string) (Project, error) {
-	index, err := readRegular(filepath.Join(memDir, layout.NotesIndexName()))
-	if err != nil {
-		return Project{}, err
-	}
 	files, err := readDir(memDir)
 	if err != nil {
 		return Project{}, err
 	}
 
-	entries := 0
+	project := Project{Key: key}
 	for _, f := range files {
-		if f.Type().IsRegular() && f.Name() != layout.NotesIndexName() && strings.HasSuffix(f.Name(), ".md") {
-			entries++
+		if !f.Type().IsRegular() || layout.Classify(layout.Note(key, f.Name())).Kind != layout.KindNote {
+			continue
 		}
+		info, err := f.Info()
+		if err != nil {
+			return Project{}, domain.Error(err, "stat note", slog.String("path", filepath.Join(memDir, f.Name())))
+		}
+		project.Entries++
+		project.NotesBytes += info.Size()
 	}
-
-	lines := bytes.Count(index, []byte("\n"))
-	if len(index) > 0 && index[len(index)-1] != '\n' {
-		lines++
-	}
-	return Project{
-		Key:         key,
-		MemoryLines: lines,
-		MemoryBytes: len(index),
-		Entries:     entries,
-		PctOfLimit:  max(lines*100/MemoryLinesLimit, len(index)*100/MemoryBytesLimit),
-	}, nil
+	return project, nil
 }
 
 func buildGlobal(workDir string) (Global, error) {
-	claudeMD, err := readRegular(filepath.Join(workDir, filepath.FromSlash(layout.Instructions())))
+	instructions, err := readRegular(filepath.Join(workDir, filepath.FromSlash(layout.Instructions())))
 	if err != nil {
 		return Global{}, err
 	}
@@ -149,7 +138,7 @@ func buildGlobal(workDir string) (Global, error) {
 	if err != nil {
 		return Global{}, err
 	}
-	global.ClaudeMDBytes = len(claudeMD)
+	global.InstructionsBytes = len(instructions)
 	global.Skills, err = countSkills(filepath.Join(workDir, filepath.FromSlash(layout.SkillsDir())))
 	if err != nil {
 		return Global{}, err

@@ -159,7 +159,7 @@ func (r *Runner) dreamSkillsFacts(ctx context.Context, now time.Time) (skillrevi
 	if err != nil {
 		return skillreview.Facts{}, err
 	}
-	totals, err := usage.Load(ctx, r.cfg.ReposDir, now, dreamSkillsUsageDays)
+	totals, err := usage.Load(ctx, r.cfg.ReposDir, r.cfg.Converter, now, dreamSkillsUsageDays)
 	if err != nil {
 		return skillreview.Facts{}, err
 	}

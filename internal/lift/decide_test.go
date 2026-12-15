@@ -4,18 +4,20 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"claude-memory-sync/internal/layout"
 )
 
 func skillOp(name string, covers ...string) Op {
-	return Op{Kind: KindSkill, Target: "global/skills/" + name + "/SKILL.md", Content: skillContent(name), Covers: covers}
+	return Op{Kind: KindSkill, Target: layout.Skill(name), Content: skillContent(name), Covers: covers}
 }
 
 func ruleOp(file, content string, covers ...string) Op {
-	return Op{Kind: KindRule, Target: "global/rules/" + file, Content: []byte(content), Covers: covers}
+	return Op{Kind: KindRule, Target: layout.Rule(file), Content: []byte(content), Covers: covers}
 }
 
 func TestDecideNew(t *testing.T) {
-	scoped := "---\npaths:\n  - \"**/*.go\"\n---\nuse go\n"
+	scoped := "---\napplies_to:\n  - \"**/*.go\"\n---\nuse go\n"
 	tests := []struct {
 		name   string
 		op     Op
@@ -29,18 +31,17 @@ func TestDecideNew(t *testing.T) {
 		{"bad skill name", skillOp("Deploy_App", noteApp, noteLib), DecisionReject, "invalid target"},
 		{"bad rule name", ruleOp("Go_Style.md", scoped, noteApp, noteLib), DecisionReject, "invalid target"},
 		{"rule without md", ruleOp("go-style", scoped, noteApp, noteLib), DecisionReject, "invalid target"},
-		{"target outside", Op{Kind: KindRule, Target: "global/other/x.md", Content: []byte("x\n"), Covers: []string{noteApp, noteLib}}, DecisionReject, "invalid target"},
-		{"target escapes", Op{Kind: KindRule, Target: "global/rules/../x.md", Content: []byte("x\n"), Covers: []string{noteApp, noteLib}}, DecisionReject, "invalid target"},
-		{"skill wrong file", Op{Kind: KindSkill, Target: "global/skills/a/other.md", Content: skillContent("a"), Covers: []string{noteApp, noteLib}}, DecisionReject, "invalid target"},
-		{"cover not in notes", skillOp("deploy-app", noteApp, "projects/HOME-dev-lib/memory/ghost.md"), DecisionReject, "invalid cover"},
-		{"cover is index", skillOp("deploy-app", noteApp, "projects/HOME-dev-lib/memory/MEMORY.md"), DecisionReject, "invalid cover"},
-		{"cover bad form", skillOp("deploy-app", noteApp, "global/rules/x.md"), DecisionReject, "invalid cover"},
-		{"empty content", Op{Kind: KindRule, Target: "global/rules/x.md", Covers: []string{noteApp, noteLib}}, DecisionReject, "empty content"},
+		{"target outside", Op{Kind: KindRule, Target: layout.Agent("x.md"), Content: []byte("x\n"), Covers: []string{noteApp, noteLib}}, DecisionReject, "invalid target"},
+		{"target escapes", Op{Kind: KindRule, Target: layout.RulesDir() + "/../x.md", Content: []byte("x\n"), Covers: []string{noteApp, noteLib}}, DecisionReject, "invalid target"},
+		{"skill wrong file", Op{Kind: KindSkill, Target: layout.SkillFile("a", "other.md"), Content: skillContent("a"), Covers: []string{noteApp, noteLib}}, DecisionReject, "invalid target"},
+		{"cover not in notes", skillOp("deploy-app", noteApp, layout.Note("HOME-dev-lib", "ghost.md")), DecisionReject, "invalid cover"},
+		{"cover bad form", skillOp("deploy-app", noteApp, layout.Rule("x.md")), DecisionReject, "invalid cover"},
+		{"empty content", Op{Kind: KindRule, Target: layout.Rule("x.md"), Covers: []string{noteApp, noteLib}}, DecisionReject, "empty content"},
 		{"secret", ruleOp("x.md", "key AKIAIOSFODNN7EXAMPLE here\n", noteApp, noteLib), DecisionReject, "secret detected"},
 		{"hidden", ruleOp("x.md", "a"+string(rune(0x200b))+"b\n", noteApp, noteLib), DecisionReject, "hidden characters"},
-		{"skill no frontmatter", Op{Kind: KindSkill, Target: "global/skills/a/SKILL.md", Content: []byte("body\n"), Covers: []string{noteApp, noteLib}}, DecisionReject, "invalid skill frontmatter"},
-		{"skill wrong name", Op{Kind: KindSkill, Target: "global/skills/a/SKILL.md", Content: skillContent("b"), Covers: []string{noteApp, noteLib}}, DecisionReject, "invalid skill frontmatter"},
-		{"skill no description", Op{Kind: KindSkill, Target: "global/skills/a/SKILL.md", Content: []byte("---\nname: a\n---\nx\n"), Covers: []string{noteApp, noteLib}}, DecisionReject, "invalid skill frontmatter"},
+		{"skill no frontmatter", Op{Kind: KindSkill, Target: layout.Skill("a"), Content: []byte("body\n"), Covers: []string{noteApp, noteLib}}, DecisionReject, "invalid skill frontmatter"},
+		{"skill wrong name", Op{Kind: KindSkill, Target: layout.Skill("a"), Content: skillContent("b"), Covers: []string{noteApp, noteLib}}, DecisionReject, "invalid skill frontmatter"},
+		{"skill no description", Op{Kind: KindSkill, Target: layout.Skill("a"), Content: []byte("---\nname: a\n---\nx\n"), Covers: []string{noteApp, noteLib}}, DecisionReject, "invalid skill frontmatter"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -55,8 +56,8 @@ func TestDecideNew(t *testing.T) {
 func TestDecideCoverNotRegular(t *testing.T) {
 	dir := newWorkDir(t)
 	f := facts(dir)
-	f.Notes["projects/HOME-dev-lib/memory/ghost.md"] = true
-	got := Decide([]Op{skillOp("deploy-app", noteApp, "projects/HOME-dev-lib/memory/ghost.md")}, f)
+	f.Notes[layout.Note("HOME-dev-lib", "ghost.md")] = true
+	got := Decide([]Op{skillOp("deploy-app", noteApp, layout.Note("HOME-dev-lib", "ghost.md"))}, f)
 	if got[0].Decision != DecisionReject || got[0].Reason != "cover is not a file" {
 		t.Errorf("got %+v", got[0])
 	}
@@ -64,7 +65,7 @@ func TestDecideCoverNotRegular(t *testing.T) {
 
 func TestDecideDuplicates(t *testing.T) {
 	dir := newWorkDir(t)
-	rejectedFirst := Op{Kind: KindRule, Target: "global/rules/Bad.md", Content: []byte("x\n"), Covers: []string{noteApp, noteLib}}
+	rejectedFirst := Op{Kind: KindRule, Target: layout.Rule("Bad.md"), Content: []byte("x\n"), Covers: []string{noteApp, noteLib}}
 	got := Decide([]Op{
 		skillOp("one", noteApp, noteLib),
 		skillOp("two", noteApp, noteApp2),
@@ -107,18 +108,18 @@ func TestDecideDuplicates(t *testing.T) {
 
 func TestDecideCovered(t *testing.T) {
 	dir := newWorkDir(t)
-	writeFile(t, dir, "global/rules/git.md", "rule\n")
-	writeFile(t, dir, "global/skills/deploy/SKILL.md", "skill\n")
+	writeFile(t, dir, layout.Rule("git.md"), "rule\n")
+	writeFile(t, dir, layout.Skill("deploy"), "skill\n")
 	tests := []struct {
 		name   string
 		target string
 		want   Decision
 		reason string
 	}{
-		{"existing rule", "global/rules/git.md", DecisionApply, "already covered"},
-		{"existing skill", "global/skills/deploy/SKILL.md", DecisionApply, "already covered"},
-		{"missing", "global/rules/none.md", DecisionReject, "covering file missing"},
-		{"outside", "projects/HOME-dev-app/memory/deploy.md", DecisionReject, "invalid target"},
+		{"existing rule", layout.Rule("git.md"), DecisionApply, "already covered"},
+		{"existing skill", layout.Skill("deploy"), DecisionApply, "already covered"},
+		{"missing", layout.Rule("none.md"), DecisionReject, "covering file missing"},
+		{"outside", layout.Note("HOME-dev-app", "deploy.md"), DecisionReject, "invalid target"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -140,7 +141,7 @@ func numberedLines(n int, prefix string) string {
 }
 
 func TestDecideExisting(t *testing.T) {
-	scoped := "---\npaths:\n  - \"**/*.go\"\n---\n"
+	scoped := "---\napplies_to:\n  - \"**/*.go\"\n---\n"
 	base := numberedLines(10, "line ")
 	tests := []struct {
 		name     string
@@ -157,7 +158,7 @@ func TestDecideExisting(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := newWorkDir(t)
-			writeFile(t, dir, "global/rules/go.md", tt.old)
+			writeFile(t, dir, layout.Rule("go.md"), tt.old)
 			got := Decide([]Op{ruleOp("go.md", tt.new, noteApp)}, facts(dir))
 			if got[0].Decision != tt.want || got[0].Reason != tt.reason {
 				t.Errorf("got %s %q, want %s %q", got[0].Decision, got[0].Reason, tt.want, tt.reason)
@@ -168,7 +169,7 @@ func TestDecideExisting(t *testing.T) {
 
 func TestDecideExistingSkill(t *testing.T) {
 	dir := newWorkDir(t)
-	writeFile(t, dir, "global/skills/deploy-app/SKILL.md", string(skillContent("deploy-app")))
+	writeFile(t, dir, layout.Skill("deploy-app"), string(skillContent("deploy-app")))
 	op := skillOp("deploy-app", noteApp)
 	op.Content = append(op.Content, []byte("one more line\nand another\n")...)
 	got := Decide([]Op{op}, facts(dir))
@@ -189,8 +190,7 @@ func TestDecideSources(t *testing.T) {
 		{"sources from two projects, no cover", []string{noteApp, noteLib}, nil, DecisionApply, "new skill"},
 		{"sources and cover from one project", []string{noteApp}, []string{noteApp2}, DecisionReject, "fewer than two projects"},
 		{"cover adds the second project", []string{noteApp}, []string{noteLib}, DecisionApply, "new skill"},
-		{"source not in notes", []string{noteApp, "projects/HOME-dev-lib/memory/ghost.md"}, nil, DecisionReject, "invalid source"},
-		{"source is index", []string{noteApp, "projects/HOME-dev-lib/memory/MEMORY.md"}, nil, DecisionReject, "invalid source"},
+		{"source not in notes", []string{noteApp, layout.Note("HOME-dev-lib", "ghost.md")}, nil, DecisionReject, "invalid source"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -206,9 +206,9 @@ func TestDecideSources(t *testing.T) {
 
 func TestDecideSourceNotRegular(t *testing.T) {
 	f := facts(newWorkDir(t))
-	f.Notes["projects/HOME-dev-lib/memory/ghost.md"] = true
+	f.Notes[layout.Note("HOME-dev-lib", "ghost.md")] = true
 	op := skillOp("deploy-app")
-	op.Sources = []string{noteApp, "projects/HOME-dev-lib/memory/ghost.md"}
+	op.Sources = []string{noteApp, layout.Note("HOME-dev-lib", "ghost.md")}
 	got := Decide([]Op{op}, f)
 	if got[0].Decision != DecisionReject || got[0].Reason != "source is not a file" {
 		t.Errorf("got %+v", got[0])

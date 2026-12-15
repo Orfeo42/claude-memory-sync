@@ -13,6 +13,8 @@ import (
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/githook"
 	"claude-memory-sync/internal/gitutil"
+	"claude-memory-sync/internal/layout"
+	"claude-memory-sync/internal/machinestore"
 	"claude-memory-sync/internal/synclist"
 )
 
@@ -26,13 +28,13 @@ type ListsResult struct {
 }
 
 type restoreCandidate struct {
-	Path      string
-	Timestamp int64
-	ClientID  string
-	Head      string
+	MachinePath string
+	StorePath   string
+	Timestamp   int64
+	Client      ClientScan
 }
 
-func ApplyLists(ctx context.Context, reposDir, workDir string, rules synclist.Rules, scan ScanResult, now time.Time) (ListsResult, error) {
+func ApplyLists(ctx context.Context, reposDir, workDir string, rules synclist.Rules, scan ScanResult, now time.Time, converter machinestore.Converter) (ListsResult, error) {
 	result := ListsResult{Removed: []string{}, Restored: []string{}, Waiting: []string{}}
 
 	previous, hadFile, err := readPreviousLists(workDir)
@@ -43,7 +45,7 @@ func ApplyLists(ctx context.Context, reposDir, workDir string, rules synclist.Ru
 		return result, nil
 	}
 
-	toRemove, err := listsToRemove(workDir, rules)
+	toRemove, err := listsToRemove(workDir, rules, converter)
 	if err != nil {
 		return ListsResult{}, err
 	}
@@ -56,14 +58,14 @@ func ApplyLists(ctx context.Context, reposDir, workDir string, rules synclist.Ru
 	}
 
 	result.Removed = toRemove
-	if err := applyListsChange(ctx, reposDir, workDir, rules, previous, hadFile, scan, &result); err != nil {
+	if err := applyListsChange(ctx, reposDir, workDir, rules, previous, hadFile, scan, converter, &result); err != nil {
 		return ListsResult{}, err
 	}
 	result.Changed = true
 	return result, nil
 }
 
-func applyListsChange(ctx context.Context, reposDir, workDir string, rules, previous synclist.Rules, hadFile bool, scan ScanResult, result *ListsResult) error {
+func applyListsChange(ctx context.Context, reposDir, workDir string, rules, previous synclist.Rules, hadFile bool, scan ScanResult, converter machinestore.Converter, result *ListsResult) error {
 	for _, path := range result.Removed {
 		if err := removeManagedFile(workDir, path); err != nil {
 			return err
@@ -71,7 +73,7 @@ func applyListsChange(ctx context.Context, reposDir, workDir string, rules, prev
 	}
 
 	if hadFile {
-		restored, err := restoreManaged(ctx, reposDir, workDir, rules, previous, scan)
+		restored, err := restoreManaged(ctx, reposDir, workDir, rules, previous, scan, converter)
 		if err != nil {
 			return err
 		}
@@ -114,10 +116,10 @@ func waitingClients(scan ScanResult, now time.Time) []string {
 	return waiting
 }
 
-func listsToRemove(workDir string, rules synclist.Rules) ([]string, error) {
+func listsToRemove(workDir string, rules synclist.Rules, converter machinestore.Converter) ([]string, error) {
 	paths := []string{}
-	for _, area := range ConfigAreas() {
-		found, err := listAreaToRemove(workDir, area, rules)
+	for _, area := range layout.ConfigAreas() {
+		found, err := listAreaToRemove(workDir, area, rules, converter)
 		if err != nil {
 			return nil, err
 		}
@@ -127,7 +129,7 @@ func listsToRemove(workDir string, rules synclist.Rules) ([]string, error) {
 	return paths, nil
 }
 
-func listAreaToRemove(workDir, area string, rules synclist.Rules) ([]string, error) {
+func listAreaToRemove(workDir, area string, rules synclist.Rules, converter machinestore.Converter) ([]string, error) {
 	root := filepath.Join(workDir, area)
 	paths := []string{}
 	if _, err := os.Stat(root); os.IsNotExist(err) {
@@ -144,9 +146,10 @@ func listAreaToRemove(workDir, area string, rules synclist.Rules) ([]string, err
 		if err != nil {
 			return err
 		}
-		path := filepath.ToSlash(rel)
-		if !rules.Match(path) {
-			paths = append(paths, path)
+		storePath := filepath.ToSlash(rel)
+		machinePath, translated := converter.StorePathToMachinePath(storePath)
+		if translated && !rules.Match(machinePath) {
+			paths = append(paths, storePath)
 		}
 		return nil
 	})
@@ -161,7 +164,7 @@ func removeManagedFile(workDir, path string) error {
 	if err := os.Remove(full); err != nil {
 		return domain.Error(err, "remove unmanaged file failed")
 	}
-	area, _ := configArea(path)
+	area, _ := layout.ConfigArea(path)
 	root := filepath.Join(workDir, area)
 	dir := filepath.Dir(full)
 	for dir != root && os.Remove(dir) == nil {
@@ -170,49 +173,61 @@ func removeManagedFile(workDir, path string) error {
 	return nil
 }
 
-func restoreManaged(ctx context.Context, reposDir, workDir string, rules, previous synclist.Rules, scan ScanResult) ([]string, error) {
+func restoreManaged(ctx context.Context, reposDir, workDir string, rules, previous synclist.Rules, scan ScanResult, converter machinestore.Converter) ([]string, error) {
 	winners := map[string]restoreCandidate{}
 	for _, client := range scan.Clients {
-		if err := collectRestorable(ctx, reposDir, workDir, rules, previous, client, winners); err != nil {
+		if err := collectRestorable(ctx, reposDir, workDir, rules, previous, client, converter, winners); err != nil {
 			return nil, err
 		}
 	}
 
 	restored := []string{}
-	for path, winner := range winners {
-		written, err := writeRestored(ctx, reposDir, workDir, winner)
+	for storePath, winner := range winners {
+		written, err := writeRestored(ctx, reposDir, workDir, winner, converter)
 		if err != nil {
 			return nil, err
 		}
 		if written {
-			restored = append(restored, path)
+			restored = append(restored, storePath)
 		}
 	}
 	slices.Sort(restored)
 	return restored, nil
 }
 
-func collectRestorable(ctx context.Context, reposDir, workDir string, rules, previous synclist.Rules, client ClientScan, winners map[string]restoreCandidate) error {
+func collectRestorable(ctx context.Context, reposDir, workDir string, rules, previous synclist.Rules, client ClientScan, converter machinestore.Converter, winners map[string]restoreCandidate) error {
 	repoDir := filepath.Join(reposDir, "clients", client.ID+".git")
-	args := append([]string{"ls-tree", "-r", "-z", "--name-only", client.Head, "--"}, ConfigAreas()...)
+	args := append([]string{"ls-tree", "-r", "-z", "--name-only", client.Head, "--"}, MachineConfigAreas()...)
 	out, err := gitutil.RunInput(ctx, repoDir, nil, args...)
 	if err != nil {
 		return domain.Error(err, "git ls-tree failed")
 	}
 	for name := range strings.SplitSeq(string(out), "\x00") {
-		if name == "" || !rules.Match(name) || previous.Match(name) || fileExists(filepath.Join(workDir, filepath.FromSlash(name))) {
+		storePath, restorable := restorableStorePath(workDir, rules, previous, client, converter, name)
+		if !restorable {
 			continue
 		}
 		ts, err := gitCommitTimestamp(ctx, repoDir, client.Head, name)
 		if err != nil {
 			return err
 		}
-		if current, exists := winners[name]; exists && ts <= current.Timestamp {
+		if current, exists := winners[storePath]; exists && ts <= current.Timestamp {
 			continue
 		}
-		winners[name] = restoreCandidate{Path: name, Timestamp: ts, ClientID: client.ID, Head: client.Head}
+		winners[storePath] = restoreCandidate{MachinePath: name, StorePath: storePath, Timestamp: ts, Client: client}
 	}
 	return nil
+}
+
+func restorableStorePath(workDir string, rules, previous synclist.Rules, client ClientScan, converter machinestore.Converter, machinePath string) (string, bool) {
+	if machinePath == "" || !rules.Match(machinePath) || previous.Match(machinePath) {
+		return "", false
+	}
+	storePath, translated := converter.MachinePathToStorePath(client.Client, machinePath)
+	if !translated || fileExists(filepath.Join(workDir, filepath.FromSlash(storePath))) {
+		return "", false
+	}
+	return storePath, true
 }
 
 func fileExists(path string) bool {
@@ -220,21 +235,20 @@ func fileExists(path string) bool {
 	return err == nil
 }
 
-func writeRestored(ctx context.Context, reposDir, workDir string, winner restoreCandidate) (bool, error) {
-	repoDir := filepath.Join(reposDir, "clients", winner.ClientID+".git")
-	content, err := gitutil.RunInput(ctx, repoDir, nil, "show", winner.Head+":"+winner.Path)
+func writeRestored(ctx context.Context, reposDir, workDir string, winner restoreCandidate, converter machinestore.Converter) (bool, error) {
+	raw, err := showClientFile(ctx, reposDir, winner.Client.ID, winner.Client.Head, winner.MachinePath)
 	if err != nil {
-		return false, domain.Error(err, "git show config content failed")
+		return false, err
 	}
-	if githook.ContainsSecret(content) {
+	if githook.ContainsSecret(raw) {
 		return false, nil
 	}
-	dest := filepath.Join(workDir, filepath.FromSlash(winner.Path))
-	if err := os.MkdirAll(filepath.Dir(dest), 0o750); err != nil {
-		return false, domain.Error(err, "create config directory failed")
+	entries, convertible := convertToStoreEntries(converter, winner.Client.Client, winner.MachinePath, raw)
+	if !convertible {
+		return false, nil
 	}
-	if err := os.WriteFile(dest, content, 0o600); err != nil {
-		return false, domain.Error(err, "write config file failed")
+	if err := writeStoreEntries(workDir, entries); err != nil {
+		return false, err
 	}
 	return true, nil
 }

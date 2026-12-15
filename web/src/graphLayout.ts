@@ -1,4 +1,3 @@
-import { topicId } from "./graphStyle";
 import type { Graph, GraphNode } from "./types";
 
 export type Point = { x: number; y: number };
@@ -47,7 +46,7 @@ const buildForest = (topics: GraphNode[]): Forest => {
   const children = new Map<string, GraphNode[]>();
   const roots: GraphNode[] = [];
   topics.forEach((topic) => {
-    const parentId = topic.parent === undefined || topic.parent === "" ? "" : topicId(topic.parent);
+    const parentId = topic.parent_id;
     if (parentId === topic.id || !byId.has(parentId)) {
       roots.push(topic);
       return;
@@ -105,7 +104,7 @@ const placeTopics = (topics: GraphNode[], positions: Map<string, Point>): Map<st
 };
 
 const deepestTopic = (entry: GraphNode, topicsById: Map<string, GraphNode>): GraphNode | undefined => {
-  const candidates = entry.topics.flatMap((slug) => topicsById.get(topicId(slug)) ?? []);
+  const candidates = entry.topic_ids.flatMap((id) => topicsById.get(id) ?? []);
   return candidates.reduce<GraphNode | undefined>((best, topic) => {
     if (best === undefined || topic.depth > best.depth) {
       return topic;

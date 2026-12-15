@@ -106,6 +106,13 @@ export const PromptEditor = ({ name }: Props): JSX.Element => {
       {prompt === null && error === null && <p className="hint">Loading…</p>}
       {prompt !== null && (
         <>
+          {prompt.warnings.length > 0 && (
+            <p className="error-text" role="note">
+              This override was written for the old knowledge base layout. It
+              mentions: {prompt.warnings.join(", ")}. Review it or reset to the
+              default.
+            </p>
+          )}
           <textarea
             className="editor"
             aria-label="Prompt content"

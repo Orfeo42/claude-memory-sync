@@ -16,10 +16,14 @@ import (
 	"claude-memory-sync/internal/gitserver"
 	"claude-memory-sync/internal/gitutil/gittest"
 	"claude-memory-sync/internal/intake"
+	"claude-memory-sync/internal/layout"
+	"claude-memory-sync/internal/machinelayout"
 	"claude-memory-sync/internal/machines"
+	"claude-memory-sync/internal/machinestore"
 	"claude-memory-sync/internal/syncapi"
 	"claude-memory-sync/internal/synclist"
 	"claude-memory-sync/internal/syncwire"
+	"claude-memory-sync/internal/tooladapter/supported"
 	"claude-memory-sync/internal/usage"
 
 	"github.com/stretchr/testify/assert"
@@ -61,7 +65,7 @@ func newEnv(t *testing.T) *env {
 		t:         t,
 		root:      reposRoot,
 		store:     store,
-		handler:   api.New(syncapi.New(store, reposRoot)),
+		handler:   api.New(syncapi.New(store, reposRoot, machinestore.New(supported.Registry()))),
 		alphaTok:  alpha.Token,
 		betaTok:   beta.Token,
 		alphaDir:  gitserver.ClientDir(reposRoot, alphaName),
@@ -118,6 +122,10 @@ func validLists(t *testing.T) string {
 func withContent(path, content string) syncwire.File {
 	data := []byte(content)
 	return syncwire.File{Path: path, SHA256: syncwire.Sum(data), Content: &data}
+}
+
+func manifestEntry(path, content string) syncwire.Entry {
+	return syncwire.Entry{Path: path, SHA256: syncwire.Sum([]byte(content)), Size: int64(len(content))}
 }
 
 func omitted(path, content string) syncwire.File {
@@ -462,13 +470,18 @@ func TestManifest(t *testing.T) {
 		assert.JSONEq(t, `{"version":"","lists":"","files":[],"processed":false,"pending":[]}`, rec.Body.String())
 	})
 
-	t.Run("lists files with hashes and the lists text", func(t *testing.T) {
+	t.Run("lists machine files with hashes of the converted content and the lists text", func(t *testing.T) {
 		e := newEnv(t)
 		head := gittest.CommitFiles(t, e.canonical, map[string]string{
-			"sync.yaml":       "send: []\n",
-			"global/b.md":     "bravo",
-			"projects/p/a.md": "alpha",
-			"notes.md":        "root file",
+			layout.ListsFile():                             "send: []\n",
+			layout.Rule("bravo.md"):                        "bravo\n",
+			layout.Skill("alpha-skill"):                    "skill\n",
+			layout.SkillFile("alpha-skill", "run.sh"):      "echo\n",
+			layout.Note("alpha-project", "fact.md"):        "fact\n",
+			layout.PlainFile("scripts", "bin/run.sh"):      "plain\n",
+			layout.Topic("alpha-topic"):                    "topic\n",
+			layout.ArchivedNote("alpha-project", "old.md"): "old\n",
+			"notes.md": "root file",
 		}, "seed", time.Now())
 
 		rec := e.do(http.MethodGet, syncwire.PathManifest, e.alphaTok, nil)
@@ -478,18 +491,55 @@ func TestManifest(t *testing.T) {
 		assert.Equal(t, head, resp.Version)
 		assert.Equal(t, "send: []\n", resp.Lists)
 		assert.Equal(t, []syncwire.Entry{
-			{Path: "global/b.md", SHA256: syncwire.Sum([]byte("bravo")), Size: 5},
-			{Path: "projects/p/a.md", SHA256: syncwire.Sum([]byte("alpha")), Size: 5},
+			manifestEntry("global/rules/bravo.md", "bravo\n"),
+			manifestEntry("global/skills/alpha-skill/SKILL.md", "skill\n"),
+			manifestEntry("global/skills/alpha-skill/run.sh", "echo\n"),
+			manifestEntry(machinelayout.NotesIndex("alpha-project"), "# Memory index\n"),
+			manifestEntry(machinelayout.Note("alpha-project", "fact.md"), "fact\n"),
+			manifestEntry("roots/scripts/bin/run.sh", "plain\n"),
+			manifestEntry("topics/alpha-topic.md", "topic\n"),
 		}, resp.Files)
 		assert.False(t, resp.Processed)
 		assert.Empty(t, resp.Pending)
 	})
 
+	t.Run("notes index appears once per project", func(t *testing.T) {
+		e := newEnv(t)
+		gittest.CommitFiles(t, e.canonical, map[string]string{
+			layout.Note("alpha-project", "one.md"): "one\n",
+			layout.Note("alpha-project", "two.md"): "two\n",
+			layout.Note("beta-project", "one.md"):  "one\n",
+		}, "seed", time.Now())
+
+		resp := decode[syncwire.ManifestResponse](t, e.do(http.MethodGet, syncwire.PathManifest, e.alphaTok, nil))
+
+		indexes := 0
+		for _, entry := range resp.Files {
+			if strings.HasSuffix(entry.Path, "/"+machinelayout.NotesIndexName()) {
+				indexes++
+			}
+		}
+		assert.Equal(t, 2, indexes)
+	})
+
+	t.Run("a malformed store entry does not break the others", func(t *testing.T) {
+		e := newEnv(t)
+		gittest.CommitFiles(t, e.canonical, map[string]string{
+			layout.Rule("good.md"): "body\n",
+			layout.Rule("bad.md"):  "---\ntype: a\n  more\n---\nbody\n",
+		}, "seed", time.Now())
+
+		rec := e.do(http.MethodGet, syncwire.PathManifest, e.alphaTok, nil)
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Equal(t, []syncwire.Entry{manifestEntry("global/rules/good.md", "body\n")}, decode[syncwire.ManifestResponse](t, rec).Files)
+	})
+
 	t.Run("follows a new knowledge base head", func(t *testing.T) {
 		e := newEnv(t)
-		gittest.CommitFiles(t, e.canonical, map[string]string{"global/a.md": "one"}, "first", time.Now())
+		gittest.CommitFiles(t, e.canonical, map[string]string{layout.Rule("a.md"): "one"}, "first", time.Now())
 		require.Equal(t, http.StatusOK, e.do(http.MethodGet, syncwire.PathManifest, e.alphaTok, nil).Code)
-		second := gittest.CommitFiles(t, e.canonical, map[string]string{"global/a.md": "two"}, "second", time.Now())
+		second := gittest.CommitFiles(t, e.canonical, map[string]string{layout.Rule("a.md"): "two"}, "second", time.Now())
 
 		resp := decode[syncwire.ManifestResponse](t, e.do(http.MethodGet, syncwire.PathManifest, e.alphaTok, nil))
 
@@ -535,24 +585,58 @@ func TestManifest(t *testing.T) {
 }
 
 func TestFiles(t *testing.T) {
-	t.Run("returns content and hashes", func(t *testing.T) {
+	t.Run("returns converted content and hashes equal to the manifest", func(t *testing.T) {
 		e := newEnv(t)
-		head := gittest.CommitFiles(t, e.canonical, map[string]string{"global/a.md": "one", "global/b.md": "two"}, "seed", time.Now())
+		head := gittest.CommitFiles(t, e.canonical, map[string]string{layout.Rule("a.md"): "one", layout.Rule("b.md"): "two"}, "seed", time.Now())
+		manifest := decode[syncwire.ManifestResponse](t, e.do(http.MethodGet, syncwire.PathManifest, e.alphaTok, nil))
 
-		rec := e.post(syncwire.PathFiles, e.alphaTok, syncwire.FilesRequest{Version: head, Paths: []string{"global/b.md", "global/a.md"}})
+		rec := e.post(syncwire.PathFiles, e.alphaTok, syncwire.FilesRequest{Version: head, Paths: []string{"global/rules/b.md", "global/rules/a.md"}})
 
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 		resp := decode[syncwire.FilesResponse](t, rec)
 		require.Len(t, resp.Files, 2)
-		assert.Equal(t, "global/b.md", resp.Files[0].Path)
+		assert.Equal(t, "global/rules/b.md", resp.Files[0].Path)
 		assert.Equal(t, syncwire.Sum([]byte("two")), resp.Files[0].SHA256)
 		assert.Equal(t, "two", string(*resp.Files[0].Content))
 		assert.Equal(t, "one", string(*resp.Files[1].Content))
+		assert.Equal(t, manifest.Files[0].SHA256, resp.Files[1].SHA256)
+		assert.Equal(t, manifest.Files[1].SHA256, resp.Files[0].SHA256)
+	})
+
+	t.Run("serves the derived notes index", func(t *testing.T) {
+		e := newEnv(t)
+		head := gittest.CommitFiles(t, e.canonical, map[string]string{layout.Note("alpha-project", "fact.md"): "fact\n"}, "seed", time.Now())
+
+		rec := e.post(syncwire.PathFiles, e.alphaTok, syncwire.FilesRequest{Version: head, Paths: []string{machinelayout.NotesIndex("alpha-project")}})
+
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		assert.Equal(t, "# Memory index\n", string(*decode[syncwire.FilesResponse](t, rec).Files[0].Content))
+	})
+
+	t.Run("an older version is still served after the head moved", func(t *testing.T) {
+		e := newEnv(t)
+		first := gittest.CommitFiles(t, e.canonical, map[string]string{layout.Rule("a.md"): "one"}, "first", time.Now())
+		gittest.CommitFiles(t, e.canonical, map[string]string{layout.Rule("a.md"): "two"}, "second", time.Now())
+
+		rec := e.post(syncwire.PathFiles, e.alphaTok, syncwire.FilesRequest{Version: first, Paths: []string{"global/rules/a.md"}})
+
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		assert.Equal(t, "one", string(*decode[syncwire.FilesResponse](t, rec).Files[0].Content))
+	})
+
+	t.Run("rejects a store path and an archived note as missing", func(t *testing.T) {
+		e := newEnv(t)
+		head := gittest.CommitFiles(t, e.canonical, map[string]string{layout.ArchivedNote("alpha-project", "old.md"): "old"}, "seed", time.Now())
+
+		rec := e.post(syncwire.PathFiles, e.alphaTok, syncwire.FilesRequest{Version: head, Paths: []string{layout.ArchivedNote("alpha-project", "old.md")}})
+
+		require.Equal(t, http.StatusUnprocessableEntity, rec.Code)
+		assert.Equal(t, syncwire.Rejection{Code: syncwire.CodeInvalidPath, Paths: []string{layout.ArchivedNote("alpha-project", "old.md")}}, decode[syncwire.Rejection](t, rec))
 	})
 
 	t.Run("rejects an unknown version", func(t *testing.T) {
 		e := newEnv(t)
-		gittest.CommitFiles(t, e.canonical, map[string]string{"global/a.md": "one"}, "seed", time.Now())
+		gittest.CommitFiles(t, e.canonical, map[string]string{layout.Rule("a.md"): "one"}, "seed", time.Now())
 
 		rec := e.post(syncwire.PathFiles, e.alphaTok, syncwire.FilesRequest{Version: strings.Repeat("a", 40), Paths: []string{"global/a.md"}})
 
@@ -571,17 +655,17 @@ func TestFiles(t *testing.T) {
 
 	t.Run("rejects missing paths", func(t *testing.T) {
 		e := newEnv(t)
-		head := gittest.CommitFiles(t, e.canonical, map[string]string{"global/a.md": "one"}, "seed", time.Now())
+		head := gittest.CommitFiles(t, e.canonical, map[string]string{layout.Rule("a.md"): "one"}, "seed", time.Now())
 
-		rec := e.post(syncwire.PathFiles, e.alphaTok, syncwire.FilesRequest{Version: head, Paths: []string{"global/z.md", "global/a.md", "global/y.md"}})
+		rec := e.post(syncwire.PathFiles, e.alphaTok, syncwire.FilesRequest{Version: head, Paths: []string{"global/rules/z.md", "global/rules/a.md", "global/rules/y.md"}})
 
 		require.Equal(t, http.StatusUnprocessableEntity, rec.Code)
-		assert.Equal(t, syncwire.Rejection{Code: syncwire.CodeInvalidPath, Paths: []string{"global/y.md", "global/z.md"}}, decode[syncwire.Rejection](t, rec))
+		assert.Equal(t, syncwire.Rejection{Code: syncwire.CodeInvalidPath, Paths: []string{"global/rules/y.md", "global/rules/z.md"}}, decode[syncwire.Rejection](t, rec))
 	})
 
 	t.Run("rejects too many paths", func(t *testing.T) {
 		e := newEnv(t)
-		head := gittest.CommitFiles(t, e.canonical, map[string]string{"global/a.md": "one"}, "seed", time.Now())
+		head := gittest.CommitFiles(t, e.canonical, map[string]string{layout.Rule("a.md"): "one"}, "seed", time.Now())
 		paths := make([]string, 0, syncwire.MaxFilesPerGet+1)
 		for i := range syncwire.MaxFilesPerGet + 1 {
 			paths = append(paths, fmt.Sprintf("global/f%d.md", i))

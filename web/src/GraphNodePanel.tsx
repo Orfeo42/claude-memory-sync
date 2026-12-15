@@ -3,7 +3,7 @@ import type { JSX } from "react";
 import Markdown from "react-markdown";
 import { ApiError, errorMessage, getGraphNode } from "./api";
 import { formatBytes, formatUnixTime } from "./format";
-import { nodeHref, topicId } from "./graphStyle";
+import { nodeHref } from "./graphStyle";
 import type { Neighbour, NodeDetail } from "./types";
 
 type NeighbourListProps = {
@@ -44,17 +44,18 @@ type Loaded =
 
 type TopicLinksProps = {
   slugs: readonly string[];
+  ids: readonly string[];
 };
 
-const TopicLinks = ({ slugs }: TopicLinksProps): JSX.Element =>
-  slugs.length === 0 ? (
+const TopicLinks = ({ slugs, ids }: TopicLinksProps): JSX.Element =>
+  ids.length === 0 ? (
     <>—</>
   ) : (
     <>
-      {slugs.map((slug, index) => (
-        <span key={slug}>
+      {ids.map((id, index) => (
+        <span key={id}>
           {index > 0 && ", "}
-          <a href={nodeHref(topicId(slug))}>{slug}</a>
+          <a href={nodeHref(id)}>{slugs[index]}</a>
         </span>
       ))}
     </>
@@ -125,10 +126,10 @@ export const GraphNodePanel = ({ id }: GraphNodePanelProps): JSX.Element => {
               <div className="fact">
                 <dt>Parent</dt>
                 <dd>
-                  {node.parent === undefined || node.parent === "" ? (
+                  {node.parent_id === "" ? (
                     "—"
                   ) : (
-                    <a href={nodeHref(topicId(node.parent))}>{node.parent}</a>
+                    <a href={nodeHref(node.parent_id)}>{node.parent}</a>
                   )}
                 </dd>
               </div>
@@ -173,7 +174,7 @@ export const GraphNodePanel = ({ id }: GraphNodePanelProps): JSX.Element => {
         <div className="fact">
           <dt>Topics</dt>
           <dd>
-            <TopicLinks slugs={node.topics} />
+            <TopicLinks slugs={node.topics} ids={node.topic_ids} />
           </dd>
         </div>
         <div className="fact">
@@ -207,10 +208,6 @@ export const GraphNodePanel = ({ id }: GraphNodePanelProps): JSX.Element => {
         <div className="fact">
           <dt>Last used</dt>
           <dd>{node.last_used ?? "never"}</dd>
-        </div>
-        <div className="fact">
-          <dt>Indexed</dt>
-          <dd>{node.indexed ? "yes" : "no"}</dd>
         </div>
         <div className="fact">
           <dt>Scoped</dt>

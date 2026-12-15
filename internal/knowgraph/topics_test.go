@@ -7,18 +7,18 @@ import (
 	"testing"
 
 	"claude-memory-sync/internal/domain"
+	"claude-memory-sync/internal/layout"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-const (
-	topicApp          = "projects/HOME-dev-app/memory/keycloak-init-timeout.md"
-	topicLib          = "projects/HOME-dev-lib/memory/m2m-audience-mapper.md"
-	topicLoose        = "projects/HOME-dev-app/memory/loose.md"
-	topicIndex        = "projects/HOME-dev-app/memory/MEMORY.md"
-	topicKeycloakFile = "topics/keycloak.md"
-	topicIdentityFile = "topics/identity.md"
+var (
+	topicApp          = layout.Note("HOME-dev-app", "keycloak-init-timeout.md")
+	topicLib          = layout.Note("HOME-dev-lib", "m2m-audience-mapper.md")
+	topicLoose        = layout.Note("HOME-dev-app", "loose.md")
+	topicKeycloakFile = layout.Topic("keycloak")
+	topicIdentityFile = layout.Topic("identity")
 )
 
 func topicFixture() map[string]string {
@@ -26,12 +26,11 @@ func topicFixture() map[string]string {
 		topicApp:   "---\nname: init\n---\nlinks [[m2m-audience-mapper]]\n",
 		topicLib:   "---\nname: mapper\n---\nbody\n",
 		topicLoose: "loose\n",
-		topicIndex: "# Index\n- [a](keycloak-init-timeout.md) x\n",
-		topicKeycloakFile: "---\nname: keycloak\ndescription: Keycloak realms\nmetadata:\n  type: topic\n---\n\nParent: [[identity]]\n\n## Entries\n\n" +
-			"- " + topicApp + "\n- " + topicLib + "\n- projects/HOME-dev-app/memory/gone.md\n",
-		topicIdentityFile:  "---\nname: identity\ndescription: Identity\nmetadata:\n  type: topic\n---\n\n## Entries\n\n- " + topicApp + "\n",
-		"topics/orphan.md": "---\nname: orphan\ndescription: x\nmetadata:\n  type: topic\n---\n\nParent: [[missing]]\n\n## Entries\n\n- " + topicLib + "\n",
-		"topics/bad.md":    "no frontmatter [[keycloak]]\n",
+		topicKeycloakFile: "---\nname: keycloak\ndescription: Keycloak realms\ntype: topic\n---\n\nParent: [[identity]]\n\n## Entries\n\n" +
+			"- " + topicApp + "\n- " + topicLib + "\n- " + layout.Note("HOME-dev-app", "gone.md") + "\n",
+		topicIdentityFile:      "---\nname: identity\ndescription: Identity\ntype: topic\n---\n\n## Entries\n\n- " + topicApp + "\n",
+		layout.Topic("orphan"): "---\nname: orphan\ndescription: x\ntype: topic\n---\n\nParent: [[missing]]\n\n## Entries\n\n- " + topicLib + "\n",
+		layout.Topic("bad"):    "no frontmatter [[keycloak]]\n",
 	}
 }
 
@@ -54,9 +53,9 @@ func TestClassifyTopic(t *testing.T) {
 	})
 
 	t.Run("nested and non markdown ignored", func(t *testing.T) {
-		_, ok := classify("topics/a/b.md")
+		_, ok := classify(layout.TopicsDir() + "/a/b.md")
 		assert.False(t, ok)
-		_, ok = classify("topics/a.txt")
+		_, ok = classify(layout.TopicsDir() + "/a.txt")
 		assert.False(t, ok)
 	})
 }
@@ -72,7 +71,7 @@ func TestExtractTopic(t *testing.T) {
 	})
 
 	t.Run("unparsable topic yields name only", func(t *testing.T) {
-		facts := extract(location{id: "topics/bad.md", kind: KindTopic}, []byte("no frontmatter [[x]]\n"), 0)
+		facts := extract(location{id: layout.Topic("bad"), kind: KindTopic}, []byte("no frontmatter [[x]]\n"), 0)
 		assert.Equal(t, "bad", facts.Name)
 		assert.Empty(t, facts.Members)
 		assert.Empty(t, facts.Links)
@@ -120,27 +119,42 @@ func TestStoreViewTopics(t *testing.T) {
 		assert.NotContains(t, string(raw), `"topics":null`)
 	})
 
+	t.Run("topic ids parallel the topic slugs", func(t *testing.T) {
+		assert.Equal(t, []string{topicIdentityFile, topicKeycloakFile}, nodeByID(t, graph, topicApp).TopicIDs)
+		assert.Equal(t, []string{topicKeycloakFile, layout.Topic("orphan")}, nodeByID(t, graph, topicLib).TopicIDs)
+		assert.Equal(t, []string{}, nodeByID(t, graph, topicLoose).TopicIDs)
+		raw, err := json.Marshal(graph.Nodes)
+		require.NoError(t, err)
+		assert.NotContains(t, string(raw), `"topic_ids":null`)
+	})
+
+	t.Run("parent id only for an existing parent", func(t *testing.T) {
+		assert.Equal(t, topicIdentityFile, nodeByID(t, graph, topicKeycloakFile).ParentID)
+		assert.Empty(t, nodeByID(t, graph, layout.Topic("orphan")).ParentID)
+		assert.Empty(t, nodeByID(t, graph, topicIdentityFile).ParentID)
+	})
+
 	t.Run("broken member and parent reported", func(t *testing.T) {
-		assert.Contains(t, graph.BrokenLinks, BrokenLink{Source: topicKeycloakFile, Target: "projects/HOME-dev-app/memory/gone.md"})
-		assert.Contains(t, graph.BrokenLinks, BrokenLink{Source: "topics/orphan.md", Target: "topics/missing.md"})
-		assert.Empty(t, edgesBetween(graph, "topics/orphan.md", "topics/missing.md"))
+		assert.Contains(t, graph.BrokenLinks, BrokenLink{Source: topicKeycloakFile, Target: layout.Note("HOME-dev-app", "gone.md")})
+		assert.Contains(t, graph.BrokenLinks, BrokenLink{Source: layout.Topic("orphan"), Target: layout.Topic("missing")})
+		assert.Empty(t, edgesBetween(graph, layout.Topic("orphan"), layout.Topic("missing")))
 		assert.Equal(t, 1, nodeByID(t, graph, topicKeycloakFile).BrokenLinks)
 	})
 
 	t.Run("unparsable topic has no members and no link edges", func(t *testing.T) {
-		node := nodeByID(t, graph, "topics/bad.md")
+		node := nodeByID(t, graph, layout.Topic("bad"))
 		assert.Equal(t, "bad", node.Name)
 		assert.Equal(t, 0, node.Members)
 		for _, edge := range graph.Edges {
-			assert.NotEqual(t, "topics/bad.md", edge.Source)
+			assert.NotEqual(t, layout.Topic("bad"), edge.Source)
 		}
 	})
 
 	t.Run("topic bodies yield no link edges", func(t *testing.T) {
 		for _, edge := range graph.Edges {
 			if edge.Kind == EdgeLink {
-				assert.NotContains(t, edge.Source, "topics/")
-				assert.NotContains(t, edge.Target, "topics/")
+				assert.NotContains(t, edge.Source, layout.TopicsDir()+"/")
+				assert.NotContains(t, edge.Target, layout.TopicsDir()+"/")
 			}
 		}
 	})
@@ -155,29 +169,7 @@ func TestStoreViewTopics(t *testing.T) {
 	})
 }
 
-func TestStoreViewIndexVisibility(t *testing.T) {
-	t.Run("hidden by default with its edges", func(t *testing.T) {
-		graph, _ := topicView(t, Filter{})
-		for _, node := range graph.Nodes {
-			assert.NotEqual(t, KindIndex, node.Kind)
-		}
-		for _, edge := range graph.Edges {
-			assert.NotEqual(t, EdgeIndex, edge.Kind)
-		}
-	})
-
-	t.Run("shown with index flag", func(t *testing.T) {
-		graph, _ := topicView(t, Filter{Index: true})
-		assert.Equal(t, KindIndex, nodeByID(t, graph, topicIndex).Kind)
-		assert.Len(t, edgesBetween(graph, topicIndex, topicApp), 1)
-	})
-
-	t.Run("kind index implies shown", func(t *testing.T) {
-		graph, _ := topicView(t, Filter{Kind: KindIndex})
-		require.Len(t, graph.Nodes, 1)
-		assert.Equal(t, topicIndex, graph.Nodes[0].ID)
-	})
-
+func TestStoreViewTopicKinds(t *testing.T) {
 	t.Run("kind topic filter", func(t *testing.T) {
 		graph, _ := topicView(t, Filter{Kind: KindTopic})
 		assert.Len(t, graph.Nodes, 4)
@@ -192,10 +184,10 @@ func TestStoreReportTopics(t *testing.T) {
 
 	t.Run("topics in hierarchy pre-order", func(t *testing.T) {
 		assert.Equal(t, []TopicSummary{
-			{Slug: "identity", Description: "Identity", Members: 1, Total: 2, Children: 1},
-			{Slug: "keycloak", Description: "Keycloak realms", Parent: "identity", Members: 2, Depth: 1, Total: 2},
-			{Slug: "orphan", Description: "x", Parent: "missing", Members: 1, Total: 1},
-			{Slug: "bad"},
+			{ID: topicIdentityFile, Slug: "identity", Description: "Identity", Members: 1, Total: 2, Children: 1},
+			{ID: topicKeycloakFile, Slug: "keycloak", Description: "Keycloak realms", Parent: "identity", Members: 2, Depth: 1, Total: 2},
+			{ID: layout.Topic("orphan"), Slug: "orphan", Description: "x", Parent: "missing", Members: 1, Total: 1},
+			{ID: layout.Topic("bad"), Slug: "bad"},
 		}, report.Topics)
 	})
 
@@ -206,7 +198,7 @@ func TestStoreReportTopics(t *testing.T) {
 	})
 
 	t.Run("broken topic links in report", func(t *testing.T) {
-		assert.Contains(t, report.BrokenLinks, BrokenLink{Source: topicKeycloakFile, Target: "projects/HOME-dev-app/memory/gone.md"})
+		assert.Contains(t, report.BrokenLinks, BrokenLink{Source: topicKeycloakFile, Target: layout.Note("HOME-dev-app", "gone.md")})
 	})
 }
 
@@ -222,7 +214,7 @@ func TestStoreNodeTopic(t *testing.T) {
 		}
 		assert.Equal(t, map[string]EdgeKind{topicApp: EdgeTopic, topicLib: EdgeTopic, topicIdentityFile: EdgeParent}, got)
 		assert.Equal(t, topicFixture()[topicKeycloakFile], detail.Content)
-		assert.Equal(t, []string{"projects/HOME-dev-app/memory/gone.md"}, detail.Broken)
+		assert.Equal(t, []string{layout.Note("HOME-dev-app", "gone.md")}, detail.Broken)
 	})
 }
 
@@ -235,7 +227,7 @@ func TestStoreSnapshotTopicUpdate(t *testing.T) {
 	require.NoError(t, err)
 
 	t.Run("changed topic file picked up incrementally", func(t *testing.T) {
-		commit(ctx, t, dir, map[string]string{topicIdentityFile: "---\nname: identity\ndescription: Identity\nmetadata:\n  type: topic\n---\n\n## Entries\n\n- " + topicLoose + "\n"})
+		commit(ctx, t, dir, map[string]string{topicIdentityFile: "---\nname: identity\ndescription: Identity\ntype: topic\n---\n\n## Entries\n\n- " + topicLoose + "\n"})
 		graph, err := store.View(ctx, Filter{})
 		require.NoError(t, err)
 		assert.Equal(t, []string{"identity"}, nodeByID(t, graph, topicLoose).Topics)
@@ -254,8 +246,8 @@ func TestStoreSnapshotTopicUpdate(t *testing.T) {
 }
 
 func TestStoreViewProjects(t *testing.T) {
-	const appProject = "projects/HOME-dev-app"
-	const libProject = "projects/HOME-dev-lib"
+	appProject := layout.ProjectDir("HOME-dev-app")
+	libProject := layout.ProjectDir("HOME-dev-lib")
 
 	t.Run("off by default", func(t *testing.T) {
 		graph, _ := topicView(t, Filter{})
@@ -314,7 +306,7 @@ func TestStoreViewProjects(t *testing.T) {
 		_, store := topicView(t, Filter{Projects: true})
 		report, err := store.Report(t.Context())
 		require.NoError(t, err)
-		plain, _ := topicView(t, Filter{Index: true})
+		plain, _ := topicView(t, Filter{})
 		assert.Equal(t, len(plain.Nodes), report.Counts.Nodes)
 		assert.Equal(t, len(plain.Edges), report.Counts.Edges)
 	})
@@ -324,7 +316,7 @@ func TestStoreNodeProject(t *testing.T) {
 	_, store := topicView(t, Filter{})
 
 	t.Run("project detail lists its entries", func(t *testing.T) {
-		detail, err := store.Node(t.Context(), "projects/HOME-dev-app")
+		detail, err := store.Node(t.Context(), layout.ProjectDir("HOME-dev-app"))
 		require.NoError(t, err)
 		assert.Equal(t, KindProject, detail.Node.Kind)
 		assert.Equal(t, 2, detail.Node.Members)
@@ -339,7 +331,7 @@ func TestStoreNodeProject(t *testing.T) {
 	})
 
 	t.Run("unknown project is not found", func(t *testing.T) {
-		_, err := store.Node(t.Context(), "projects/nope")
+		_, err := store.Node(t.Context(), layout.ProjectDir("nope"))
 		require.ErrorIs(t, err, domain.ErrNotFound)
 	})
 }

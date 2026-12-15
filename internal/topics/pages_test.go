@@ -8,12 +8,13 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"claude-memory-sync/internal/layout"
 	"claude-memory-sync/internal/topics"
 )
 
-const (
-	oldFormat = "---\nname: keycloak\ndescription: Keycloak\nmetadata:\n  type: topic\n---\n\nParent: [[identity]]\n\n## Entries\n\n- " + libEntry + "\n- " + appEntry + "\n"
-	noteDoc   = "---\nname: init\ndescription: init timeout\nmetadata:\n  type: project\n---\n\nbody\n"
+var (
+	oldFormat = "---\nname: keycloak\ndescription: Keycloak\ntype: topic\n---\n\nParent: [[identity]]\n\n## Entries\n\n- " + libEntry + "\n- " + appEntry + "\n"
+	noteDoc   = "---\nname: init\ndescription: init timeout\ntype: project\n---\n\nbody\n"
 )
 
 func relateOp(first, second, reason string) topics.Op {
@@ -31,8 +32,8 @@ func TestStoreWriteOut(t *testing.T) {
 		seed(t, dir, "keycloak", "identity", appEntry)
 		result, err := topics.Apply(dir, "HOME-dev-app", []topics.Op{{Kind: topics.OpTopic, Slug: "keycloak", Description: "New words"}})
 		require.NoError(t, err)
-		assert.Equal(t, []string{"topics/INDEX.md", "topics/identity.md", "topics/keycloak.md"}, result.Paths)
-		assert.Contains(t, readFile(t, dir, "topics/identity.md"), "- [[keycloak]]: New words\n")
+		assert.Equal(t, []string{layout.TopicsIndex(), layout.Topic("identity"), layout.Topic("keycloak")}, result.Paths)
+		assert.Contains(t, readFile(t, dir, layout.Topic("identity")), "- [[keycloak]]: New words\n")
 	})
 
 	t.Run("notes carry the description of the note frontmatter", func(t *testing.T) {
@@ -44,7 +45,7 @@ func TestStoreWriteOut(t *testing.T) {
 			{Kind: topics.OpLink, Entry: "tokens.md", Slug: "keycloak"},
 		})
 		require.NoError(t, err)
-		page := readFile(t, dir, "topics/keycloak.md")
+		page := readFile(t, dir, layout.Topic("keycloak"))
 		assert.Contains(t, page, "- [["+appEntry+"]]: init timeout\n")
 		assert.Contains(t, page, "- [["+appOther+"]]\n")
 	})
@@ -52,11 +53,11 @@ func TestStoreWriteOut(t *testing.T) {
 	t.Run("writes the index and removes it when no topic is left", func(t *testing.T) {
 		dir := workTree(t)
 		seed(t, dir, "keycloak", "", appEntry)
-		assert.Equal(t, "# Topics\n\n- keycloak: Desc keycloak\n", readFile(t, dir, "topics/INDEX.md"))
+		assert.Equal(t, "# Topics\n\n- keycloak: Desc keycloak\n", readFile(t, dir, layout.TopicsIndex()))
 		result, err := topics.Apply(dir, "HOME-dev-app", []topics.Op{{Kind: topics.OpUnlink, Entry: "keycloak-init.md", Slug: "keycloak"}})
 		require.NoError(t, err)
-		assert.Equal(t, []string{"topics/INDEX.md", "topics/keycloak.md"}, result.Paths)
-		_, statErr := os.Stat(filepath.Join(dir, "topics", "INDEX.md"))
+		assert.Equal(t, []string{layout.TopicsIndex(), layout.Topic("keycloak")}, result.Paths)
+		_, statErr := os.Stat(filepath.Join(dir, filepath.FromSlash(layout.TopicsIndex())))
 		assert.True(t, os.IsNotExist(statErr))
 	})
 }
@@ -64,20 +65,20 @@ func TestStoreWriteOut(t *testing.T) {
 func TestRebuild(t *testing.T) {
 	t.Run("converts an old format file and writes the index", func(t *testing.T) {
 		dir := workTree(t)
-		writeFile(t, dir, "topics/keycloak.md", oldFormat)
-		writeFile(t, dir, "topics/identity.md", "---\nname: identity\ndescription: Identity\nmetadata:\n  type: topic\n---\n\n## Entries\n\n- "+appOther+"\n")
+		writeFile(t, dir, layout.Topic("keycloak"), oldFormat)
+		writeFile(t, dir, layout.Topic("identity"), "---\nname: identity\ndescription: Identity\ntype: topic\n---\n\n## Entries\n\n- "+appOther+"\n")
 		paths, err := topics.Rebuild(dir)
 		require.NoError(t, err)
-		assert.Equal(t, []string{"topics/INDEX.md", "topics/identity.md", "topics/keycloak.md"}, paths)
-		page := readFile(t, dir, "topics/keycloak.md")
+		assert.Equal(t, []string{layout.TopicsIndex(), layout.Topic("identity"), layout.Topic("keycloak")}, paths)
+		page := readFile(t, dir, layout.Topic("keycloak"))
 		assert.Contains(t, page, "## Notes\n\n- [["+appEntry+"]]\n- [["+libEntry+"]]\n")
 		assert.NotContains(t, page, "## Entries")
-		assert.Contains(t, readFile(t, dir, "topics/identity.md"), "## Sub-topics\n\n- [[keycloak]]: Keycloak\n")
+		assert.Contains(t, readFile(t, dir, layout.Topic("identity")), "## Sub-topics\n\n- [[keycloak]]: Keycloak\n")
 	})
 
 	t.Run("a second run writes nothing", func(t *testing.T) {
 		dir := workTree(t)
-		writeFile(t, dir, "topics/keycloak.md", oldFormat)
+		writeFile(t, dir, layout.Topic("keycloak"), oldFormat)
 		_, err := topics.Rebuild(dir)
 		require.NoError(t, err)
 		paths, err := topics.Rebuild(dir)
@@ -107,7 +108,7 @@ func TestApplyRelate(t *testing.T) {
 		result, err := topics.Apply(dir, "", []topics.Op{relateOp("keycloak", "terraform", "realms are Terraform resources")})
 		require.NoError(t, err)
 		assert.Equal(t, 1, result.Related)
-		assert.Equal(t, []string{"topics/keycloak.md", "topics/terraform.md"}, result.Paths)
+		assert.Equal(t, []string{layout.Topic("keycloak"), layout.Topic("terraform")}, result.Paths)
 		loaded := mustLoad(t, dir)
 		assert.Equal(t, []topics.Relation{{Slug: "terraform", Reason: "realms are Terraform resources"}}, loaded["keycloak"].Related)
 		assert.Equal(t, []topics.Relation{{Slug: "keycloak", Reason: "realms are Terraform resources"}}, loaded["terraform"].Related)
@@ -235,8 +236,8 @@ func TestApplyRelationsOnRemoval(t *testing.T) {
 		seed(t, dir, "keycloak", "", appEntry)
 		seed(t, dir, "auth", "", appOther)
 		seed(t, dir, "terraform", "", libEntry)
-		seed(t, dir, "oidc", "", "projects/HOME-dev-lib/memory/oidc.md")
-		writeFile(t, dir, "projects/HOME-dev-lib/memory/oidc.md", "x\n")
+		seed(t, dir, "oidc", "", layout.Note("HOME-dev-lib", "oidc.md"))
+		writeFile(t, dir, layout.Note("HOME-dev-lib", "oidc.md"), "x\n")
 		_, err := topics.Apply(dir, "", []topics.Op{
 			relateOp("auth", "terraform", "managed as code"),
 			relateOp("auth", "keycloak", "same thing"),
@@ -272,10 +273,10 @@ func TestRepathSources(t *testing.T) {
 		dir := workTree(t)
 		seed(t, dir, "keycloak", "", appEntry)
 		saveFacts(t, dir, "keycloak", []topics.Fact{{Text: "f", Sources: []string{appEntry, libEntry}}})
-		paths, err := topics.Repath(dir, appEntry, "archive/moved.md")
+		paths, err := topics.Repath(dir, appEntry, layout.ArchivedNote("HOME-dev-app", "moved.md"))
 		require.NoError(t, err)
-		assert.Equal(t, []string{"topics/keycloak.md"}, paths)
-		assert.Equal(t, []topics.Fact{{Text: "f", Sources: []string{"archive/moved.md", libEntry}}}, mustLoad(t, dir)["keycloak"].Facts)
+		assert.Equal(t, []string{layout.Topic("keycloak")}, paths)
+		assert.Equal(t, []topics.Fact{{Text: "f", Sources: []string{layout.ArchivedNote("HOME-dev-app", "moved.md"), libEntry}}}, mustLoad(t, dir)["keycloak"].Facts)
 	})
 
 	t.Run("an empty new path removes the source and a fact left without sources", func(t *testing.T) {

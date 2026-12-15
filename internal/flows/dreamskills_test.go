@@ -13,15 +13,19 @@ import (
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/dream"
 	"claude-memory-sync/internal/gitutil/gittest"
+	"claude-memory-sync/internal/layout"
 	"claude-memory-sync/internal/notify"
 	"claude-memory-sync/internal/pipeline"
 	"claude-memory-sync/internal/runs"
 	"claude-memory-sync/internal/usage"
 )
 
+var (
+	skillAlpha = layout.Skill("alpha-tool")
+	skillBeta  = layout.Skill("beta-guide")
+)
+
 const (
-	skillAlpha = "global/skills/alpha-tool/SKILL.md"
-	skillBeta  = "global/skills/beta-guide/SKILL.md"
 	alphaText  = "---\nname: alpha-tool\ndescription: \"Use when working with alpha\"\n---\nAlpha steps.\n"
 	betaText   = "---\nname: beta-guide\ndescription: \"Use when working with beta\"\n---\nBeta steps.\n"
 	mergedText = "---\nname: alpha-tool\ndescription: \"Use when working with alpha or beta\"\n---\nAlpha steps.\nBeta steps.\n"
@@ -179,7 +183,7 @@ func TestRunnerDreamSkills(t *testing.T) {
 		proposal := f.rules.proposals[0]
 		require.Len(t, proposal.Files, 2)
 		created, deleted := proposal.Files[0], proposal.Files[1]
-		assert.Equal(t, "global/skills/release-checklist/SKILL.md", created.TargetPath)
+		assert.Equal(t, layout.Skill("release-checklist"), created.TargetPath)
 		assert.Equal(t, renamed, created.Content)
 		assert.Equal(t, "generalised from `alpha-tool`", created.Note)
 		require.NotNil(t, created.BaseSHA256)

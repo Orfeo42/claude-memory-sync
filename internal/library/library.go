@@ -29,17 +29,18 @@ const (
 	markdownExt   = ".md"
 	usageDays     = 30
 	proposalLimit = 500
+	storeRoot     = "."
 )
 
 type Kind string
 
 const (
-	KindClaudeMD  Kind = "claude-md"
-	KindRule      Kind = "rule"
-	KindSkill     Kind = "skill"
-	KindSkillFile Kind = "skill-file"
-	KindAgent     Kind = "agent"
-	KindOther     Kind = "other"
+	KindInstructions Kind = "instructions"
+	KindRule         Kind = "rule"
+	KindSkill        Kind = "skill"
+	KindSkillFile    Kind = "skill-file"
+	KindAgent        Kind = "agent"
+	KindOther        Kind = "other"
 )
 
 type Scope string
@@ -106,10 +107,11 @@ func (s Service) List(ctx context.Context) (Listing, error) {
 		return Listing{}, err
 	}
 
-	paths, err := workrepo.ListHead(ctx, s.Options.WorkDir, layout.SharedDir()+"/")
+	stored, err := workrepo.ListHead(ctx, s.Options.WorkDir, storeRoot)
 	if err != nil {
 		return Listing{}, err
 	}
+	paths := slices.DeleteFunc(stored, func(p string) bool { return !isLibraryFile(p) })
 	slices.Sort(paths)
 
 	listing := Listing{Files: make([]Entry, 0, len(paths))}
@@ -200,7 +202,7 @@ func describe(p, content string) Entry {
 	entry.Scope = ScopeOnDemand
 
 	switch {
-	case kind == KindClaudeMD:
+	case kind == KindInstructions:
 		entry.Scope = ScopeAlways
 	case kind == KindRule && hasPaths(doc.AppliesTo):
 		entry.Scope = ScopePaths
@@ -211,11 +213,16 @@ func describe(p, content string) Entry {
 	return entry
 }
 
+func isLibraryFile(p string) bool {
+	kinds := []layout.Kind{layout.KindInstructions, layout.KindRule, layout.KindSkill, layout.KindSkillFile, layout.KindAgent}
+	return slices.Contains(kinds, layout.Classify(p).Kind)
+}
+
 func kindOf(p string) Kind {
 	_, inSkill := layout.SkillName(p)
 	switch {
 	case p == layout.Instructions():
-		return KindClaudeMD
+		return KindInstructions
 	case layout.Within(p, layout.RulesDir()) && strings.HasSuffix(p, markdownExt):
 		return KindRule
 	case layout.Classify(p).Kind == layout.KindSkill:

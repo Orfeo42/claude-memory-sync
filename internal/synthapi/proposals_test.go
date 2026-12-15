@@ -200,7 +200,7 @@ func TestRetryProposal(t *testing.T) {
 func chatFixtures(reply string) (*MockPipeline, *MockSettings, *MockLLM) {
 	pl := &MockPipeline{GetFunc: func(_ context.Context, id string) (pipeline.ProposalDetail, error) {
 		p := testProposal(id, pipeline.StatusPending, t0)
-		p.Files = append(p.Files, pipeline.File{TargetPath: "global/skills/a/ref.md", Content: "ref\n"})
+		p.Files = append(p.Files, pipeline.File{TargetPath: skillARefPath, Content: "ref\n"})
 		return pipeline.ProposalDetail{Proposal: p}, nil
 	}}
 	st := &MockSettings{PromptFunc: func(_ context.Context, _ string) (string, error) { return "SYSTEM", nil }}
@@ -212,7 +212,7 @@ func deletionFixtures() *MockPipeline {
 	return &MockPipeline{
 		GetFunc: func(_ context.Context, id string) (pipeline.ProposalDetail, error) {
 			p := testProposal(id, pipeline.StatusPending, t0)
-			p.Files = append(p.Files, pipeline.File{TargetPath: "global/skills/b/SKILL.md", Delete: true})
+			p.Files = append(p.Files, pipeline.File{TargetPath: skillBPath, Delete: true})
 			return pipeline.ProposalDetail{Proposal: p}, nil
 		},
 		ReviseFunc: func(_ context.Context, id string, _ client.ReviseRequest) (pipeline.Proposal, error) {
@@ -228,7 +228,7 @@ func TestChatProposal(t *testing.T) {
 
 		require.Equal(t, http.StatusOK, rec.Code)
 		require.Len(t, lm.RunCalls(), 1)
-		assert.Contains(t, lm.RunCalls()[0].Req.Prompt, "--- global/skills/a/SKILL.md ---\nold\n\n--- global/skills/b/SKILL.md (deleted by this proposal) ---\n\n=== conversation ===")
+		assert.Contains(t, lm.RunCalls()[0].Req.Prompt, "--- "+skillAPath+" ---\nold\n\n--- "+skillBPath+" (deleted by this proposal) ---\n\n=== conversation ===")
 	})
 
 	t.Run("assembles the prompt exactly", func(t *testing.T) {
@@ -238,7 +238,7 @@ func TestChatProposal(t *testing.T) {
 
 		require.Equal(t, http.StatusOK, rec.Code)
 		assert.JSONEq(t, `{"reply":"hello"}`, rec.Body.String())
-		want := "SYSTEM\n\n=== staged files ===\n--- global/skills/a/SKILL.md ---\nold\n\n--- global/skills/a/ref.md ---\nref\n\n\n=== conversation ===\n[user]\nhi\n[assistant]\nyo\n[user]\nnow?\n\n[assistant]"
+		want := "SYSTEM\n\n=== staged files ===\n--- " + skillAPath + " ---\nold\n\n--- " + skillARefPath + " ---\nref\n\n\n=== conversation ===\n[user]\nhi\n[assistant]\nyo\n[user]\nnow?\n\n[assistant]"
 		require.Len(t, lm.RunCalls(), 1)
 		assert.Equal(t, want, lm.RunCalls()[0].Req.Prompt)
 		assert.Equal(t, "opus", lm.RunCalls()[0].Req.Model)
@@ -286,7 +286,7 @@ func TestReviseProposal(t *testing.T) {
 
 	t.Run("applies known targets and ignores unknown", func(t *testing.T) {
 		pl := revisePipeline()
-		reply := "text\n===FILE: global/skills/a/SKILL.md===\nnew body\n===END===\n===FILE: global/skills/zzz/x.md===\nother\n===END===\n"
+		reply := "text\n===FILE: " + skillAPath + "===\nnew body\n===END===\n===FILE: " + skillZzzPath + "===\nother\n===END===\n"
 		payload, err := json.Marshal(map[string]string{"reply": reply})
 		require.NoError(t, err)
 		rec := do(t, New(Deps{Pipeline: pl}), http.MethodPost, "/api/proposals/p1/revision", string(payload))
@@ -296,18 +296,18 @@ func TestReviseProposal(t *testing.T) {
 			Applied []string `json:"applied"`
 		}
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
-		assert.Equal(t, []string{"global/skills/a/SKILL.md"}, body.Applied)
+		assert.Equal(t, []string{skillAPath}, body.Applied)
 		call := pl.ReviseCalls()[0]
 		assert.Equal(t, "ui", call.Req.Actor)
 		assert.Equal(t, []pipeline.File{
-			{TargetPath: "global/skills/a/SKILL.md", Content: "new body\n"},
-			{TargetPath: "global/skills/a/ref.md", Content: "ref\n"},
+			{TargetPath: skillAPath, Content: "new body\n"},
+			{TargetPath: skillARefPath, Content: "ref\n"},
 		}, call.Req.Files)
 	})
 
 	t.Run("a block for a deleted file is ignored and the deletion passes through", func(t *testing.T) {
 		pl := deletionFixtures()
-		reply := "===FILE: global/skills/a/SKILL.md===\nnew body\n===END===\n===FILE: global/skills/b/SKILL.md===\nback\n===END===\n"
+		reply := "===FILE: " + skillAPath + "===\nnew body\n===END===\n===FILE: " + skillBPath + "===\nback\n===END===\n"
 		payload, err := json.Marshal(map[string]string{"reply": reply})
 		require.NoError(t, err)
 		rec := do(t, New(Deps{Pipeline: pl}), http.MethodPost, "/api/proposals/p1/revision", string(payload))
@@ -317,28 +317,28 @@ func TestReviseProposal(t *testing.T) {
 			Applied []string `json:"applied"`
 		}
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
-		assert.Equal(t, []string{"global/skills/a/SKILL.md"}, body.Applied)
+		assert.Equal(t, []string{skillAPath}, body.Applied)
 		assert.Equal(t, []pipeline.File{
-			{TargetPath: "global/skills/a/SKILL.md", Content: "new body\n"},
-			{TargetPath: "global/skills/b/SKILL.md", Delete: true},
+			{TargetPath: skillAPath, Content: "new body\n"},
+			{TargetPath: skillBPath, Delete: true},
 		}, pl.ReviseCalls()[0].Req.Files)
 	})
 
 	t.Run("new file in same skill group is applied and appended", func(t *testing.T) {
 		pl := revisePipeline()
-		payload, err := json.Marshal(map[string]string{"reply": "===FILE: global/skills/a/extra.md===\nx\n===END===\n"})
+		payload, err := json.Marshal(map[string]string{"reply": "===FILE: " + skillAExtraPath + "===\nx\n===END===\n"})
 		require.NoError(t, err)
 		rec := do(t, New(Deps{Pipeline: pl}), http.MethodPost, "/api/proposals/p1/revision", string(payload))
 
 		require.Equal(t, http.StatusOK, rec.Code)
 		files := pl.ReviseCalls()[0].Req.Files
 		require.Len(t, files, 3)
-		assert.Equal(t, pipeline.File{TargetPath: "global/skills/a/extra.md", Content: "x\n"}, files[2])
+		assert.Equal(t, pipeline.File{TargetPath: skillAExtraPath, Content: "x\n"}, files[2])
 	})
 
 	t.Run("new file in another skill group is ignored", func(t *testing.T) {
 		pl := revisePipeline()
-		payload, err := json.Marshal(map[string]string{"reply": "===FILE: global/skills/b/SKILL.md===\nx\n===END===\n"})
+		payload, err := json.Marshal(map[string]string{"reply": "===FILE: " + skillBPath + "===\nx\n===END===\n"})
 		require.NoError(t, err)
 		rec := do(t, New(Deps{Pipeline: pl}), http.MethodPost, "/api/proposals/p1/revision", string(payload))
 
@@ -374,7 +374,7 @@ func TestReviseProposal(t *testing.T) {
 
 	t.Run("unterminated block is 422", func(t *testing.T) {
 		pl := revisePipeline()
-		rec := do(t, New(Deps{Pipeline: pl}), http.MethodPost, "/api/proposals/p1/revision", `{"reply":"===FILE: global/skills/a/SKILL.md===\nx"}`)
+		rec := do(t, New(Deps{Pipeline: pl}), http.MethodPost, "/api/proposals/p1/revision", `{"reply":"===FILE: `+skillAPath+`===\nx"}`)
 		assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
 	})
 
@@ -383,7 +383,7 @@ func TestReviseProposal(t *testing.T) {
 		pl.ReviseFunc = func(_ context.Context, _ string, _ client.ReviseRequest) (pipeline.Proposal, error) {
 			return pipeline.Proposal{}, domain.Error(domain.ErrUpstream, "down")
 		}
-		payload, err := json.Marshal(map[string]string{"reply": "===FILE: global/skills/a/SKILL.md===\nn\n===END===\n"})
+		payload, err := json.Marshal(map[string]string{"reply": "===FILE: " + skillAPath + "===\nn\n===END===\n"})
 		require.NoError(t, err)
 		rec := do(t, New(Deps{Pipeline: pl}), http.MethodPost, "/api/proposals/p1/revision", string(payload))
 		assert.Equal(t, http.StatusBadGateway, rec.Code)

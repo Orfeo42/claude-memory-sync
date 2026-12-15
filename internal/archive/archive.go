@@ -138,7 +138,7 @@ func validate(rec Record) error {
 	if !singleSegment(rec.Project) {
 		return domain.Error(domain.ErrValidation, "invalid archive project", slog.String("project", rec.Project))
 	}
-	if !singleSegment(rec.File) || !strings.HasSuffix(rec.File, ".md") || rec.File == layout.NotesIndexName() {
+	if !singleSegment(rec.File) || !strings.HasSuffix(rec.File, ".md") {
 		return domain.Error(domain.ErrValidation, "invalid archive file", slog.String("file", rec.File))
 	}
 	switch rec.Reason {

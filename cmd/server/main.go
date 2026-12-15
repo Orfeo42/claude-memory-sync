@@ -11,7 +11,9 @@ import (
 	"claude-memory-sync/internal/api"
 	"claude-memory-sync/internal/gitserver"
 	"claude-memory-sync/internal/machines"
+	"claude-memory-sync/internal/machinestore"
 	"claude-memory-sync/internal/syncapi"
+	"claude-memory-sync/internal/tooladapter/supported"
 )
 
 const (
@@ -50,7 +52,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	syncHandler := syncapi.New(machines.Store{Path: machinesFile}, reposRoot)
+	syncHandler := syncapi.New(machines.Store{Path: machinesFile}, reposRoot, machinestore.New(supported.Registry()))
 	handler := api.New(syncHandler)
 	addr := ":" + port
 

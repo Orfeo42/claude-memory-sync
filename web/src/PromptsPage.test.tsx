@@ -56,6 +56,23 @@ describe("PromptsPage", () => {
     expect(api.getPromptHistory).toHaveBeenCalledTimes(2);
   });
 
+  it("shows the legacy layout warning above the editor", async () => {
+    vi.mocked(api.getPrompt).mockResolvedValue(
+      makePrompt({ overridden: true, warnings: ["paths:", "/memory/"] }),
+    );
+    render(<PromptsPage name="intake-judge" />);
+    expect(await screen.findByRole("note")).toHaveTextContent(
+      "This override was written for the old knowledge base layout. It mentions: paths:, /memory/. Review it or reset to the default.",
+    );
+  });
+
+  it("shows no warning when the list is empty", async () => {
+    vi.mocked(api.getPrompt).mockResolvedValue(makePrompt());
+    render(<PromptsPage name="intake-judge" />);
+    await screen.findByLabelText("Prompt content");
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+  });
+
   it("shows the API error on save", async () => {
     const user = userEvent.setup();
     vi.mocked(api.getPrompt).mockResolvedValue(makePrompt());

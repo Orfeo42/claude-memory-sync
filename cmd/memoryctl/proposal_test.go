@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"claude-memory-sync/internal/layout"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -83,14 +85,14 @@ func TestCmdProposalImportRejections(t *testing.T) {
 func TestCmdProposalApply(t *testing.T) {
 	t.Run("writes the flattened proposal into the work dir", func(t *testing.T) {
 		workDir := t.TempDir()
-		flattened := filepath.Join(t.TempDir(), "global__rules__r.md")
+		flattened := filepath.Join(t.TempDir(), "r.md")
 		require.NoError(t, os.WriteFile(flattened, []byte("rule\n"), 0o600))
-		require.NoError(t, os.WriteFile(flattened+".path", []byte("global/rules/r.md"), 0o600))
+		require.NoError(t, os.WriteFile(flattened+".path", []byte(layout.Rule("r.md")), 0o600))
 
 		err := cmdProposalApply(t.Context(), []string{"--work-dir", workDir, "--file", flattened})
 		require.NoError(t, err)
 
-		content, err := os.ReadFile(filepath.Join(workDir, "global", "rules", "r.md"))
+		content, err := os.ReadFile(filepath.Join(workDir, filepath.FromSlash(layout.Rule("r.md"))))
 		require.NoError(t, err)
 		assert.Equal(t, "rule\n", string(content))
 	})

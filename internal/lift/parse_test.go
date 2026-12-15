@@ -6,13 +6,13 @@ import (
 	"testing"
 
 	"claude-memory-sync/internal/domain"
+	"claude-memory-sync/internal/layout"
 )
 
 func TestParse(t *testing.T) {
-	full := "===SKILL: deploy-app===\n---\nname: deploy-app\n---\nbody\n===END===\nsources: projects/HOME-dev-app/memory/s.md, projects/HOME-dev-lib/memory/t.md\ncovers: projects/HOME-dev-app/memory/x.md, projects/HOME-dev-lib/memory/y.md\n\n" +
-		"===RULE: git.md===\nrule text\n===END===\n\nsources:projects/HOME-dev-app/memory/z.md\n\n" +
-		"===COVERED: global/rules/git.md <= projects/HOME-dev-app/memory/q.md, projects/HOME-dev-lib/memory/r.md===\n"
-
+	full := "===SKILL: deploy-app===\n---\nname: deploy-app\n---\nbody\n===END===\nsources: " + layout.Note("HOME-dev-app", "s.md") + ", " + layout.Note("HOME-dev-lib", "t.md") + "\ncovers: " + layout.Note("HOME-dev-app", "x.md") + ", " + layout.Note("HOME-dev-lib", "y.md") + "\n\n" +
+		"===RULE: git.md===\nrule text\n===END===\n\nsources:" + layout.Note("HOME-dev-app", "z.md") + "\n\n" +
+		"===COVERED: " + layout.Rule("git.md") + " <= " + layout.Note("HOME-dev-app", "q.md") + ", " + layout.Note("HOME-dev-lib", "r.md") + "===\n"
 	tests := []struct {
 		name string
 		in   string
@@ -23,14 +23,14 @@ func TestParse(t *testing.T) {
 		{name: "nothing", in: "\nNOTHING\n", want: nil},
 		{name: "fenced nothing", in: "```\nNOTHING\n```\n", want: nil},
 		{name: "all forms", in: full, want: []Op{
-			{Kind: KindSkill, Target: "global/skills/deploy-app/SKILL.md", Content: []byte("---\nname: deploy-app\n---\nbody\n"), Sources: []string{"projects/HOME-dev-app/memory/s.md", "projects/HOME-dev-lib/memory/t.md"}, Covers: []string{"projects/HOME-dev-app/memory/x.md", "projects/HOME-dev-lib/memory/y.md"}},
-			{Kind: KindRule, Target: "global/rules/git.md", Content: []byte("rule text\n"), Sources: []string{"projects/HOME-dev-app/memory/z.md"}},
-			{Kind: KindCovered, Target: "global/rules/git.md", Covers: []string{"projects/HOME-dev-app/memory/q.md", "projects/HOME-dev-lib/memory/r.md"}},
+			{Kind: KindSkill, Target: layout.Skill("deploy-app"), Content: []byte("---\nname: deploy-app\n---\nbody\n"), Sources: []string{layout.Note("HOME-dev-app", "s.md"), layout.Note("HOME-dev-lib", "t.md")}, Covers: []string{layout.Note("HOME-dev-app", "x.md"), layout.Note("HOME-dev-lib", "y.md")}},
+			{Kind: KindRule, Target: layout.Rule("git.md"), Content: []byte("rule text\n"), Sources: []string{layout.Note("HOME-dev-app", "z.md")}},
+			{Kind: KindCovered, Target: layout.Rule("git.md"), Covers: []string{layout.Note("HOME-dev-app", "q.md"), layout.Note("HOME-dev-lib", "r.md")}},
 		}},
 		{name: "fenced", in: "```markdown\n" + full + "```\n", want: []Op{
-			{Kind: KindSkill, Target: "global/skills/deploy-app/SKILL.md", Content: []byte("---\nname: deploy-app\n---\nbody\n"), Sources: []string{"projects/HOME-dev-app/memory/s.md", "projects/HOME-dev-lib/memory/t.md"}, Covers: []string{"projects/HOME-dev-app/memory/x.md", "projects/HOME-dev-lib/memory/y.md"}},
-			{Kind: KindRule, Target: "global/rules/git.md", Content: []byte("rule text\n"), Sources: []string{"projects/HOME-dev-app/memory/z.md"}},
-			{Kind: KindCovered, Target: "global/rules/git.md", Covers: []string{"projects/HOME-dev-app/memory/q.md", "projects/HOME-dev-lib/memory/r.md"}},
+			{Kind: KindSkill, Target: layout.Skill("deploy-app"), Content: []byte("---\nname: deploy-app\n---\nbody\n"), Sources: []string{layout.Note("HOME-dev-app", "s.md"), layout.Note("HOME-dev-lib", "t.md")}, Covers: []string{layout.Note("HOME-dev-app", "x.md"), layout.Note("HOME-dev-lib", "y.md")}},
+			{Kind: KindRule, Target: layout.Rule("git.md"), Content: []byte("rule text\n"), Sources: []string{layout.Note("HOME-dev-app", "z.md")}},
+			{Kind: KindCovered, Target: layout.Rule("git.md"), Covers: []string{layout.Note("HOME-dev-app", "q.md"), layout.Note("HOME-dev-lib", "r.md")}},
 		}},
 	}
 	for _, tt := range tests {

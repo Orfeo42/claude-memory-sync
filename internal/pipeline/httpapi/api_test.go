@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"claude-memory-sync/internal/layout"
+
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/pipeline"
 	"claude-memory-sync/internal/pipeline/httpapi"
@@ -20,8 +22,9 @@ import (
 const (
 	writerToken = "writer-token"
 	adminToken  = "admin-token"
-	rulePath    = "global/rules/go.md"
 )
+
+var rulePath = layout.Rule("go.md")
 
 func newHandler(repo *pipeline.MockRepository) http.Handler {
 	return httpapi.New(context.Background(), pipeline.NewService(repo), writerToken, adminToken)

@@ -14,6 +14,11 @@ import (
 
 	"claude-memory-sync/internal/gitutil/gittest"
 	"claude-memory-sync/internal/intake"
+	"claude-memory-sync/internal/layout"
+	"claude-memory-sync/internal/machinelayout"
+	"claude-memory-sync/internal/machinestore"
+	"claude-memory-sync/internal/synclist"
+	"claude-memory-sync/internal/tooladapter/supported"
 )
 
 func TestWriteContext(t *testing.T) {
@@ -21,29 +26,29 @@ func TestWriteContext(t *testing.T) {
 		reposDir := filepath.Join(t.TempDir(), "repos")
 		workDir := t.TempDir()
 
-		memoryDir := filepath.Join(workDir, "projects", "proj1", "memory")
+		memoryDir := filepath.Join(workDir, filepath.FromSlash(layout.NotesDir("proj1")))
 		require.NoError(t, os.MkdirAll(memoryDir, 0o750))
-		require.NoError(t, os.WriteFile(filepath.Join(memoryDir, "MEMORY.md"), []byte("# Memory index\n"), 0o600))
 		require.NoError(t, os.WriteFile(filepath.Join(memoryDir, "existing.md"), []byte(validEntry), 0o600))
 
 		clientRepo := filepath.Join(reposDir, "clients", "client-a.git")
 		gittest.InitBareRepo(t, clientRepo)
 		head := gittest.CommitFiles(t, clientRepo, map[string]string{
-			"projects/proj1/memory/candidate.md": "candidate content",
+			machinelayout.Note("proj1", "candidate.md"): "candidate content",
 		}, "seed", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 
 		scan := intake.ScanResult{Clients: []intake.ClientScan{
 			{
-				ID:   "client-a",
-				Head: head,
+				ID:     "client-a",
+				Head:   head,
+				Client: synclist.DefaultClient(),
 				Memory: []intake.MemoryCandidate{
-					{Project: "proj1", Path: "projects/proj1/memory/candidate.md"},
+					{Project: "proj1", Path: machinelayout.Note("proj1", "candidate.md"), StorePath: layout.Note("proj1", "candidate.md")},
 				},
 			},
 		}}
 
 		var buf bytes.Buffer
-		err := WriteContext(context.Background(), &buf, reposDir, workDir, "proj1", scan)
+		err := WriteContext(context.Background(), &buf, intake.CandidateReader{ReposDir: reposDir, Converter: machinestore.New(supported.Registry())}, workDir, "proj1", scan)
 		require.NoError(t, err)
 
 		output := buf.String()

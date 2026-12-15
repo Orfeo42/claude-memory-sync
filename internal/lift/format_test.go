@@ -4,6 +4,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"claude-memory-sync/internal/layout"
 )
 
 func TestFormatRoundTrip(t *testing.T) {
@@ -11,9 +13,9 @@ func TestFormatRoundTrip(t *testing.T) {
 		name string
 		op   Op
 	}{
-		{"skill with covers", Op{Kind: KindSkill, Target: "global/skills/deploy-app/SKILL.md", Content: skillContent("deploy-app"), Sources: []string{noteApp, noteLib}, Covers: []string{noteLib}}},
-		{"rule without covers", Op{Kind: KindRule, Target: "global/rules/go-style.md", Content: []byte("---\npaths:\n  - \"**/*.go\"\n---\nuse go\n"), Sources: []string{noteApp, noteLib}}},
-		{"covered", Op{Kind: KindCovered, Target: "global/rules/git.md", Covers: []string{noteApp, noteLib}}},
+		{"skill with covers", Op{Kind: KindSkill, Target: layout.Skill("deploy-app"), Content: skillContent("deploy-app"), Sources: []string{noteApp, noteLib}, Covers: []string{noteLib}}},
+		{"rule without covers", Op{Kind: KindRule, Target: layout.Rule("go-style.md"), Content: []byte("---\napplies_to:\n  - \"**/*.go\"\n---\nuse go\n"), Sources: []string{noteApp, noteLib}}},
+		{"covered", Op{Kind: KindCovered, Target: layout.Rule("git.md"), Covers: []string{noteApp, noteLib}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -29,7 +31,7 @@ func TestFormatRoundTrip(t *testing.T) {
 }
 
 func TestFormatAddsFinalNewline(t *testing.T) {
-	op := Op{Kind: KindRule, Target: "global/rules/x.md", Content: []byte("text"), Sources: []string{noteApp}}
+	op := Op{Kind: KindRule, Target: layout.Rule("x.md"), Content: []byte("text"), Sources: []string{noteApp}}
 	if !strings.Contains(Format(op), "text\n===END===\n") {
 		t.Errorf("got %q", Format(op))
 	}

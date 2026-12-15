@@ -18,12 +18,14 @@ import (
 	"claude-memory-sync/internal/library"
 	"claude-memory-sync/internal/llm"
 	"claude-memory-sync/internal/machines"
+	"claude-memory-sync/internal/machinestore"
 	"claude-memory-sync/internal/notify"
 	"claude-memory-sync/internal/pipeline/client"
 	"claude-memory-sync/internal/syncstatus"
 	"claude-memory-sync/internal/synthapi"
 	"claude-memory-sync/internal/synthsched"
 	"claude-memory-sync/internal/synthsettings"
+	"claude-memory-sync/internal/tooladapter/supported"
 	"claude-memory-sync/internal/usage"
 )
 
@@ -59,9 +61,10 @@ func run(ctx context.Context) error {
 	pipe := client.New(client.Config{URL: cfg.pipeline, Token: cfg.token}, &http.Client{Timeout: pipelineTimeout})
 	settings := synthsettings.New(pipe, cfg.oauthToken)
 	runner := llm.New(settings)
-	graph := knowgraph.NewStore(cfg.workDir, cfg.graphFile, usage.Source{ReposDir: cfg.reposDir})
+	converter := machinestore.New(supported.Registry())
+	graph := knowgraph.NewStore(cfg.workDir, cfg.graphFile, usage.Source{ReposDir: cfg.reposDir, Converter: converter})
 	flowRunner := flows.New(
-		flows.Config{ReposDir: cfg.reposDir, WorkDir: cfg.workDir, Lock: cfg.lock, Worker: worker},
+		flows.Config{ReposDir: cfg.reposDir, Converter: converter, WorkDir: cfg.workDir, Lock: cfg.lock, Worker: worker},
 		flows.Deps{LLM: runner, Recorder: recorder{store: pipe}, Settings: settings, Pipeline: pipe, Notifier: notify.NewSender(), Graph: graph},
 	)
 
@@ -75,7 +78,7 @@ func run(ctx context.Context) error {
 	undoer := changeundo.Service{Pipeline: pipe, Options: changeundo.Options{WorkDir: cfg.workDir, ReposDir: cfg.reposDir, Lock: cfg.lock}}
 	lib := library.Service{
 		Pipeline: pipe,
-		Usage:    usage.Source{ReposDir: cfg.reposDir},
+		Usage:    usage.Source{ReposDir: cfg.reposDir, Converter: converter},
 		Options:  library.Options{WorkDir: cfg.workDir, ReposDir: cfg.reposDir, Lock: cfg.lock},
 	}
 	registry := machines.Store{Path: cfg.machines}
@@ -89,7 +92,7 @@ func run(ctx context.Context) error {
 			LLM:        runner,
 			Footprint:  footprint.Build,
 			Graph:      graph,
-			Usage:      usage.Source{ReposDir: cfg.reposDir},
+			Usage:      usage.Source{ReposDir: cfg.reposDir, Converter: converter},
 			Changes:    pipe,
 			ChangeUndo: undoer,
 			Library:    lib,

@@ -20,6 +20,7 @@ import (
 	"claude-memory-sync/internal/ops"
 	"claude-memory-sync/internal/pipeline"
 	"claude-memory-sync/internal/proposalapply"
+	"claude-memory-sync/internal/tooladapter/supported"
 	"claude-memory-sync/internal/workrepo"
 )
 
@@ -208,7 +209,7 @@ func (r *Runner) applyCleanupProject(ctx context.Context, x *run, group, skill, 
 	if err != nil {
 		return false, err
 	}
-	if _, err := ops.Apply(ctx, ops.ApplyOptions{MemoryDir: memoryDir, AllowDelete: true}, strings.NewReader(out)); err != nil {
+	if _, err := ops.Apply(ctx, ops.ApplyOptions{MemoryDir: memoryDir, AllowDelete: true, ReservesNoteFile: supported.Registry().ReservesNoteFile}, strings.NewReader(out)); err != nil {
 		return false, err
 	}
 	_, err = workrepo.Commit(ctx, workrepo.CommitOptions{

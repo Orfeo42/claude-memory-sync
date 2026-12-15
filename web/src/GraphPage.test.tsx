@@ -35,37 +35,23 @@ describe("GraphPage", () => {
     render(<GraphPage selectedId={null} />);
     expect(await screen.findByTestId("canvas")).toHaveTextContent("2 drawn by links");
     expect(api.getGraph).toHaveBeenLastCalledWith(
-      { project: "", kind: "", type: "", orphans: false, broken: false, index: false, projects: true },
+      { project: "", kind: "", type: "", orphans: false, broken: false, projects: true },
       expect.anything(),
     );
     await user.click(screen.getByRole("checkbox", { name: "orphans only" }));
     await user.selectOptions(screen.getByLabelText("Kind"), "rule");
     await waitFor(() => {
       expect(api.getGraph).toHaveBeenLastCalledWith(
-        { project: "", kind: "rule", type: "", orphans: true, broken: false, index: false, projects: true },
+        { project: "", kind: "rule", type: "", orphans: true, broken: false, projects: true },
         expect.anything(),
       );
     });
   });
 
-  it("has Projects checked and Index files unchecked by default", async () => {
+  it("has Projects checked by default", async () => {
     render(<GraphPage selectedId={null} />);
     await screen.findByTestId("canvas");
     expect(screen.getByRole("checkbox", { name: "Projects" })).toBeChecked();
-    expect(screen.getByRole("checkbox", { name: "Index files" })).not.toBeChecked();
-  });
-
-  it("requests index nodes when Index files is checked", async () => {
-    const user = userEvent.setup();
-    render(<GraphPage selectedId={null} />);
-    await screen.findByTestId("canvas");
-    await user.click(screen.getByRole("checkbox", { name: "Index files" }));
-    await waitFor(() => {
-      expect(api.getGraph).toHaveBeenLastCalledWith(
-        expect.objectContaining({ index: true, projects: true }),
-        expect.anything(),
-      );
-    });
   });
 
   it("stops requesting project nodes when Projects is unchecked", async () => {
@@ -75,7 +61,7 @@ describe("GraphPage", () => {
     await user.click(screen.getByRole("checkbox", { name: "Projects" }));
     await waitFor(() => {
       expect(api.getGraph).toHaveBeenLastCalledWith(
-        expect.objectContaining({ index: false, projects: false }),
+        expect.objectContaining({ projects: false }),
         expect.anything(),
       );
     });
@@ -179,7 +165,7 @@ describe("GraphPage", () => {
       "href",
       "#/graph/global%2Frules%2Fgo.md",
     );
-    expect(screen.getByRole("link", { name: "MEMORY.md" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "b.md" })).toBeInTheDocument();
     expect(screen.getByText("missing.md")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Heading" })).toBeInTheDocument();
   });

@@ -2,7 +2,7 @@ import type { JSX } from "react";
 import Markdown from "react-markdown";
 import { ImprovePanel } from "./ImprovePanel";
 import { stripFrontmatter } from "./format";
-import { knowledgeHref, nodeHref, projectLabel, topicId } from "./graphStyle";
+import { knowledgeHref, nodeHref, projectLabel } from "./graphStyle";
 import type { NodeDetail } from "./types";
 
 type NoteBodyProps = {
@@ -35,12 +35,12 @@ export const NoteView = ({ detail, onReload }: NoteViewProps): JSX.Element => {
       </header>
       <p>
         Topics:{" "}
-        {node.topics.length === 0
+        {node.topic_ids.length === 0
           ? "none"
-          : node.topics.map((slug, index) => (
-              <span key={slug}>
+          : node.topic_ids.map((id, index) => (
+              <span key={id}>
                 {index > 0 && ", "}
-                <a href={knowledgeHref(topicId(slug))}>{slug}</a>
+                <a href={knowledgeHref(id)}>{node.topics[index]}</a>
               </span>
             ))}
       </p>

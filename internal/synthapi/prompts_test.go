@@ -41,12 +41,22 @@ func TestListPrompts(t *testing.T) {
 func TestGetPrompt(t *testing.T) {
 	t.Run("returns prompt", func(t *testing.T) {
 		st := &MockSettings{GetPromptFunc: func(_ context.Context, name string) (synthsettings.Prompt, error) {
-			return synthsettings.Prompt{Name: name, Content: "c", Default: "d"}, nil
+			return synthsettings.Prompt{Name: name, Content: "c", Default: "d", Warnings: []string{}}, nil
 		}}
 		rec := do(t, New(Deps{Settings: st}), http.MethodGet, "/api/prompts/intake-judge", "")
 
 		require.Equal(t, http.StatusOK, rec.Code)
-		assert.JSONEq(t, `{"name":"intake-judge","content":"c","default":"d","overridden":false,"updated_at":null}`, rec.Body.String())
+		assert.JSONEq(t, `{"name":"intake-judge","content":"c","default":"d","overridden":false,"updated_at":null,"warnings":[]}`, rec.Body.String())
+	})
+
+	t.Run("returns warnings", func(t *testing.T) {
+		st := &MockSettings{GetPromptFunc: func(_ context.Context, name string) (synthsettings.Prompt, error) {
+			return synthsettings.Prompt{Name: name, Content: "c", Default: "d", Overridden: true, Warnings: []string{"first warning", "second warning"}}, nil
+		}}
+		rec := do(t, New(Deps{Settings: st}), http.MethodGet, "/api/prompts/intake-judge", "")
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.JSONEq(t, `{"name":"intake-judge","content":"c","default":"d","overridden":true,"updated_at":null,"warnings":["first warning","second warning"]}`, rec.Body.String())
 	})
 
 	t.Run("unknown prompt is 404", func(t *testing.T) {

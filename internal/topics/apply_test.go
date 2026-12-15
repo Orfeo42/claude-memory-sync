@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"claude-memory-sync/internal/layout"
 	"claude-memory-sync/internal/topics"
 )
 
@@ -27,7 +28,7 @@ func TestApplyTopic(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, []string{"keycloak"}, result.Created)
 		assert.Equal(t, 1, result.Linked)
-		assert.Equal(t, []string{"topics/INDEX.md", "topics/keycloak.md"}, result.Paths)
+		assert.Equal(t, []string{layout.TopicsIndex(), layout.Topic("keycloak")}, result.Paths)
 		assert.True(t, result.Changed())
 		assert.Equal(t, "topics: 1 created, 0 merged, 0 deleted; entries: 1 linked, 0 unlinked; relations: 0 related, 0 unrelated", result.Summary())
 		assert.Equal(t, []string{appEntry}, mustLoad(t, dir)["keycloak"].Entries)
@@ -111,7 +112,7 @@ func TestApplyTopic(t *testing.T) {
 
 	t.Run("unparsable existing topic is an error", func(t *testing.T) {
 		dir := workTree(t)
-		writeFile(t, dir, "topics/bad.md", "junk")
+		writeFile(t, dir, layout.Topic("bad"), "junk")
 		_, err := topics.Apply(dir, "HOME-dev-app", nil)
 		require.Error(t, err)
 	})
@@ -143,13 +144,12 @@ func TestApplyLink(t *testing.T) {
 		dir := workTree(t)
 		seed(t, dir, "keycloak", "", libEntry)
 		result, err := topics.Apply(dir, "HOME-dev-app", []topics.Op{
-			{Kind: topics.OpLink, Entry: "MEMORY.md", Slug: "keycloak"},
 			{Kind: topics.OpLink, Entry: "notes.txt", Slug: "keycloak"},
-			{Kind: topics.OpLink, Entry: "../HOME-dev-lib/memory/audience.md", Slug: "keycloak"},
+			{Kind: topics.OpLink, Entry: "../" + layout.Note("HOME-dev-lib", "audience.md"), Slug: "keycloak"},
 			{Kind: topics.OpLink, Entry: "sub/x.md", Slug: "keycloak"},
 		})
 		require.NoError(t, err)
-		require.Len(t, result.Rejected, 4)
+		require.Len(t, result.Rejected, 3)
 		for _, rejected := range result.Rejected {
 			assert.Equal(t, "invalid entry name", rejected.Reason)
 		}
@@ -212,8 +212,8 @@ func TestApplyEmptyTopicDeletion(t *testing.T) {
 		result, err := topics.Apply(dir, "HOME-dev-app", []topics.Op{{Kind: topics.OpUnlink, Entry: "keycloak-init.md", Slug: "keycloak"}})
 		require.NoError(t, err)
 		assert.Equal(t, []string{"keycloak"}, result.Deleted)
-		assert.Equal(t, []string{"topics/INDEX.md", "topics/keycloak.md"}, result.Paths)
-		_, statErr := os.Stat(filepath.Join(dir, "topics", "keycloak.md"))
+		assert.Equal(t, []string{layout.TopicsIndex(), layout.Topic("keycloak")}, result.Paths)
+		_, statErr := os.Stat(filepath.Join(dir, filepath.FromSlash(layout.Topic("keycloak"))))
 		assert.True(t, os.IsNotExist(statErr))
 	})
 
@@ -265,7 +265,7 @@ func TestApplyEmptyTopicDeletion(t *testing.T) {
 		assert.Empty(t, result.Created)
 		assert.Empty(t, result.Deleted)
 		assert.False(t, result.Changed())
-		_, statErr := os.Stat(filepath.Join(dir, "topics"))
+		_, statErr := os.Stat(filepath.Join(dir, filepath.FromSlash(layout.TopicsDir())))
 		assert.True(t, os.IsNotExist(statErr))
 	})
 }
@@ -290,19 +290,17 @@ func TestApplyRelink(t *testing.T) {
 		seed(t, dir, "keycloak", "", libEntry)
 		result, err := topics.Apply(dir, "", []topics.Op{
 			{Kind: topics.OpRelink, Entry: "keycloak-init.md", From: []string{"auth"}, Slug: "keycloak"},
-			{Kind: topics.OpRelink, Entry: "projects/HOME-dev-app/memory/MEMORY.md", From: []string{"auth"}, Slug: "keycloak"},
 		})
 		require.NoError(t, err)
-		require.Len(t, result.Rejected, 2)
+		require.Len(t, result.Rejected, 1)
 		assert.Equal(t, "invalid entry path", result.Rejected[0].Reason)
-		assert.Equal(t, "invalid entry path", result.Rejected[1].Reason)
 	})
 
 	t.Run("rejects missing entry file", func(t *testing.T) {
 		dir := workTree(t)
 		seed(t, dir, "auth", "", appEntry)
 		seed(t, dir, "keycloak", "", libEntry)
-		result, err := topics.Apply(dir, "", []topics.Op{{Kind: topics.OpRelink, Entry: "projects/HOME-dev-app/memory/ghost.md", From: []string{"auth"}, Slug: "keycloak"}})
+		result, err := topics.Apply(dir, "", []topics.Op{{Kind: topics.OpRelink, Entry: layout.Note("HOME-dev-app", "ghost.md"), From: []string{"auth"}, Slug: "keycloak"}})
 		require.NoError(t, err)
 		assert.Equal(t, "entry not found", result.Rejected[0].Reason)
 	})
@@ -347,7 +345,7 @@ func TestApplyMerge(t *testing.T) {
 		result, err := topics.Apply(dir, "", []topics.Op{{Kind: topics.OpMerge, Slug: "keycloak", From: []string{"auth"}}})
 		require.NoError(t, err)
 		assert.Equal(t, []string{"auth"}, result.Merged)
-		assert.Equal(t, []string{"topics/INDEX.md", "topics/auth.md", "topics/keycloak.md", "topics/tokens.md"}, result.Paths)
+		assert.Equal(t, []string{layout.TopicsIndex(), layout.Topic("auth"), layout.Topic("keycloak"), layout.Topic("tokens")}, result.Paths)
 		loaded := mustLoad(t, dir)
 		assert.NotContains(t, loaded, "auth")
 		assert.Equal(t, []string{appEntry, libEntry}, loaded["keycloak"].Entries)
@@ -468,7 +466,7 @@ func TestResultSummary(t *testing.T) {
 func TestResultChanged(t *testing.T) {
 	t.Run("false without paths and true with", func(t *testing.T) {
 		assert.False(t, topics.Result{}.Changed())
-		assert.True(t, topics.Result{Paths: []string{"topics/a.md"}}.Changed())
+		assert.True(t, topics.Result{Paths: []string{layout.Topic("a")}}.Changed())
 	})
 }
 
@@ -477,12 +475,12 @@ func TestRepath(t *testing.T) {
 		dir := workTree(t)
 		seed(t, dir, "keycloak", "", appEntry, libEntry)
 		seed(t, dir, "auth", "", appEntry)
-		paths, err := topics.Repath(dir, appEntry, "projects/HOME-dev-lib/memory/moved.md")
+		paths, err := topics.Repath(dir, appEntry, layout.Note("HOME-dev-lib", "moved.md"))
 		require.NoError(t, err)
-		assert.Equal(t, []string{"topics/auth.md", "topics/keycloak.md"}, paths)
+		assert.Equal(t, []string{layout.Topic("auth"), layout.Topic("keycloak")}, paths)
 		loaded := mustLoad(t, dir)
-		assert.Equal(t, []string{libEntry, "projects/HOME-dev-lib/memory/moved.md"}, loaded["keycloak"].Entries)
-		assert.Equal(t, []string{"projects/HOME-dev-lib/memory/moved.md"}, loaded["auth"].Entries)
+		assert.Equal(t, []string{libEntry, layout.Note("HOME-dev-lib", "moved.md")}, loaded["keycloak"].Entries)
+		assert.Equal(t, []string{layout.Note("HOME-dev-lib", "moved.md")}, loaded["auth"].Entries)
 	})
 
 	t.Run("empty new path deletes an emptied leaf and cascades to its empty parent", func(t *testing.T) {
@@ -493,7 +491,7 @@ func TestRepath(t *testing.T) {
 		seed(t, dir, "other", "root", libEntry)
 		paths, err := topics.Repath(dir, appEntry, "")
 		require.NoError(t, err)
-		assert.Equal(t, []string{"topics/INDEX.md", "topics/identity.md", "topics/keycloak.md", "topics/root.md"}, paths)
+		assert.Equal(t, []string{layout.TopicsIndex(), layout.Topic("identity"), layout.Topic("keycloak"), layout.Topic("root")}, paths)
 		loaded := mustLoad(t, dir)
 		assert.Contains(t, loaded, "root")
 		assert.Contains(t, loaded, "other")
@@ -505,7 +503,7 @@ func TestRepath(t *testing.T) {
 		seed(t, dir, "tokens", "keycloak", appOther)
 		paths, err := topics.Repath(dir, appEntry, "")
 		require.NoError(t, err)
-		assert.Equal(t, []string{"topics/keycloak.md"}, paths)
+		assert.Equal(t, []string{layout.Topic("keycloak")}, paths)
 		loaded := mustLoad(t, dir)
 		assert.Empty(t, loaded["keycloak"].Entries)
 		assert.Equal(t, "keycloak", loaded["tokens"].Parent)
@@ -544,10 +542,10 @@ func TestRepath(t *testing.T) {
 func TestPrune(t *testing.T) {
 	t.Run("drops members whose file is gone", func(t *testing.T) {
 		dir := workTree(t)
-		seed(t, dir, "keycloak", "", appEntry, "projects/HOME-dev-app/memory/ghost.md")
+		seed(t, dir, "keycloak", "", appEntry, layout.Note("HOME-dev-app", "ghost.md"))
 		paths, err := topics.Prune(dir)
 		require.NoError(t, err)
-		assert.Equal(t, []string{"topics/keycloak.md"}, paths)
+		assert.Equal(t, []string{layout.Topic("keycloak")}, paths)
 		assert.Equal(t, []string{appEntry}, mustLoad(t, dir)["keycloak"].Entries)
 	})
 
@@ -555,11 +553,11 @@ func TestPrune(t *testing.T) {
 		dir := workTree(t)
 		seed(t, dir, "root", "")
 		seed(t, dir, "identity", "root")
-		seed(t, dir, "keycloak", "identity", "projects/HOME-dev-app/memory/ghost.md")
+		seed(t, dir, "keycloak", "identity", layout.Note("HOME-dev-app", "ghost.md"))
 		seed(t, dir, "other", "root", libEntry)
 		paths, err := topics.Prune(dir)
 		require.NoError(t, err)
-		assert.Equal(t, []string{"topics/INDEX.md", "topics/identity.md", "topics/keycloak.md", "topics/root.md"}, paths)
+		assert.Equal(t, []string{layout.TopicsIndex(), layout.Topic("identity"), layout.Topic("keycloak"), layout.Topic("root")}, paths)
 		loaded := mustLoad(t, dir)
 		assert.Contains(t, loaded, "root")
 		assert.Contains(t, loaded, "other")

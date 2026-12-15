@@ -8,7 +8,7 @@ import (
 
 	"claude-memory-sync/internal/deletions"
 	"claude-memory-sync/internal/domain"
-	"claude-memory-sync/internal/layout"
+	"claude-memory-sync/internal/machinelayout"
 	"claude-memory-sync/internal/manifest"
 	"claude-memory-sync/internal/synclist"
 	"claude-memory-sync/internal/syncwire"
@@ -20,7 +20,7 @@ func mappedToMachine(path string) bool {
 	if path == synclist.FileName || path == deletions.FileName {
 		return false
 	}
-	return path != gitDirName && !strings.HasPrefix(path, gitDirName+"/") && !layout.Within(path, layout.TopicsDir())
+	return path != gitDirName && !strings.HasPrefix(path, gitDirName+"/") && !machinelayout.Within(path, machinelayout.TopicsDir())
 }
 
 func canonicalManifest(remote syncwire.ManifestResponse) manifest.Manifest {

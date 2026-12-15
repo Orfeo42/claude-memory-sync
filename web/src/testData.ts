@@ -105,6 +105,7 @@ export const makePrompt = (overrides: Partial<Prompt> = {}): Prompt => ({
   default: "default text",
   overridden: false,
   updated_at: null,
+  warnings: [],
   ...overrides,
 });
 

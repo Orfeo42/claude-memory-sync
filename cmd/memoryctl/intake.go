@@ -8,7 +8,9 @@ import (
 
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/intake"
+	"claude-memory-sync/internal/machinestore"
 	"claude-memory-sync/internal/synclist"
+	"claude-memory-sync/internal/tooladapter/supported"
 )
 
 func cmdClientsScan(ctx context.Context, args []string) error {
@@ -18,7 +20,7 @@ func cmdClientsScan(ctx context.Context, args []string) error {
 		return domain.Error(err, "parse clients-scan flags failed")
 	}
 
-	result, err := intake.Scan(ctx, *reposDir, synclist.DefaultServer())
+	result, err := intake.Scan(ctx, *reposDir, synclist.DefaultServer(), machinestore.New(supported.Registry()))
 	if err != nil {
 		return err
 	}
@@ -42,7 +44,7 @@ func cmdConfigMerge(ctx context.Context, args []string) error {
 		return domain.Error(err, "decode scan input failed")
 	}
 
-	result, err := intake.MergeConfig(ctx, *reposDir, *workDir, scan)
+	result, err := intake.MergeConfig(ctx, *reposDir, *workDir, scan, machinestore.New(supported.Registry()))
 	if err != nil {
 		return err
 	}

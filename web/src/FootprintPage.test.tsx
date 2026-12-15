@@ -11,31 +11,26 @@ vi.mock("./api", async (importOriginal) => ({
 
 const footprint: Footprint = {
   generated_at: "2026-11-06T10:00:00Z",
-  limits: { memory_lines: 200, memory_bytes: 25600, warn_pct: 80 },
   projects: [
     {
       key: "alpha",
-      memory_lines: 50,
-      memory_bytes: 5000,
+      notes_bytes: 5120,
       entries: 4,
-      pct_of_limit: 25,
       sessions: 12,
       start_context_avg: 31000,
       tokens_per_session: 540000,
     },
     {
       key: "beta",
-      memory_lines: 190,
-      memory_bytes: 20000,
+      notes_bytes: 20480,
       entries: 30,
-      pct_of_limit: 95,
       sessions: 0,
       start_context_avg: 0,
       tokens_per_session: 0,
     },
   ],
   global: {
-    claude_md_bytes: 2048,
+    instructions_bytes: 2048,
     rules_unconditional_bytes: 512,
     rules_scoped_bytes: 100,
     rules_unconditional: ["go.md"],
@@ -51,24 +46,21 @@ describe("FootprintPage", () => {
     vi.resetAllMocks();
   });
 
-  it("renders the global block and highlights projects at or above warn_pct", async () => {
+  it("renders the global block and the notes size per project", async () => {
     vi.mocked(api.getFootprint).mockResolvedValue(footprint);
     render(<FootprintPage />);
     expect(await screen.findByText(/2\.0 KiB/)).toBeInTheDocument();
+    expect(screen.getByText("Instructions")).toBeInTheDocument();
     expect(screen.getByText("go.md")).toBeInTheDocument();
     expect(screen.getByText("helm.md")).toBeInTheDocument();
     expect(screen.getByText(/: 7/)).toBeInTheDocument();
-    const beta = screen.getByRole("rowheader", { name: "beta" }).closest("tr");
     const alpha = screen
       .getByRole("rowheader", { name: "alpha" })
       .closest("tr");
-    expect(beta).toHaveAttribute("data-warn", "true");
-    expect(beta).toHaveClass("warn");
-    expect(alpha).toHaveAttribute("data-warn", "false");
-    expect(screen.getByText("190 / 200")).toBeInTheDocument();
-    expect(
-      screen.getByRole("progressbar", { name: "beta usage" }),
-    ).toHaveAttribute("aria-valuenow", "95");
+    const beta = screen.getByRole("rowheader", { name: "beta" }).closest("tr");
+    expect(alpha).toHaveTextContent("5.0 KiB");
+    expect(beta).toHaveTextContent("20.0 KiB");
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
   });
 
   it("renders session figures for a project with sessions and dashes for zero sessions", async () => {

@@ -15,9 +15,11 @@ import (
 
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/gitutil/gittest"
+	"claude-memory-sync/internal/machinestore"
 	"claude-memory-sync/internal/notify"
 	"claude-memory-sync/internal/pipeline"
 	"claude-memory-sync/internal/runs"
+	"claude-memory-sync/internal/tooladapter/supported"
 )
 
 type recorded struct {
@@ -126,10 +128,11 @@ func newTestConfig(t *testing.T, seed map[string]string) Config {
 	gittest.CommitFiles(t, bare, seed, "seed", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 
 	return Config{
-		ReposDir: reposDir,
-		WorkDir:  filepath.Join(t.TempDir(), "work"),
-		Lock:     filepath.Join(t.TempDir(), "lock"),
-		Worker:   "w1",
+		ReposDir:  reposDir,
+		WorkDir:   filepath.Join(t.TempDir(), "work"),
+		Lock:      filepath.Join(t.TempDir(), "lock"),
+		Worker:    "w1",
+		Converter: machinestore.New(supported.Registry()),
 	}
 }
 

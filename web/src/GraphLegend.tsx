@@ -15,7 +15,6 @@ const ENTRIES: readonly { label: string; color: string }[] = [
   { label: "orphan", color: ORPHAN_COLOR },
   { label: "promotion candidate", color: PROMOTION_COLOR },
   { label: "link edge", color: EDGE_COLORS.link },
-  { label: "index edge", color: EDGE_COLORS.index },
   { label: "topic edge", color: EDGE_COLORS.topic },
   { label: "parent edge", color: EDGE_COLORS.parent },
   { label: "related edge", color: EDGE_COLORS.related },

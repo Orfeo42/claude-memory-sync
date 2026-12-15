@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"claude-memory-sync/internal/gitutil"
+	"claude-memory-sync/internal/layout"
 	"claude-memory-sync/internal/usage"
 )
 
@@ -52,38 +53,43 @@ func newStoreFor(t *testing.T, dir string) *Store {
 }
 
 const (
-	fixtureA = "projects/alpha/memory/a.md"
-	fixtureB = "projects/alpha/memory/b.md"
-	fixtureC = "projects/alpha/memory/c.md"
-	fixtureD = "projects/alpha/memory/d.md"
+	skillBody  = "---\nname: Deploy Skill\n---\nsteps\n"
+	skillExtra = "12345"
+)
 
-	fixtureIndex = "projects/alpha/memory/MEMORY.md"
-	fixtureSkill = "global/skills/deploy/SKILL.md"
-	skillBody    = "---\nname: Deploy Skill\n---\nsteps\n"
-	skillExtra   = "12345"
+var (
+	fixtureA         = layout.Note("alpha", "a.md")
+	fixtureB         = layout.Note("alpha", "b.md")
+	fixtureC         = layout.Note("alpha", "c.md")
+	fixtureD         = layout.Note("alpha", "d.md")
+	fixtureSkill     = layout.Skill("deploy")
+	fixtureBetaOnly  = layout.Note("beta", "beta-only.md")
+	fixtureBetaDup   = layout.Note("beta", "dup.md")
+	fixtureGammaDup  = layout.Note("gamma", "dup.md")
+	fixtureBetaRule  = layout.Rule("beta-rule.md")
+	fixturePlainRule = layout.Rule("plain.md")
+	fixtureHelper    = layout.Agent("helper.md")
 )
 
 func fixtureFiles() map[string]string {
 	return map[string]string{
 		"README.md": "unrelated\n",
-		fixtureIndex: "# Index\n- [a](a.md) first\n- [b](./b.md#section) second\n- [c](c.md \"title\") third\n" +
-			"- [gone](gone.md) missing\n- [ext](https://example.com/x.md) external\n- [other](../beta/x.md) out of dir\n",
 		fixtureA: "---\nname: Alpha Note\ntype: feedback\n---\n" +
 			"see [[b]] and [[Name Of C|alias]] and [[Beta Rule]] and [[plain]] and [[helper]] and [[beta-only]]\n" +
 			"and [[dup]] and [[b#heading]] and [[Alpha Note]] and [[nope]]\n```\n[[fenced]]\n```\n`[[inline]]`\n",
-		fixtureB:                            "---\nname: Bee Note\n---\nplain [[a]]\n",
-		fixtureC:                            "---\nname: Name Of C\ntype: user\n---\nc body\n",
-		fixtureD:                            "isolated\n",
-		"projects/beta/memory/beta-only.md": "[[Alpha Note]]\n",
-		"projects/beta/memory/dup.md":       "beta dup\n",
-		"projects/gamma/memory/dup.md":      "[[Alpha Note]]\n",
-		"global/rules/beta-rule.md":         "---\nname: Beta Rule\npaths:\n  - \"**/*.go\"\n---\nrule body\n",
-		"global/rules/plain.md":             "links [[alpha-only]]\n",
-		"global/agents/helper.md":           "---\nname: Helper Agent\n---\nagent\n",
-		"global/CLAUDE.md":                  "see [[a]]\n",
-		fixtureSkill:                        skillBody,
-		"global/skills/deploy/extra.sh":     skillExtra,
-		"other/file.md":                     "ignored\n",
+		fixtureB:                               "---\nname: Bee Note\n---\nplain [[a]]\n",
+		fixtureC:                               "---\nname: Name Of C\ntype: user\n---\nc body\n",
+		fixtureD:                               "isolated\n",
+		fixtureBetaOnly:                        "[[Alpha Note]]\n",
+		fixtureBetaDup:                         "beta dup\n",
+		fixtureGammaDup:                        "[[Alpha Note]]\n",
+		fixtureBetaRule:                        "---\nname: Beta Rule\napplies_to:\n  - \"**/*.go\"\n---\nrule body\n",
+		fixturePlainRule:                       "links [[alpha-only]]\n",
+		fixtureHelper:                          "---\nname: Helper Agent\n---\nagent\n",
+		layout.Instructions():                  "see [[a]]\n",
+		fixtureSkill:                           skillBody,
+		layout.SkillFile("deploy", "extra.sh"): skillExtra,
+		"other/file.md":                        "ignored\n",
 	}
 }
 

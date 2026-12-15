@@ -5,24 +5,24 @@ import (
 	"errors"
 	"log/slog"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
 	"claude-memory-sync/internal/deletions"
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/gitutil"
+	"claude-memory-sync/internal/machinelayout"
+	"claude-memory-sync/internal/machinestore"
 	"claude-memory-sync/internal/synclist"
 )
 
 const emptyTreeSHA = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 
-const (
-	memoryIndexFile = "MEMORY.md"
-	deletedStatus   = "D"
-)
+const deletedStatus = "D"
 
-func ConfigAreas() []string {
-	return []string{"global", "roots"}
+func MachineConfigAreas() []string {
+	return machinelayout.ConfigAreas()
 }
 
 type intakeError string
@@ -33,19 +33,22 @@ const errClientHeadMissing intakeError = "client head missing"
 
 type ConfigCandidate struct {
 	Path      string `json:"path"`
+	StorePath string `json:"store_path"`
 	Timestamp int64  `json:"timestamp"`
 	Deleted   bool   `json:"deleted"`
 }
 
 type MemoryCandidate struct {
-	Project string `json:"project"`
-	Path    string `json:"path"`
+	Project   string `json:"project"`
+	Path      string `json:"path"`
+	StorePath string `json:"store_path"`
 }
 
 type ClientScan struct {
 	ID     string            `json:"id"`
 	Head   string            `json:"head"`
 	Marker string            `json:"marker"`
+	Client synclist.Client   `json:"client"`
 	Config []ConfigCandidate `json:"config"`
 	Memory []MemoryCandidate `json:"memory"`
 
@@ -64,10 +67,12 @@ type diffLine struct {
 	Valid  bool
 }
 
-type memoryPathInfo struct {
-	Project  string
-	Basename string
-	Matched  bool
+type scanTarget struct {
+	RepoDir   string
+	Head      string
+	Client    synclist.Client
+	Rules     synclist.Rules
+	Converter machinestore.Converter
 }
 
 type diffScan struct {
@@ -76,7 +81,7 @@ type diffScan struct {
 	Unmanaged int
 }
 
-func Scan(ctx context.Context, reposDir string, rules synclist.Rules) (ScanResult, error) {
+func Scan(ctx context.Context, reposDir string, rules synclist.Rules, converter machinestore.Converter) (ScanResult, error) {
 	dirs, err := gitutil.ClientRepoDirs(reposDir)
 	if err != nil {
 		return ScanResult{}, err
@@ -84,7 +89,7 @@ func Scan(ctx context.Context, reposDir string, rules synclist.Rules) (ScanResul
 
 	clients := make([]ClientScan, 0, len(dirs))
 	for _, dir := range dirs {
-		client, err := scanClientRepo(ctx, reposDir, dir, rules)
+		client, err := scanClientRepo(ctx, reposDir, dir, rules, converter)
 		if errors.Is(err, errClientHeadMissing) {
 			continue
 		}
@@ -97,7 +102,7 @@ func Scan(ctx context.Context, reposDir string, rules synclist.Rules) (ScanResul
 	return ScanResult{Clients: clients}, nil
 }
 
-func scanClientRepo(ctx context.Context, reposDir, dirName string, rules synclist.Rules) (*ClientScan, error) {
+func scanClientRepo(ctx context.Context, reposDir, dirName string, rules synclist.Rules, converter machinestore.Converter) (*ClientScan, error) {
 	repoDir := filepath.Join(reposDir, "clients", dirName)
 	id := strings.TrimSuffix(dirName, ".git")
 
@@ -113,20 +118,16 @@ func scanClientRepo(ctx context.Context, reposDir, dirName string, rules synclis
 		return nil, err
 	}
 
-	var lists *synclist.Client
-	if content, err := gitutil.RunInput(ctx, repoDir, nil, "show", head+":"+synclist.FileName); err == nil {
-		if parsed, err := synclist.ParseClient(content); err == nil {
-			lists = &parsed
-		}
-	}
+	effective, hasLists := readClientLists(ctx, repoDir, head)
 
 	client := ClientScan{
 		ID:       id,
 		Head:     head,
 		Marker:   marker,
+		Client:   effective,
 		Config:   make([]ConfigCandidate, 0),
 		Memory:   make([]MemoryCandidate, 0),
-		Lists:    lists != nil,
+		Lists:    hasLists,
 		HeadTime: headTime,
 	}
 
@@ -139,12 +140,14 @@ func scanClientRepo(ctx context.Context, reposDir, dirName string, rules synclis
 		base = emptyTreeSHA
 	}
 
-	diff, err := computeDiffCandidates(ctx, repoDir, base, head, rules)
+	target := scanTarget{RepoDir: repoDir, Head: head, Client: effective, Rules: rules, Converter: converter}
+
+	diff, err := computeDiffCandidates(ctx, target, base)
 	if err != nil {
 		return nil, err
 	}
 
-	removed, unmanaged, err := recordedDeletions(ctx, repoDir, marker, head, rules)
+	removed, unmanaged, err := recordedDeletions(ctx, target, marker)
 	if err != nil {
 		return nil, err
 	}
@@ -158,12 +161,24 @@ func scanClientRepo(ctx context.Context, reposDir, dirName string, rules synclis
 	return &client, nil
 }
 
+func readClientLists(ctx context.Context, repoDir, head string) (synclist.Client, bool) {
+	content, err := gitutil.RunInput(ctx, repoDir, nil, "show", head+":"+synclist.FileName)
+	if err != nil {
+		return synclist.DefaultClient(), false
+	}
+	parsed, err := synclist.ParseClient(content)
+	if err != nil {
+		return synclist.DefaultClient(), false
+	}
+	return parsed, true
+}
+
 func gitRevParse(ctx context.Context, repoDir, ref string) (string, error) {
 	return gitutil.RunOutput(ctx, repoDir, "rev-parse", "--verify", "--quiet", ref)
 }
 
-func computeDiffCandidates(ctx context.Context, repoDir, base, head string, rules synclist.Rules) (diffScan, error) {
-	out, err := gitutil.RunOutput(ctx, repoDir, "diff", "--name-status", "--no-renames", base, head)
+func computeDiffCandidates(ctx context.Context, target scanTarget, base string) (diffScan, error) {
+	out, err := gitutil.RunOutput(ctx, target.RepoDir, "diff", "--name-status", "--no-renames", base, target.Head)
 	if err != nil {
 		return diffScan{}, domain.Error(err, "git diff failed")
 	}
@@ -180,7 +195,7 @@ func computeDiffCandidates(ctx context.Context, repoDir, base, head string, rule
 			continue
 		}
 
-		if err := classifyDiffLine(ctx, repoDir, head, line, rules, &result); err != nil {
+		if err := classifyDiffLine(ctx, target, line, &result); err != nil {
 			return diffScan{}, err
 		}
 	}
@@ -188,41 +203,48 @@ func computeDiffCandidates(ctx context.Context, repoDir, base, head string, rule
 	return result, nil
 }
 
-func classifyDiffLine(ctx context.Context, repoDir, head string, line diffLine, rules synclist.Rules, result *diffScan) error {
+func classifyDiffLine(ctx context.Context, target scanTarget, line diffLine, result *diffScan) error {
 	if strings.HasPrefix(line.Status, deletedStatus) {
 		return nil
 	}
 
-	if isConfigPath(line.Path) {
-		if !rules.Match(line.Path) {
-			result.Unmanaged++
-			return nil
-		}
-		ts, err := gitCommitTimestamp(ctx, repoDir, head, line.Path)
-		if err != nil {
-			return err
-		}
-		result.Config = append(result.Config, ConfigCandidate{Path: line.Path, Timestamp: ts})
+	note, isNote := machinelayout.NoteFile(line.Path)
+	if !isConfigPath(line.Path) && !isNote {
 		return nil
 	}
 
-	info := parseMemoryPath(line.Path)
-	if info.Matched {
-		if !rules.Match(line.Path) {
-			result.Unmanaged++
-			return nil
-		}
-		result.Memory = append(result.Memory, MemoryCandidate{Project: info.Project, Path: line.Path})
+	storePath, managed := managedStorePath(target, line.Path)
+	if !managed {
+		result.Unmanaged++
+		return nil
 	}
+
+	if isNote {
+		result.Memory = append(result.Memory, MemoryCandidate{Project: note.Project, Path: line.Path, StorePath: storePath})
+		return nil
+	}
+
+	ts, err := gitCommitTimestamp(ctx, target.RepoDir, target.Head, line.Path)
+	if err != nil {
+		return err
+	}
+	result.Config = append(result.Config, ConfigCandidate{Path: line.Path, StorePath: storePath, Timestamp: ts})
 	return nil
 }
 
-func recordedDeletions(ctx context.Context, repoDir, marker, head string, rules synclist.Rules) ([]ConfigCandidate, int, error) {
-	baseFile, err := readDeletionsFile(ctx, repoDir, marker)
+func managedStorePath(target scanTarget, machinePath string) (string, bool) {
+	if !target.Rules.Match(machinePath) {
+		return "", false
+	}
+	return target.Converter.MachinePathToStorePath(target.Client, machinePath)
+}
+
+func recordedDeletions(ctx context.Context, target scanTarget, marker string) ([]ConfigCandidate, int, error) {
+	baseFile, err := readDeletionsFile(ctx, target.RepoDir, marker)
 	if err != nil {
 		return nil, 0, err
 	}
-	headFile, err := readDeletionsFile(ctx, repoDir, head)
+	headFile, err := readDeletionsFile(ctx, target.RepoDir, target.Head)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -233,18 +255,23 @@ func recordedDeletions(ctx context.Context, repoDir, marker, head string, rules 
 		if !isConfigPath(record.Path) {
 			continue
 		}
-		if !rules.Match(record.Path) {
+		if !target.Rules.Match(record.Path) {
 			unmanaged++
 			continue
 		}
-		listing, err := gitutil.RunOutput(ctx, repoDir, "ls-tree", head, "--", record.Path)
+		listing, err := gitutil.RunOutput(ctx, target.RepoDir, "ls-tree", target.Head, "--", record.Path)
 		if err != nil {
 			return nil, 0, domain.Error(err, "git ls-tree failed", slog.String("path", record.Path))
 		}
 		if listing != "" {
 			continue
 		}
-		candidates = append(candidates, ConfigCandidate{Path: record.Path, Timestamp: record.At.Unix(), Deleted: true})
+		storePath, translated := target.Converter.MachinePathToStorePath(target.Client, record.Path)
+		if !translated {
+			unmanaged++
+			continue
+		}
+		candidates = append(candidates, ConfigCandidate{Path: record.Path, StorePath: storePath, Timestamp: record.At.Unix(), Deleted: true})
 	}
 	return candidates, unmanaged, nil
 }
@@ -279,29 +306,10 @@ func parseDiffStatusLine(line string) diffLine {
 	return diffLine{Status: fields[0], Path: fields[1], Valid: true}
 }
 
-func configArea(path string) (string, bool) {
-	for _, area := range ConfigAreas() {
-		if strings.HasPrefix(path, area+"/") {
-			return area, true
-		}
-	}
-	return "", false
-}
-
 func isConfigPath(path string) bool {
-	_, ok := configArea(path)
-	return ok
-}
-
-func parseMemoryPath(path string) memoryPathInfo {
-	segments := strings.Split(path, "/")
-	if len(segments) != 4 || segments[0] != "projects" || segments[2] != "memory" {
-		return memoryPathInfo{}
-	}
-	if !strings.HasSuffix(segments[3], ".md") || segments[3] == memoryIndexFile {
-		return memoryPathInfo{}
-	}
-	return memoryPathInfo{Project: segments[1], Basename: segments[3], Matched: true}
+	return slices.ContainsFunc(MachineConfigAreas(), func(area string) bool {
+		return machinelayout.Within(path, area)
+	})
 }
 
 func gitCommitTimestamp(ctx context.Context, repoDir, head, path string) (int64, error) {

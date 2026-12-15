@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"claude-memory-sync/internal/layout"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -19,7 +21,7 @@ func validChange() NewChange {
 		Kind:      KindMerged,
 		Reason:    "duplicate",
 		Summary:   "merged a and b",
-		Paths:     []string{"global/a.md", "projects/x/memory/b.md"},
+		Paths:     []string{layout.Rule("a.md"), layout.Note("x", "b.md")},
 		CommitSHA: testSHA,
 	}
 }
@@ -70,7 +72,7 @@ func TestServiceCreate(t *testing.T) {
 	t.Run("embedded parent segment is a validation error", func(t *testing.T) {
 		repo := &MockRepository{}
 		n := validChange()
-		n.Paths = []string{"global/../a.md"}
+		n.Paths = []string{layout.RulesDir() + "/../a.md"}
 
 		_, err := NewService(repo).Create(t.Context(), n)
 		require.ErrorIs(t, err, domain.ErrValidation)
@@ -79,7 +81,7 @@ func TestServiceCreate(t *testing.T) {
 	t.Run("unclean path is a validation error", func(t *testing.T) {
 		repo := &MockRepository{}
 		n := validChange()
-		n.Paths = []string{"global//a.md"}
+		n.Paths = []string{layout.RulesDir() + "//a.md"}
 
 		_, err := NewService(repo).Create(t.Context(), n)
 		require.ErrorIs(t, err, domain.ErrValidation)

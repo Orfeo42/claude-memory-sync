@@ -2,12 +2,12 @@ package claude
 
 import (
 	"log/slog"
-	"path"
 	"slices"
 	"strings"
 
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/layout"
+	"claude-memory-sync/internal/machinelayout"
 	"claude-memory-sync/internal/tooladapter"
 )
 
@@ -28,19 +28,35 @@ func (Adapter) Tool() string {
 	return toolName
 }
 
+func (Adapter) ToKnowledgePath(toolPath string) (string, bool) {
+	place, ok := lookupToolPath(toolPath)
+	if !ok || place.kind == notesIndex {
+		return "", false
+	}
+	return place.storePath, true
+}
+
+func (Adapter) FromKnowledgePath(storePath string) (string, bool) {
+	return toolPathFor(layout.Classify(storePath))
+}
+
+func (Adapter) ReservesNoteFile(file string) bool {
+	return strings.EqualFold(file, machinelayout.NotesIndexName())
+}
+
 func (Adapter) ToKnowledge(file tooladapter.File) ([]tooladapter.Entry, error) {
 	place, err := placeToolPath(file.Path)
 	if err != nil {
 		return nil, err
 	}
-	if place.kind == layout.KindNotesIndex {
+	if place.kind == notesIndex {
 		return []tooladapter.Entry{}, nil
 	}
 	content := contentToKnowledge(place.kind, string(file.Content))
 	return []tooladapter.Entry{{Path: place.storePath, Content: []byte(content)}}, nil
 }
 
-func (Adapter) FromKnowledge(entries []tooladapter.Entry) ([]tooladapter.File, error) {
+func (adapter Adapter) FromKnowledge(entries []tooladapter.Entry) ([]tooladapter.File, error) {
 	files := []tooladapter.File{}
 	seen := map[string]bool{}
 	projects := map[string]bool{}
@@ -49,11 +65,11 @@ func (Adapter) FromKnowledge(entries []tooladapter.Entry) ([]tooladapter.File, e
 			return nil, domain.Error(tooladapter.ErrMalformed, "duplicate entry", slog.String("path", entry.Path))
 		}
 		seen[entry.Path] = true
-		place := layout.Classify(entry.Path)
-		toolPath, ok := toolPathFor(place)
+		toolPath, ok := adapter.FromKnowledgePath(entry.Path)
 		if !ok {
 			continue
 		}
+		place := layout.Classify(entry.Path)
 		content, err := contentFromKnowledge(place.Kind, string(entry.Content))
 		if err != nil {
 			return nil, domain.Error(err, "convert entry failed", slog.String("path", entry.Path))
@@ -64,8 +80,7 @@ func (Adapter) FromKnowledge(entries []tooladapter.Entry) ([]tooladapter.File, e
 		}
 	}
 	for project := range projects {
-		indexPath := path.Join(projectsDirName, project, notesDirName, notesIndexName)
-		files = append(files, tooladapter.File{Path: indexPath, Content: []byte(indexContent)})
+		files = append(files, tooladapter.File{Path: machinelayout.NotesIndex(project), Content: []byte(indexContent)})
 	}
 	slices.SortFunc(files, func(a, b tooladapter.File) int {
 		return strings.Compare(a.Path, b.Path)
