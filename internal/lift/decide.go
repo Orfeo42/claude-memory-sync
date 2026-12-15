@@ -160,7 +160,7 @@ func decideNew(op Op, doc frontmatter.Document, projects int) Verdict {
 	if projects < 2 {
 		return reject(op, "fewer than two projects")
 	}
-	if op.Kind == KindRule && len(doc.Paths) == 0 {
+	if op.Kind == KindRule && len(doc.AppliesTo) == 0 {
 		return Verdict{Op: op, Decision: DecisionReview, Reason: ReasonLoadsEverywhere}
 	}
 	return Verdict{Op: op, Decision: DecisionApply, Reason: "new " + string(op.Kind)}
@@ -170,9 +170,9 @@ func decideExisting(op Op, doc frontmatter.Document, existing []byte) Verdict {
 	if string(existing) == string(op.Content) {
 		return Verdict{Op: op, Decision: DecisionApply, Reason: "unchanged"}
 	}
-	if op.Kind == KindRule && len(doc.Paths) == 0 {
+	if op.Kind == KindRule && len(doc.AppliesTo) == 0 {
 		old, err := frontmatter.Parse(existing)
-		if err == nil && len(old.Paths) > 0 {
+		if err == nil && len(old.AppliesTo) > 0 {
 			return Verdict{Op: op, Decision: DecisionReview, Reason: ReasonLostPaths}
 		}
 	}

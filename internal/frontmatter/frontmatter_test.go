@@ -15,7 +15,7 @@ func TestParse(t *testing.T) {
 		assert.Equal(t, "Foo", doc.Name)
 		assert.Equal(t, "A foo", doc.Description)
 		assert.Equal(t, "feedback", doc.Type)
-		assert.Nil(t, doc.Paths)
+		assert.Nil(t, doc.AppliesTo)
 		assert.Equal(t, "# Body\n", doc.Body)
 	})
 
@@ -34,13 +34,13 @@ func TestParse(t *testing.T) {
 	t.Run("paths as list", func(t *testing.T) {
 		doc, err := Parse([]byte("---\npaths:\n  - \"**/*.go\"\n  - \"**/go.mod\"\n---\nbody"))
 		require.NoError(t, err)
-		assert.Equal(t, []string{"**/*.go", "**/go.mod"}, doc.Paths)
+		assert.Equal(t, []string{"**/*.go", "**/go.mod"}, doc.AppliesTo)
 	})
 
 	t.Run("paths as string", func(t *testing.T) {
 		doc, err := Parse([]byte("---\npaths: \"**/*.go\"\n---\nbody"))
 		require.NoError(t, err)
-		assert.Equal(t, []string{"**/*.go"}, doc.Paths)
+		assert.Equal(t, []string{"**/*.go"}, doc.AppliesTo)
 	})
 
 	t.Run("no frontmatter", func(t *testing.T) {
@@ -95,5 +95,27 @@ func TestSummary(t *testing.T) {
 
 	t.Run("empty when nothing describes the document", func(t *testing.T) {
 		assert.Empty(t, Document{Body: "just text\n"}.Summary())
+	})
+}
+
+func TestComplete(t *testing.T) {
+	t.Run("absent frontmatter", func(t *testing.T) {
+		assert.ErrorIs(t, Document{Name: "a", Description: "b", Type: "c"}.Complete(), ErrAbsent)
+	})
+
+	t.Run("missing name", func(t *testing.T) {
+		assert.ErrorIs(t, Document{Present: true, Description: "b", Type: "c"}.Complete(), ErrNoName)
+	})
+
+	t.Run("missing description", func(t *testing.T) {
+		assert.ErrorIs(t, Document{Present: true, Name: "a", Type: "c"}.Complete(), ErrNoDescription)
+	})
+
+	t.Run("missing type", func(t *testing.T) {
+		assert.ErrorIs(t, Document{Present: true, Name: "a", Description: "b"}.Complete(), ErrNoType)
+	})
+
+	t.Run("complete document", func(t *testing.T) {
+		require.NoError(t, Document{Present: true, Name: "a", Description: "b", Type: "c"}.Complete())
 	})
 }

@@ -372,8 +372,8 @@ func dreamRulesDescribe(content string, rule bool) string {
 		doc = frontmatter.Document{Body: content}
 	}
 	description := doc.Summary()
-	if rule && len(doc.Paths) > 0 {
-		description += " [paths: " + strings.Join(doc.Paths, ", ") + "]"
+	if rule && len(doc.AppliesTo) > 0 {
+		description += " [paths: " + strings.Join(doc.AppliesTo, ", ") + "]"
 	}
 	return description
 }

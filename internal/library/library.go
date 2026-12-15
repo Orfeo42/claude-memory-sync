@@ -202,9 +202,9 @@ func describe(p, content string) Entry {
 	switch {
 	case kind == KindClaudeMD:
 		entry.Scope = ScopeAlways
-	case kind == KindRule && hasPaths(doc.Paths):
+	case kind == KindRule && hasPaths(doc.AppliesTo):
 		entry.Scope = ScopePaths
-		entry.Paths = doc.Paths
+		entry.Paths = doc.AppliesTo
 	case kind == KindRule:
 		entry.Scope = ScopeAlways
 	}

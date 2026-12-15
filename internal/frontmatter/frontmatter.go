@@ -17,14 +17,20 @@ func (e frontmatterError) Error() string {
 	return string(e)
 }
 
-const ErrMalformed frontmatterError = "malformed frontmatter"
+const (
+	ErrMalformed     frontmatterError = "malformed frontmatter"
+	ErrAbsent        frontmatterError = "frontmatter is absent"
+	ErrNoName        frontmatterError = "frontmatter has no name"
+	ErrNoDescription frontmatterError = "frontmatter has no description"
+	ErrNoType        frontmatterError = "frontmatter has no type"
+)
 
 type Document struct {
 	Present     bool
 	Name        string
 	Description string
 	Type        string
-	Paths       []string
+	AppliesTo   []string
 	Body        string
 }
 
@@ -66,13 +72,13 @@ func Parse(content []byte) (Document, error) {
 	}
 
 	if raw.Paths.Kind == yaml.ScalarNode {
-		doc.Paths = []string{raw.Paths.Value}
+		doc.AppliesTo = []string{raw.Paths.Value}
 		return doc, nil
 	}
 	if raw.Paths.Kind != yaml.SequenceNode {
 		return doc, nil
 	}
-	if err := raw.Paths.Decode(&doc.Paths); err != nil {
+	if err := raw.Paths.Decode(&doc.AppliesTo); err != nil {
 		return doc, domain.Error(ErrMalformed, "parse frontmatter paths failed", slog.String("cause", err.Error()))
 	}
 
@@ -94,4 +100,18 @@ func (d Document) Summary() string {
 		}
 	}
 	return strings.Join(strings.Fields(description), " ")
+}
+
+func (d Document) Complete() error {
+	switch {
+	case !d.Present:
+		return ErrAbsent
+	case d.Name == "":
+		return ErrNoName
+	case d.Description == "":
+		return ErrNoDescription
+	case d.Type == "":
+		return ErrNoType
+	}
+	return nil
 }

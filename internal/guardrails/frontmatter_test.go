@@ -76,4 +76,16 @@ func TestValidateFrontmatter(t *testing.T) {
 		err := guardrails.ValidateFrontmatter(content)
 		require.NoError(t, err)
 	})
+
+	t.Run("accepts a top-level type", func(t *testing.T) {
+		content := []byte("---\nname: My Entry\ndescription: Something useful\ntype: fact\n---\n")
+		require.NoError(t, guardrails.ValidateFrontmatter(content))
+	})
+
+	t.Run("rejects frontmatter that is not valid YAML", func(t *testing.T) {
+		content := []byte("---\nname: [unclosed\ndescription: Something useful\nmetadata:\n  type: fact\n---\n")
+		err := guardrails.ValidateFrontmatter(content)
+		require.Error(t, err)
+		assert.ErrorIs(t, err, guardrails.ErrNoFrontmatter)
+	})
 }

@@ -130,7 +130,7 @@ func extract(loc location, content []byte, skillBytes int) fileFacts {
 		Description: doc.Description,
 		Bytes:       len(content),
 		Lines:       countLines(content),
-		Scoped:      loc.kind == KindRule && len(doc.Paths) > 0,
+		Scoped:      loc.kind == KindRule && len(doc.AppliesTo) > 0,
 		Links:       wikiLinks(doc.Body),
 	}
 	if facts.Name == "" {

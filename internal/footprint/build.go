@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"claude-memory-sync/internal/domain"
+	"claude-memory-sync/internal/frontmatter"
 	"claude-memory-sync/internal/layout"
 )
 
@@ -170,7 +171,8 @@ func buildRules(rulesDir string) (Global, error) {
 		if err != nil {
 			return Global{}, err
 		}
-		if hasPathsFrontmatter(data) {
+		doc, err := frontmatter.Parse(data)
+		if err == nil && len(doc.AppliesTo) > 0 {
 			global.RulesScoped = append(global.RulesScoped, r.Name())
 			global.RulesScopedBytes += len(data)
 			continue
@@ -202,22 +204,4 @@ func countSkills(skillsDir string) (int, error) {
 		}
 	}
 	return count, nil
-}
-
-func hasPathsFrontmatter(data []byte) bool {
-	lines := strings.Split(string(data), "\n")
-	if strings.TrimRight(lines[0], "\r") != "---" {
-		return false
-	}
-	hasPaths := false
-	for _, line := range lines[1:] {
-		line = strings.TrimRight(line, "\r")
-		if line == "---" {
-			return hasPaths
-		}
-		if strings.HasPrefix(line, "paths:") {
-			hasPaths = true
-		}
-	}
-	return false
 }
