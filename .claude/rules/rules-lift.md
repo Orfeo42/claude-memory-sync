@@ -13,17 +13,17 @@ paths:
 - The stage turns notes into global skills and path-scoped rules, the only forms of knowledge sessions reliably use.
 - It runs after the facts steps, as step `rules:<slug>` per topic.
 - Each step reads the member notes that are new or changed since `refs/dream/rules-processed`, in chunks of 20.
-- The `dream-rules-select` prompt (`fidelity_model`) picks at most 5 related files from the catalogue of `global/rules/*.md` and `global/skills/*/SKILL.md`.
+- The `dream-rules-select` prompt (`fidelity_model`) picks at most 5 related files from the catalogue of the store's rules and skills (`layout.RulesDir()`, `layout.Skill(name)`, i.e. `knowledge/rules/*.md` and `knowledge/skills/*/skill.md`).
 - The `dream-rules` prompt is then asked for a plan:
   - `===SKILL: name===`…`===END===` plus `sources: p, p` (the notes the text was drawn from) and an optional `covers: p` (the notes it fully replaces, which are archived)
-  - `===RULE: file.md===`…
-  - `===COVERED: global/… <= p, p===`
+  - `===RULE: file.md===`… (the rule body uses the neutral frontmatter: `applies_to`, not `paths`; the dream-rules prompt names no store path)
+  - `===COVERED: <store rule or skill path> <= p, p===`
   - `NOTHING`
 
 ## Deciding each operation (`lift.Decide`)
 
-- **apply**: a new skill, a new rule with `paths:` frontmatter, any change to an existing file, or `COVERED`.
-- **review**: only a new rule without `paths:` or a rule losing its `paths:`, since those load in every session.
+- **apply**: a new skill, a new rule with `applies_to:` frontmatter, any change to an existing file, or `COVERED`.
+- **review**: only a new rule without `applies_to:` or a rule losing its `applies_to:`, since those load in every session.
 - **reject**: a new file whose notes come from fewer than two projects, unknown or reused notes, bad names, secrets, hidden characters.
 - Every operation that is not rejected passes the `dream-rules-judge` prompt (`OK` or `BLOCK <i>: reason`).
 - A blocked operation gets one correction through the `dream-rules-fix` prompt and one more judge call before it is dropped.

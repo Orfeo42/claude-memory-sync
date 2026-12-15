@@ -22,6 +22,16 @@ If the package is private, log in first:
 Deploy or update with:
 `docker compose pull memory-server && docker compose up -d memory-server`.
 
+## Upgrading to the tool-neutral store
+
+Releases that introduce the tool-neutral store (design, layout and checks: `.docs/18-tool-neutral-store.md`) change the layout of `canonical.git` once. The synth service does it at start-up; until it has, the sync endpoints `manifest` and `files` answer 503 and agents retry on their next cycle (pushes are accepted).
+
+1. Back up `/data/repos` (and the pipeline database).
+2. Dry run with the new `memoryctl`, which changes nothing: `memoryctl store-migrate --repos-dir /data/repos --work-dir /data/work/canonical --lock /data/state/canonical.lock --dry-run`. The JSON shows `moved` (files that get a new path), `dropped` (old `MEMORY.md` indexes, one per project) and `unplaced` (files no adapter places; they stay untouched). An error `migrated store renders differently` means a file would change on the machines: fix that file first.
+3. Deploy the new images (or chart). Synth runs the migration at start-up and logs `store migrated to the tool-neutral layout`; `--apply` with the same flags does it by hand beforehand.
+4. Verify: the head of `canonical.git` is the commit `store: move to the tool-neutral layout`, `refs/migrations/store-layout/` holds the saved refs, the manifest answers 200, an agent cycle writes no local change.
+5. Revert, only while that commit is still the head of `main`: deploy the previous release, then `memoryctl store-migrate ... --revert`. After any later commit, restore from the backup.
+
 ## Synthesis service (synth)
 
 The LLM synthesis passes (intake judgment, the `dream` flow that
@@ -56,7 +66,7 @@ UI access: the port is bound to `127.0.0.1:8082` on the server, so from
 your machine run `ssh -L 8082:127.0.0.1:8082 <server>` and open
 http://localhost:8082. There is NO authentication. Setting
 `SYNTH_BIND=0.0.0.0` (or a LAN address) in `.env` exposes the UI on the
-LAN: anyone there can approve proposals into `global/**` (synced to
+LAN: anyone there can approve proposals into the store's instructions, rules, skills and agents (synced to
 every machine and loaded into every session), replace the Claude token
 and start LLM runs. Keep the default unless the network is trusted.
 

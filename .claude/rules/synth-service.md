@@ -20,6 +20,7 @@ paths:
 ## Service and flows
 
 - **`cmd/synth`** is the synthesis service, replacing the retired Windmill pipeline (design: `.docs/13-drop-windmill.md`; cutover runbook in the same doc).
+- At start-up, before the scheduler starts, it builds the `machinestore.Converter` from `supported.Registry()` and runs the one-time moves of `internal/storemigrate` (`cmd/synth/storemigrate.go`): the store to the tool-neutral layout (`storemigrate.Apply`, see `.claude/rules/store.md`), pending/approved/failed proposals to store paths, and removal of prompt overrides byte-identical to an old default. The converter is passed to the flows, the graph and the usage source.
 - It is one container with an in-process gocron scheduler (`internal/synthsched`): schedules are stored as settings with defaults `*/45 * * * *` intake, `0 1 * * *` dream, `*/10 * * * *` proposal-apply; stale runs are marked interrupted at startup; runs older than 90 days are pruned.
 - The flow runner `internal/flows` has three flows: **intake**, **dream** and **proposal-apply**.
 - **dream** is described in `dream.md`, `topics.md` and `rules-lift.md`.
@@ -41,19 +42,14 @@ paths:
 
 - The huma v2 API under `/api` (`internal/synthapi`) covers proposals (decision, retry, chat, revision), flows (list, run-now, schedules), runs, prompts, settings and params, the token, the library, changes, the graph and the footprint report. It fronts pipeline-api so the admin token stays server-side.
 - The SPA from `web/` is served from `SYNTH_WEB_DIR`.
-- There is no auth: anyone who reaches the port can approve proposals into `global/**` and replace the token. The compose port is therefore bound to `127.0.0.1` by default (`SYNTH_BIND`); on the cluster synth sits behind a Traefik basic-auth middleware.
-- `internal/synthsettings` layers prompt overrides (with history and reset to the embedded defaults in `internal/flows/prompts/*.md`), params (`synth_model`, `fidelity_model`, `dream_archive_max_percent`, `skill_review_days`, `knowledge_pages`, `notify_url`, and the `lines` kind params `sync_include` and `sync_exclude`), schedules and the write-only token over the pipeline-api settings domain.
-- `internal/footprint` computes the memory footprint report on demand (`/api/report/footprint`): per-project `MEMORY.md` lines/bytes against the harness limit, and the global CLAUDE.md and rules split into unconditional and path-scoped.
-- `sync_include` and `sync_exclude` (kind `lines`, one pattern per line, parsed with `synclist.ParseLines`) are the server sync lists in namespace paths (`global/skills`, `projects/*/memory`).
+- There is no auth: anyone who reaches the port can approve proposals into the store's instructions, rules, skills and agents (synced to every machine) and replace the token. The compose port is therefore bound to `127.0.0.1` by default (`SYNTH_BIND`); on the cluster synth sits behind a Traefik basic-auth middleware.
+- `internal/synthsettings` layers prompt overrides (with history and reset to the embedded defaults in `internal/flows/prompts/*.md`; an override that contains an old store term gets `Warnings` from `prompts.LegacyTerms`, shown on the Prompts page, and is not changed; the embedded prompts name no store path), params (`synth_model`, `fidelity_model`, `dream_archive_max_percent`, `skill_review_days`, `knowledge_pages`, `notify_url`, and the `lines` kind params `sync_include` and `sync_exclude`), schedules and the write-only token over the pipeline-api settings domain.
+- `internal/footprint` computes the memory footprint report on demand (`/api/report/footprint`): per project the entry count and the notes' total bytes (`notes_bytes`) plus sessions and start-context figures, and for the shared knowledge the instructions bytes (`instructions_bytes`) and the rules split into unconditional and path-scoped (`applies_to`). There are no `MEMORY.md` limits.
+- `sync_include` and `sync_exclude` (kind `lines`, one pattern per line, parsed with `synclist.ParseLines`) are the server sync lists in machine-namespace paths (`global/skills`, `projects/*/memory`), not store paths; intake converts them (`.claude/rules/store.md`).
 - `GET /api/sync/machines` (`internal/synthapi/sync.go`) returns the server lists and, per client repo with `refs/heads/main`, what `internal/syncstatus` reads from it: last push, the machine's own `sync.yaml` lists (absent for an old agent): the conflict setting and `roots`, an array sorted by root name (`[]` when the machine has none) of `{name, path, kind, send, receive}` with every include/exclude an array, files sent under `global/`, `projects/` and `roots/`, and how many of those the server lists do not match (`unused`, with a sample of 20 paths).
 - The list is the union of machines with a repository and machines in the access registry (`internal/machines`, file `MEMORY_MACHINES_FILE`, default `state/machines.json` next to the repos dir), joined by name in `syncstatus.Source`: `last_push` is `null` for a machine that never pushed, and `access` is `null` or `{id, created_at, rotated_at, revoked_at}` of the active registry entry, else the most recently created one.
 - `POST /api/sync/machines/token` (body `{"name"}`, name never in the path) issues or replaces that machine's token and answers `{access, token}`; invalid name is 422. The plaintext token appears only in this response and is never logged or listed.
 - `DELETE /api/sync/machines/access/{id}` (opaque registry id) revokes: 204, unknown id 404.
-
-## MEMORY.md index
-
-- The server does not generate a `MEMORY.md` index or a hot cache: every `projects/<key>/memory/MEMORY.md` is kept as the one-line stub `guardrails.IndexStub` (`guardrails.WriteIndexStub`).
-- The dream step `index_stub` replaces older files in one commit.
 
 ## Notifications
 
@@ -65,13 +61,13 @@ paths:
 ## Library
 
 - `internal/library` is the current-state view and the edit path of the knowledge base, served under `/api/library` (`internal/synthapi/library.go`).
-- The listing covers every `global/` file at git `HEAD` with kind, scope (`always`, `paths`, `on-demand`), size, skill uses over 30 days and a pending-proposal flag.
+- The listing covers every store file of kind instructions, rule, skill, skill file or agent at git `HEAD` (`library.isLibraryFile`, via `layout.Classify`) with kind (`instructions`, `rule`, `skill`, `skill-file`, `agent`, `other`), scope (`always`, `paths`, `on-demand`), size, skill uses over 30 days and a pending-proposal flag.
 - `GET /api/library/file` reads one file.
-- Chat and revision use the `library-chat` and `library-revise` prompts, for any path `pipeline.ValidateTarget` accepts (global files and memory notes).
+- Chat and revision use the `library-chat` and `library-revise` prompts, for any store path `pipeline.ValidateTarget` accepts (instructions, rules, skills, agents and notes).
 - `PUT /api/library/file` checks `base_sha256` against `HEAD` (409 when stale), runs the guardrails, commits only that path under the lock, pushes and records one change of kind `rewritten` (flow `library`).
 - `GET /api/changes/{id}` returns the change's unified diff (`workrepo.ShowPaths`).
 
 ## Helper packages
 
-- `internal/frontmatter` is the YAML frontmatter parser (`go.yaml.in/yaml/v4`).
+- `internal/frontmatter` is the only YAML frontmatter reader (`go.yaml.in/yaml/v4`) and reads the neutral keys `type` and `applies_to`; tool-shaped `metadata` and `paths` are rejected (see `.claude/rules/store.md`).
 - `internal/hiddentext` is the single source of the hidden-character guard (bidi controls, tag characters, zero-width characters, stray control characters), applied in the sync push validation (`internal/syncapi`), `ops-apply` and proposal create/revise.
