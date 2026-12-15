@@ -28,4 +28,5 @@ type Adapter interface {
 	ToKnowledgePath(toolPath string) (string, bool)
 	FromKnowledgePath(storePath string) (string, bool)
 	ReservesNoteFile(file string) bool
+	DerivedFile(toolPath string) (File, bool)
 }

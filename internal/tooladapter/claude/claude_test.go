@@ -95,6 +95,36 @@ func TestToKnowledge(t *testing.T) {
 	})
 }
 
+func TestDerivedFile(t *testing.T) {
+	t.Run("notes index", func(t *testing.T) {
+		indexPath := machinelayout.NotesIndex("alpha-project")
+		file, ok := claude.New().DerivedFile(indexPath)
+		require.True(t, ok)
+		require.Equal(t, indexPath, file.Path)
+		require.Equal(t, "# Memory index\n", string(file.Content))
+	})
+	t.Run("same content as the index derived from a note", func(t *testing.T) {
+		indexPath := machinelayout.NotesIndex("alpha-project")
+		derived, ok := claude.New().DerivedFile(indexPath)
+		require.True(t, ok)
+		files, err := claude.New().FromKnowledge([]tooladapter.Entry{{Path: layout.Note("alpha-project", "fact.md"), Content: []byte("fact\n")}})
+		require.NoError(t, err)
+		require.Contains(t, files, derived)
+	})
+	t.Run("note", func(t *testing.T) {
+		_, ok := claude.New().DerivedFile(machinelayout.Note("alpha-project", "fact.md"))
+		require.False(t, ok)
+	})
+	t.Run("rule", func(t *testing.T) {
+		_, ok := claude.New().DerivedFile("global/rules/go.md")
+		require.False(t, ok)
+	})
+	t.Run("malformed path", func(t *testing.T) {
+		_, ok := claude.New().DerivedFile("projects//memory/" + machinelayout.NotesIndexName())
+		require.False(t, ok)
+	})
+}
+
 func TestToKnowledgeUnknownPath(t *testing.T) {
 	unknown := func(t *testing.T, path string) {
 		t.Helper()

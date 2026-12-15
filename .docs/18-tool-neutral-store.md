@@ -116,6 +116,7 @@ type Adapter interface {
     ToKnowledgePath(toolPath string) (string, bool)
     FromKnowledgePath(storePath string) (string, bool)
     ReservesNoteFile(file string) bool
+    DerivedFile(toolPath string) (File, bool)
 }
 ```
 
@@ -123,6 +124,7 @@ type Adapter interface {
 - `ToKnowledge` converts one machine file into zero or more store entries (zero for a file the store does not keep, such as `MEMORY.md`). A path that has no place gives `tooladapter.ErrUnknownPath`, unusable content `tooladapter.ErrMalformed`.
 - `FromKnowledge` converts store entries into machine files; entries it has no place for are left out, and anything the tool needs besides them (the Claude `MEMORY.md` of each project that has notes) is added.
 - `ToKnowledgePath` and `FromKnowledgePath` map a path only, without content; usage keys, sync-list matching and proposals use them.
+- `DerivedFile` gives, for a tool path whose file is derived and never stored, the file as the tool expects it (Claude: the `MEMORY.md` stub of any project, with or without notes); it is false for every other path. `FromKnowledge` produces the same file.
 - `ReservesNoteFile` says which note file names the tool owns, so a flow never writes a note with that name (Claude: `MEMORY.md`, case-insensitive). `guardrails.NormalizeFilename` and `ops` refuse such names.
 
 The Claude adapter lives in `internal/tooladapter/claude` (`claude.go`, `toolpath.go` for the path maps, `frontmatter.go` and `frontmatter_from.go` for the key conversion, `links.go` for `[[...]]` links in topic pages). `internal/tooladapter.Registry` holds the adapters and looks one up by tool name. `internal/tooladapter/supported` builds the registry used by every binary.
@@ -149,7 +151,7 @@ What stays in machine terms: the push path (`machine repository` content is stor
 
 ## What the store no longer holds
 
-The store has no notes index. The Claude `MEMORY.md` is not stored: the adapter derives a one-line `# Memory index` stub for each project that has notes on the way out, and drops the machine's own copy on the way in. Consequences:
+The store has no notes index. The Claude `MEMORY.md` is not stored: the adapter derives a one-line `# Memory index` stub for each project that has notes on the way out, and drops the machine's own copy on the way in. A machine that holds such a file for a project with no note would see it absent from the rendering and delete it, so the sync API adds, per machine, the derived files (`DerivedMachineFile`) found in that machine's repository head to the manifest and to `files`. Consequences:
 
 - The dream step `index_stub`, `guardrails.IndexStub` and the index rebuild in `dream.Apply` are gone.
 - The graph has no index nodes and no index edges (`FormatVersion` 4), and no `index` query parameter. Node kind `claude-md` is now `instructions`.

@@ -7,10 +7,11 @@ import (
 	"slices"
 
 	"claude-memory-sync/internal/gitserver"
+	"claude-memory-sync/internal/machines"
 	"claude-memory-sync/internal/syncwire"
 )
 
-func (h *Handler) files(ctx context.Context, w http.ResponseWriter, r *http.Request) ([]byte, error) {
+func (h *Handler) files(ctx context.Context, w http.ResponseWriter, r *http.Request, machine machines.Machine) ([]byte, error) {
 	r.Body = http.MaxBytesReader(w, r.Body, syncwire.MaxRequestSize)
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
@@ -34,10 +35,15 @@ func (h *Handler) files(ctx context.Context, w http.ResponseWriter, r *http.Requ
 		return nil, err
 	}
 
+	available, err := h.servableFiles(ctx, machine, rendered)
+	if err != nil {
+		return nil, err
+	}
+
 	var missing []string
 	resp := syncwire.FilesResponse{Files: make([]syncwire.File, 0, len(req.Paths))}
 	for _, path := range req.Paths {
-		file, found := rendered.files[path]
+		file, found := available[path]
 		if !found {
 			missing = append(missing, path)
 			continue

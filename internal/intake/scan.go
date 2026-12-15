@@ -118,7 +118,7 @@ func scanClientRepo(ctx context.Context, reposDir, dirName string, rules synclis
 		return nil, err
 	}
 
-	effective, hasLists := readClientLists(ctx, repoDir, head)
+	effective, hasLists := ReadClientLists(ctx, repoDir, head)
 
 	client := ClientScan{
 		ID:       id,
@@ -161,7 +161,7 @@ func scanClientRepo(ctx context.Context, reposDir, dirName string, rules synclis
 	return &client, nil
 }
 
-func readClientLists(ctx context.Context, repoDir, head string) (synclist.Client, bool) {
+func ReadClientLists(ctx context.Context, repoDir, head string) (synclist.Client, bool) {
 	content, err := gitutil.RunInput(ctx, repoDir, nil, "show", head+":"+synclist.FileName)
 	if err != nil {
 		return synclist.DefaultClient(), false

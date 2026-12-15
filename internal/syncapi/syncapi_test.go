@@ -460,6 +460,14 @@ func TestPush(t *testing.T) {
 	})
 }
 
+func (e *env) pushNotesIndex(token string) {
+	e.t.Helper()
+
+	index := machinelayout.NotesIndex("alpha-project")
+	req := syncwire.PushRequest{Lists: validLists(e.t), Files: []syncwire.File{withContent(index, "local index\n")}}
+	require.Equal(e.t, http.StatusOK, e.push(token, req).Code)
+}
+
 func TestManifest(t *testing.T) {
 	t.Run("empty knowledge base", func(t *testing.T) {
 		e := newEnv(t)
@@ -547,6 +555,61 @@ func TestManifest(t *testing.T) {
 		assert.Equal(t, syncwire.Sum([]byte("two")), resp.Files[0].SHA256)
 	})
 
+	t.Run("lists a derived file the machine holds and the store has no note for", func(t *testing.T) {
+		e := newEnv(t)
+		gittest.CommitFiles(t, e.canonical, map[string]string{layout.Rule("a.md"): "one"}, "seed", time.Now())
+		e.pushNotesIndex(e.alphaTok)
+
+		resp := decode[syncwire.ManifestResponse](t, e.do(http.MethodGet, syncwire.PathManifest, e.alphaTok, nil))
+
+		assert.Equal(t, []syncwire.Entry{
+			manifestEntry("global/rules/a.md", "one"),
+			manifestEntry(machinelayout.NotesIndex("alpha-project"), "# Memory index\n"),
+		}, resp.Files)
+	})
+
+	t.Run("a derived file the store renders is listed once", func(t *testing.T) {
+		e := newEnv(t)
+		gittest.CommitFiles(t, e.canonical, map[string]string{layout.Note("alpha-project", "fact.md"): "fact\n"}, "seed", time.Now())
+		e.pushNotesIndex(e.alphaTok)
+
+		resp := decode[syncwire.ManifestResponse](t, e.do(http.MethodGet, syncwire.PathManifest, e.alphaTok, nil))
+
+		assert.Equal(t, []syncwire.Entry{
+			manifestEntry(machinelayout.NotesIndex("alpha-project"), "# Memory index\n"),
+			manifestEntry(machinelayout.Note("alpha-project", "fact.md"), "fact\n"),
+		}, resp.Files)
+	})
+
+	t.Run("another machine does not get a derived file it does not hold", func(t *testing.T) {
+		e := newEnv(t)
+		gittest.CommitFiles(t, e.canonical, map[string]string{layout.Rule("a.md"): "one"}, "seed", time.Now())
+		e.pushNotesIndex(e.alphaTok)
+
+		resp := decode[syncwire.ManifestResponse](t, e.do(http.MethodGet, syncwire.PathManifest, e.betaTok, nil))
+
+		assert.Equal(t, []syncwire.Entry{manifestEntry("global/rules/a.md", "one")}, resp.Files)
+	})
+
+	t.Run("a machine with only an ordinary file gets no derived file", func(t *testing.T) {
+		e := newEnv(t)
+		gittest.CommitFiles(t, e.canonical, map[string]string{layout.Rule("a.md"): "one"}, "seed", time.Now())
+		require.Equal(t, http.StatusOK, e.push(e.alphaTok, syncwire.PushRequest{Lists: validLists(t), Files: []syncwire.File{withContent("global/rules/b.md", "two")}}).Code)
+
+		resp := decode[syncwire.ManifestResponse](t, e.do(http.MethodGet, syncwire.PathManifest, e.alphaTok, nil))
+
+		assert.Equal(t, []syncwire.Entry{manifestEntry("global/rules/a.md", "one")}, resp.Files)
+	})
+
+	t.Run("empty knowledge base lists no derived file", func(t *testing.T) {
+		e := newEnv(t)
+		e.pushNotesIndex(e.alphaTok)
+
+		resp := decode[syncwire.ManifestResponse](t, e.do(http.MethodGet, syncwire.PathManifest, e.alphaTok, nil))
+
+		assert.Empty(t, resp.Files)
+	})
+
 	t.Run("machine without a repository is not processed", func(t *testing.T) {
 		e := newEnv(t)
 
@@ -611,6 +674,32 @@ func TestFiles(t *testing.T) {
 
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 		assert.Equal(t, "# Memory index\n", string(*decode[syncwire.FilesResponse](t, rec).Files[0].Content))
+	})
+
+	t.Run("serves a derived file the machine holds and the store has no note for", func(t *testing.T) {
+		e := newEnv(t)
+		head := gittest.CommitFiles(t, e.canonical, map[string]string{layout.Rule("a.md"): "one"}, "seed", time.Now())
+		e.pushNotesIndex(e.alphaTok)
+
+		rec := e.post(syncwire.PathFiles, e.alphaTok, syncwire.FilesRequest{Version: head, Paths: []string{machinelayout.NotesIndex("alpha-project"), "global/rules/a.md"}})
+
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		resp := decode[syncwire.FilesResponse](t, rec)
+		require.Len(t, resp.Files, 2)
+		assert.Equal(t, "# Memory index\n", string(*resp.Files[0].Content))
+		assert.Equal(t, syncwire.Sum([]byte("# Memory index\n")), resp.Files[0].SHA256)
+		assert.Equal(t, "one", string(*resp.Files[1].Content))
+	})
+
+	t.Run("rejects a derived file for a machine that does not hold it", func(t *testing.T) {
+		e := newEnv(t)
+		head := gittest.CommitFiles(t, e.canonical, map[string]string{layout.Rule("a.md"): "one"}, "seed", time.Now())
+		e.pushNotesIndex(e.alphaTok)
+
+		rec := e.post(syncwire.PathFiles, e.betaTok, syncwire.FilesRequest{Version: head, Paths: []string{machinelayout.NotesIndex("alpha-project")}})
+
+		require.Equal(t, http.StatusUnprocessableEntity, rec.Code)
+		assert.Equal(t, syncwire.Rejection{Code: syncwire.CodeInvalidPath, Paths: []string{machinelayout.NotesIndex("alpha-project")}}, decode[syncwire.Rejection](t, rec))
 	})
 
 	t.Run("an older version is still served after the head moved", func(t *testing.T) {

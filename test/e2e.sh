@@ -11,6 +11,8 @@ MACHINES_FILE="/data/state/machines.json"
 SLUG_A="-home-e2e-a"
 SLUG_B="-home-e2e-b"
 SLUG_D="-home-e2e-d"
+SLUG_E="-home-e2e-e"
+PROJECT_E="solo"
 OLD_SERVER_NAME="cms-e2e-old-server-${RUN_ID}"
 OLD_DATA_VOL="cms-e2e-old-data-${RUN_ID}"
 INDEX_STUB="# Memory index"
@@ -476,6 +478,24 @@ assertions_after_downsync_d() {
     test -f "${FIXTURE_D}/projects/${SLUG_D}/memory/merged-entry.md"
 }
 
+scenario_index_without_notes() {
+  local token fixture state index_file index_path
+  fixture="${WORKDIR}/fixture-e"
+  state="${WORKDIR}/state-e"
+  index_file="${fixture}/projects/${SLUG_E}-${PROJECT_E}/memory/MEMORY.md"
+  index_path="projects/HOME-${PROJECT_E}/memory/MEMORY.md"
+  token="$(issue_token machine-e)"
+
+  mkdir -p "$(dirname "${index_file}")"
+  printf '# Memory index\n\nlocal index without notes\n' > "${index_file}"
+  run_agent "${token}" "${fixture}" "${SLUG_E}" "${state}"
+  run_intake "${WORKDIR}/intake-e.log"
+  run_agent "${token}" "${fixture}" "${SLUG_E}" "${state}"
+
+  assert_true "12: local MEMORY.md of a project without notes survives the next cycle" test -f "${index_file}"
+  assert_contains "12: manifest lists the MEMORY.md the machine holds" "${index_path}" "$(manifest_paths "${token}")"
+}
+
 FIXTURE_A="${WORKDIR}/fixture-a"
 FIXTURE_B="${WORKDIR}/fixture-b"
 STATE_A="${WORKDIR}/state-a"
@@ -536,6 +556,9 @@ assertions_after_downsync_b
 
 echo "== 11: old store is refused, migrated, reverted =="
 scenario_old_store
+
+echo "== 12: index without notes is not deleted =="
+scenario_index_without_notes
 
 echo "----"
 echo "PASS: ${PASS} FAIL: ${FAIL}"

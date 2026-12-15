@@ -80,12 +80,24 @@ func (adapter Adapter) FromKnowledge(entries []tooladapter.Entry) ([]tooladapter
 		}
 	}
 	for project := range projects {
-		files = append(files, tooladapter.File{Path: machinelayout.NotesIndex(project), Content: []byte(indexContent)})
+		files = append(files, notesIndexFile(machinelayout.NotesIndex(project)))
 	}
 	slices.SortFunc(files, func(a, b tooladapter.File) int {
 		return strings.Compare(a.Path, b.Path)
 	})
 	return files, nil
+}
+
+func (Adapter) DerivedFile(toolPath string) (tooladapter.File, bool) {
+	place, ok := lookupToolPath(toolPath)
+	if !ok || place.kind != notesIndex {
+		return tooladapter.File{}, false
+	}
+	return notesIndexFile(toolPath), true
+}
+
+func notesIndexFile(toolPath string) tooladapter.File {
+	return tooladapter.File{Path: toolPath, Content: []byte(indexContent)}
 }
 
 func contentToKnowledge(kind layout.Kind, content string) string {

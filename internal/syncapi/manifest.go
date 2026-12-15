@@ -19,8 +19,12 @@ func (h *Handler) manifest(ctx context.Context, machine machines.Machine) ([]byt
 		if err != nil {
 			return nil, err
 		}
+		derived, err := h.derivedFiles(ctx, machine, rendered)
+		if err != nil {
+			return nil, err
+		}
 		resp.Lists = rendered.lists
-		resp.Files = rendered.entries
+		resp.Files = withDerivedEntries(rendered.entries, derived)
 	}
 
 	dir := gitserver.ClientDir(h.reposRoot, machine.Name)

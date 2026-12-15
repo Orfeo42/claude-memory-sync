@@ -25,6 +25,8 @@ func (fakeAdapter) FromKnowledgePath(string) (string, bool) { return "", false }
 
 func (f fakeAdapter) ReservesNoteFile(file string) bool { return file == f.reserved }
 
+func (fakeAdapter) DerivedFile(string) (tooladapter.File, bool) { return tooladapter.File{}, false }
+
 func TestRegistryFor(t *testing.T) {
 	registry := tooladapter.NewRegistry(fakeAdapter{tool: "alpha"}, fakeAdapter{tool: "beta"})
 	t.Run("finds by tool name", func(t *testing.T) {

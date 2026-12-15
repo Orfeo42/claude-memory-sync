@@ -21,8 +21,8 @@ Design record: `.docs/18-tool-neutral-store.md`.
 ## Frontmatter and adapters
 
 - `internal/frontmatter` is the only frontmatter reader. Neutral keys: `name`, `description`, `type`, `applies_to` (rules only). Tool-only keys live under `extra.<tool>`. A document with top-level `metadata` or `paths` is rejected (`ErrToolShaped`; guardrails answer `ErrToolShapedFrontmatter`). Never read tool-shaped keys outside an adapter.
-- `internal/tooladapter.Adapter` (`Tool`, `ToKnowledge`, `FromKnowledge`, `ToKnowledgePath`, `FromKnowledgePath`, `ReservesNoteFile`) is the only code that knows a tool's paths and frontmatter. `internal/tooladapter/claude` is the only implementation. Adapters are registered in `internal/tooladapter/supported` (`supported.Registry()`), the only place to add one.
-- The store keeps no notes index. The Claude adapter derives a `MEMORY.md` stub per project on the way out and drops the machine's own on the way in. `ReservesNoteFile` names the note files a tool owns; `guardrails.NormalizeFilename` and `ops` refuse them.
+- `internal/tooladapter.Adapter` (`Tool`, `ToKnowledge`, `FromKnowledge`, `ToKnowledgePath`, `FromKnowledgePath`, `ReservesNoteFile`, `DerivedFile`) is the only code that knows a tool's paths and frontmatter. `internal/tooladapter/claude` is the only implementation. Adapters are registered in `internal/tooladapter/supported` (`supported.Registry()`), the only place to add one.
+- The store keeps no notes index. The Claude adapter derives a `MEMORY.md` stub per project on the way out and drops the machine's own on the way in. `DerivedFile(toolPath)` returns the file a tool expects at a path whose content is derived and never stored (Claude: the notes index of any project), `machinestore.Converter.DerivedMachineFile` routes it by root kind; `ReservesNoteFile` names the note files a tool owns; `guardrails.NormalizeFilename` and `ops` refuse them.
 - Skill file name in the store is `skill.md` (`layout.SkillFileName()`); on a Claude machine it is `SKILL.md` (`machinelayout.SkillFileName()`).
 
 ## Conversion edges

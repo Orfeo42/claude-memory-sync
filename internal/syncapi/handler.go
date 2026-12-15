@@ -111,7 +111,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case syncwire.PathManifest:
 		payload, err = h.manifest(ctx, machine)
 	default:
-		payload, err = h.files(ctx, w, r)
+		payload, err = h.files(ctx, w, r, machine)
 	}
 	if err != nil {
 		h.fail(ctx, w, err, slog.String("machine", machine.Name))

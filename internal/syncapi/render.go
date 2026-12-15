@@ -110,12 +110,16 @@ func (h *Handler) renderUncached(ctx context.Context, commit string) (renderedCo
 	rendered.entries = make([]syncwire.Entry, 0, len(converted.Files))
 	rendered.files = make(map[string]renderedFile, len(converted.Files))
 	for _, file := range converted.Files {
-		sum := syncwire.Sum(file.Content)
-		rendered.entries = append(rendered.entries, syncwire.Entry{Path: file.Path, SHA256: sum, Size: int64(len(file.Content))})
-		rendered.files[file.Path] = renderedFile{content: file.Content, sha256: sum}
+		entry := entryOf(file)
+		rendered.entries = append(rendered.entries, entry)
+		rendered.files[file.Path] = renderedFile{content: file.Content, sha256: entry.SHA256}
 	}
 
 	return rendered, nil
+}
+
+func entryOf(file tooladapter.File) syncwire.Entry {
+	return syncwire.Entry{Path: file.Path, SHA256: syncwire.Sum(file.Content), Size: int64(len(file.Content))}
 }
 
 func (h *Handler) rejectUnmigrated(commit string, files map[string][]byte) error {

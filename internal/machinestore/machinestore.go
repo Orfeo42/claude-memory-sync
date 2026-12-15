@@ -78,6 +78,22 @@ func (c Converter) MachinePathToStorePath(client synclist.Client, machinePath st
 	return adapter.ToKnowledgePath(machinePath)
 }
 
+func (c Converter) DerivedMachineFile(client synclist.Client, machinePath string) (tooladapter.File, bool) {
+	location, ok := client.Locate(machinePath)
+	if !ok {
+		return tooladapter.File{}, false
+	}
+	kind := client.Roots[location.Root].Kind
+	if kind == synclist.KindPlain {
+		return tooladapter.File{}, false
+	}
+	adapter, ok := c.registry.For(string(kind))
+	if !ok {
+		return tooladapter.File{}, false
+	}
+	return adapter.DerivedFile(machinePath)
+}
+
 func (c Converter) StorePathToMachinePath(storePath string) (string, bool) {
 	place := layout.Classify(storePath)
 	if place.Kind == layout.KindPlain {

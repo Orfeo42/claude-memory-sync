@@ -45,6 +45,10 @@ func (secondAdapter) ReservesNoteFile(file string) bool {
 	return file == "RESERVED.md"
 }
 
+func (secondAdapter) DerivedFile(string) (tooladapter.File, bool) {
+	return tooladapter.File{}, false
+}
+
 func clientWithPlainRoot() synclist.Client {
 	client := synclist.DefaultClient()
 	client.Roots["scripts"] = synclist.Root{Path: "/alpha/scripts", Kind: synclist.KindPlain}
@@ -158,6 +162,40 @@ func TestMachinePathToStorePath(t *testing.T) {
 	})
 	t.Run("adapter rejects the path", func(t *testing.T) {
 		_, ok := converter.MachinePathToStorePath(client, "global/rules/notes.txt")
+		require.False(t, ok)
+	})
+}
+
+func TestDerivedMachineFile(t *testing.T) {
+	converter := machinestore.New(supported.Registry())
+	client := clientWithPlainRoot()
+
+	t.Run("claude root notes index", func(t *testing.T) {
+		indexPath := machinelayout.NotesIndex("alpha-project")
+		file, ok := converter.DerivedMachineFile(client, indexPath)
+		require.True(t, ok)
+		require.Equal(t, indexPath, file.Path)
+		require.Equal(t, "# Memory index\n", string(file.Content))
+	})
+	t.Run("claude root note", func(t *testing.T) {
+		_, ok := converter.DerivedMachineFile(client, machinelayout.Note("alpha-project", "fact.md"))
+		require.False(t, ok)
+	})
+	t.Run("plain root file", func(t *testing.T) {
+		_, ok := converter.DerivedMachineFile(client, "roots/scripts/bin/run.sh")
+		require.False(t, ok)
+	})
+	t.Run("path outside every root", func(t *testing.T) {
+		_, ok := converter.DerivedMachineFile(client, "elsewhere/file.md")
+		require.False(t, ok)
+	})
+	t.Run("client with only a plain root given a notes index", func(t *testing.T) {
+		_, ok := converter.DerivedMachineFile(plainOnlyClient(), machinelayout.NotesIndex("alpha-project"))
+		require.False(t, ok)
+	})
+	t.Run("root kind without an adapter", func(t *testing.T) {
+		empty := machinestore.New(tooladapter.NewRegistry())
+		_, ok := empty.DerivedMachineFile(client, machinelayout.NotesIndex("alpha-project"))
 		require.False(t, ok)
 	})
 }
