@@ -68,13 +68,29 @@ jobs:
           VERSION: ${{ needs.version.outputs.version }}
           REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REGISTRY_USER: ${{ github.actor }}
+          CHART_REGISTRY: oci://ghcr.io/orfeo42/charts
+          PUSH_ATTEMPTS: 4
+          PUSH_RETRY_DELAY_SECONDS: 5
         run: |
           helm repo add bjw-s https://bjw-s-labs.github.io/helm-charts/
           helm dependency build deploy/chart
           helm lint deploy/chart
           helm package deploy/chart --version "$VERSION" --app-version "$VERSION"
           echo "$REGISTRY_TOKEN" | helm registry login ghcr.io --username "$REGISTRY_USER" --password-stdin
-          helm push "claude-memory-sync-$VERSION.tgz" oci://ghcr.io/orfeo42/charts
+          for attempt in $(seq 1 "$PUSH_ATTEMPTS"); do
+            if helm push "claude-memory-sync-$VERSION.tgz" "$CHART_REGISTRY"; then
+              exit 0
+            fi
+            if helm show chart "$CHART_REGISTRY/claude-memory-sync" --version "$VERSION" > /dev/null 2>&1; then
+              echo "chart $VERSION is in the registry after attempt $attempt"
+              exit 0
+            fi
+            echo "chart push attempt $attempt of $PUSH_ATTEMPTS failed"
+            if [ "$attempt" -lt "$PUSH_ATTEMPTS" ]; then
+              sleep $((PUSH_RETRY_DELAY_SECONDS * attempt))
+            fi
+          done
+          exit 1
 
   package:
     needs: [version, images]
