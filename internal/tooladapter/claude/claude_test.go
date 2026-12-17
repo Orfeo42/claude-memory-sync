@@ -173,14 +173,14 @@ func TestToKnowledgeFrontmatter(t *testing.T) {
 		want := doc("---", "type: user", "---", "body")
 		require.Equal(t, want, toKnowledgeContent(t, "projects/alpha-project/memory/a.md", in))
 	})
-	t.Run("metadata with extra sub-keys is tool-only", func(t *testing.T) {
+	t.Run("metadata with extra sub-keys keeps the block in extra and yields type", func(t *testing.T) {
 		in := doc("---", "name: a", "metadata:", "  type: feedback", "  origin: x", "---", "body")
-		want := doc("---", "name: a", "extra:", "  claude:", "    metadata:", "      type: feedback", "      origin: x", "---", "body")
+		want := doc("---", "name: a", "type: feedback", "extra:", "  claude:", "    metadata:", "      type: feedback", "      origin: x", "---", "body")
 		require.Equal(t, want, toKnowledgeContent(t, "projects/alpha-project/memory/a.md", in))
 	})
-	t.Run("metadata not on its own line is tool-only", func(t *testing.T) {
+	t.Run("metadata not on its own line keeps the block in extra and yields type", func(t *testing.T) {
 		in := doc("---", "metadata: {type: user}", "---", "body")
-		want := doc("---", "extra:", "  claude:", "    metadata: {type: user}", "---", "body")
+		want := doc("---", "type: user", "extra:", "  claude:", "    metadata: {type: user}", "---", "body")
 		require.Equal(t, want, toKnowledgeContent(t, "projects/alpha-project/memory/a.md", in))
 	})
 	t.Run("top-level type alone stays neutral", func(t *testing.T) {
@@ -649,5 +649,54 @@ func TestReservesNoteFile(t *testing.T) {
 	})
 	t.Run("other note", func(t *testing.T) {
 		require.False(t, claude.New().ReservesNoteFile("deploy.md"))
+	})
+}
+
+const (
+	claudeNoteHead  = "---\nname: names-explain-themselves\ndescription: \"Interface and function names must be clear without a comment\"\n"
+	claudeNoteBlock = "metadata:\n  node_type: memory\n  type: feedback\n  originSessionId: e20fe0f6\n  modified: 2026-12-15T15:58:33.482Z\n"
+)
+
+func TestClaudeCodeMetadataBlock(t *testing.T) {
+	notePath := layout.Note("alpha-project", "a.md")
+	machinePath := "projects/alpha-project/memory/a.md"
+	note := claudeNoteHead + claudeNoteBlock + "---\nbody\n"
+	t.Run("to knowledge yields type and keeps block in extra", func(t *testing.T) {
+		want := claudeNoteHead + "type: feedback\nextra:\n  claude:\n    metadata:\n      node_type: memory\n      type: feedback\n      originSessionId: e20fe0f6\n      modified: 2026-12-15T15:58:33.482Z\n---\nbody\n"
+		require.Equal(t, want, toKnowledgeContent(t, machinePath, note))
+	})
+	t.Run("round trip is exact", func(t *testing.T) {
+		require.Equal(t, note, fromKnowledgeContent(t, notePath, toKnowledgeContent(t, machinePath, note)))
+	})
+	t.Run("changed store type rewrites only the type line", func(t *testing.T) {
+		store := strings.Replace(toKnowledgeContent(t, machinePath, note), "type: feedback\nextra", "type: project\nextra", 1)
+		want := claudeNoteHead + strings.Replace(claudeNoteBlock, "type: feedback", "type: project", 1) + "---\nbody\n"
+		require.Equal(t, want, fromKnowledgeContent(t, notePath, store))
+	})
+	t.Run("unknown store type leaves the block untouched", func(t *testing.T) {
+		store := strings.Replace(toKnowledgeContent(t, machinePath, note), "type: feedback\nextra", "type: unknown\nextra", 1)
+		require.Equal(t, note, fromKnowledgeContent(t, notePath, store))
+	})
+	t.Run("unknown store type without metadata writes nothing", func(t *testing.T) {
+		store := doc("---", "name: a", "type: unknown", "---", "body")
+		require.Equal(t, doc("---", "name: a", "---", "body"), fromKnowledgeContent(t, notePath, store))
+	})
+	t.Run("block without type yields no top-level type", func(t *testing.T) {
+		in := doc("---", "name: a", "metadata:", "  node_type: memory", "  modified: x", "---", "body")
+		store := toKnowledgeContent(t, machinePath, in)
+		require.NotContains(t, store, "\ntype:")
+		require.Equal(t, in, fromKnowledgeContent(t, notePath, store))
+	})
+	t.Run("store type is inserted into a block without type", func(t *testing.T) {
+		in := doc("---", "name: a", "metadata:", "  node_type: memory", "---", "body")
+		store := strings.Replace(toKnowledgeContent(t, machinePath, in), "name: a\n", "name: a\ntype: user\n", 1)
+		want := doc("---", "name: a", "metadata:", "  type: user", "  node_type: memory", "---", "body")
+		require.Equal(t, want, fromKnowledgeContent(t, notePath, store))
+	})
+	t.Run("unknown keys in any order round trip", func(t *testing.T) {
+		in := doc("---", "name: a", "metadata:", "  future: 1", "  type: reference", "  other:", "    nested: y", "  zeta: z", "---", "body")
+		store := toKnowledgeContent(t, machinePath, in)
+		require.Contains(t, store, "\ntype: reference\n")
+		require.Equal(t, in, fromKnowledgeContent(t, notePath, store))
 	})
 }

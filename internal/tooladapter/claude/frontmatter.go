@@ -3,6 +3,8 @@ package claude
 import (
 	"slices"
 	"strings"
+
+	"claude-memory-sync/internal/frontmatter"
 )
 
 const (
@@ -123,9 +125,19 @@ func metadataType(it item) (string, bool) {
 	return strings.TrimLeft(value, blankSpaceMarks), true
 }
 
+func metadataTypeValue(it item) (string, bool) {
+	if value, ok := metadataType(it); ok {
+		return value, true
+	}
+	if it.key != metadataKey {
+		return "", false
+	}
+	return frontmatter.NestedScalar([]byte(strings.Join(it.lines, "")), metadataKey, typeKey)
+}
+
 func hasConvertibleMetadata(items []item) bool {
 	return slices.ContainsFunc(items, func(it item) bool {
-		_, ok := metadataType(it)
+		_, ok := metadataTypeValue(it)
 		return ok
 	})
 }
@@ -135,7 +147,7 @@ func neutralItem(it item, isRule, convertible bool) (item, bool) {
 	case nameKey, descriptionKey:
 		return it, true
 	case metadataKey:
-		value, ok := metadataType(it)
+		value, ok := metadataTypeValue(it)
 		if !ok {
 			return item{}, false
 		}
@@ -162,22 +174,28 @@ func frontmatterToNeutral(content string, isRule bool) string {
 		neutral, isNeutral := neutralItem(it, isRule, convertible)
 		if isNeutral {
 			kept = append(kept, neutral)
-			continue
 		}
-		toolOnly = append(toolOnly, it)
+		_, simple := metadataType(it)
+		if !isNeutral || (it.key == metadataKey && !simple) {
+			toolOnly = append(toolOnly, it)
+		}
 	}
 	if len(toolOnly) > 0 {
-		extra := item{key: extraKey, lines: []string{extraHeader, toolSectionLine}}
-		for _, it := range toolOnly {
-			for _, line := range it.lines {
-				if line != lineBreak {
-					line = toolItemIndent + line
-				}
-				extra.lines = append(extra.lines, line)
-			}
-		}
-		kept = append(kept, extra)
+		kept = append(kept, extraItem(toolOnly))
 	}
 	doc.items = kept
 	return doc.render()
+}
+
+func extraItem(toolOnly []item) item {
+	extra := item{key: extraKey, lines: []string{extraHeader, toolSectionLine}}
+	for _, it := range toolOnly {
+		for _, line := range it.lines {
+			if line != lineBreak {
+				line = toolItemIndent + line
+			}
+			extra.lines = append(extra.lines, line)
+		}
+	}
+	return extra
 }
