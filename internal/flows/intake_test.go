@@ -341,4 +341,24 @@ func TestRunnerIntakeHeld(t *testing.T) {
 		assert.Equal(t, "projects/proj1/memory/foo.md", heldFiles[0].Path)
 		assert.True(t, strings.HasPrefix(heldFiles[0].Reason, "unmatched held op renamed.md: "))
 	})
+
+	t.Run("an unmatched op never replaces the reason of an exact hold", func(t *testing.T) {
+		broken := "---\nname: x\ndescription: d\ntype: fact\nmetadata:\n  a: b\n---\nbody\n"
+		f := newIntakeFixture(t, "===FILE: foo.md===\n"+broken+"===END===\n===FILE: renamed.md===\n"+broken+"===END===\n", nil)
+		gittest.CommitFiles(t, f.client, map[string]string{
+			"projects/proj1/memory/foo.md": intakeEntry,
+			"projects/proj1/memory/bar.md": intakeEntry,
+		}, "client change", time.Now())
+
+		_, err := f.runner.Run(ctx, Intake, runs.TriggerManual)
+
+		require.NoError(t, err)
+		heldFiles, err := intake.ReadHeld(ctx, f.client)
+		require.NoError(t, err)
+		require.Len(t, heldFiles, 2)
+		assert.Equal(t, "projects/proj1/memory/bar.md", heldFiles[0].Path)
+		assert.True(t, strings.HasPrefix(heldFiles[0].Reason, "unmatched held op renamed.md: "))
+		assert.Equal(t, "projects/proj1/memory/foo.md", heldFiles[1].Path)
+		assert.False(t, strings.HasPrefix(heldFiles[1].Reason, "unmatched held op"))
+	})
 }

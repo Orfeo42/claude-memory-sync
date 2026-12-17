@@ -175,12 +175,15 @@ func intakeAddHeld(key string, scan intake.ScanResult, rejected ops.RejectedOp, 
 		}
 	}
 
-	chosen := project
 	if len(exact) > 0 {
-		chosen = exact
+		for id, files := range exact {
+			held[id] = append(held[id], files...)
+		}
+		return
 	}
-	for id, files := range chosen {
-		held[id] = append(held[id], files...)
+
+	for id, files := range project {
+		held[id] = append(files, held[id]...)
 	}
 }
 
