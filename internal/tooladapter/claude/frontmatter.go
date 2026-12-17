@@ -122,7 +122,17 @@ func metadataType(it item) (string, bool) {
 	if !found {
 		return "", false
 	}
-	return strings.TrimLeft(value, blankSpaceMarks), true
+	raw := strings.TrimLeft(value, blankSpaceMarks)
+	return raw, usableRawType(it, raw)
+}
+
+func usableRawType(it item, raw string) bool {
+	parsed, _ := frontmatter.Parse([]byte(delimiterLine + typePrefix + " " + raw + lineBreak + delimiterLine))
+	if parsed.Type == "" {
+		return false
+	}
+	nested, ok := frontmatter.NestedScalar([]byte(strings.Join(it.lines, "")), metadataKey, typeKey)
+	return !ok || nested == parsed.Type
 }
 
 func metadataTypeValue(it item) (string, bool) {

@@ -742,4 +742,12 @@ func TestClaudeCodeMetadataBlock(t *testing.T) {
 		require.Contains(t, store, "\ntype: feedback\nextra:")
 		require.Equal(t, in, fromKnowledgeContent(t, notePath, store))
 	})
+	t.Run("unusable two-line type values stay out of the store type", func(t *testing.T) {
+		for _, value := range []string{"[a, b]", "\"feedback", "|", ""} {
+			in := doc("---", "name: a", "metadata:", "  type: "+value, "---", "body")
+			store := toKnowledgeContent(t, machinePath, in)
+			require.NotContains(t, store, "\ntype:")
+			require.Equal(t, in, fromKnowledgeContent(t, notePath, store))
+		}
+	})
 }
