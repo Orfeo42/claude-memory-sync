@@ -55,7 +55,7 @@ func TestApply(t *testing.T) {
 		require.NoError(t, err)
 	})
 
-	t.Run("reserved file name is rejected", func(t *testing.T) {
+	t.Run("reserved file name is held", func(t *testing.T) {
 		memoryDir := t.TempDir()
 		reservesFile := func(file string) bool { return file == "reserved-file.md" }
 
@@ -64,39 +64,65 @@ func TestApply(t *testing.T) {
 		result, err := Apply(context.Background(), ApplyOptions{ReservesNoteFile: reservesFile, MemoryDir: memoryDir}, strings.NewReader(input))
 		require.NoError(t, err)
 		assert.Empty(t, result.Applied)
-		require.Len(t, result.Rejected, 1)
-		assert.Equal(t, guardrails.ErrReservedFilename.Error(), result.Rejected[0].Reason)
+		assert.Empty(t, result.Rejected)
+		require.Len(t, result.Held, 1)
+		assert.Equal(t, guardrails.ErrReservedFilename.Error(), result.Held[0].Reason)
 		assert.NoFileExists(t, filepath.Join(memoryDir, "reserved-file.md"))
 	})
 
-	t.Run("missing frontmatter is rejected", func(t *testing.T) {
+	t.Run("missing frontmatter is repaired", func(t *testing.T) {
 		memoryDir := t.TempDir()
 
 		input := "===FILE: bad.md===\nno frontmatter here\n===END===\n"
 
-		result, err := Apply(context.Background(), ApplyOptions{ReservesNoteFile: reservesNothing, MemoryDir: memoryDir, AllowDelete: false, ProposalsDir: ""}, strings.NewReader(input))
+		result, err := Apply(context.Background(), ApplyOptions{ReservesNoteFile: reservesNothing, MemoryDir: memoryDir}, strings.NewReader(input))
 		require.NoError(t, err)
-		assert.Empty(t, result.Applied)
-		require.Len(t, result.Rejected, 1)
-		assert.Equal(t, "bad.md", result.Rejected[0].Name)
-
-		_, statErr := os.Stat(filepath.Join(memoryDir, "bad.md"))
-		assert.True(t, os.IsNotExist(statErr))
+		assert.Equal(t, []string{"bad.md"}, result.Applied)
+		assert.Empty(t, result.Held)
 	})
 
-	t.Run("hidden character content is rejected", func(t *testing.T) {
+	t.Run("note without type is applied as unknown and listed as repaired", func(t *testing.T) {
+		memoryDir := t.TempDir()
+
+		input := "===FILE: foo.md===\n---\nname: foo\ndescription: d\n---\nbody\n===END===\n"
+
+		result, err := Apply(context.Background(), ApplyOptions{ReservesNoteFile: reservesNothing, MemoryDir: memoryDir}, strings.NewReader(input))
+		require.NoError(t, err)
+		assert.Equal(t, []string{"foo.md"}, result.Applied)
+		assert.Equal(t, []RepairedOp{{Name: "foo.md", Fixes: []string{"type_unknown"}}}, result.Repaired)
+
+		content, err := os.ReadFile(filepath.Join(memoryDir, "foo.md"))
+		require.NoError(t, err)
+		assert.Contains(t, string(content), "type: unknown")
+	})
+
+	t.Run("hidden character content is applied cleaned", func(t *testing.T) {
 		memoryDir := t.TempDir()
 
 		input := "===FILE: hidden.md===\n" + strings.Replace(validEntry, "body", "bo\u202edy", 1) + "===END===\n"
 
-		result, err := Apply(context.Background(), ApplyOptions{ReservesNoteFile: reservesNothing, MemoryDir: memoryDir, AllowDelete: false, ProposalsDir: ""}, strings.NewReader(input))
+		result, err := Apply(context.Background(), ApplyOptions{ReservesNoteFile: reservesNothing, MemoryDir: memoryDir}, strings.NewReader(input))
+		require.NoError(t, err)
+		assert.Equal(t, []string{"hidden.md"}, result.Applied)
+		assert.Equal(t, []RepairedOp{{Name: "hidden.md", Fixes: []string{guardrails.FixHiddenText}}}, result.Repaired)
+
+		content, err := os.ReadFile(filepath.Join(memoryDir, "hidden.md"))
+		require.NoError(t, err)
+		assert.NoError(t, guardrails.ScanHidden(content))
+	})
+
+	t.Run("malformed frontmatter is held and not written", func(t *testing.T) {
+		memoryDir := t.TempDir()
+
+		input := "===FILE: bad.md===\n---\nname: [unclosed\n---\nbody\n===END===\n"
+
+		result, err := Apply(context.Background(), ApplyOptions{ReservesNoteFile: reservesNothing, MemoryDir: memoryDir}, strings.NewReader(input))
 		require.NoError(t, err)
 		assert.Empty(t, result.Applied)
-		require.Len(t, result.Rejected, 1)
-		assert.Equal(t, "hidden.md", result.Rejected[0].Name)
-
-		_, statErr := os.Stat(filepath.Join(memoryDir, "hidden.md"))
-		assert.True(t, os.IsNotExist(statErr))
+		assert.Empty(t, result.Rejected)
+		require.Len(t, result.Held, 1)
+		assert.Equal(t, "bad.md", result.Held[0].Name)
+		assert.NoFileExists(t, filepath.Join(memoryDir, "bad.md"))
 	})
 
 	t.Run("delete without allow-delete is rejected", func(t *testing.T) {

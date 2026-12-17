@@ -50,7 +50,14 @@ type ApplyResult struct {
 	Proposals   []string     `json:"proposals"`
 	ProposalIDs []string     `json:"proposal_ids"`
 	Rejected    []RejectedOp `json:"rejected"`
+	Held        []RejectedOp `json:"held"`
+	Repaired    []RepairedOp `json:"repaired"`
 	Nothing     bool         `json:"nothing"`
+}
+
+type RepairedOp struct {
+	Name  string   `json:"name"`
+	Fixes []string `json:"fixes"`
 }
 
 func Apply(ctx context.Context, opts ApplyOptions, in io.Reader) (ApplyResult, error) {
@@ -65,6 +72,8 @@ func Apply(ctx context.Context, opts ApplyOptions, in io.Reader) (ApplyResult, e
 		Proposals:   make([]string, 0, len(parsed.Proposals)),
 		ProposalIDs: make([]string, 0, len(parsed.Proposals)),
 		Rejected:    make([]RejectedOp, 0),
+		Held:        make([]RejectedOp, 0),
+		Repaired:    make([]RepairedOp, 0),
 	}
 
 	if parsed.Nothing {
@@ -120,26 +129,34 @@ func reject(result *ApplyResult, name, reason string) {
 	result.Rejected = append(result.Rejected, RejectedOp{Name: name, Reason: reason})
 }
 
+func hold(result *ApplyResult, name, reason string) {
+	result.Held = append(result.Held, RejectedOp{Name: name, Reason: reason})
+}
+
 func applyFileOps(memoryDir string, reserved func(file string) bool, files []FileOp, result *ApplyResult) {
 	for _, f := range files {
 		name, err := guardrails.NormalizeFilename(f.Name, reserved)
 		if err != nil {
-			reject(result, f.Name, err.Error())
+			hold(result, f.Name, err.Error())
 			continue
 		}
-		if err := guardrails.ValidateFrontmatter(f.Content); err != nil {
-			reject(result, name, err.Error())
+		repaired := guardrails.Repair(name, f.Content)
+		if err := guardrails.ValidateFrontmatter(repaired.Content); err != nil {
+			hold(result, name, err.Error())
 			continue
 		}
-		if err := scanContent(f.Content); err != nil {
-			reject(result, name, err.Error())
+		if err := scanContent(repaired.Content); err != nil {
+			hold(result, name, err.Error())
 			continue
 		}
-		if err := os.WriteFile(filepath.Join(memoryDir, name), f.Content, 0o600); err != nil {
-			reject(result, name, err.Error())
+		if err := os.WriteFile(filepath.Join(memoryDir, name), repaired.Content, 0o600); err != nil {
+			hold(result, name, err.Error())
 			continue
 		}
 		result.Applied = append(result.Applied, name)
+		if len(repaired.Fixes) > 0 {
+			result.Repaired = append(result.Repaired, RepairedOp{Name: name, Fixes: repaired.Fixes})
+		}
 	}
 }
 
