@@ -14,12 +14,14 @@ const (
 	privateKeyEnd     = `-----END [A-Z ]*PRIVATE KEY-----`
 	caseInsensitive   = `(?i)`
 	dotMatchesNewline = `(?s)`
+	multiLine         = `(?m)`
+	keyMaterialLines  = `(?:\r?\n[A-Za-z0-9+/=]+\r?$)*`
 )
 
 var (
 	secretPattern = regexp.MustCompile(caseInsensitive + strings.Join([]string{keyValuePattern, githubPattern, skPattern, awsPattern, privateKeyBegin}, "|"))
 
-	privateKeyBlockPattern = regexp.MustCompile(caseInsensitive + dotMatchesNewline + privateKeyBegin + `(?:.*?` + privateKeyEnd + `|.*\z)`)
+	privateKeyBlockPattern = regexp.MustCompile(caseInsensitive + dotMatchesNewline + multiLine + privateKeyBegin + `(?:.*?` + privateKeyEnd + `|` + keyMaterialLines + `)`)
 	keyValueRedactPattern  = regexp.MustCompile(caseInsensitive + keyValuePattern)
 	tokenRedactPattern     = regexp.MustCompile(caseInsensitive + strings.Join([]string{githubPattern, skPattern, awsPattern}, "|"))
 )

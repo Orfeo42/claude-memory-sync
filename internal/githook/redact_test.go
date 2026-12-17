@@ -45,9 +45,19 @@ func TestRedact(t *testing.T) {
 		assert.Equal(t, "before\n[REDACTED]\nafter\n", string(githook.Redact([]byte(in))))
 	})
 
-	t.Run("private key without end redacts to end of data", func(t *testing.T) {
+	t.Run("private key without end redacts header and key lines", func(t *testing.T) {
 		in := "before\n-----BEGIN PRIVATE KEY-----\nabc\ndef\n"
-		assert.Equal(t, "before\n[REDACTED]", string(githook.Redact([]byte(in))))
+		assert.Equal(t, "before\n[REDACTED]\n", string(githook.Redact([]byte(in))))
+	})
+
+	t.Run("header mentioned in a sentence keeps following text", func(t *testing.T) {
+		in := "Use header -----BEGIN PRIVATE KEY----- to detect keys.\n\nMore important text."
+		assert.Equal(t, "Use header [REDACTED] to detect keys.\n\nMore important text.", string(githook.Redact([]byte(in))))
+	})
+
+	t.Run("unterminated header with three base64 lines keeps prose", func(t *testing.T) {
+		in := "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADAN\nBgkqhkiG9w0B+/==\nAbC123\nsome prose here\n"
+		assert.Equal(t, "[REDACTED]\nsome prose here\n", string(githook.Redact([]byte(in))))
 	})
 
 	t.Run("multiple secrets", func(t *testing.T) {
