@@ -34,6 +34,7 @@ const (
 	legacyInstructionsPath = "global/CLAUDE.md"
 	unplacedLegacyPath     = "global/commands/x.md"
 	strayFileMode          = 0o600
+	hookMode               = 0o700
 	unchangedPrompt        = "dream-facts-judge"
 	oldShapeNote           = "---\nname: n\ndescription: d\nextra:\n  claude:\n    metadata:\n      node_type: memory\n      type: feedback\n      originSessionId: abc\n---\nbody\n"
 )
@@ -154,6 +155,25 @@ func TestMigrateStore(t *testing.T) {
 
 		assert.Contains(t, logs.String(), `"level":"WARN"`)
 		assert.Contains(t, logs.String(), "store renormalize skipped")
+	})
+
+	t.Run("renormalize failure other than the work clone state is returned", func(t *testing.T) {
+		cfg := newStoreConfig(t, map[string]string{layout.Note("alpha", "old.md"): oldShapeNote})
+		hook := filepath.Join(gitserver.CanonicalDir(cfg.reposDir), "hooks", "pre-receive")
+		require.NoError(t, os.WriteFile(hook, []byte("#!/bin/sh\nexit 1\n"), hookMode))
+
+		require.Error(t, migrateStore(t.Context(), cfg, converter))
+	})
+
+	t.Run("unstable and lossy entries are logged with their paths", func(t *testing.T) {
+		lossyPath := layout.Note("alpha", "lossy.md")
+		cfg := newStoreConfig(t, map[string]string{lossyPath: "---\nname: u\ndescription: d\ntype: unknown\n---\nbody\n"})
+		logs := captureLogs(t)
+
+		require.NoError(t, migrateStore(t.Context(), cfg, converter))
+
+		assert.Contains(t, logs.String(), `"lossy":1`)
+		assert.Contains(t, logs.String(), `"paths":["`+lossyPath+`"]`)
 	})
 
 	t.Run("migration failure is returned", func(t *testing.T) {

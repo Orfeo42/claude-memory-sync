@@ -133,6 +133,6 @@ func TestRenormalize(t *testing.T) {
 
 		require.Empty(t, result.Rewritten)
 		require.Equal(t, store.head, gitOutput(t, store.canonical, "rev-parse", "refs/heads/main"))
-		require.NotEmpty(t, result.Lossy)
+		require.Equal(t, []string{unknownPath}, result.Lossy)
 	})
 }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 
 	"claude-memory-sync/internal/domain"
@@ -10,6 +11,8 @@ import (
 	"claude-memory-sync/internal/pipeline/client"
 	"claude-memory-sync/internal/storemigrate"
 )
+
+const maxLoggedPaths = 20
 
 func migrateStore(ctx context.Context, cfg config, converter machinestore.Converter) error {
 	exists, err := gitserver.RepoExists(gitserver.CanonicalDir(cfg.reposDir))
@@ -42,10 +45,17 @@ func migrateStore(ctx context.Context, cfg config, converter machinestore.Conver
 		slog.WarnContext(ctx, "store has legacy files that no tool adapter places", slog.Int("unplaced", len(result.Unplaced)))
 	}
 
+	return renormalizeStore(ctx, opts)
+}
+
+func renormalizeStore(ctx context.Context, opts storemigrate.Options) error {
 	renormalized, err := storemigrate.Renormalize(ctx, opts)
-	if err != nil {
+	if errors.Is(err, storemigrate.ErrDirtyWorkTree) || errors.Is(err, storemigrate.ErrUnpushedWork) {
 		domain.LogWarn(ctx, "store renormalize skipped", err)
 		return nil
+	}
+	if err != nil {
+		return err
 	}
 	if len(renormalized.Rewritten) > 0 {
 		slog.InfoContext(ctx, "store renormalized through tool adapters",
@@ -53,10 +63,12 @@ func migrateStore(ctx context.Context, cfg config, converter machinestore.Conver
 			slog.Int("rewritten", len(renormalized.Rewritten)))
 	}
 	if len(renormalized.Unstable) > 0 {
-		slog.WarnContext(ctx, "store entries do not round-trip through their adapter", slog.Int("unstable", len(renormalized.Unstable)))
+		slog.WarnContext(ctx, "store entries do not round-trip through their adapter", slog.Int("unstable", len(renormalized.Unstable)),
+			slog.Any("paths", renormalized.Unstable[:min(len(renormalized.Unstable), maxLoggedPaths)]))
 	}
 	if len(renormalized.Lossy) > 0 {
-		slog.WarnContext(ctx, "store entries would lose information through their adapter", slog.Int("lossy", len(renormalized.Lossy)))
+		slog.WarnContext(ctx, "store entries would lose information through their adapter", slog.Int("lossy", len(renormalized.Lossy)),
+			slog.Any("paths", renormalized.Lossy[:min(len(renormalized.Lossy), maxLoggedPaths)]))
 	}
 	return nil
 }
