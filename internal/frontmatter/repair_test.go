@@ -115,6 +115,59 @@ func TestRepair(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, doc.Complete())
 	})
+
+	t.Run("empty name line is replaced", func(t *testing.T) {
+		got := frontmatter.Repair([]byte("---\nname:\ndescription: d\ntype: project\n---\nbody\n"), "my-note")
+		assert.Equal(t, "---\nname: my-note\ndescription: d\ntype: project\n---\nbody\n", string(got.Content))
+		assert.Equal(t, []string{frontmatter.FixName}, got.Fixes)
+		doc, err := frontmatter.Parse(got.Content)
+		require.NoError(t, err)
+		require.NoError(t, doc.Complete())
+	})
+
+	t.Run("empty description line is replaced", func(t *testing.T) {
+		got := frontmatter.Repair([]byte("---\nname: a\ndescription: \"\"\ntype: project\n---\n# Head\n"), "a")
+		assert.Equal(t, "---\nname: a\ndescription: Head\ntype: project\n---\n# Head\n", string(got.Content))
+		doc, err := frontmatter.Parse(got.Content)
+		require.NoError(t, err)
+		require.NoError(t, doc.Complete())
+	})
+
+	t.Run("empty type line is replaced", func(t *testing.T) {
+		got := frontmatter.Repair([]byte("---\nname: a\ndescription: d\ntype:\n---\nbody\n"), "a")
+		assert.Equal(t, "---\nname: a\ndescription: d\ntype: unknown\n---\nbody\n", string(got.Content))
+		assert.Equal(t, 1, strings.Count(string(got.Content), "type:"))
+		doc, err := frontmatter.Parse(got.Content)
+		require.NoError(t, err)
+		require.NoError(t, doc.Complete())
+	})
+
+	t.Run("output that does not parse is rejected", func(t *testing.T) {
+		content := "---\nname: a\ntype: project\nother: [1\n---\nbody\n"
+		got := frontmatter.Repair([]byte(content), "a")
+		assert.Equal(t, content, string(got.Content))
+		assert.Empty(t, got.Fixes)
+	})
+
+	t.Run("code fence line is skipped for description", func(t *testing.T) {
+		got := frontmatter.Repair([]byte("---\nname: a\ntype: project\n---\n```go\nreal text\n"), "a")
+		doc, err := frontmatter.Parse(got.Content)
+		require.NoError(t, err)
+		assert.Equal(t, "real text", doc.Description)
+	})
+
+	t.Run("byte order mark before frontmatter is dropped", func(t *testing.T) {
+		got := frontmatter.Repair([]byte("\uFEFF---\nname: a\ndescription: d\n---\nbody\n"), "a")
+		assert.Equal(t, "---\nname: a\ndescription: d\ntype: unknown\n---\nbody\n", string(got.Content))
+		assert.Equal(t, []string{frontmatter.FixType}, got.Fixes)
+	})
+
+	t.Run("byte order mark with complete frontmatter unchanged", func(t *testing.T) {
+		content := "\uFEFF---\nname: a\ndescription: d\ntype: project\n---\nbody\n"
+		got := frontmatter.Repair([]byte(content), "a")
+		assert.Equal(t, content, string(got.Content))
+		assert.Empty(t, got.Fixes)
+	})
 }
 
 func TestNestedScalar(t *testing.T) {

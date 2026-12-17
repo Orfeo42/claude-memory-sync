@@ -24,6 +24,7 @@ const (
 	maxDescriptionRunes = 150
 	descriptionTrimSet  = "#-*> \t"
 	delimiterLine       = "---"
+	byteOrderMark       = "\uFEFF"
 )
 
 type Repaired struct {
@@ -35,58 +36,114 @@ func Protected(noteType string) bool {
 	return noteType == TypeFeedback || noteType == TypeUnknown
 }
 
+type pendingKey struct {
+	key   string
+	value string
+	fix   string
+}
+
 func Repair(content []byte, fallbackName string) Repaired {
 	unchanged := Repaired{Content: content, Fixes: []string{}}
 
-	doc, err := Parse(content)
+	working := content
+	if trimmed, found := bytes.CutPrefix(content, []byte(byteOrderMark)); found {
+		if rest, _ := Parse(trimmed); rest.Present {
+			working = trimmed
+		}
+	}
+
+	doc, err := Parse(working)
 	if err != nil {
 		return unchanged
 	}
 
 	newline := "\n"
-	if bytes.Contains(content, []byte("\r\n")) {
+	if bytes.Contains(working, []byte("\r\n")) {
 		newline = "\r\n"
 	}
 
-	inserted, fixes := missingLines(doc, fallbackName, newline)
-	if !doc.Present {
-		block := delimiterLine + newline + inserted + delimiterLine + newline
-		return Repaired{Content: append([]byte(block), content...), Fixes: append([]string{FixFrontmatter}, fixes...)}
+	pending := missingKeys(doc, fallbackName)
+	var out []byte
+	var fixes []string
+	if doc.Present {
+		out = fillBlock(working, pending, newline)
+	} else {
+		out = append([]byte(delimiterLine+newline+delimiterLine+newline), working...)
+		out = fillBlock(out, pending, newline)
+		fixes = append(fixes, FixFrontmatter)
+	}
+	for _, item := range pending {
+		fixes = append(fixes, item.fix)
 	}
 	if len(fixes) == 0 {
 		return unchanged
 	}
 
-	lines := bytes.SplitAfter(content, []byte("\n"))
-	closing := slices.IndexFunc(lines[1:], isDelimiter) + 1
-	out := bytes.Join(lines[:closing], nil)
-	out = append(out, inserted...)
-	out = append(out, bytes.Join(lines[closing:], nil)...)
+	if repaired, err := Parse(out); err != nil || !repaired.Present {
+		return unchanged
+	}
 	return Repaired{Content: out, Fixes: fixes}
 }
 
-func missingLines(doc Document, fallbackName, newline string) (string, []string) {
-	var lines strings.Builder
-	var fixes []string
+func missingKeys(doc Document, fallbackName string) []pendingKey {
+	var pending []pendingKey
 	if doc.Name == "" && fallbackName != "" {
-		lines.WriteString("name: " + scalar(fallbackName) + newline)
-		fixes = append(fixes, FixName)
+		pending = append(pending, pendingKey{key: "name", value: scalar(fallbackName), fix: FixName})
 	}
 	if description := deriveDescription(doc); doc.Description == "" && description != "" {
-		lines.WriteString("description: " + scalar(description) + newline)
-		fixes = append(fixes, FixDescription)
+		pending = append(pending, pendingKey{key: "description", value: scalar(description), fix: FixDescription})
 	}
 	if doc.Type == "" {
-		lines.WriteString("type: " + TypeUnknown + newline)
-		fixes = append(fixes, FixType)
+		pending = append(pending, pendingKey{key: "type", value: TypeUnknown, fix: FixType})
 	}
-	return lines.String(), fixes
+	return pending
+}
+
+func fillBlock(content []byte, pending []pendingKey, newline string) []byte {
+	lines := bytes.SplitAfter(content, []byte("\n"))
+	closing := slices.IndexFunc(lines[1:], isDelimiter) + 1
+
+	var appended []byte
+	for _, item := range pending {
+		replaced := false
+		for i := 1; i < closing; i++ {
+			if isEmptyKeyLine(lines[i], item.key) {
+				ending := string(lines[i][len(bytes.TrimRight(lines[i], "\r\n")):])
+				lines[i] = []byte(item.key + ": " + item.value + ending)
+				replaced = true
+				break
+			}
+		}
+		if !replaced {
+			appended = append(appended, item.key+": "+item.value+newline...)
+		}
+	}
+
+	out := bytes.Join(lines[:closing], nil)
+	out = append(out, appended...)
+	return append(out, bytes.Join(lines[closing:], nil)...)
+}
+
+func isEmptyKeyLine(line []byte, key string) bool {
+	rest, found := strings.CutPrefix(string(bytes.TrimRight(line, "\r\n")), key+":")
+	if !found {
+		return false
+	}
+	switch strings.TrimSpace(rest) {
+	case "", `""`, "''", "null", "~":
+		return true
+	}
+	return false
 }
 
 func deriveDescription(doc Document) string {
 	description := doc.Summary()
 	if description == "" {
 		for line := range strings.Lines(doc.Body) {
+			trimmed := strings.TrimSpace(line)
+			if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
+				continue
+			}
 			description = strings.Join(strings.Fields(strings.Trim(line, descriptionTrimSet+"\r\n")), " ")
 			if description != "" {
 				break
