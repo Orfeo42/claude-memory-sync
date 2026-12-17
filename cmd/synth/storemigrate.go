@@ -19,12 +19,13 @@ func migrateStore(ctx context.Context, cfg config, converter machinestore.Conver
 		return nil
 	}
 
-	result, err := storemigrate.Apply(ctx, storemigrate.Options{
+	opts := storemigrate.Options{
 		ReposDir:  cfg.reposDir,
 		WorkDir:   cfg.workDir,
 		LockPath:  cfg.lock,
 		Converter: converter,
-	})
+	}
+	result, err := storemigrate.Apply(ctx, opts)
 	if err != nil {
 		return err
 	}
@@ -36,10 +37,21 @@ func migrateStore(ctx context.Context, cfg config, converter machinestore.Conver
 			slog.Int("dropped", len(result.Dropped)),
 			slog.Int("unplaced", len(result.Unplaced)),
 			slog.Any("markers", result.Markers))
-		return nil
-	}
-	if len(result.Unplaced) > 0 {
+	} else if len(result.Unplaced) > 0 {
 		slog.WarnContext(ctx, "store has legacy files that no tool adapter places", slog.Int("unplaced", len(result.Unplaced)))
+	}
+
+	renormalized, err := storemigrate.Renormalize(ctx, opts)
+	if err != nil {
+		return err
+	}
+	if len(renormalized.Rewritten) > 0 {
+		slog.InfoContext(ctx, "store renormalized through tool adapters",
+			slog.String("commit", renormalized.Commit),
+			slog.Int("rewritten", len(renormalized.Rewritten)))
+	}
+	if len(renormalized.Unstable) > 0 {
+		slog.WarnContext(ctx, "store entries do not round-trip through their adapter", slog.Int("unstable", len(renormalized.Unstable)))
 	}
 	return nil
 }

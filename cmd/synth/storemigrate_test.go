@@ -35,6 +35,7 @@ const (
 	unplacedLegacyPath     = "global/commands/x.md"
 	strayFileMode          = 0o600
 	unchangedPrompt        = "dream-facts-judge"
+	oldShapeNote           = "---\nname: n\ndescription: d\nextra:\n  claude:\n    metadata:\n      type: feedback\n---\nbody\n"
 )
 
 func newStoreConfig(t *testing.T, files map[string]string) config {
@@ -128,6 +129,19 @@ func TestMigrateStore(t *testing.T) {
 		require.NoError(t, migrateStore(t.Context(), cfg, converter))
 
 		assert.Equal(t, unpushed, strings.TrimSpace(gittest.RunGit(t, cfg.workDir, nil, "rev-parse", "HEAD")))
+	})
+
+	t.Run("store entry in the old shape is renormalized and logged once at info", func(t *testing.T) {
+		cfg := newStoreConfig(t, map[string]string{layout.Note("alpha", "old.md"): oldShapeNote})
+		logs := captureLogs(t)
+
+		require.NoError(t, migrateStore(t.Context(), cfg, converter))
+
+		canonical := gitserver.CanonicalDir(cfg.reposDir)
+		assert.Contains(t, gittest.RunGit(t, canonical, nil, "show", "main:"+layout.Note("alpha", "old.md")), "\ntype: feedback\n")
+		assert.Equal(t, 1, strings.Count(logs.String(), "\n"))
+		assert.Contains(t, logs.String(), `"level":"INFO"`)
+		assert.Contains(t, logs.String(), `"rewritten":1`)
 	})
 
 	t.Run("migration failure is returned", func(t *testing.T) {
