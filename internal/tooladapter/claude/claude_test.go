@@ -655,7 +655,7 @@ func TestReservesNoteFile(t *testing.T) {
 
 const (
 	claudeNoteHead  = "---\nname: names-explain-themselves\ndescription: \"Interface and function names must be clear without a comment\"\n"
-	claudeNoteBlock = "metadata:\n  node_type: memory\n  type: feedback\n  originSessionId: e20fe0f6\n  modified: 2026-12-15T15:58:33.482Z\n"
+	claudeNoteBlock = "metadata:\n  node_type: memory\n  type: feedback\n  originSessionId: a1b2c3d4\n  modified: 2026-12-15T15:58:33.482Z\n"
 )
 
 func TestClaudeCodeMetadataBlock(t *testing.T) {
@@ -663,7 +663,7 @@ func TestClaudeCodeMetadataBlock(t *testing.T) {
 	machinePath := "projects/alpha-project/memory/a.md"
 	note := claudeNoteHead + claudeNoteBlock + "---\nbody\n"
 	t.Run("to knowledge yields type and keeps block in extra", func(t *testing.T) {
-		want := claudeNoteHead + "type: feedback\nextra:\n  claude:\n    metadata:\n      node_type: memory\n      type: feedback\n      originSessionId: e20fe0f6\n      modified: 2026-12-15T15:58:33.482Z\n---\nbody\n"
+		want := claudeNoteHead + "type: feedback\nextra:\n  claude:\n    metadata:\n      node_type: memory\n      type: feedback\n      originSessionId: a1b2c3d4\n      modified: 2026-12-15T15:58:33.482Z\n---\nbody\n"
 		require.Equal(t, want, toKnowledgeContent(t, machinePath, note))
 	})
 	t.Run("round trip is exact", func(t *testing.T) {
