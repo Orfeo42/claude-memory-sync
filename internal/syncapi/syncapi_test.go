@@ -398,25 +398,57 @@ func TestPush(t *testing.T) {
 		assert.NoDirExists(t, e.alphaDir)
 	})
 
-	t.Run("rejects a secret", func(t *testing.T) {
+	t.Run("redacts a secret, keeps the push and records trailers", func(t *testing.T) {
 		e := newEnv(t)
 		token := "gh" + "p_" + strings.Repeat("a", 24)
 
-		rec := e.push(e.alphaTok, syncwire.PushRequest{Lists: validLists(t), Files: []syncwire.File{withContent("global/b.md", "token: "+token), withContent("global/a.md", token)}})
+		rec := e.push(e.alphaTok, syncwire.PushRequest{Lists: validLists(t), Files: []syncwire.File{withContent("global/b.md", "token: "+token), withContent("global/a.md", token), withContent("global/c.md", "clean")}})
 
-		require.Equal(t, http.StatusUnprocessableEntity, rec.Code)
-		assert.Equal(t, syncwire.Rejection{Code: syncwire.CodeSecretDetected, Paths: []string{"global/a.md", "global/b.md"}}, decode[syncwire.Rejection](t, rec))
-		assert.NoDirExists(t, e.alphaDir)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		stored := e.git(e.alphaDir, "show", "refs/heads/main:global/a.md")
+		assert.Contains(t, stored, "[REDACTED]")
+		assert.NotContains(t, stored, token)
+		assert.Equal(t, "sync: 3 paths changed", e.git(e.alphaDir, "log", "-1", "--format=%s"))
+		assert.Equal(t, "global/a.md\nglobal/b.md", e.git(e.alphaDir, "log", "-1", "--format=%(trailers:key=Redacted,valueonly)"))
+		assert.Empty(t, e.git(e.alphaDir, "log", "-1", "--format=%(trailers:key=Cleaned,valueonly)"))
 	})
 
-	t.Run("rejects hidden text", func(t *testing.T) {
+	t.Run("cleans hidden text, keeps the push and records a trailer", func(t *testing.T) {
 		e := newEnv(t)
 
 		rec := e.push(e.alphaTok, syncwire.PushRequest{Lists: validLists(t), Files: []syncwire.File{withContent("global/a.md", "hello"+string(rune(rightToLeftOverride))+"world")}})
 
-		require.Equal(t, http.StatusUnprocessableEntity, rec.Code)
-		assert.Equal(t, syncwire.Rejection{Code: syncwire.CodeHiddenText, Paths: []string{"global/a.md"}}, decode[syncwire.Rejection](t, rec))
-		assert.NoDirExists(t, e.alphaDir)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		stored := e.git(e.alphaDir, "show", "refs/heads/main:global/a.md")
+		assert.NotContains(t, stored, string(rune(rightToLeftOverride)))
+		assert.Contains(t, stored, "hello")
+		assert.Equal(t, "global/a.md", e.git(e.alphaDir, "log", "-1", "--format=%(trailers:key=Cleaned,valueonly)"))
+		assert.Empty(t, e.git(e.alphaDir, "log", "-1", "--format=%(trailers:key=Redacted,valueonly)"))
+	})
+
+	t.Run("a file with nothing to scrub has no trailer section", func(t *testing.T) {
+		e := newEnv(t)
+
+		rec := e.push(e.alphaTok, syncwire.PushRequest{Lists: validLists(t), Files: []syncwire.File{withContent("global/a.md", "plain")}})
+
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		assert.Equal(t, "sync: 1 paths changed", e.git(e.alphaDir, "log", "-1", "--format=%B"))
+	})
+
+	t.Run("a scrubbed file is accepted again without content", func(t *testing.T) {
+		e := newEnv(t)
+		lists := validLists(t)
+		token := "gh" + "p_" + strings.Repeat("a", 24)
+		content := "token: " + token
+		first := e.push(e.alphaTok, syncwire.PushRequest{Lists: lists, Files: []syncwire.File{withContent("global/a.md", content)}})
+		require.Equal(t, http.StatusOK, first.Code, first.Body.String())
+
+		rec := e.push(e.alphaTok, syncwire.PushRequest{Lists: lists, Files: []syncwire.File{omitted("global/a.md", content)}})
+
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		assert.Equal(t, "1", e.commitCount(e.alphaDir))
+		assert.JSONEq(t, `{"version":1,"files":[{"path":"global/a.md","sha256":"`+syncwire.Sum([]byte(content))+`"}]}`,
+			e.git(e.alphaDir, "show", "refs/heads/main:manifest.json"))
 	})
 
 	t.Run("rejects invalid lists", func(t *testing.T) {
@@ -644,6 +676,30 @@ func TestManifest(t *testing.T) {
 		pending := decode[syncwire.ManifestResponse](t, e.do(http.MethodGet, syncwire.PathManifest, e.alphaTok, nil))
 		assert.True(t, pending.Processed)
 		assert.Equal(t, []string{"global/c.md"}, pending.Pending)
+	})
+
+	t.Run("held files are pending even when the marker equals the head", func(t *testing.T) {
+		e := newEnv(t)
+		first := decode[syncwire.PushResponse](t, e.push(e.alphaTok, syncwire.PushRequest{Lists: validLists(t), Files: []syncwire.File{withContent("global/a.md", "one")}}))
+		e.git(e.alphaDir, "update-ref", intake.MarkerRef, first.Commit)
+		held := []intake.HeldFile{{Path: "global/z.md", Reason: "r"}, {Path: "global/a.md", Reason: "r"}, {Path: "global/z.md", Reason: "r"}}
+		require.NoError(t, intake.WriteHeld(t.Context(), e.root, alphaName, held))
+
+		resp := decode[syncwire.ManifestResponse](t, e.do(http.MethodGet, syncwire.PathManifest, e.alphaTok, nil))
+
+		assert.True(t, resp.Processed)
+		assert.Equal(t, []string{"global/a.md", "global/z.md"}, resp.Pending)
+	})
+
+	t.Run("held files are pending without a marker", func(t *testing.T) {
+		e := newEnv(t)
+		require.Equal(t, http.StatusOK, e.push(e.alphaTok, syncwire.PushRequest{Lists: validLists(t), Files: []syncwire.File{withContent("global/a.md", "one")}}).Code)
+		require.NoError(t, intake.WriteHeld(t.Context(), e.root, alphaName, []intake.HeldFile{{Path: "global/a.md", Reason: "r"}}))
+
+		resp := decode[syncwire.ManifestResponse](t, e.do(http.MethodGet, syncwire.PathManifest, e.alphaTok, nil))
+
+		assert.False(t, resp.Processed)
+		assert.Equal(t, []string{"global/a.md"}, resp.Pending)
 	})
 }
 

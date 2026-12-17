@@ -1,6 +1,7 @@
 package syncapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -27,6 +28,7 @@ const (
 	manifestVersion  = 1
 	maxListsSize     = 64 << 10
 	commitMessage    = "sync: %d paths changed"
+	trailerLine      = "%s: %s"
 )
 
 type storedFile struct {
@@ -42,6 +44,17 @@ type storedManifest struct {
 type headState struct {
 	blobs  map[string]string
 	hashes map[string]string
+}
+
+type scrubReport struct {
+	redacted []string
+	cleaned  []string
+}
+
+type builtTree struct {
+	sha      string
+	redacted []string
+	cleaned  []string
 }
 
 type rootFile struct {
@@ -105,13 +118,13 @@ func validatePush(req syncwire.PushRequest) error {
 	return nil
 }
 
-func rootFiles(req syncwire.PushRequest) []rootFile {
-	files := []rootFile{{path: synclist.FileName, content: []byte(req.Lists)}}
+func rootFiles(req syncwire.PushRequest, report *scrubReport) []rootFile {
+	files := []rootFile{{path: synclist.FileName, content: report.scrub(synclist.FileName, []byte(req.Lists))}}
 	if req.Usage != "" {
-		files = append(files, rootFile{path: usage.FileName, content: []byte(req.Usage)})
+		files = append(files, rootFile{path: usage.FileName, content: report.scrub(usage.FileName, []byte(req.Usage))})
 	}
 	if req.Deletions != "" {
-		files = append(files, rootFile{path: deletions.FileName, content: []byte(req.Deletions)})
+		files = append(files, rootFile{path: deletions.FileName, content: report.scrub(deletions.FileName, []byte(req.Deletions))})
 	}
 
 	return files
@@ -155,44 +168,7 @@ func (s headState) holds(file syncwire.File) bool {
 	return present && s.hashes[file.Path] == file.SHA256
 }
 
-func contentRejection(req syncwire.PushRequest, state headState) error {
-	var secrets, hidden []string
-	check := func(path string, content []byte) {
-		if githook.ContainsSecret(content) {
-			secrets = append(secrets, path)
-			return
-		}
-		if _, found := hiddentext.Find(content); found {
-			hidden = append(hidden, path)
-		}
-	}
-
-	for _, file := range rootFiles(req) {
-		check(file.path, file.content)
-	}
-	for _, file := range req.Files {
-		if file.Content != nil && !state.holds(file) {
-			check(file.Path, *file.Content)
-		}
-	}
-
-	if len(secrets) > 0 {
-		slices.Sort(secrets)
-		return reject(http.StatusUnprocessableEntity, syncwire.CodeSecretDetected, secrets)
-	}
-	if len(hidden) > 0 {
-		slices.Sort(hidden)
-		return reject(http.StatusUnprocessableEntity, syncwire.CodeHiddenText, hidden)
-	}
-
-	return nil
-}
-
 func checkContent(req syncwire.PushRequest, state headState) error {
-	if err := contentRejection(req, state); err != nil {
-		return err
-	}
-
 	return missingContent(req, state)
 }
 
@@ -238,15 +214,16 @@ func (h *Handler) commitPush(ctx context.Context, name string, req syncwire.Push
 		return syncwire.PushResponse{}, err
 	}
 
-	tree, err := buildTree(ctx, dir, req, state)
+	built, err := buildTree(ctx, dir, req, state)
 	if err != nil {
 		return syncwire.PushResponse{}, err
 	}
 
-	return commitIfChanged(ctx, dir, name, head, tree)
+	return commitIfChanged(ctx, dir, name, head, built)
 }
 
-func commitIfChanged(ctx context.Context, dir, name, head, tree string) (syncwire.PushResponse, error) {
+func commitIfChanged(ctx context.Context, dir, name, head string, built builtTree) (syncwire.PushResponse, error) {
+	tree := built.sha
 	headTree := ""
 	if head != "" {
 		headTree = revision(ctx, dir, head+"^{tree}")
@@ -271,7 +248,7 @@ func commitIfChanged(ctx context.Context, dir, name, head, tree string) (syncwir
 		}
 	}
 
-	commit, err := commitTree(ctx, dir, name, tree, head, fmt.Sprintf(commitMessage, changed))
+	commit, err := commitTree(ctx, dir, name, tree, head, commitText(changed, built))
 	if err != nil {
 		return syncwire.PushResponse{}, err
 	}
@@ -279,22 +256,54 @@ func commitIfChanged(ctx context.Context, dir, name, head, tree string) (syncwir
 	return syncwire.PushResponse{Commit: commit, Changed: changed}, nil
 }
 
-func buildTree(ctx context.Context, dir string, req syncwire.PushRequest, state headState) (string, error) {
+func commitText(changed int, built builtTree) string {
+	message := fmt.Sprintf(commitMessage, changed)
+	if len(built.redacted) == 0 && len(built.cleaned) == 0 {
+		return message
+	}
+
+	lines := []string{message, ""}
+	for _, path := range built.redacted {
+		lines = append(lines, fmt.Sprintf(trailerLine, gitserver.TrailerRedacted, path))
+	}
+	for _, path := range built.cleaned {
+		lines = append(lines, fmt.Sprintf(trailerLine, gitserver.TrailerCleaned, path))
+	}
+
+	return strings.Join(lines, "\n")
+}
+
+func (r *scrubReport) scrub(path string, content []byte) []byte {
+	cleaned := hiddentext.Clean(content)
+	if !bytes.Equal(cleaned, content) {
+		r.cleaned = append(r.cleaned, path)
+	}
+
+	redacted := githook.Redact(cleaned)
+	if !bytes.Equal(redacted, cleaned) {
+		r.redacted = append(r.redacted, path)
+	}
+
+	return redacted
+}
+
+func buildTree(ctx context.Context, dir string, req syncwire.PushRequest, state headState) (builtTree, error) {
+	var report scrubReport
 	root := &treeNode{children: map[string]*treeNode{}}
 	stored := storedManifest{Version: manifestVersion, Files: make([]storedFile, 0, len(req.Files))}
 
 	for _, file := range req.Files {
 		blob := state.blobs[file.Path]
 		if file.Content != nil {
-			written, err := writeBlob(ctx, dir, *file.Content)
+			written, err := writeBlob(ctx, dir, report.scrub(file.Path, *file.Content))
 			if err != nil {
-				return "", err
+				return builtTree{}, err
 			}
 			blob = written
 		}
 
 		if !root.insert(file.Path, blob) {
-			return "", reject(http.StatusUnprocessableEntity, syncwire.CodeInvalidPath, []string{file.Path})
+			return builtTree{}, reject(http.StatusUnprocessableEntity, syncwire.CodeInvalidPath, []string{file.Path})
 		}
 		stored.Files = append(stored.Files, storedFile{Path: file.Path, SHA256: file.SHA256})
 	}
@@ -302,19 +311,27 @@ func buildTree(ctx context.Context, dir string, req syncwire.PushRequest, state 
 	sort.Slice(stored.Files, func(i, j int) bool { return stored.Files[i].Path < stored.Files[j].Path })
 	manifest, err := json.Marshal(stored)
 	if err != nil {
-		return "", domain.Error(domain.ErrInternal, "failed to encode manifest")
+		return builtTree{}, domain.Error(domain.ErrInternal, "failed to encode manifest")
 	}
 
-	extra := append(rootFiles(req), rootFile{path: manifestFileName, content: manifest})
+	extra := append(rootFiles(req, &report), rootFile{path: manifestFileName, content: manifest})
 	for _, file := range extra {
 		blob, err := writeBlob(ctx, dir, file.content)
 		if err != nil {
-			return "", err
+			return builtTree{}, err
 		}
 		if !root.insert(file.path, blob) {
-			return "", reject(http.StatusUnprocessableEntity, syncwire.CodeInvalidPath, []string{file.path})
+			return builtTree{}, reject(http.StatusUnprocessableEntity, syncwire.CodeInvalidPath, []string{file.path})
 		}
 	}
 
-	return writeTree(ctx, dir, root)
+	sha, err := writeTree(ctx, dir, root)
+	if err != nil {
+		return builtTree{}, err
+	}
+
+	slices.Sort(report.redacted)
+	slices.Sort(report.cleaned)
+
+	return builtTree{sha: sha, redacted: report.redacted, cleaned: report.cleaned}, nil
 }

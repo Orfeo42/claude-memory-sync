@@ -3,6 +3,7 @@ package syncapi
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"claude-memory-sync/internal/gitserver"
@@ -41,6 +42,16 @@ func (h *Handler) manifest(ctx context.Context, machine machines.Machine) ([]byt
 			}
 		}
 	}
+
+	held, err := intake.ReadHeld(ctx, dir)
+	if err != nil {
+		return nil, err
+	}
+	for _, file := range held {
+		resp.Pending = append(resp.Pending, file.Path)
+	}
+	slices.Sort(resp.Pending)
+	resp.Pending = slices.Compact(resp.Pending)
 
 	return json.Marshal(resp.Normalize())
 }
