@@ -29,29 +29,46 @@ func (h *Handler) manifest(ctx context.Context, machine machines.Machine) ([]byt
 	}
 
 	dir := gitserver.ClientDir(h.reposRoot, machine.Name)
+	resp.Processed = revision(ctx, dir, intake.MarkerRef) != ""
+	pending, err := pendingPaths(ctx, dir)
+	if err != nil {
+		return nil, err
+	}
+	resp.Pending = pending
+
+	return json.Marshal(resp.Normalize())
+}
+
+func pendingPaths(ctx context.Context, dir string) ([]string, error) {
+	var pending []string
 	marker := revision(ctx, dir, intake.MarkerRef)
 	if marker != "" {
-		resp.Processed = true
 		changed, err := changedPaths(ctx, dir, marker, revision(ctx, dir, mainRef))
 		if err != nil {
 			return nil, err
 		}
 		for _, path := range changed {
 			if strings.Contains(path, "/") {
-				resp.Pending = append(resp.Pending, path)
+				pending = append(pending, path)
 			}
 		}
 	}
 
-	held, err := intake.ReadHeld(ctx, dir)
+	exists, err := gitserver.RepoExists(dir)
 	if err != nil {
 		return nil, err
 	}
-	for _, file := range held {
-		resp.Pending = append(resp.Pending, file.Path)
+	if exists {
+		held, err := intake.ReadHeld(ctx, dir)
+		if err != nil {
+			return nil, err
+		}
+		for _, file := range held {
+			pending = append(pending, file.Path)
+		}
 	}
-	slices.Sort(resp.Pending)
-	resp.Pending = slices.Compact(resp.Pending)
 
-	return json.Marshal(resp.Normalize())
+	slices.Sort(pending)
+
+	return slices.Compact(pending), nil
 }

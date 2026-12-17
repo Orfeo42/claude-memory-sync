@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -435,6 +436,22 @@ func TestPush(t *testing.T) {
 		assert.Equal(t, "sync: 1 paths changed", e.git(e.alphaDir, "log", "-1", "--format=%B"))
 	})
 
+	t.Run("an unchanged scrubbed file is not reported again", func(t *testing.T) {
+		e := newEnv(t)
+		lists := validLists(t)
+		token := "gh" + "p_" + strings.Repeat("a", 24)
+		secret := withContent("global/a.md", "token: "+token)
+		first := e.push(e.alphaTok, syncwire.PushRequest{Lists: lists, Files: []syncwire.File{secret}})
+		require.Equal(t, http.StatusOK, first.Code, first.Body.String())
+		assert.Equal(t, "global/a.md", e.git(e.alphaDir, "log", "-1", "--format=%(trailers:key=Redacted,valueonly)"))
+
+		second := e.push(e.alphaTok, syncwire.PushRequest{Lists: lists, Files: []syncwire.File{secret, withContent("global/b.md", "plain")}})
+
+		require.Equal(t, http.StatusOK, second.Code, second.Body.String())
+		assert.Equal(t, "2", e.commitCount(e.alphaDir))
+		assert.Equal(t, "sync: 1 paths changed", e.git(e.alphaDir, "log", "-1", "--format=%B"))
+	})
+
 	t.Run("a scrubbed file is accepted again without content", func(t *testing.T) {
 		e := newEnv(t)
 		lists := validLists(t)
@@ -689,6 +706,19 @@ func TestManifest(t *testing.T) {
 
 		assert.True(t, resp.Processed)
 		assert.Equal(t, []string{"global/a.md", "global/z.md"}, resp.Pending)
+	})
+
+	t.Run("a corrupt held list fails the manifest closed", func(t *testing.T) {
+		e := newEnv(t)
+		require.Equal(t, http.StatusOK, e.push(e.alphaTok, syncwire.PushRequest{Lists: validLists(t), Files: []syncwire.File{withContent("global/a.md", "one")}}).Code)
+		corrupt := filepath.Join(t.TempDir(), "held.json")
+		require.NoError(t, os.WriteFile(corrupt, []byte("not json"), 0o600))
+		e.git(e.alphaDir, "update-ref", intake.HeldRef, e.git(e.alphaDir, "hash-object", "-w", corrupt))
+
+		rec := e.do(http.MethodGet, syncwire.PathManifest, e.alphaTok, nil)
+
+		require.Equal(t, http.StatusInternalServerError, rec.Code)
+		assert.JSONEq(t, `{"error":"Internal Server Error"}`, rec.Body.String())
 	})
 
 	t.Run("held files are pending without a marker", func(t *testing.T) {

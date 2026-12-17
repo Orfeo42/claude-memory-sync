@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"slices"
 	"sort"
@@ -47,8 +48,9 @@ type headState struct {
 }
 
 type scrubReport struct {
-	redacted []string
-	cleaned  []string
+	head     map[string]string
+	redacted map[string]bool
+	cleaned  map[string]bool
 }
 
 type builtTree struct {
@@ -276,19 +278,26 @@ func commitText(changed int, built builtTree) string {
 func (r *scrubReport) scrub(path string, content []byte) []byte {
 	cleaned := hiddentext.Clean(content)
 	if !bytes.Equal(cleaned, content) {
-		r.cleaned = append(r.cleaned, path)
+		r.cleaned[path] = true
 	}
 
 	redacted := githook.Redact(cleaned)
 	if !bytes.Equal(redacted, cleaned) {
-		r.redacted = append(r.redacted, path)
+		r.redacted[path] = true
 	}
 
 	return redacted
 }
 
+func (r *scrubReport) settle(path, blob string) {
+	if r.head[path] == blob {
+		delete(r.cleaned, path)
+		delete(r.redacted, path)
+	}
+}
+
 func buildTree(ctx context.Context, dir string, req syncwire.PushRequest, state headState) (builtTree, error) {
-	var report scrubReport
+	report := scrubReport{head: state.blobs, redacted: map[string]bool{}, cleaned: map[string]bool{}}
 	root := &treeNode{children: map[string]*treeNode{}}
 	stored := storedManifest{Version: manifestVersion, Files: make([]storedFile, 0, len(req.Files))}
 
@@ -300,6 +309,7 @@ func buildTree(ctx context.Context, dir string, req syncwire.PushRequest, state 
 				return builtTree{}, err
 			}
 			blob = written
+			report.settle(file.Path, blob)
 		}
 
 		if !root.insert(file.Path, blob) {
@@ -320,6 +330,7 @@ func buildTree(ctx context.Context, dir string, req syncwire.PushRequest, state 
 		if err != nil {
 			return builtTree{}, err
 		}
+		report.settle(file.path, blob)
 		if !root.insert(file.path, blob) {
 			return builtTree{}, reject(http.StatusUnprocessableEntity, syncwire.CodeInvalidPath, []string{file.path})
 		}
@@ -330,8 +341,8 @@ func buildTree(ctx context.Context, dir string, req syncwire.PushRequest, state 
 		return builtTree{}, err
 	}
 
-	slices.Sort(report.redacted)
-	slices.Sort(report.cleaned)
+	redacted := slices.Sorted(maps.Keys(report.redacted))
+	cleaned := slices.Sorted(maps.Keys(report.cleaned))
 
-	return builtTree{sha: sha, redacted: report.redacted, cleaned: report.cleaned}, nil
+	return builtTree{sha: sha, redacted: redacted, cleaned: cleaned}, nil
 }
