@@ -150,7 +150,7 @@ func TestRepair(t *testing.T) {
 	})
 
 	t.Run("code fence line is skipped for description", func(t *testing.T) {
-		got := frontmatter.Repair([]byte("---\nname: a\ntype: project\n---\n```go\nreal text\n"), "a")
+		got := frontmatter.Repair([]byte("---\nname: a\ntype: project\n---\n```go\n```\nreal text\n"), "a")
 		doc, err := frontmatter.Parse(got.Content)
 		require.NoError(t, err)
 		assert.Equal(t, "real text", doc.Description)
@@ -159,14 +159,26 @@ func TestRepair(t *testing.T) {
 	t.Run("byte order mark before frontmatter is dropped", func(t *testing.T) {
 		got := frontmatter.Repair([]byte("\uFEFF---\nname: a\ndescription: d\n---\nbody\n"), "a")
 		assert.Equal(t, "---\nname: a\ndescription: d\ntype: unknown\n---\nbody\n", string(got.Content))
-		assert.Equal(t, []string{frontmatter.FixType}, got.Fixes)
+		assert.Equal(t, []string{frontmatter.FixBOM, frontmatter.FixType}, got.Fixes)
 	})
 
-	t.Run("byte order mark with complete frontmatter unchanged", func(t *testing.T) {
-		content := "\uFEFF---\nname: a\ndescription: d\ntype: project\n---\nbody\n"
-		got := frontmatter.Repair([]byte(content), "a")
-		assert.Equal(t, content, string(got.Content))
-		assert.Empty(t, got.Fixes)
+	t.Run("byte order mark with complete frontmatter is dropped", func(t *testing.T) {
+		got := frontmatter.Repair([]byte("\uFEFF---\nname: a\ndescription: d\ntype: project\n---\nbody\n"), "a")
+		assert.Equal(t, "---\nname: a\ndescription: d\ntype: project\n---\nbody\n", string(got.Content))
+		assert.Equal(t, []string{frontmatter.FixBOM}, got.Fixes)
+	})
+
+	t.Run("fence contents are skipped for description", func(t *testing.T) {
+		got := frontmatter.Repair([]byte("---\nname: a\ntype: project\n---\n```go\ncode line\n```\nreal text\n"), "a")
+		doc, err := frontmatter.Parse(got.Content)
+		require.NoError(t, err)
+		assert.Equal(t, "real text", doc.Description)
+	})
+
+	t.Run("empty name with trailing comment is replaced", func(t *testing.T) {
+		got := frontmatter.Repair([]byte("---\nname: \"\" # c\ndescription: d\ntype: project\n---\nbody\n"), "a")
+		assert.Equal(t, "---\nname: a\ndescription: d\ntype: project\n---\nbody\n", string(got.Content))
+		assert.Equal(t, []string{frontmatter.FixName}, got.Fixes)
 	})
 }
 

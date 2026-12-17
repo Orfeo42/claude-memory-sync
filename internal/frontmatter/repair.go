@@ -14,6 +14,7 @@ const (
 )
 
 const (
+	FixBOM         = "bom"
 	FixFrontmatter = "frontmatter"
 	FixName        = "name"
 	FixDescription = "description"
@@ -45,12 +46,7 @@ type pendingKey struct {
 func Repair(content []byte, fallbackName string) Repaired {
 	unchanged := Repaired{Content: content, Fixes: []string{}}
 
-	working := content
-	if trimmed, found := bytes.CutPrefix(content, []byte(byteOrderMark)); found {
-		if rest, _ := Parse(trimmed); rest.Present {
-			working = trimmed
-		}
-	}
+	working, droppedBOM := dropBOM(content)
 
 	doc, err := Parse(working)
 	if err != nil {
@@ -65,6 +61,9 @@ func Repair(content []byte, fallbackName string) Repaired {
 	pending := missingKeys(doc, fallbackName)
 	var out []byte
 	var fixes []string
+	if droppedBOM {
+		fixes = append(fixes, FixBOM)
+	}
 	if doc.Present {
 		out = fillBlock(working, pending, newline)
 	} else {
@@ -85,13 +84,24 @@ func Repair(content []byte, fallbackName string) Repaired {
 	return Repaired{Content: out, Fixes: fixes}
 }
 
+func dropBOM(content []byte) ([]byte, bool) {
+	trimmed, found := bytes.CutPrefix(content, []byte(byteOrderMark))
+	if !found {
+		return content, false
+	}
+	if rest, _ := Parse(trimmed); !rest.Present {
+		return content, false
+	}
+	return trimmed, true
+}
+
 func missingKeys(doc Document, fallbackName string) []pendingKey {
 	var pending []pendingKey
 	if doc.Name == "" && fallbackName != "" {
-		pending = append(pending, pendingKey{key: "name", value: scalar(fallbackName), fix: FixName})
+		pending = append(pending, pendingKey{key: "name", value: Scalar(fallbackName), fix: FixName})
 	}
 	if description := deriveDescription(doc); doc.Description == "" && description != "" {
-		pending = append(pending, pendingKey{key: "description", value: scalar(description), fix: FixDescription})
+		pending = append(pending, pendingKey{key: "description", value: Scalar(description), fix: FixDescription})
 	}
 	if doc.Type == "" {
 		pending = append(pending, pendingKey{key: "type", value: TypeUnknown, fix: FixType})
@@ -129,6 +139,9 @@ func isEmptyKeyLine(line []byte, key string) bool {
 	if !found {
 		return false
 	}
+	if index := strings.Index(rest, " #"); index >= 0 {
+		rest = rest[:index]
+	}
 	switch strings.TrimSpace(rest) {
 	case "", `""`, "''", "null", "~":
 		return true
@@ -139,9 +152,14 @@ func isEmptyKeyLine(line []byte, key string) bool {
 func deriveDescription(doc Document) string {
 	description := doc.Summary()
 	if description == "" {
+		inFence := false
 		for line := range strings.Lines(doc.Body) {
 			trimmed := strings.TrimSpace(line)
 			if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
+				inFence = !inFence
+				continue
+			}
+			if inFence {
 				continue
 			}
 			description = strings.Join(strings.Fields(strings.Trim(line, descriptionTrimSet+"\r\n")), " ")
@@ -155,14 +173,6 @@ func deriveDescription(doc Document) string {
 		runes = runes[:maxDescriptionRunes]
 	}
 	return strings.TrimSpace(string(runes))
-}
-
-func scalar(value string) string {
-	out, err := yaml.Marshal(value)
-	if err != nil {
-		return `""`
-	}
-	return strings.TrimRight(string(out), "\n")
 }
 
 func NestedScalar(block []byte, outer, inner string) (string, bool) {
