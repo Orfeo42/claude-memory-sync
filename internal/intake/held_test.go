@@ -1,0 +1,115 @@
+package intake
+
+import (
+	"context"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"claude-memory-sync/internal/domain"
+	"claude-memory-sync/internal/gitutil"
+	"claude-memory-sync/internal/gitutil/gittest"
+)
+
+func TestWriteHeld(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("round trip is sorted and deduplicated with the last reason winning", func(t *testing.T) {
+		reposDir := filepath.Join(t.TempDir(), "repos")
+		clientRepo := filepath.Join(reposDir, "clients", "client-a.git")
+		gittest.InitBareRepo(t, clientRepo)
+
+		err := WriteHeld(ctx, reposDir, "client-a", []HeldFile{
+			{Path: "projects/b/memory/z.md", Reason: "first"},
+			{Path: "projects/a/memory/a.md", Reason: "alpha"},
+			{Path: "projects/b/memory/z.md", Reason: "last"},
+		})
+		require.NoError(t, err)
+
+		got, err := ReadHeld(ctx, clientRepo)
+		require.NoError(t, err)
+		assert.Equal(t, []HeldFile{
+			{Path: "projects/a/memory/a.md", Reason: "alpha"},
+			{Path: "projects/b/memory/z.md", Reason: "last"},
+		}, got)
+	})
+
+	t.Run("empty write deletes the ref", func(t *testing.T) {
+		reposDir := filepath.Join(t.TempDir(), "repos")
+		clientRepo := filepath.Join(reposDir, "clients", "client-a.git")
+		gittest.InitBareRepo(t, clientRepo)
+
+		require.NoError(t, WriteHeld(ctx, reposDir, "client-a", []HeldFile{{Path: "p.md", Reason: "r"}}))
+		require.NoError(t, WriteHeld(ctx, reposDir, "client-a", nil))
+
+		_, err := gitRevParse(ctx, clientRepo, HeldRef)
+		require.Error(t, err)
+	})
+
+	t.Run("empty write with no ref is not an error", func(t *testing.T) {
+		reposDir := filepath.Join(t.TempDir(), "repos")
+		gittest.InitBareRepo(t, filepath.Join(reposDir, "clients", "client-a.git"))
+
+		require.NoError(t, WriteHeld(ctx, reposDir, "client-a", []HeldFile{}))
+	})
+
+	t.Run("leaves the main branch and the marker untouched", func(t *testing.T) {
+		reposDir := filepath.Join(t.TempDir(), "repos")
+		clientRepo := filepath.Join(reposDir, "clients", "client-a.git")
+		gittest.InitBareRepo(t, clientRepo)
+		head := gittest.CommitFiles(t, clientRepo, map[string]string{
+			"global/CLAUDE.md": "v1",
+		}, "seed", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+		require.NoError(t, AdvanceMarker(ctx, reposDir, "client-a", head))
+
+		require.NoError(t, WriteHeld(ctx, reposDir, "client-a", []HeldFile{{Path: "p.md", Reason: "r"}}))
+
+		main, err := gitRevParse(ctx, clientRepo, "refs/heads/main")
+		require.NoError(t, err)
+		assert.Equal(t, head, main)
+
+		marker, err := gitRevParse(ctx, clientRepo, MarkerRef)
+		require.NoError(t, err)
+		assert.Equal(t, head, marker)
+	})
+}
+
+func TestReadHeld(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("no ref gives an empty non-nil slice", func(t *testing.T) {
+		clientRepo := filepath.Join(t.TempDir(), "clients", "client-a.git")
+		gittest.InitBareRepo(t, clientRepo)
+
+		got, err := ReadHeld(ctx, clientRepo)
+		require.NoError(t, err)
+		assert.NotNil(t, got)
+		assert.Empty(t, got)
+	})
+
+	t.Run("a ref pointing at corrupt json fails", func(t *testing.T) {
+		clientRepo := filepath.Join(t.TempDir(), "clients", "client-a.git")
+		gittest.InitBareRepo(t, clientRepo)
+		blob, err := gitutil.RunInput(ctx, clientRepo, []byte("not json"), "hash-object", "-w", "--stdin")
+		require.NoError(t, err)
+		require.NoError(t, gitutil.Run(ctx, clientRepo, "update-ref", HeldRef, strings.TrimSpace(string(blob))))
+
+		_, err = ReadHeld(ctx, clientRepo)
+		require.ErrorIs(t, err, domain.ErrInternal)
+	})
+
+	t.Run("a wrong version fails", func(t *testing.T) {
+		clientRepo := filepath.Join(t.TempDir(), "clients", "client-a.git")
+		gittest.InitBareRepo(t, clientRepo)
+		blob, err := gitutil.RunInput(ctx, clientRepo, []byte(`{"version":2,"files":[]}`), "hash-object", "-w", "--stdin")
+		require.NoError(t, err)
+		require.NoError(t, gitutil.Run(ctx, clientRepo, "update-ref", HeldRef, strings.TrimSpace(string(blob))))
+
+		_, err = ReadHeld(ctx, clientRepo)
+		require.ErrorIs(t, err, domain.ErrInternal)
+	})
+}
