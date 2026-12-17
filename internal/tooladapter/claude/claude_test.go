@@ -713,14 +713,33 @@ func TestClaudeCodeMetadataBlock(t *testing.T) {
 		want := claudeNoteHead + strings.Replace(claudeNoteBlock, "type: feedback", "type: 'a: b'", 1) + "---\nbody\n"
 		require.Equal(t, want, fromKnowledgeContent(t, notePath, store))
 	})
-	t.Run("sequence block is left untouched with a store type", func(t *testing.T) {
-		in := doc("---", "name: a", "metadata:", "  - x", "  - y", "---", "body")
+	t.Run("sequence block stays and the store type is a top-level line", func(t *testing.T) {
 		store := doc("---", "name: a", "type: user", "extra:", "  claude:", "    metadata:", "      - x", "      - y", "---", "body")
+		want := doc("---", "name: a", "type: user", "metadata:", "  - x", "  - y", "---", "body")
+		require.Equal(t, want, fromKnowledgeContent(t, notePath, store))
+	})
+	t.Run("flow mapping with changed store type is a top-level line", func(t *testing.T) {
+		store := doc("---", "name: a", "type: feedback", "extra:", "  claude:", "    metadata: {a: 1}", "---", "body")
+		want := doc("---", "name: a", "type: feedback", "metadata: {a: 1}", "---", "body")
+		require.Equal(t, want, fromKnowledgeContent(t, notePath, store))
+		require.Equal(t, store, toKnowledgeContent(t, machinePath, want))
+	})
+	t.Run("two-line quoted type keeps raw text and round trips", func(t *testing.T) {
+		in := doc("---", "metadata:", "  type: \"feedback\"", "---", "body")
+		store := toKnowledgeContent(t, machinePath, in)
+		require.Equal(t, doc("---", "type: \"feedback\"", "---", "body"), store)
 		require.Equal(t, in, fromKnowledgeContent(t, notePath, store))
 	})
-	t.Run("flow mapping with changed store type is left untouched", func(t *testing.T) {
-		in := doc("---", "name: a", "metadata: {type: user}", "---", "body")
-		store := strings.Replace(toKnowledgeContent(t, machinePath, in), "type: user\nextra", "type: project\nextra", 1)
+	t.Run("two-line type with comment keeps raw text and round trips", func(t *testing.T) {
+		in := doc("---", "metadata:", "  type: feedback # note", "---", "body")
+		store := toKnowledgeContent(t, machinePath, in)
+		require.Equal(t, doc("---", "type: feedback # note", "---", "body"), store)
+		require.Equal(t, in, fromKnowledgeContent(t, notePath, store))
+	})
+	t.Run("larger block with quoted type stores the parsed value", func(t *testing.T) {
+		in := claudeNoteHead + "metadata:\n  node_type: memory\n  type: \"feedback\"\n---\nbody\n"
+		store := toKnowledgeContent(t, machinePath, in)
+		require.Contains(t, store, "\ntype: feedback\nextra:")
 		require.Equal(t, in, fromKnowledgeContent(t, notePath, store))
 	})
 }

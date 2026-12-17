@@ -147,6 +147,9 @@ func neutralItem(it item, isRule, convertible bool) (item, bool) {
 	case nameKey, descriptionKey:
 		return it, true
 	case metadataKey:
+		if raw, simple := metadataType(it); simple {
+			return item{key: typeKey, lines: []string{typePrefix + " " + raw + lineBreak}}, true
+		}
 		value, ok := metadataTypeValue(it)
 		if !ok {
 			return item{}, false

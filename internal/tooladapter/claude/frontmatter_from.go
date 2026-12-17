@@ -18,6 +18,7 @@ func frontmatterFromNeutral(content string, isRule bool) (string, error) {
 	items := make([]item, 0, len(doc.items))
 	typeAt := -1
 	value := ""
+	var typeItem item
 	extraAt := -1
 	for _, it := range doc.items {
 		converted, err := toolItem(it, isRule)
@@ -27,6 +28,7 @@ func frontmatterFromNeutral(content string, isRule bool) (string, error) {
 		switch it.key {
 		case typeKey:
 			typeAt = len(items)
+			typeItem = it
 			parsed, _ := frontmatter.Parse([]byte(delimiterLine + strings.Join(it.lines, "") + delimiterLine))
 			value = parsed.Type
 		case extraKey:
@@ -34,27 +36,37 @@ func frontmatterFromNeutral(content string, isRule bool) (string, error) {
 		}
 		items = append(items, converted)
 	}
-	items = mergeNeutralType(items, typeAt, extraAt, value)
+	items = mergeNeutralType(items, typeItem, typeAt, extraAt, value)
 	doc.items = items
 	return doc.render(), nil
 }
 
-func mergeNeutralType(items []item, typeAt, extraAt int, value string) []item {
+func mergeNeutralType(items []item, original item, typeAt, extraAt int, value string) []item {
 	if typeAt < 0 {
 		return items
 	}
-	drop := value == frontmatter.TypeUnknown
-	if extraAt >= 0 {
-		merged, found := withMetadataType(items[extraAt], value)
-		if found {
-			items[extraAt] = merged
-			drop = true
+	if extraAt < 0 {
+		if value == frontmatter.TypeUnknown {
+			return slices.Delete(items, typeAt, typeAt+1)
 		}
-	}
-	if !drop {
 		return items
 	}
-	return slices.Delete(items, typeAt, typeAt+1)
+	merged, outcome := withMetadataType(items[extraAt], value)
+	switch outcome {
+	case metadataConsumed:
+		items[extraAt] = merged
+		return slices.Delete(items, typeAt, typeAt+1)
+	case metadataRejected:
+		items[typeAt] = original
+		if value == frontmatter.TypeUnknown {
+			return slices.Delete(items, typeAt, typeAt+1)
+		}
+	case metadataAbsent:
+		if value == frontmatter.TypeUnknown {
+			return slices.Delete(items, typeAt, typeAt+1)
+		}
+	}
+	return items
 }
 
 func indexOfKey(items []item, key string) int {
@@ -65,36 +77,45 @@ func lineIndent(line string) string {
 	return line[:len(line)-len(strings.TrimLeft(line, blankSpaceMarks))]
 }
 
-func withMetadataType(extra item, value string) (item, bool) {
+const (
+	metadataAbsent = iota
+	metadataConsumed
+	metadataRejected
+)
+
+func withMetadataType(extra item, value string) (item, int) {
 	preamble, sections := splitItems(extra.lines)
 	at := indexOfKey(sections, metadataKey)
 	if at < 0 {
-		return extra, false
+		return extra, metadataAbsent
 	}
-	sections[at] = setMetadataType(sections[at], value)
+	updated, handled := setMetadataType(sections[at], value)
+	if !handled {
+		return extra, metadataRejected
+	}
+	sections[at] = updated
 	lines := slices.Clone(preamble)
 	for _, section := range sections {
 		lines = append(lines, section.lines...)
 	}
-	return item{key: extra.key, lines: lines}, true
+	return item{key: extra.key, lines: lines}, metadataConsumed
 }
 
-func needsTypeWrite(it item, value string) bool {
+func isBlockMapping(it item) bool {
 	header := strings.TrimRight(strings.TrimSuffix(it.lines[0], lineBreak), " ")
-	if value == "" || value == frontmatter.TypeUnknown || header != metadataLine {
-		return false
-	}
-	block := []byte(strings.Join(it.lines, ""))
-	if !frontmatter.IsMapping(block, metadataKey) {
-		return false
-	}
-	current, ok := frontmatter.NestedScalar(block, metadataKey, typeKey)
-	return !ok || current != value
+	return header == metadataLine && frontmatter.IsMapping([]byte(strings.Join(it.lines, "")), metadataKey)
 }
 
-func setMetadataType(it item, value string) item {
-	if !needsTypeWrite(it, value) {
-		return it
+func setMetadataType(it item, value string) (item, bool) {
+	if value == frontmatter.TypeUnknown {
+		return it, true
+	}
+	if value == "" || !isBlockMapping(it) {
+		return it, false
+	}
+	current, ok := frontmatter.NestedScalar([]byte(strings.Join(it.lines, "")), metadataKey, typeKey)
+	if ok && current == value {
+		return it, true
 	}
 	lines := slices.Clone(it.lines)
 	indent := metadataIndent
@@ -107,10 +128,10 @@ func setMetadataType(it item, value string) item {
 	})
 	if at >= 0 {
 		lines[at+1] = typeLine
-		return item{key: it.key, lines: lines}
+		return item{key: it.key, lines: lines}, true
 	}
 	lines = slices.Insert(lines, 1, typeLine)
-	return item{key: it.key, lines: lines}
+	return item{key: it.key, lines: lines}, true
 }
 
 func toolItem(it item, isRule bool) (item, error) {
