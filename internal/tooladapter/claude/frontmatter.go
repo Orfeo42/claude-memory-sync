@@ -151,7 +151,7 @@ func neutralItem(it item, isRule, convertible bool) (item, bool) {
 		if !ok {
 			return item{}, false
 		}
-		return item{key: typeKey, lines: []string{typePrefix + " " + value + lineBreak}}, true
+		return item{key: typeKey, lines: []string{typePrefix + " " + frontmatter.Scalar(value) + lineBreak}}, true
 	case typeKey:
 		return it, !convertible
 	case pathsKey:

@@ -27,7 +27,8 @@ func frontmatterFromNeutral(content string, isRule bool) (string, error) {
 		switch it.key {
 		case typeKey:
 			typeAt = len(items)
-			value = strings.TrimSpace(strings.TrimPrefix(it.lines[0], typePrefix))
+			parsed, _ := frontmatter.Parse([]byte(delimiterLine + strings.Join(it.lines, "") + delimiterLine))
+			value = parsed.Type
 		case extraKey:
 			extraAt = len(items)
 		}
@@ -78,12 +79,21 @@ func withMetadataType(extra item, value string) (item, bool) {
 	return item{key: extra.key, lines: lines}, true
 }
 
-func setMetadataType(it item, value string) item {
+func needsTypeWrite(it item, value string) bool {
 	header := strings.TrimRight(strings.TrimSuffix(it.lines[0], lineBreak), " ")
-	if value == frontmatter.TypeUnknown || header != metadataLine {
-		return it
+	if value == "" || value == frontmatter.TypeUnknown || header != metadataLine {
+		return false
 	}
-	if current, ok := frontmatter.NestedScalar([]byte(strings.Join(it.lines, "")), metadataKey, typeKey); ok && current == value {
+	block := []byte(strings.Join(it.lines, ""))
+	if !frontmatter.IsMapping(block, metadataKey) {
+		return false
+	}
+	current, ok := frontmatter.NestedScalar(block, metadataKey, typeKey)
+	return !ok || current != value
+}
+
+func setMetadataType(it item, value string) item {
+	if !needsTypeWrite(it, value) {
 		return it
 	}
 	lines := slices.Clone(it.lines)
@@ -91,12 +101,13 @@ func setMetadataType(it item, value string) item {
 	if len(lines) > 1 && lineIndent(lines[1]) != "" {
 		indent = lineIndent(lines[1])
 	}
-	typeLine := indent + typePrefix + " " + value + lineBreak
-	for i := 1; i < len(lines); i++ {
-		if lineIndent(lines[i]) == indent && strings.HasPrefix(lines[i][len(indent):], typePrefix) {
-			lines[i] = typeLine
-			return item{key: it.key, lines: lines}
-		}
+	typeLine := indent + typePrefix + " " + frontmatter.Scalar(value) + lineBreak
+	at := slices.IndexFunc(lines[1:], func(line string) bool {
+		return lineIndent(line) == indent && strings.HasPrefix(line[len(indent):], typePrefix)
+	})
+	if at >= 0 {
+		lines[at+1] = typeLine
+		return item{key: it.key, lines: lines}
 	}
 	lines = slices.Insert(lines, 1, typeLine)
 	return item{key: it.key, lines: lines}

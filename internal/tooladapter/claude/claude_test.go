@@ -7,6 +7,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"claude-memory-sync/internal/frontmatter"
 	"claude-memory-sync/internal/layout"
 	"claude-memory-sync/internal/machinelayout"
 	"claude-memory-sync/internal/tooladapter"
@@ -697,6 +698,29 @@ func TestClaudeCodeMetadataBlock(t *testing.T) {
 		in := doc("---", "name: a", "metadata:", "  future: 1", "  type: reference", "  other:", "    nested: y", "  zeta: z", "---", "body")
 		store := toKnowledgeContent(t, machinePath, in)
 		require.Contains(t, store, "\ntype: reference\n")
+		require.Equal(t, in, fromKnowledgeContent(t, notePath, store))
+	})
+	t.Run("type needing quotes stays valid and round trips", func(t *testing.T) {
+		in := claudeNoteHead + "metadata:\n  type: \"a: b\"\n  node_type: memory\n---\nbody\n"
+		store := toKnowledgeContent(t, machinePath, in)
+		parsed, err := frontmatter.Parse([]byte(store))
+		require.NoError(t, err)
+		require.Equal(t, "a: b", parsed.Type)
+		require.Equal(t, in, fromKnowledgeContent(t, notePath, store))
+	})
+	t.Run("changed store type needing quotes is written quoted", func(t *testing.T) {
+		store := strings.Replace(toKnowledgeContent(t, machinePath, note), "type: feedback\nextra", "type: \"a: b\"\nextra", 1)
+		want := claudeNoteHead + strings.Replace(claudeNoteBlock, "type: feedback", "type: 'a: b'", 1) + "---\nbody\n"
+		require.Equal(t, want, fromKnowledgeContent(t, notePath, store))
+	})
+	t.Run("sequence block is left untouched with a store type", func(t *testing.T) {
+		in := doc("---", "name: a", "metadata:", "  - x", "  - y", "---", "body")
+		store := doc("---", "name: a", "type: user", "extra:", "  claude:", "    metadata:", "      - x", "      - y", "---", "body")
+		require.Equal(t, in, fromKnowledgeContent(t, notePath, store))
+	})
+	t.Run("flow mapping with changed store type is left untouched", func(t *testing.T) {
+		in := doc("---", "name: a", "metadata: {type: user}", "---", "body")
+		store := strings.Replace(toKnowledgeContent(t, machinePath, in), "type: user\nextra", "type: project\nextra", 1)
 		require.Equal(t, in, fromKnowledgeContent(t, notePath, store))
 	})
 }
