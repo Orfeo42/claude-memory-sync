@@ -130,4 +130,17 @@ func TestReadHeld(t *testing.T) {
 		assert.NotNil(t, got)
 		assert.Empty(t, got)
 	})
+
+	t.Run("a child ref alone is not the held list", func(t *testing.T) {
+		clientRepo := filepath.Join(t.TempDir(), "clients", "client-a.git")
+		gittest.InitBareRepo(t, clientRepo)
+		blob, err := gitutil.RunInput(ctx, clientRepo, []byte(`{"version":1,"files":[{"path":"c.md","reason":"r"}]}`), "hash-object", "-w", "--stdin")
+		require.NoError(t, err)
+		require.NoError(t, gitutil.Run(ctx, clientRepo, "update-ref", HeldRef+"/x", strings.TrimSpace(string(blob))))
+
+		got, err := ReadHeld(ctx, clientRepo)
+		require.NoError(t, err)
+		assert.NotNil(t, got)
+		assert.Empty(t, got)
+	})
 }

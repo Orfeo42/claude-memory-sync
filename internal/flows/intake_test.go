@@ -323,4 +323,22 @@ func TestRunnerIntakeHeld(t *testing.T) {
 		out := gittest.RunGit(t, f.client, nil, "for-each-ref", intake.HeldRef)
 		assert.Empty(t, strings.TrimSpace(out))
 	})
+
+	t.Run("a held op matching no candidate holds every candidate of the project", func(t *testing.T) {
+		f := newIntakeFixture(t, "===FILE: renamed.md===\n---\nname: x\ndescription: d\ntype: fact\nmetadata:\n  a: b\n---\nbody\n===END===\n", nil)
+		gittest.CommitFiles(t, f.client, map[string]string{
+			"projects/proj1/memory/foo.md": intakeEntry,
+		}, "client change", time.Now())
+
+		_, err := f.runner.Run(ctx, Intake, runs.TriggerManual)
+
+		require.NoError(t, err)
+		assert.Equal(t, runs.StatusPartial, f.finishStatus())
+		assert.Contains(t, f.stepNames(), "held:failed")
+		heldFiles, err := intake.ReadHeld(ctx, f.client)
+		require.NoError(t, err)
+		require.Len(t, heldFiles, 1)
+		assert.Equal(t, "projects/proj1/memory/foo.md", heldFiles[0].Path)
+		assert.True(t, strings.HasPrefix(heldFiles[0].Reason, "unmatched held op renamed.md: "))
+	})
 }

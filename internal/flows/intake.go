@@ -160,15 +160,27 @@ func (r *Runner) intakeJudgeStep(ctx context.Context, x *run, key string, scan i
 }
 
 func intakeAddHeld(key string, scan intake.ScanResult, rejected ops.RejectedOp, held map[string][]intake.HeldFile) {
+	reason := "unmatched held op " + rejected.Name + ": " + rejected.Reason
+	exact := map[string][]intake.HeldFile{}
+	project := map[string][]intake.HeldFile{}
 	for _, client := range scan.Clients {
-		if client.ID == "" {
-			continue
-		}
 		for _, cand := range client.Memory {
-			if cand.Project == key && path.Base(cand.StorePath) == rejected.Name {
-				held[client.ID] = append(held[client.ID], intake.HeldFile{Path: cand.Path, Reason: rejected.Reason})
+			if client.ID == "" || cand.Project != key {
+				continue
+			}
+			project[client.ID] = append(project[client.ID], intake.HeldFile{Path: cand.Path, Reason: reason})
+			if path.Base(cand.StorePath) == rejected.Name {
+				exact[client.ID] = append(exact[client.ID], intake.HeldFile{Path: cand.Path, Reason: rejected.Reason})
 			}
 		}
+	}
+
+	chosen := project
+	if len(exact) > 0 {
+		chosen = exact
+	}
+	for id, files := range chosen {
+		held[id] = append(held[id], files...)
 	}
 }
 

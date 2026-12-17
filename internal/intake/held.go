@@ -28,9 +28,16 @@ type heldDocument struct {
 }
 
 func ReadHeld(ctx context.Context, repoDir string) ([]HeldFile, error) {
-	blob, err := gitutil.RunOutput(ctx, repoDir, "for-each-ref", "--format=%(objectname)", HeldRef)
+	listing, err := gitutil.RunOutput(ctx, repoDir, "for-each-ref", "--format=%(refname) %(objectname)", HeldRef)
 	if err != nil {
 		return nil, domain.Error(err, "read held ref failed", slog.String("ref", HeldRef))
+	}
+
+	blob := ""
+	for _, line := range strings.Split(listing, "\n") {
+		if name, object, found := strings.Cut(line, " "); found && name == HeldRef {
+			blob = object
+		}
 	}
 	if blob == "" {
 		return []HeldFile{}, nil
