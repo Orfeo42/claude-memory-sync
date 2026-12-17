@@ -28,7 +28,10 @@ type heldDocument struct {
 }
 
 func ReadHeld(ctx context.Context, repoDir string) ([]HeldFile, error) {
-	blob, _ := gitRevParse(ctx, repoDir, HeldRef)
+	blob, err := gitutil.RunOutput(ctx, repoDir, "for-each-ref", "--format=%(objectname)", HeldRef)
+	if err != nil {
+		return nil, domain.Error(err, "read held ref failed", slog.String("ref", HeldRef))
+	}
 	if blob == "" {
 		return []HeldFile{}, nil
 	}

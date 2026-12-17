@@ -11,6 +11,7 @@ import (
 
 	"claude-memory-sync/internal/deletions"
 	"claude-memory-sync/internal/domain"
+	"claude-memory-sync/internal/gitserver"
 	"claude-memory-sync/internal/gitutil"
 	"claude-memory-sync/internal/machinelayout"
 	"claude-memory-sync/internal/machinestore"
@@ -19,7 +20,12 @@ import (
 
 const emptyTreeSHA = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 
-const deletedStatus = "D"
+const (
+	deletedStatus  = "D"
+	modifiedStatus = "M"
+	trailerPrefix  = "--format=%(trailers:key="
+	trailerSuffix  = ",valueonly,unfold)"
+)
 
 func MachineConfigAreas() []string {
 	return machinelayout.ConfigAreas()
@@ -51,6 +57,9 @@ type ClientScan struct {
 	Client synclist.Client   `json:"client"`
 	Config []ConfigCandidate `json:"config"`
 	Memory []MemoryCandidate `json:"memory"`
+
+	Redacted []string `json:"redacted"`
+	Cleaned  []string `json:"cleaned"`
 
 	Lists     bool  `json:"lists"`
 	HeadTime  int64 `json:"head_time"`
@@ -120,6 +129,15 @@ func scanClientRepo(ctx context.Context, reposDir, dirName string, rules synclis
 
 	effective, hasLists := ReadClientLists(ctx, repoDir, head)
 
+	redacted, err := commitTrailers(ctx, repoDir, marker, head, gitserver.TrailerRedacted)
+	if err != nil {
+		return nil, err
+	}
+	cleaned, err := commitTrailers(ctx, repoDir, marker, head, gitserver.TrailerCleaned)
+	if err != nil {
+		return nil, err
+	}
+
 	client := ClientScan{
 		ID:       id,
 		Head:     head,
@@ -127,12 +145,32 @@ func scanClientRepo(ctx context.Context, reposDir, dirName string, rules synclis
 		Client:   effective,
 		Config:   make([]ConfigCandidate, 0),
 		Memory:   make([]MemoryCandidate, 0),
+		Redacted: redacted,
+		Cleaned:  cleaned,
 		Lists:    hasLists,
 		HeadTime: headTime,
 	}
 
-	if marker != "" && marker == head {
-		return &client, nil
+	target := scanTarget{RepoDir: repoDir, Head: head, Client: effective, Rules: rules, Converter: converter}
+	found, err := changedCandidates(ctx, target, marker)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := addHeldCandidates(ctx, target, &found); err != nil {
+		return nil, err
+	}
+
+	client.Config = found.Config
+	client.Memory = found.Memory
+	client.Unmanaged = found.Unmanaged
+	return &client, nil
+}
+
+func changedCandidates(ctx context.Context, target scanTarget, marker string) (diffScan, error) {
+	found := diffScan{Config: make([]ConfigCandidate, 0), Memory: make([]MemoryCandidate, 0)}
+	if marker == target.Head {
+		return found, nil
 	}
 
 	base := marker
@@ -140,25 +178,71 @@ func scanClientRepo(ctx context.Context, reposDir, dirName string, rules synclis
 		base = emptyTreeSHA
 	}
 
-	target := scanTarget{RepoDir: repoDir, Head: head, Client: effective, Rules: rules, Converter: converter}
-
-	diff, err := computeDiffCandidates(ctx, target, base)
+	found, err := computeDiffCandidates(ctx, target, base)
 	if err != nil {
-		return nil, err
+		return diffScan{}, err
 	}
 
 	removed, unmanaged, err := recordedDeletions(ctx, target, marker)
 	if err != nil {
-		return nil, err
+		return diffScan{}, err
 	}
 
-	diff.Config = append(diff.Config, removed...)
-	diff.Unmanaged += unmanaged
+	found.Config = append(found.Config, removed...)
+	found.Unmanaged += unmanaged
+	return found, nil
+}
 
-	client.Config = diff.Config
-	client.Memory = diff.Memory
-	client.Unmanaged = diff.Unmanaged
-	return &client, nil
+func addHeldCandidates(ctx context.Context, target scanTarget, found *diffScan) error {
+	held, err := ReadHeld(ctx, target.RepoDir)
+	if err != nil {
+		return err
+	}
+
+	for _, file := range held {
+		if slices.ContainsFunc(found.Memory, func(cand MemoryCandidate) bool { return cand.Path == file.Path }) {
+			continue
+		}
+
+		listing, err := gitutil.RunOutput(ctx, target.RepoDir, "ls-tree", target.Head, "--", file.Path)
+		if err != nil {
+			return domain.Error(err, "git ls-tree failed", slog.String("path", file.Path))
+		}
+		if listing == "" {
+			continue
+		}
+
+		line := diffLine{Status: modifiedStatus, Path: file.Path, Valid: true}
+		if err := classifyDiffLine(ctx, target, line, found); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func commitTrailers(ctx context.Context, repoDir, marker, head, key string) ([]string, error) {
+	values := make([]string, 0)
+	if marker == head {
+		return values, nil
+	}
+
+	rev := head
+	if marker != "" {
+		rev = marker + ".." + head
+	}
+
+	out, err := gitutil.RunOutput(ctx, repoDir, "log", trailerPrefix+key+trailerSuffix, rev)
+	if err != nil {
+		return nil, domain.Error(err, "git log trailers failed", slog.String("trailer", key))
+	}
+
+	for _, line := range strings.Split(out, "\n") {
+		if value := strings.TrimSpace(line); value != "" {
+			values = append(values, value)
+		}
+	}
+	slices.Sort(values)
+	return slices.Compact(values), nil
 }
 
 func ReadClientLists(ctx context.Context, repoDir, head string) (synclist.Client, bool) {

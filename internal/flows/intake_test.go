@@ -14,6 +14,7 @@ import (
 
 	"claude-memory-sync/internal/archive"
 	"claude-memory-sync/internal/gitutil/gittest"
+	"claude-memory-sync/internal/intake"
 	"claude-memory-sync/internal/layout"
 	"claude-memory-sync/internal/llm"
 	"claude-memory-sync/internal/machinestore"
@@ -274,5 +275,52 @@ func TestRunnerIntake(t *testing.T) {
 
 		require.NoError(t, err)
 		assert.NoDirExists(t, filepath.Join(f.workDir, filepath.FromSlash(layout.PlainDir())))
+	})
+}
+
+func TestRunnerIntakeHeld(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("a file op that cannot be imported is held, retried and released", func(t *testing.T) {
+		brokenOutput := "===FILE: foo.md===\n---\nname: foo\ndescription: a test entry\ntype: fact\nmetadata:\n  a: b\n---\nbody\n===END===\n" +
+			"===FILE: bar.md===\n---\nname: bar\ndescription: a bar entry\n---\nbody\n===END===\n"
+		f := newIntakeFixture(t, brokenOutput, nil)
+		head := gittest.CommitFiles(t, f.client, map[string]string{
+			"projects/proj1/memory/foo.md": intakeEntry,
+			"projects/proj1/memory/bar.md": intakeEntry,
+		}, "client change", time.Now())
+
+		_, err := f.runner.Run(ctx, Intake, runs.TriggerManual)
+
+		require.NoError(t, err)
+		assert.Equal(t, runs.StatusPartial, f.finishStatus())
+		assert.Contains(t, f.stepNames(), "advance_markers:succeeded")
+		assert.Contains(t, f.stepNames(), "held:failed")
+		marker := strings.TrimSpace(gittest.RunGit(t, f.client, nil, "rev-parse", "refs/intake/last-processed"))
+		assert.Equal(t, head, marker)
+		heldFiles, err := intake.ReadHeld(ctx, f.client)
+		require.NoError(t, err)
+		require.Len(t, heldFiles, 1)
+		assert.Equal(t, "projects/proj1/memory/foo.md", heldFiles[0].Path)
+		var counted map[string]int
+		finish := f.recorder.FinishCalls()
+		require.NoError(t, json.Unmarshal(finish[len(finish)-1].Summary, &counted))
+		assert.Equal(t, 1, counted["held"])
+		assert.Equal(t, 1, counted["repaired"])
+		assert.Equal(t, 1, counted["fix_type_unknown"])
+
+		f.llm.RunFunc = func(_ context.Context, _ llm.Request) (string, error) {
+			return "===FILE: foo.md===\n" + intakeEntry + "===END===\n", nil
+		}
+
+		_, err = f.runner.Run(ctx, Intake, runs.TriggerManual)
+
+		require.NoError(t, err)
+		assert.Equal(t, runs.StatusSucceeded, f.finishStatus())
+		heldFiles, err = intake.ReadHeld(ctx, f.client)
+		require.NoError(t, err)
+		assert.Empty(t, heldFiles)
+		out := gittest.RunGit(t, f.client, nil, "for-each-ref", intake.HeldRef)
+		assert.Empty(t, strings.TrimSpace(out))
 	})
 }

@@ -462,3 +462,99 @@ func TestScanDeletions(t *testing.T) {
 		require.Error(t, err)
 	})
 }
+
+func TestScanHeldAndTrailers(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("held path is scanned again when marker equals head", func(t *testing.T) {
+		reposDir := filepath.Join(t.TempDir(), "repos")
+		clientRepo := filepath.Join(reposDir, "clients", "client-a.git")
+		gittest.InitBareRepo(t, clientRepo)
+		head := gittest.CommitFiles(t, clientRepo, map[string]string{
+			"projects/proj1/memory/foo.md": "foo",
+			"projects/proj1/memory/bar.md": "bar",
+		}, "seed", time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC))
+		require.NoError(t, AdvanceMarker(ctx, reposDir, "client-a", head))
+		require.NoError(t, WriteHeld(ctx, reposDir, "client-a", []HeldFile{{Path: "projects/proj1/memory/foo.md", Reason: "bad"}}))
+
+		result, err := Scan(ctx, reposDir, synclist.DefaultServer(), newConverter())
+
+		require.NoError(t, err)
+		require.Len(t, result.Clients, 1)
+		require.Len(t, result.Clients[0].Memory, 1)
+		assert.Equal(t, "projects/proj1/memory/foo.md", result.Clients[0].Memory[0].Path)
+		assert.Equal(t, layout.Note("proj1", "foo.md"), result.Clients[0].Memory[0].StorePath)
+	})
+
+	t.Run("held path already in the diff is not duplicated", func(t *testing.T) {
+		reposDir := filepath.Join(t.TempDir(), "repos")
+		clientRepo := filepath.Join(reposDir, "clients", "client-a.git")
+		gittest.InitBareRepo(t, clientRepo)
+		gittest.CommitFiles(t, clientRepo, map[string]string{
+			"projects/proj1/memory/foo.md": "foo",
+		}, "seed", time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC))
+		require.NoError(t, WriteHeld(ctx, reposDir, "client-a", []HeldFile{{Path: "projects/proj1/memory/foo.md", Reason: "bad"}}))
+
+		result, err := Scan(ctx, reposDir, synclist.DefaultServer(), newConverter())
+
+		require.NoError(t, err)
+		assert.Len(t, result.Clients[0].Memory, 1)
+	})
+
+	t.Run("held path missing at head is not a candidate", func(t *testing.T) {
+		reposDir := filepath.Join(t.TempDir(), "repos")
+		clientRepo := filepath.Join(reposDir, "clients", "client-a.git")
+		gittest.InitBareRepo(t, clientRepo)
+		head := gittest.CommitFiles(t, clientRepo, map[string]string{
+			"global/CLAUDE.md": "v1",
+		}, "seed", time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC))
+		require.NoError(t, AdvanceMarker(ctx, reposDir, "client-a", head))
+		require.NoError(t, WriteHeld(ctx, reposDir, "client-a", []HeldFile{{Path: "projects/proj1/memory/gone.md", Reason: "bad"}}))
+
+		result, err := Scan(ctx, reposDir, synclist.DefaultServer(), newConverter())
+
+		require.NoError(t, err)
+		assert.Empty(t, result.Clients[0].Memory)
+	})
+
+	t.Run("trailers of the commits after the marker are collected sorted and unique", func(t *testing.T) {
+		reposDir := filepath.Join(t.TempDir(), "repos")
+		clientRepo := filepath.Join(reposDir, "clients", "client-a.git")
+		gittest.InitBareRepo(t, clientRepo)
+		first := gittest.CommitFiles(t, clientRepo, map[string]string{
+			"global/CLAUDE.md": "v1",
+		}, "seed\n\nRedacted: old.md", time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC))
+		gittest.CommitFiles(t, clientRepo, map[string]string{
+			"global/a.md": "a",
+		}, "second\n\nRedacted: b.md\nRedacted: a.md\nCleaned: c.md", time.Date(2026, 1, 2, 12, 0, 0, 0, time.UTC))
+		gittest.CommitFiles(t, clientRepo, map[string]string{
+			"global/b.md": "b",
+		}, "third\n\nRedacted: a.md", time.Date(2026, 1, 3, 12, 0, 0, 0, time.UTC))
+		require.NoError(t, AdvanceMarker(ctx, reposDir, "client-a", first))
+
+		result, err := Scan(ctx, reposDir, synclist.DefaultServer(), newConverter())
+
+		require.NoError(t, err)
+		assert.Equal(t, []string{"a.md", "b.md"}, result.Clients[0].Redacted)
+		assert.Equal(t, []string{"c.md"}, result.Clients[0].Cleaned)
+	})
+
+	t.Run("no marker collects all history and marker at head collects none", func(t *testing.T) {
+		reposDir := filepath.Join(t.TempDir(), "repos")
+		clientRepo := filepath.Join(reposDir, "clients", "client-a.git")
+		gittest.InitBareRepo(t, clientRepo)
+		head := gittest.CommitFiles(t, clientRepo, map[string]string{
+			"global/CLAUDE.md": "v1",
+		}, "seed\n\nRedacted: old.md", time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC))
+
+		result, err := Scan(ctx, reposDir, synclist.DefaultServer(), newConverter())
+		require.NoError(t, err)
+		assert.Equal(t, []string{"old.md"}, result.Clients[0].Redacted)
+		assert.Equal(t, []string{}, result.Clients[0].Cleaned)
+
+		require.NoError(t, AdvanceMarker(ctx, reposDir, "client-a", head))
+		result, err = Scan(ctx, reposDir, synclist.DefaultServer(), newConverter())
+		require.NoError(t, err)
+		assert.Equal(t, []string{}, result.Clients[0].Redacted)
+	})
+}

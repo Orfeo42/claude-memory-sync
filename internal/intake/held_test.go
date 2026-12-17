@@ -112,4 +112,22 @@ func TestReadHeld(t *testing.T) {
 		_, err = ReadHeld(ctx, clientRepo)
 		require.ErrorIs(t, err, domain.ErrInternal)
 	})
+
+	t.Run("a missing repository fails", func(t *testing.T) {
+		_, err := ReadHeld(ctx, filepath.Join(t.TempDir(), "absent.git"))
+		require.Error(t, err)
+	})
+
+	t.Run("null files give an empty non-nil slice", func(t *testing.T) {
+		clientRepo := filepath.Join(t.TempDir(), "clients", "client-a.git")
+		gittest.InitBareRepo(t, clientRepo)
+		blob, err := gitutil.RunInput(ctx, clientRepo, []byte(`{"version":1,"files":null}`), "hash-object", "-w", "--stdin")
+		require.NoError(t, err)
+		require.NoError(t, gitutil.Run(ctx, clientRepo, "update-ref", HeldRef, strings.TrimSpace(string(blob))))
+
+		got, err := ReadHeld(ctx, clientRepo)
+		require.NoError(t, err)
+		assert.NotNil(t, got)
+		assert.Empty(t, got)
+	})
 }

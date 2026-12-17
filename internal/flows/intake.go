@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -41,7 +43,7 @@ func (r *Runner) intake(ctx context.Context, x *run) error {
 
 	var scan intake.ScanResult
 	err = x.step(ctx, "scan", func(ctx context.Context) (string, error) {
-		return r.intakeScan(ctx, rules, &scan)
+		return r.intakeScan(ctx, x, rules, &scan)
 	})
 	if err != nil {
 		return err
@@ -84,7 +86,8 @@ func (r *Runner) intake(ctx context.Context, x *run) error {
 }
 
 func (r *Runner) intakeFinish(ctx context.Context, x *run, keys []string, scan intake.ScanResult) error {
-	if err := r.intakeJudgeAll(ctx, x, keys, scan); err != nil {
+	held := map[string][]intake.HeldFile{}
+	if err := r.intakeJudgeAll(ctx, x, keys, scan, held); err != nil {
 		return err
 	}
 
@@ -95,32 +98,78 @@ func (r *Runner) intakeFinish(ctx context.Context, x *run, keys []string, scan i
 		return err
 	}
 
-	return x.step(ctx, "advance_markers", func(ctx context.Context) (string, error) {
-		return "", r.intakeAdvanceMarkers(ctx, scan)
+	err = x.step(ctx, "advance_markers", func(ctx context.Context) (string, error) {
+		return "", r.intakeAdvanceMarkers(ctx, scan, held)
 	})
+	if err != nil {
+		return err
+	}
+
+	if len(held) == 0 {
+		return nil
+	}
+
+	err = x.step(ctx, "held", func(_ context.Context) (string, error) {
+		out, err := json.Marshal(held)
+		if err != nil {
+			return "", domain.Error(err, "encode step result failed")
+		}
+		return string(out), errFilesHeld
+	})
+	if errors.Is(err, errFilesHeld) {
+		return nil
+	}
+	return err
 }
 
-func (r *Runner) intakeJudgeAll(ctx context.Context, x *run, keys []string, scan intake.ScanResult) error {
+func (r *Runner) intakeJudgeAll(ctx context.Context, x *run, keys []string, scan intake.ScanResult, held map[string][]intake.HeldFile) error {
 	x.count("projects", len(keys))
 	for _, key := range keys {
 		err := x.step(ctx, "judge:"+key, func(ctx context.Context) (string, error) {
-			applied, err := r.intakeJudge(ctx, x, key, scan)
-			if err != nil {
-				return "", err
-			}
-			x.count("applied", len(applied.Applied))
-			x.count("rejected", len(applied.Rejected))
-			out, err := json.Marshal(applied)
-			if err != nil {
-				return "", domain.Error(err, "encode step result failed")
-			}
-			return string(out), nil
+			return r.intakeJudgeStep(ctx, x, key, scan, held)
 		})
 		if err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func (r *Runner) intakeJudgeStep(ctx context.Context, x *run, key string, scan intake.ScanResult, held map[string][]intake.HeldFile) (string, error) {
+	applied, err := r.intakeJudge(ctx, x, key, scan)
+	if err != nil {
+		return "", err
+	}
+	x.count("applied", len(applied.Applied))
+	x.count("rejected", len(applied.Rejected))
+	x.count("held", len(applied.Held))
+	x.count("repaired", len(applied.Repaired))
+	for _, repaired := range applied.Repaired {
+		for _, fix := range repaired.Fixes {
+			x.count("fix_"+fix, 1)
+		}
+	}
+	for _, rejected := range applied.Held {
+		intakeAddHeld(key, scan, rejected, held)
+	}
+	out, err := json.Marshal(applied)
+	if err != nil {
+		return "", domain.Error(err, "encode step result failed")
+	}
+	return string(out), nil
+}
+
+func intakeAddHeld(key string, scan intake.ScanResult, rejected ops.RejectedOp, held map[string][]intake.HeldFile) {
+	for _, client := range scan.Clients {
+		if client.ID == "" {
+			continue
+		}
+		for _, cand := range client.Memory {
+			if cand.Project == key && path.Base(cand.StorePath) == rejected.Name {
+				held[client.ID] = append(held[client.ID], intake.HeldFile{Path: cand.Path, Reason: rejected.Reason})
+			}
+		}
+	}
 }
 
 func (r *Runner) intakeDropArchived(ctx context.Context, scan *intake.ScanResult) (string, error) {
@@ -160,11 +209,15 @@ func (r *Runner) intakeConfigMerge(ctx context.Context, scan intake.ScanResult) 
 	return string(out), nil
 }
 
-func (r *Runner) intakeScan(ctx context.Context, rules synclist.Rules, scan *intake.ScanResult) (string, error) {
+func (r *Runner) intakeScan(ctx context.Context, x *run, rules synclist.Rules, scan *intake.ScanResult) (string, error) {
 	var err error
 	*scan, err = intake.Scan(ctx, r.cfg.ReposDir, rules, r.cfg.Converter)
 	if err != nil {
 		return "", err
+	}
+	for _, client := range scan.Clients {
+		x.count("redacted", len(client.Redacted))
+		x.count("cleaned", len(client.Cleaned))
 	}
 	out, err := json.Marshal(*scan)
 	if err != nil {
@@ -223,10 +276,13 @@ func (r *Runner) intakeSyncLists(ctx context.Context, x *run, rules synclist.Rul
 	return string(out), nil
 }
 
-func (r *Runner) intakeAdvanceMarkers(ctx context.Context, scan intake.ScanResult) error {
+func (r *Runner) intakeAdvanceMarkers(ctx context.Context, scan intake.ScanResult, held map[string][]intake.HeldFile) error {
 	for _, client := range scan.Clients {
 		if client.ID == "" {
 			continue
+		}
+		if err := intake.WriteHeld(ctx, r.cfg.ReposDir, client.ID, held[client.ID]); err != nil {
+			return domain.WrapError(err, slog.String("client", client.ID))
 		}
 		if err := intake.AdvanceMarker(ctx, r.cfg.ReposDir, client.ID, client.Head); err != nil {
 			return domain.WrapError(err, slog.String("client", client.ID))
