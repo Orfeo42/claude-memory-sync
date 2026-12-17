@@ -111,6 +111,17 @@ func TestApply(t *testing.T) {
 		assert.NoError(t, guardrails.ScanHidden(content))
 	})
 
+	t.Run("write failure returns an error and holds nothing", func(t *testing.T) {
+		memoryDir := t.TempDir()
+		require.NoError(t, os.Mkdir(filepath.Join(memoryDir, "foo.md"), 0o750))
+
+		input := "===FILE: foo.md===\n" + validEntry + "===END===\n"
+
+		_, err := Apply(context.Background(), ApplyOptions{ReservesNoteFile: reservesNothing, MemoryDir: memoryDir}, strings.NewReader(input))
+		require.Error(t, err)
+		assert.ErrorContains(t, err, "write memory file failed")
+	})
+
 	t.Run("malformed frontmatter is held and not written", func(t *testing.T) {
 		memoryDir := t.TempDir()
 

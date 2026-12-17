@@ -87,7 +87,9 @@ func Apply(ctx context.Context, opts ApplyOptions, in io.Reader) (ApplyResult, e
 		}
 	}
 
-	applyFileOps(opts.MemoryDir, opts.ReservesNoteFile, parsed.Files, &result)
+	if err := applyFileOps(opts.MemoryDir, opts.ReservesNoteFile, parsed.Files, &result); err != nil {
+		return ApplyResult{}, err
+	}
 	applyDeleteOps(opts.MemoryDir, opts.ReservesNoteFile, opts.AllowDelete, parsed.Deletes, &result)
 
 	if opts.Submitter != nil {
@@ -133,7 +135,7 @@ func hold(result *ApplyResult, name, reason string) {
 	result.Held = append(result.Held, RejectedOp{Name: name, Reason: reason})
 }
 
-func applyFileOps(memoryDir string, reserved func(file string) bool, files []FileOp, result *ApplyResult) {
+func applyFileOps(memoryDir string, reserved func(file string) bool, files []FileOp, result *ApplyResult) error {
 	for _, f := range files {
 		name, err := guardrails.NormalizeFilename(f.Name, reserved)
 		if err != nil {
@@ -150,14 +152,14 @@ func applyFileOps(memoryDir string, reserved func(file string) bool, files []Fil
 			continue
 		}
 		if err := os.WriteFile(filepath.Join(memoryDir, name), repaired.Content, 0o600); err != nil {
-			hold(result, name, err.Error())
-			continue
+			return domain.Error(err, "write memory file failed", slog.String("file", name))
 		}
 		result.Applied = append(result.Applied, name)
 		if len(repaired.Fixes) > 0 {
 			result.Repaired = append(result.Repaired, RepairedOp{Name: name, Fixes: repaired.Fixes})
 		}
 	}
+	return nil
 }
 
 func applyDeleteOps(memoryDir string, reserved func(file string) bool, allowDelete bool, deletes []string, result *ApplyResult) {
