@@ -110,4 +110,29 @@ func TestRenormalize(t *testing.T) {
 		require.Contains(t, result.Unstable, oldPath)
 		require.Equal(t, store.head, gitOutput(t, store.canonical, "rev-parse", "refs/heads/main"))
 	})
+
+	t.Run("reports an entry that would lose a tool section and leaves it", func(t *testing.T) {
+		codexPath := layout.Note("alpha-project", "codex.md")
+		codexNote := "---\nname: c\ndescription: d\nextra:\n  codex:\n    foo: bar\n  claude:\n    metadata:\n      type: feedback\n---\nbody\n"
+		store := seedNewStore(t, map[string]string{codexPath: codexNote})
+		result, err := storemigrate.Renormalize(ctx, store.opts)
+		require.NoError(t, err)
+
+		require.Empty(t, result.Commit)
+		require.Empty(t, result.Rewritten)
+		require.Equal(t, []string{codexPath}, result.Lossy)
+		require.Equal(t, store.head, gitOutput(t, store.canonical, "rev-parse", "refs/heads/main"))
+	})
+
+	t.Run("reports an entry with an unknown type and leaves it", func(t *testing.T) {
+		unknownPath := layout.Note("alpha-project", "unknown.md")
+		unknownNote := "---\nname: u\ndescription: d\ntype: unknown\n---\nbody\n"
+		store := seedNewStore(t, map[string]string{unknownPath: unknownNote})
+		result, err := storemigrate.Renormalize(ctx, store.opts)
+		require.NoError(t, err)
+
+		require.Empty(t, result.Rewritten)
+		require.Equal(t, store.head, gitOutput(t, store.canonical, "rev-parse", "refs/heads/main"))
+		require.NotEmpty(t, result.Lossy)
+	})
 }

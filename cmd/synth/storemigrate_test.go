@@ -35,7 +35,7 @@ const (
 	unplacedLegacyPath     = "global/commands/x.md"
 	strayFileMode          = 0o600
 	unchangedPrompt        = "dream-facts-judge"
-	oldShapeNote           = "---\nname: n\ndescription: d\nextra:\n  claude:\n    metadata:\n      type: feedback\n---\nbody\n"
+	oldShapeNote           = "---\nname: n\ndescription: d\nextra:\n  claude:\n    metadata:\n      node_type: memory\n      type: feedback\n      originSessionId: abc\n---\nbody\n"
 )
 
 func newStoreConfig(t *testing.T, files map[string]string) config {
@@ -142,6 +142,18 @@ func TestMigrateStore(t *testing.T) {
 		assert.Equal(t, 1, strings.Count(logs.String(), "\n"))
 		assert.Contains(t, logs.String(), `"level":"INFO"`)
 		assert.Contains(t, logs.String(), `"rewritten":1`)
+	})
+
+	t.Run("renormalize failure is logged and start-up continues", func(t *testing.T) {
+		cfg := newStoreConfig(t, map[string]string{layout.Note("alpha", "old.md"): oldShapeNote})
+		require.NoError(t, workrepo.EnsureWork(t.Context(), cfg.reposDir, cfg.workDir))
+		require.NoError(t, os.WriteFile(filepath.Join(cfg.workDir, "stray.txt"), []byte("x"), strayFileMode))
+		logs := captureLogs(t)
+
+		require.NoError(t, migrateStore(t.Context(), cfg, converter))
+
+		assert.Contains(t, logs.String(), `"level":"WARN"`)
+		assert.Contains(t, logs.String(), "store renormalize skipped")
 	})
 
 	t.Run("migration failure is returned", func(t *testing.T) {

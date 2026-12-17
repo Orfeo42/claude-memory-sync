@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 
+	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/gitserver"
 	"claude-memory-sync/internal/machinestore"
 	"claude-memory-sync/internal/pipeline/client"
@@ -43,7 +44,8 @@ func migrateStore(ctx context.Context, cfg config, converter machinestore.Conver
 
 	renormalized, err := storemigrate.Renormalize(ctx, opts)
 	if err != nil {
-		return err
+		domain.LogWarn(ctx, "store renormalize skipped", err)
+		return nil
 	}
 	if len(renormalized.Rewritten) > 0 {
 		slog.InfoContext(ctx, "store renormalized through tool adapters",
@@ -52,6 +54,9 @@ func migrateStore(ctx context.Context, cfg config, converter machinestore.Conver
 	}
 	if len(renormalized.Unstable) > 0 {
 		slog.WarnContext(ctx, "store entries do not round-trip through their adapter", slog.Int("unstable", len(renormalized.Unstable)))
+	}
+	if len(renormalized.Lossy) > 0 {
+		slog.WarnContext(ctx, "store entries would lose information through their adapter", slog.Int("lossy", len(renormalized.Lossy)))
 	}
 	return nil
 }

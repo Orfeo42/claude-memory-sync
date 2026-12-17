@@ -9,6 +9,7 @@ import (
 	"slices"
 
 	"claude-memory-sync/internal/domain"
+	"claude-memory-sync/internal/frontmatter"
 	"claude-memory-sync/internal/gitserver"
 	"claude-memory-sync/internal/gitutil"
 	"claude-memory-sync/internal/machinestore"
@@ -23,6 +24,7 @@ type RenormalizeResult struct {
 	Commit    string   `json:"commit"`
 	Rewritten []string `json:"rewritten"`
 	Unstable  []string `json:"unstable"`
+	Lossy     []string `json:"lossy"`
 }
 
 func Renormalize(ctx context.Context, opts Options) (RenormalizeResult, error) {
@@ -36,7 +38,7 @@ func Renormalize(ctx context.Context, opts Options) (RenormalizeResult, error) {
 }
 
 func renormalize(ctx context.Context, opts Options) (RenormalizeResult, error) {
-	result := RenormalizeResult{Rewritten: []string{}, Unstable: []string{}}
+	result := RenormalizeResult{Rewritten: []string{}, Unstable: []string{}, Lossy: []string{}}
 	canonical := gitserver.CanonicalDir(opts.ReposDir)
 	main, err := readRef(ctx, canonical, mainRef)
 	if err != nil {
@@ -53,8 +55,9 @@ func renormalize(ctx context.Context, opts Options) (RenormalizeResult, error) {
 		return result, nil
 	}
 
-	rewrites, unstable := planRewrites(opts.Converter, files)
+	rewrites, unstable, lossy := planRewrites(opts.Converter, files)
 	result.Unstable = unstable
+	result.Lossy = lossy
 	if len(rewrites) == 0 {
 		return result, nil
 	}
@@ -77,9 +80,10 @@ func renormalize(ctx context.Context, opts Options) (RenormalizeResult, error) {
 	return result, nil
 }
 
-func planRewrites(converter machinestore.Converter, files map[string][]byte) (map[string][]byte, []string) {
+func planRewrites(converter machinestore.Converter, files map[string][]byte) (map[string][]byte, []string, []string) {
 	rewrites := map[string][]byte{}
 	unstable := []string{}
+	lossy := []string{}
 	for _, p := range slices.Sorted(maps.Keys(files)) {
 		converted, ok := convertedEntry(converter, tooladapter.Entry{Path: p, Content: files[p]})
 		if !ok || bytes.Equal(converted.Content, files[p]) {
@@ -90,9 +94,13 @@ func planRewrites(converter machinestore.Converter, files map[string][]byte) (ma
 			unstable = append(unstable, p)
 			continue
 		}
+		if !frontmatter.Extends(files[p], converted.Content) {
+			lossy = append(lossy, p)
+			continue
+		}
 		rewrites[p] = converted.Content
 	}
-	return rewrites, unstable
+	return rewrites, unstable, lossy
 }
 
 func convertedEntry(converter machinestore.Converter, entry tooladapter.Entry) (tooladapter.Entry, bool) {
