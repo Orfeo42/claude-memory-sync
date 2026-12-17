@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"claude-memory-sync/internal/frontmatter"
 	"claude-memory-sync/internal/layout"
 	"claude-memory-sync/internal/usage"
 )
@@ -68,6 +69,12 @@ func TestForgetCandidates(t *testing.T) {
 	t.Run("feedback type is not a candidate", func(t *testing.T) {
 		node := candidateNode(layout.Note("a", "x.md"))
 		node.Type = "feedback"
+		assert.Empty(t, forgetCandidates([]Node{node}, completeTotals(), usageNow))
+	})
+
+	t.Run("unknown type is not a candidate", func(t *testing.T) {
+		node := candidateNode(layout.Note("a", "x.md"))
+		node.Type = frontmatter.TypeUnknown
 		assert.Empty(t, forgetCandidates([]Node{node}, completeTotals(), usageNow))
 	})
 
@@ -250,7 +257,7 @@ func TestStoreForgetCandidates(t *testing.T) {
 		require.NoError(t, err)
 		for _, node := range got {
 			assert.NotEqual(t, fixtureA, node.ID)
-			assert.NotEqual(t, feedbackType, node.Type)
+			assert.False(t, frontmatter.Protected(node.Type))
 		}
 	})
 }

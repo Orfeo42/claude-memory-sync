@@ -25,7 +25,7 @@ const (
 	reasonUnknownTarget  = "unknown target project"
 	reasonTargetMissing  = "target entry missing"
 	reasonTargetExists   = "target entry exists"
-	reasonFeedback       = "feedback entries are exempt"
+	reasonProtected      = "feedback and unknown-type entries are exempt"
 	reasonSupersededRef  = "superseded reference missing"
 	reasonLiftedRef      = "lifted reference missing"
 	reasonArchiveReason  = "invalid archive reason"
@@ -242,8 +242,8 @@ func (v *validator) checkMove(change Change) string {
 }
 
 func (v *validator) checkArchive(change Change) string {
-	if v.facts.Entries[change.File] == "feedback" && change.Reason != archive.ReasonLifted {
-		return reasonFeedback
+	if frontmatter.Protected(v.facts.Entries[change.File]) && change.Reason != archive.ReasonLifted {
+		return reasonProtected
 	}
 	return v.checkArchiveRef(change)
 }

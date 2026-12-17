@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"claude-memory-sync/internal/domain"
+	"claude-memory-sync/internal/frontmatter"
 	"claude-memory-sync/internal/usage"
 )
 
@@ -17,7 +18,6 @@ const (
 	UsageWindowDays = 90
 	forgetAgeDays   = 90
 	forgetLimit     = 50
-	feedbackType    = "feedback"
 )
 
 type UsageSource interface {
@@ -59,7 +59,7 @@ func forgetCandidates(nodes []Node, totals usage.Totals, now time.Time) []Node {
 	oldest := now.AddDate(0, 0, -forgetAgeDays).Unix()
 	var candidates []Node
 	for _, node := range nodes {
-		if node.Kind == KindMemory && node.Type != feedbackType && node.Uses == 0 && node.InDegree == 0 && node.LastCommit < oldest {
+		if node.Kind == KindMemory && !frontmatter.Protected(node.Type) && node.Uses == 0 && node.InDegree == 0 && node.LastCommit < oldest {
 			candidates = append(candidates, node)
 		}
 	}

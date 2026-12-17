@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"claude-memory-sync/internal/archive"
+	"claude-memory-sync/internal/frontmatter"
 	"claude-memory-sync/internal/layout"
 )
 
@@ -267,8 +268,19 @@ func TestValidate(t *testing.T) {
 			{Kind: KindArchive, File: "fb.md", Reason: archive.ReasonLifted, Ref: layout.Rule("some-rule.md")},
 		}, facts)
 
-		assert.Equal(t, []Rejected{{File: "fb.md", Reason: "feedback entries are exempt"}}, rejected)
+		assert.Equal(t, []Rejected{{File: "fb.md", Reason: "feedback and unknown-type entries are exempt"}}, rejected)
 		assert.Len(t, accepted, 1)
+	})
+
+	t.Run("unknown-type entries are exempt", func(t *testing.T) {
+		facts := testFacts(t)
+		facts.Entries["unk.md"] = frontmatter.TypeUnknown
+		accepted, rejected := Validate([]Change{
+			{Kind: KindArchive, File: "unk.md", Reason: archive.ReasonExpired},
+		}, facts)
+
+		assert.Empty(t, accepted)
+		assert.Equal(t, []Rejected{{File: "unk.md", Reason: "feedback and unknown-type entries are exempt"}}, rejected)
 	})
 
 	t.Run("superseded ref must be another entry", func(t *testing.T) {
