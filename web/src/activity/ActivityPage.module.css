@@ -1,0 +1,28 @@
+.split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--mantine-spacing-xl);
+  align-items: start;
+
+  @media (min-width: $mantine-breakpoint-md) {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  }
+}
+
+.panel {
+  @media (min-width: $mantine-breakpoint-md) {
+    position: sticky;
+    top: calc(var(--app-shell-header-offset, 0rem) + var(--mantine-spacing-md));
+    max-height: calc(100dvh - var(--app-shell-header-offset, 0rem) - 2 * var(--mantine-spacing-md));
+    overflow-y: auto;
+  }
+}
+
+.summary {
+  cursor: pointer;
+  font-size: var(--mantine-font-size-sm);
+}
+
+.row + .row {
+  border-top: 1px solid var(--mantine-color-default-border);
+}
