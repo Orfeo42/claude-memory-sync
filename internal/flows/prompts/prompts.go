@@ -66,7 +66,7 @@ func catalog() map[string]Info {
 		"library-chat":         {Section: sectionLibrary, Description: "Answers you when you chat in the library about how to improve a file."},
 		"library-revise":       {Section: sectionLibrary, Description: "Writes the new text of a library file from the conversation you had about it."},
 		"proposal-chat":        {Section: sectionProposals, Description: "Answers you while you discuss and refine a proposal before approving it."},
-		"taskmine-cleanup":     {Section: sectionProposals, Description: "After an approved skill proposal is applied, deletes or trims the notes that the skill now covers."},
+		"taskmine-cleanup":     {Section: sectionProposals, Description: "After an approved skill proposal is applied, deletes or trims the notes cited in the Evidence section of the skill."},
 	}
 }
 
