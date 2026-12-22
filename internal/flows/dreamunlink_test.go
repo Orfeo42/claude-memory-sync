@@ -38,6 +38,7 @@ func TestRunnerDreamUnlinkArchived(t *testing.T) {
 		assert.Equal(t, []string{layout.Note(dreamApp, "x.md")}, f.created[0].Paths)
 		subjects := gittest.RunGit(t, f.cfg.WorkDir, nil, "log", "--format=%s", f.seedHead+"..HEAD")
 		assert.Equal(t, "dream: unlink archived notes\n", subjects)
+		assert.Equal(t, 1, f.counts(t)["commits"])
 	})
 
 	t.Run("a second run changes nothing", func(t *testing.T) {
@@ -58,5 +59,6 @@ func TestRunnerDreamUnlinkArchived(t *testing.T) {
 
 		assert.Empty(t, f.created)
 		assert.Empty(t, gittest.RunGit(t, f.cfg.WorkDir, nil, "log", "--format=%s", f.seedHead+"..HEAD"))
+		assert.NotContains(t, f.counts(t), "commits")
 	})
 }

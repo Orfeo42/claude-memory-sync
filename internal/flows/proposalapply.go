@@ -114,6 +114,7 @@ func (r *Runner) applyPrepare(ctx context.Context, x *run) error {
 		if err != nil {
 			return "", err
 		}
+		x.count("expired", expired.Expired)
 		out, err := json.Marshal(expired)
 		if err != nil {
 			return "", domain.Error(err, "encode expire result failed")

@@ -346,6 +346,7 @@ func TestRunnerDreamTopicsRebuild(t *testing.T) {
 		assert.Equal(t, "rebuilt topic pages and index", f.created[0].Reason)
 		assert.Equal(t, []string{layout.TopicsIndex(), layout.Topic("go"), layout.Topic("ops")}, f.created[0].Paths)
 		assert.Equal(t, "dream: rebuild topic pages\n", gittest.RunGit(t, f.cfg.WorkDir, nil, "log", "--format=%s", f.seedHead+"..HEAD"))
+		assert.Equal(t, 1, f.counts(t)["commits"])
 	})
 
 	t.Run("pages already up to date make no commit", func(t *testing.T) {

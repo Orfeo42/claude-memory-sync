@@ -1,8 +1,8 @@
 package postgres
 
 import (
+	"context"
 	"encoding/json"
-	"strings"
 	"testing"
 	"time"
 
@@ -177,6 +177,16 @@ func TestRepositoryInterruptRuns(t *testing.T) {
 	})
 }
 
+func listHidingIdle(ctx context.Context, t *testing.T, repo *Repository, status runs.Status, summary json.RawMessage) []runs.Run {
+	t.Helper()
+	run := mustCreate(ctx, t, repo, "intake")
+	_, err := repo.FinishRun(ctx, runs.Finish{ID: run.ID, Status: status, Summary: summary})
+	require.NoError(t, err)
+	got, err := repo.ListRuns(ctx, runs.ListFilter{Limit: 10, HideIdle: true})
+	require.NoError(t, err)
+	return got
+}
+
 func TestRepositoryListRuns(t *testing.T) {
 	t.Run("returns newest first and filters by flow", func(t *testing.T) {
 		ctx := t.Context()
@@ -226,58 +236,197 @@ func TestRepositoryListRuns(t *testing.T) {
 		assert.Len(t, got, 1)
 	})
 
-	t.Run("hide idle leaves out only succeeded runs where nothing happened", func(t *testing.T) {
-		tests := []struct {
-			name    string
-			status  runs.Status
-			summary string
-			hidden  bool
-		}{
-			{name: "no summary", status: runs.StatusSucceeded, hidden: true},
-			{name: "empty object", status: runs.StatusSucceeded, summary: `{}`, hidden: true},
-			{name: "zero", status: runs.StatusSucceeded, summary: `{"a":0}`, hidden: true},
-			{name: "decimal zero", status: runs.StatusSucceeded, summary: `{"a":0.0}`, hidden: true},
-			{name: "false", status: runs.StatusSucceeded, summary: `{"a":false}`, hidden: true},
-			{name: "null", status: runs.StatusSucceeded, summary: `{"a":null}`, hidden: true},
-			{name: "empty string", status: runs.StatusSucceeded, summary: `{"a":""}`, hidden: true},
-			{name: "empty array", status: runs.StatusSucceeded, summary: `{"a":[]}`, hidden: true},
-			{name: "empty nested object", status: runs.StatusSucceeded, summary: `{"a":{}}`, hidden: true},
-			{name: "every empty value", status: runs.StatusSucceeded, summary: `{"a":0,"b":false,"c":null,"d":"","e":[],"f":{}}`, hidden: true},
-			{name: "count", status: runs.StatusSucceeded, summary: `{"a":2}`},
-			{name: "true", status: runs.StatusSucceeded, summary: `{"a":true}`},
-			{name: "text", status: runs.StatusSucceeded, summary: `{"a":"x"}`},
-			{name: "string zero", status: runs.StatusSucceeded, summary: `{"a":"0"}`},
-			{name: "filled array", status: runs.StatusSucceeded, summary: `{"a":[0]}`},
-			{name: "filled object", status: runs.StatusSucceeded, summary: `{"a":{"b":0}}`},
-			{name: "mixed", status: runs.StatusSucceeded, summary: `{"a":0,"b":"","c":1}`},
-			{name: "non object summary", status: runs.StatusSucceeded, summary: `null`},
-			{name: "failed", status: runs.StatusFailed, summary: `{"a":0}`},
-			{name: "partial", status: runs.StatusPartial},
-		}
+	t.Run("hide idle hides a run without a summary", func(t *testing.T) {
 		ctx := t.Context()
 		repo := setup(ctx, t)
 
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				flow := strings.ReplaceAll(tt.name, " ", "-")
-				run := mustCreate(ctx, t, repo, flow)
-				_, err := repo.FinishRun(ctx, runs.Finish{ID: run.ID, Status: tt.status, Summary: json.RawMessage(tt.summary)})
-				require.NoError(t, err)
+		got := listHidingIdle(ctx, t, repo, runs.StatusSucceeded, nil)
 
-				got, err := repo.ListRuns(ctx, runs.ListFilter{Flow: &flow, Limit: 10, HideIdle: true})
-				require.NoError(t, err)
-				if tt.hidden {
-					assert.Empty(t, got)
-				} else {
-					require.Len(t, got, 1)
-					assert.Equal(t, run.ID, got[0].ID)
-				}
+		assert.Empty(t, got)
+	})
 
-				got, err = repo.ListRuns(ctx, runs.ListFilter{Flow: &flow, Limit: 10})
-				require.NoError(t, err)
-				assert.Len(t, got, 1)
-			})
-		}
+	t.Run("hide idle hides an empty summary", func(t *testing.T) {
+		ctx := t.Context()
+		repo := setup(ctx, t)
+
+		got := listHidingIdle(ctx, t, repo, runs.StatusSucceeded, json.RawMessage(`{}`))
+
+		assert.Empty(t, got)
+	})
+
+	t.Run("hide idle hides a zero count", func(t *testing.T) {
+		ctx := t.Context()
+		repo := setup(ctx, t)
+
+		got := listHidingIdle(ctx, t, repo, runs.StatusSucceeded, json.RawMessage(`{"a":0}`))
+
+		assert.Empty(t, got)
+	})
+
+	t.Run("hide idle hides a decimal zero", func(t *testing.T) {
+		ctx := t.Context()
+		repo := setup(ctx, t)
+
+		got := listHidingIdle(ctx, t, repo, runs.StatusSucceeded, json.RawMessage(`{"a":0.0}`))
+
+		assert.Empty(t, got)
+	})
+
+	t.Run("hide idle hides false", func(t *testing.T) {
+		ctx := t.Context()
+		repo := setup(ctx, t)
+
+		got := listHidingIdle(ctx, t, repo, runs.StatusSucceeded, json.RawMessage(`{"a":false}`))
+
+		assert.Empty(t, got)
+	})
+
+	t.Run("hide idle hides null", func(t *testing.T) {
+		ctx := t.Context()
+		repo := setup(ctx, t)
+
+		got := listHidingIdle(ctx, t, repo, runs.StatusSucceeded, json.RawMessage(`{"a":null}`))
+
+		assert.Empty(t, got)
+	})
+
+	t.Run("hide idle hides an empty string", func(t *testing.T) {
+		ctx := t.Context()
+		repo := setup(ctx, t)
+
+		got := listHidingIdle(ctx, t, repo, runs.StatusSucceeded, json.RawMessage(`{"a":""}`))
+
+		assert.Empty(t, got)
+	})
+
+	t.Run("hide idle hides an empty array", func(t *testing.T) {
+		ctx := t.Context()
+		repo := setup(ctx, t)
+
+		got := listHidingIdle(ctx, t, repo, runs.StatusSucceeded, json.RawMessage(`{"a":[]}`))
+
+		assert.Empty(t, got)
+	})
+
+	t.Run("hide idle hides an empty nested object", func(t *testing.T) {
+		ctx := t.Context()
+		repo := setup(ctx, t)
+
+		got := listHidingIdle(ctx, t, repo, runs.StatusSucceeded, json.RawMessage(`{"a":{}}`))
+
+		assert.Empty(t, got)
+	})
+
+	t.Run("hide idle hides every empty value together", func(t *testing.T) {
+		ctx := t.Context()
+		repo := setup(ctx, t)
+
+		got := listHidingIdle(ctx, t, repo, runs.StatusSucceeded, json.RawMessage(`{"a":0,"b":false,"c":null,"d":"","e":[],"f":{}}`))
+
+		assert.Empty(t, got)
+	})
+
+	t.Run("hide idle keeps a count", func(t *testing.T) {
+		ctx := t.Context()
+		repo := setup(ctx, t)
+
+		got := listHidingIdle(ctx, t, repo, runs.StatusSucceeded, json.RawMessage(`{"a":2}`))
+
+		require.Len(t, got, 1)
+	})
+
+	t.Run("hide idle keeps true", func(t *testing.T) {
+		ctx := t.Context()
+		repo := setup(ctx, t)
+
+		got := listHidingIdle(ctx, t, repo, runs.StatusSucceeded, json.RawMessage(`{"a":true}`))
+
+		require.Len(t, got, 1)
+	})
+
+	t.Run("hide idle keeps a text", func(t *testing.T) {
+		ctx := t.Context()
+		repo := setup(ctx, t)
+
+		got := listHidingIdle(ctx, t, repo, runs.StatusSucceeded, json.RawMessage(`{"a":"x"}`))
+
+		require.Len(t, got, 1)
+	})
+
+	t.Run("hide idle keeps the string zero", func(t *testing.T) {
+		ctx := t.Context()
+		repo := setup(ctx, t)
+
+		got := listHidingIdle(ctx, t, repo, runs.StatusSucceeded, json.RawMessage(`{"a":"0"}`))
+
+		require.Len(t, got, 1)
+	})
+
+	t.Run("hide idle keeps a filled array", func(t *testing.T) {
+		ctx := t.Context()
+		repo := setup(ctx, t)
+
+		got := listHidingIdle(ctx, t, repo, runs.StatusSucceeded, json.RawMessage(`{"a":[0]}`))
+
+		require.Len(t, got, 1)
+	})
+
+	t.Run("hide idle keeps a filled object", func(t *testing.T) {
+		ctx := t.Context()
+		repo := setup(ctx, t)
+
+		got := listHidingIdle(ctx, t, repo, runs.StatusSucceeded, json.RawMessage(`{"a":{"b":0}}`))
+
+		require.Len(t, got, 1)
+	})
+
+	t.Run("hide idle keeps a mixed summary", func(t *testing.T) {
+		ctx := t.Context()
+		repo := setup(ctx, t)
+
+		got := listHidingIdle(ctx, t, repo, runs.StatusSucceeded, json.RawMessage(`{"a":0,"b":"","c":1}`))
+
+		require.Len(t, got, 1)
+	})
+
+	t.Run("hide idle keeps a summary that is not an object", func(t *testing.T) {
+		ctx := t.Context()
+		repo := setup(ctx, t)
+
+		got := listHidingIdle(ctx, t, repo, runs.StatusSucceeded, json.RawMessage(`null`))
+
+		require.Len(t, got, 1)
+	})
+
+	t.Run("hide idle keeps a failed run with zero counts", func(t *testing.T) {
+		ctx := t.Context()
+		repo := setup(ctx, t)
+
+		got := listHidingIdle(ctx, t, repo, runs.StatusFailed, json.RawMessage(`{"a":0}`))
+
+		require.Len(t, got, 1)
+	})
+
+	t.Run("hide idle keeps a partial run without a summary", func(t *testing.T) {
+		ctx := t.Context()
+		repo := setup(ctx, t)
+
+		got := listHidingIdle(ctx, t, repo, runs.StatusPartial, nil)
+
+		require.Len(t, got, 1)
+	})
+
+	t.Run("without hide idle an idle run is listed", func(t *testing.T) {
+		ctx := t.Context()
+		repo := setup(ctx, t)
+		run := mustCreate(ctx, t, repo, "intake")
+		mustFinish(ctx, t, repo, run.ID, runs.StatusSucceeded)
+
+		got, err := repo.ListRuns(ctx, runs.ListFilter{Limit: 10})
+
+		require.NoError(t, err)
+		require.Len(t, got, 1)
+		assert.Equal(t, run.ID, got[0].ID)
 	})
 
 	t.Run("hide idle keeps running and interrupted runs", func(t *testing.T) {

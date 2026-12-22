@@ -4,12 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"claude-memory-sync/internal/changes"
 	"claude-memory-sync/internal/domain"
+	"claude-memory-sync/internal/gitutil"
 	"claude-memory-sync/internal/knowgraph"
 	"claude-memory-sync/internal/llm"
 	"claude-memory-sync/internal/machinestore"
@@ -40,6 +43,9 @@ const (
 	ParamSyncExclude            = "sync_exclude"
 
 	maxOutputTail = 8000
+
+	storeRepoName = "canonical.git"
+	storeMainRef  = "refs/heads/main"
 )
 
 func Names() []Name {
@@ -146,11 +152,46 @@ func (r *Runner) Run(ctx context.Context, flow Name, trigger runs.Trigger) (stri
 	}
 
 	x := &run{runner: r, flow: flow, id: runID, summary: map[string]int{}}
+	measureCtx := context.WithoutCancel(ctx)
+	before, measureErr := r.storeHead(measureCtx)
 	flowErr := body(ctx, x)
+	if measureErr == nil {
+		measureErr = r.countStoreCommits(measureCtx, x, before)
+	}
+	if measureErr != nil {
+		domain.LogWarn(ctx, "count store commits failed", domain.WrapError(measureErr, slog.String("flow", string(flow)), slog.String("run_id", runID)))
+	}
 	if err := r.finish(ctx, x, flowErr); err != nil {
 		return runID, err
 	}
 	return runID, domain.WrapError(flowErr, slog.String("flow", string(flow)), slog.String("run_id", runID))
+}
+
+func (r *Runner) storeHead(ctx context.Context) (string, error) {
+	return gitutil.RunOutput(ctx, filepath.Join(r.cfg.ReposDir, storeRepoName), "for-each-ref", "--format=%(objectname)", storeMainRef)
+}
+
+func (r *Runner) countStoreCommits(ctx context.Context, x *run, before string) error {
+	after, err := r.storeHead(ctx)
+	if err != nil || after == before {
+		return err
+	}
+	added := after
+	if before != "" {
+		added = before + ".." + after
+	}
+	counted, err := gitutil.RunOutput(ctx, filepath.Join(r.cfg.ReposDir, storeRepoName), "rev-list", "--count", added)
+	if err != nil {
+		return domain.Error(err, "count new store commits failed")
+	}
+	commits, err := strconv.Atoi(counted)
+	if err != nil {
+		return domain.Error(err, "parse new store commit count failed", slog.String("count", counted))
+	}
+	if commits > 0 {
+		x.count("commits", commits)
+	}
+	return nil
 }
 
 func (r *Runner) body(flow Name) (func(context.Context, *run) error, error) {
@@ -182,11 +223,6 @@ func (r *Runner) release(flow Name) {
 }
 
 func (r *Runner) finish(ctx context.Context, x *run, flowErr error) error {
-	summary, err := json.Marshal(x.summary)
-	if err != nil {
-		return domain.Error(err, "encode run summary failed")
-	}
-
 	status := runs.StatusSucceeded
 	var errText *string
 	switch {
@@ -200,6 +236,11 @@ func (r *Runner) finish(ctx context.Context, x *run, flowErr error) error {
 
 	if status != runs.StatusSucceeded || x.flow == Dream {
 		x.notifyFinished(ctx, status, errText)
+	}
+
+	summary, err := json.Marshal(x.summary)
+	if err != nil {
+		return domain.Error(err, "encode run summary failed")
 	}
 
 	if err := r.deps.Recorder.Finish(ctx, x.id, status, errText, summary); err != nil {
@@ -262,13 +303,14 @@ func (x *run) notifyFinished(ctx context.Context, status runs.Status, errText *s
 			Status:     string(status),
 			Error:      errText,
 			Summary:    x.summary,
-			ReportPath: "#/runs/" + x.id,
+			ReportPath: "#/activity/" + x.id,
 			Proposals:  x.proposals,
 		})
 	}
 
 	result := StepResult{Step: "notify", Status: runs.StepSucceeded, StartedAt: started, FinishedAt: time.Now()}
 	if err != nil {
+		x.count("notify_failed", 1)
 		result.Status = runs.StepFailed
 		msg := domain.UserMessage(err)
 		result.Error = &msg

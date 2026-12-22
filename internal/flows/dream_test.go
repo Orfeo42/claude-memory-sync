@@ -216,7 +216,7 @@ func TestRunnerDream(t *testing.T) {
 		assert.True(t, f.exists(layout.Note("HOME-dev-lib", "x.md")))
 		assert.False(t, f.exists(layout.Note("HOME-dev-app", "x.md")))
 		assert.True(t, f.exists(layout.ArchivedNote("HOME-dev-app", "old.md")))
-		assert.Equal(t, map[string]int{"projects": 2, "rejected": 0, "blocked": 0, "merged": 1, "moved": 1, "archived": 1, "topics_created": 0, "topics_linked": 0, "topics_rejected": 0}, f.counts(t))
+		assert.Equal(t, map[string]int{"commits": 3, "projects": 2, "rejected": 0, "blocked": 0, "merged": 1, "moved": 1, "archived": 1, "topics_created": 0, "topics_linked": 0, "topics_rejected": 0}, f.counts(t))
 
 		require.Len(t, f.created, 3)
 		assert.Equal(t, []changes.Kind{changes.KindMerged, changes.KindMoved, changes.KindArchived}, []changes.Kind{f.created[0].Kind, f.created[1].Kind, f.created[2].Kind})

@@ -114,6 +114,34 @@ func TestRunnerIntake(t *testing.T) {
 		}, f.stepNames())
 	})
 
+	t.Run("a run with nothing to do has no commit count", func(t *testing.T) {
+		f := newIntakeFixture(t, "", nil)
+		_, err := f.runner.Run(ctx, Intake, runs.TriggerManual)
+		require.NoError(t, err)
+		head := gittest.RunGit(t, f.canon, nil, "rev-parse", "main")
+
+		_, err = f.runner.Run(ctx, Intake, runs.TriggerManual)
+
+		require.NoError(t, err)
+		assert.Equal(t, head, gittest.RunGit(t, f.canon, nil, "rev-parse", "main"))
+		assert.JSONEq(t, `{"projects":0,"lists_removed":0,"lists_restored":0,"lists_waiting":0}`, string(f.recorder.FinishCalls()[1].Summary))
+	})
+
+	t.Run("a push of only config files counts its commits", func(t *testing.T) {
+		f := newIntakeFixture(t, "", nil)
+		_, err := f.runner.Run(ctx, Intake, runs.TriggerManual)
+		require.NoError(t, err)
+		head := strings.TrimSpace(gittest.RunGit(t, f.canon, nil, "rev-parse", "main"))
+		gittest.CommitFiles(t, f.client, map[string]string{"global/CLAUDE.md": "claude"}, "client change", time.Now())
+
+		_, err = f.runner.Run(ctx, Intake, runs.TriggerManual)
+
+		require.NoError(t, err)
+		assert.Empty(t, f.llm.RunCalls())
+		assert.Equal(t, "intake: config\n", gittest.RunGit(t, f.canon, nil, "log", "--format=%s", head+"..main"))
+		assert.JSONEq(t, `{"projects":0,"redacted":0,"cleaned":0,"lists_removed":0,"lists_restored":0,"lists_waiting":0,"commits":1}`, string(f.recorder.FinishCalls()[1].Summary))
+	})
+
 	t.Run("changed project is judged, committed, pushed and marker advanced", func(t *testing.T) {
 		f := newIntakeFixture(t, "===FILE: foo.md===\n"+intakeEntry+"===END===\n", nil)
 		head := gittest.CommitFiles(t, f.client, map[string]string{

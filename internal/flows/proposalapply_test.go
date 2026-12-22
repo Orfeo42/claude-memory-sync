@@ -67,6 +67,37 @@ func TestRunnerProposalApply(t *testing.T) {
 		assert.Contains(t, *rec.stepNamed("apply").OutputTail, `"exit_code":0`)
 		assert.Equal(t, "cleaned=0", *rec.stepNamed("cleanup").OutputTail)
 		assert.Equal(t, "applied=0 failed=0", *rec.stepNamed("report").OutputTail)
+		assert.JSONEq(t, `{"applied":0,"failed":0,"expired":0}`, string(rec.summary))
+	})
+
+	t.Run("expired proposals are counted without any commit", func(t *testing.T) {
+		recorder, rec := newRecorder()
+		p := newIdlePipeline()
+		p.ExpireFunc = func(context.Context, string, int) (int, error) { return 3, nil }
+		r := New(newTestConfig(t, map[string]string{}), Deps{LLM: &MockLLM{}, Recorder: recorder, Settings: newApplySettings(), Pipeline: p})
+
+		_, err := r.Run(t.Context(), ProposalApply, runs.TriggerManual)
+		require.NoError(t, err)
+		assert.JSONEq(t, `{"applied":0,"failed":0,"expired":3}`, string(rec.summary))
+	})
+
+	t.Run("first commit into an empty store is counted", func(t *testing.T) {
+		recorder, rec := newRecorder()
+		cfg := newTestConfig(t, map[string]string{})
+		require.NoError(t, os.RemoveAll(filepath.Join(cfg.ReposDir, "canonical.git")))
+		gittest.InitBareRepo(t, filepath.Join(cfg.ReposDir, "canonical.git"))
+		p := newIdlePipeline()
+		claimQueue(p, pipeline.Proposal{
+			ID:    "p1",
+			Kind:  pipeline.KindRule,
+			Name:  "one.md",
+			Files: []pipeline.File{{TargetPath: layout.Rule("one.md"), Content: "one\n"}},
+		})
+		r := New(cfg, Deps{LLM: &MockLLM{}, Recorder: recorder, Settings: newApplySettings(), Pipeline: p})
+
+		_, err := r.Run(t.Context(), ProposalApply, runs.TriggerManual)
+		require.NoError(t, err)
+		assert.JSONEq(t, `{"applied":1,"failed":0,"expired":0,"commits":1}`, string(rec.summary))
 	})
 
 	t.Run("expire uses the proposal-apply actor and 336 hours", func(t *testing.T) {
@@ -98,7 +129,7 @@ func TestRunnerProposalApply(t *testing.T) {
 		_, err := r.Run(t.Context(), ProposalApply, runs.TriggerManual)
 		require.NoError(t, err)
 		assert.Equal(t, runs.StatusSucceeded, rec.status)
-		assert.JSONEq(t, `{"applied":1,"failed":0}`, string(rec.summary))
+		assert.JSONEq(t, `{"applied":1,"failed":0,"expired":0,"commits":1}`, string(rec.summary))
 		assert.Empty(t, llmMock.RunCalls())
 
 		marks := p.MarkAppliedCalls()
@@ -204,6 +235,7 @@ func TestRunnerProposalApply(t *testing.T) {
 		assert.Equal(t, runs.StatusFailed, rec.status)
 		assert.Equal(t, runs.StepFailed, rec.stepNamed("cleanup").Status)
 		assert.Equal(t, runs.StepSucceeded, rec.stepNamed("apply").Status)
+		assert.Contains(t, string(rec.summary), `"commits":1`)
 	})
 
 	t.Run("partial apply failure finishes partial and lists the failure", func(t *testing.T) {
@@ -222,7 +254,7 @@ func TestRunnerProposalApply(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, runs.StatusPartial, rec.status)
 		assert.Nil(t, rec.errText)
-		assert.JSONEq(t, `{"applied":1,"failed":1}`, string(rec.summary))
+		assert.JSONEq(t, `{"applied":1,"failed":1,"expired":0,"commits":1}`, string(rec.summary))
 
 		applyStep := rec.stepNamed("apply")
 		assert.Equal(t, runs.StepSucceeded, applyStep.Status)

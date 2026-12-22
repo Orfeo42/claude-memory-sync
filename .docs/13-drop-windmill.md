@@ -70,8 +70,8 @@ Types reused verbatim from pipeline-api: `Proposal`, `ProposalEvent`, `ProposalD
 | POST | `/api/proposals/{id}/revision` | `{reply: string}` (an assistant reply holding `===FILE: <target>===` … `===END===` blocks) | `{applied: string[], proposal: Proposal}`; only targets already in the proposal are applied |
 | GET | `/api/flows` | | `{flows: {name, schedule, default_schedule, running: bool, last_run: Run \| null}[]}` in order intake, daily-synth, taskmine, proposal-apply |
 | POST | `/api/flows/{name}/run` | | 202 `{flow}`; 409 when that flow is running |
-| GET | `/api/runs` | query `flow?`, `status?`, `limit?` (1–200, default 50), `before?` | `{runs: Run[]}` |
-| GET | `/api/runs/{id}` | | `{run: Run, steps: Step[]}` |
+| GET | `/api/runs` | query `flow?`, `status?`, `limit?` (1–200, default 50), `before?`, `hide_idle?` (default false) | `{runs: Run[]}` |
+| GET | `/api/runs/{id}` | | `{run: Run, steps: Step[], changes: Change[]}` |
 | GET | `/api/prompts` | | `{prompts: {name, overridden: bool, updated_at: string \| null}[]}` sorted by name |
 | GET | `/api/prompts/{name}` | | `{name, content, default, overridden, updated_at \| null}` |
 | PUT | `/api/prompts/{name}` | `{content: string}` (1–200000 chars) | same as GET |

@@ -3,6 +3,8 @@ package flows
 import (
 	"context"
 	"encoding/json"
+	"maps"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -244,7 +246,23 @@ func TestRunnerRun(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, runs.StatusSucceeded, rec.status)
 		assert.Nil(t, rec.errText)
-		assert.JSONEq(t, `{"applied":0,"failed":0}`, string(rec.summary))
+		assert.JSONEq(t, `{"applied":0,"failed":0,"expired":0}`, string(rec.summary))
+	})
+
+	t.Run("unreadable store still finishes the run without a commit count", func(t *testing.T) {
+		recorder, rec := newRecorder()
+		cfg := newTestConfig(t, map[string]string{})
+		p := newIdlePipeline()
+		bare := filepath.Join(cfg.ReposDir, "canonical.git")
+		p.ExpireFunc = func(context.Context, string, int) (int, error) {
+			return 0, os.Rename(bare, bare+".gone")
+		}
+		r := New(cfg, Deps{Recorder: recorder, Pipeline: p})
+
+		_, err := r.Run(t.Context(), ProposalApply, runs.TriggerManual)
+		require.NoError(t, err)
+		assert.Equal(t, runs.StatusSucceeded, rec.status)
+		assert.JSONEq(t, `{"applied":0,"failed":0,"expired":0}`, string(rec.summary))
 	})
 
 	t.Run("finish error is returned", func(t *testing.T) {
@@ -277,7 +295,7 @@ func TestRunnerRunNotify(t *testing.T) {
 		require.NotNil(t, calls[0].Ev.Error)
 		assert.Equal(t, *rec.errText, *calls[0].Ev.Error)
 		assert.NotNil(t, calls[0].Ev.Summary)
-		assert.Equal(t, "#/runs/run-1", calls[0].Ev.ReportPath)
+		assert.Equal(t, "#/activity/run-1", calls[0].Ev.ReportPath)
 		assert.Equal(t, runs.StepSucceeded, rec.stepNamed("notify").Status)
 		assert.Equal(t, runs.StatusFailed, rec.status)
 	})
@@ -335,6 +353,23 @@ func TestRunnerRunNotify(t *testing.T) {
 		assert.Equal(t, runs.StepFailed, step.Status)
 		require.NotNil(t, step.Error)
 		assert.Equal(t, "endpoint down", *step.Error)
+		assert.JSONEq(t, `{"applied":0,"failed":1,"expired":0,"notify_failed":1}`, string(rec.summary))
+	})
+
+	t.Run("failed notify is counted in the recorded summary and not in the sent event", func(t *testing.T) {
+		recorder, rec := newRecorder()
+		var sent map[string]int
+		notifier := &MockNotifier{SendFunc: func(_ context.Context, _ string, ev notify.Event) error {
+			sent = maps.Clone(ev.Summary)
+			return domain.Error(domain.ErrUpstream, "endpoint down")
+		}}
+		r := New(newTestConfig(t, map[string]string{}), Deps{Recorder: recorder, Pipeline: newPartialPipeline(), Settings: newNotifySettings("https://hook.example/x"), Notifier: notifier})
+
+		_, err := r.Run(t.Context(), ProposalApply, runs.TriggerManual)
+		require.NoError(t, err)
+		assert.NotContains(t, sent, "notify_failed")
+		assert.Contains(t, string(rec.summary), `"notify_failed":1`)
+		assert.Equal(t, runs.StatusPartial, rec.status)
 	})
 
 	t.Run("send error on a failed run returns only the flow error", func(t *testing.T) {
