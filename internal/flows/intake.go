@@ -296,7 +296,7 @@ func (r *Runner) intakeAdvanceMarkers(ctx context.Context, scan intake.ScanResul
 		if client.ID == "" {
 			continue
 		}
-		if err := intake.WriteHeld(ctx, r.cfg.ReposDir, client.ID, held[client.ID]); err != nil {
+		if err := intake.WriteHeld(ctx, r.cfg.ReposDir, client.ID, client.HeldObject, held[client.ID]); err != nil {
 			return domain.WrapError(err, slog.String("client", client.ID))
 		}
 		if err := intake.AdvanceMarker(ctx, r.cfg.ReposDir, client.ID, client.Head); err != nil {

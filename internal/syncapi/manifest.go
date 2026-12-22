@@ -63,7 +63,7 @@ func pendingPaths(ctx context.Context, dir string) ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		for _, file := range held {
+		for _, file := range held.Files {
 			pending = append(pending, file.Path)
 		}
 	}

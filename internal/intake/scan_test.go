@@ -475,7 +475,7 @@ func TestScanHeldAndTrailers(t *testing.T) {
 			"projects/proj1/memory/bar.md": "bar",
 		}, "seed", time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC))
 		require.NoError(t, AdvanceMarker(ctx, reposDir, "client-a", head))
-		require.NoError(t, WriteHeld(ctx, reposDir, "client-a", []HeldFile{{Path: "projects/proj1/memory/foo.md", Reason: "bad"}}))
+		require.NoError(t, WriteHeld(ctx, reposDir, "client-a", "", []HeldFile{{Path: "projects/proj1/memory/foo.md", Reason: "bad"}}))
 
 		result, err := Scan(ctx, reposDir, synclist.DefaultServer(), newConverter())
 
@@ -493,7 +493,7 @@ func TestScanHeldAndTrailers(t *testing.T) {
 		gittest.CommitFiles(t, clientRepo, map[string]string{
 			"projects/proj1/memory/foo.md": "foo",
 		}, "seed", time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC))
-		require.NoError(t, WriteHeld(ctx, reposDir, "client-a", []HeldFile{{Path: "projects/proj1/memory/foo.md", Reason: "bad"}}))
+		require.NoError(t, WriteHeld(ctx, reposDir, "client-a", "", []HeldFile{{Path: "projects/proj1/memory/foo.md", Reason: "bad"}}))
 
 		result, err := Scan(ctx, reposDir, synclist.DefaultServer(), newConverter())
 
@@ -509,7 +509,7 @@ func TestScanHeldAndTrailers(t *testing.T) {
 			"global/CLAUDE.md": "v1",
 		}, "seed", time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC))
 		require.NoError(t, AdvanceMarker(ctx, reposDir, "client-a", head))
-		require.NoError(t, WriteHeld(ctx, reposDir, "client-a", []HeldFile{{Path: "projects/proj1/memory/gone.md", Reason: "bad"}}))
+		require.NoError(t, WriteHeld(ctx, reposDir, "client-a", "", []HeldFile{{Path: "projects/proj1/memory/gone.md", Reason: "bad"}}))
 
 		result, err := Scan(ctx, reposDir, synclist.DefaultServer(), newConverter())
 
@@ -556,5 +556,25 @@ func TestScanHeldAndTrailers(t *testing.T) {
 		result, err = Scan(ctx, reposDir, synclist.DefaultServer(), newConverter())
 		require.NoError(t, err)
 		assert.Equal(t, []string{}, result.Clients[0].Redacted)
+	})
+
+	t.Run("held object is the held ref id and empty without a held list", func(t *testing.T) {
+		reposDir := filepath.Join(t.TempDir(), "repos")
+		clientRepo := filepath.Join(reposDir, "clients", "client-a.git")
+		gittest.InitBareRepo(t, clientRepo)
+		gittest.CommitFiles(t, clientRepo, map[string]string{
+			"projects/proj1/memory/foo.md": "foo",
+		}, "seed", time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC))
+
+		result, err := Scan(ctx, reposDir, synclist.DefaultServer(), newConverter())
+		require.NoError(t, err)
+		assert.Empty(t, result.Clients[0].HeldObject)
+
+		require.NoError(t, WriteHeld(ctx, reposDir, "client-a", "", []HeldFile{{Path: "projects/proj1/memory/foo.md", Reason: "bad"}}))
+		result, err = Scan(ctx, reposDir, synclist.DefaultServer(), newConverter())
+		require.NoError(t, err)
+		object, err := gitRevParse(ctx, clientRepo, HeldRef)
+		require.NoError(t, err)
+		assert.Equal(t, object, result.Clients[0].HeldObject)
 	})
 }

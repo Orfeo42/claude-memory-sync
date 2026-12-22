@@ -64,6 +64,8 @@ type ClientScan struct {
 	Lists     bool  `json:"lists"`
 	HeadTime  int64 `json:"head_time"`
 	Unmanaged int   `json:"unmanaged"`
+
+	HeldObject string `json:"held_object"`
 }
 
 type ScanResult struct {
@@ -157,9 +159,11 @@ func scanClientRepo(ctx context.Context, reposDir, dirName string, rules synclis
 		return nil, err
 	}
 
-	if err := addHeldCandidates(ctx, target, &found); err != nil {
+	heldObject, err := addHeldCandidates(ctx, target, &found)
+	if err != nil {
 		return nil, err
 	}
+	client.HeldObject = heldObject
 
 	client.Config = found.Config
 	client.Memory = found.Memory
@@ -193,20 +197,20 @@ func changedCandidates(ctx context.Context, target scanTarget, marker string) (d
 	return found, nil
 }
 
-func addHeldCandidates(ctx context.Context, target scanTarget, found *diffScan) error {
+func addHeldCandidates(ctx context.Context, target scanTarget, found *diffScan) (string, error) {
 	held, err := ReadHeld(ctx, target.RepoDir)
 	if err != nil {
-		return err
+		return "", err
 	}
 
-	for _, file := range held {
+	for _, file := range held.Files {
 		if slices.ContainsFunc(found.Memory, func(cand MemoryCandidate) bool { return cand.Path == file.Path }) {
 			continue
 		}
 
 		listing, err := gitutil.RunOutput(ctx, target.RepoDir, "ls-tree", target.Head, "--", file.Path)
 		if err != nil {
-			return domain.Error(err, "git ls-tree failed", slog.String("path", file.Path))
+			return "", domain.Error(err, "git ls-tree failed", slog.String("path", file.Path))
 		}
 		if listing == "" {
 			continue
@@ -214,10 +218,10 @@ func addHeldCandidates(ctx context.Context, target scanTarget, found *diffScan) 
 
 		line := diffLine{Status: modifiedStatus, Path: file.Path, Valid: true}
 		if err := classifyDiffLine(ctx, target, line, found); err != nil {
-			return err
+			return "", err
 		}
 	}
-	return nil
+	return held.Object, nil
 }
 
 func commitTrailers(ctx context.Context, repoDir, marker, head, key string) ([]string, error) {

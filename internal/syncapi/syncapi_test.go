@@ -700,7 +700,7 @@ func TestManifest(t *testing.T) {
 		first := decode[syncwire.PushResponse](t, e.push(e.alphaTok, syncwire.PushRequest{Lists: validLists(t), Files: []syncwire.File{withContent("global/a.md", "one")}}))
 		e.git(e.alphaDir, "update-ref", intake.MarkerRef, first.Commit)
 		held := []intake.HeldFile{{Path: "global/z.md", Reason: "r"}, {Path: "global/a.md", Reason: "r"}, {Path: "global/z.md", Reason: "r"}}
-		require.NoError(t, intake.WriteHeld(t.Context(), e.root, alphaName, held))
+		require.NoError(t, intake.WriteHeld(t.Context(), e.root, alphaName, "", held))
 
 		resp := decode[syncwire.ManifestResponse](t, e.do(http.MethodGet, syncwire.PathManifest, e.alphaTok, nil))
 
@@ -724,7 +724,7 @@ func TestManifest(t *testing.T) {
 	t.Run("held files are pending without a marker", func(t *testing.T) {
 		e := newEnv(t)
 		require.Equal(t, http.StatusOK, e.push(e.alphaTok, syncwire.PushRequest{Lists: validLists(t), Files: []syncwire.File{withContent("global/a.md", "one")}}).Code)
-		require.NoError(t, intake.WriteHeld(t.Context(), e.root, alphaName, []intake.HeldFile{{Path: "global/a.md", Reason: "r"}}))
+		require.NoError(t, intake.WriteHeld(t.Context(), e.root, alphaName, "", []intake.HeldFile{{Path: "global/a.md", Reason: "r"}}))
 
 		resp := decode[syncwire.ManifestResponse](t, e.do(http.MethodGet, syncwire.PathManifest, e.alphaTok, nil))
 

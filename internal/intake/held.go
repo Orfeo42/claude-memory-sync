@@ -4,8 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"maps"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 
 	"claude-memory-sync/internal/domain"
@@ -22,15 +23,20 @@ type HeldFile struct {
 	Reason string `json:"reason"`
 }
 
+type HeldList struct {
+	Files  []HeldFile `json:"files"`
+	Object string     `json:"object"`
+}
+
 type heldDocument struct {
 	Version int        `json:"version"`
 	Files   []HeldFile `json:"files"`
 }
 
-func ReadHeld(ctx context.Context, repoDir string) ([]HeldFile, error) {
+func ReadHeld(ctx context.Context, repoDir string) (HeldList, error) {
 	listing, err := gitutil.RunOutput(ctx, repoDir, "for-each-ref", "--format=%(refname) %(objectname)", HeldRef)
 	if err != nil {
-		return nil, domain.Error(err, "read held ref failed", slog.String("ref", HeldRef))
+		return HeldList{}, domain.Error(err, "read held ref failed", slog.String("ref", HeldRef))
 	}
 
 	blob := ""
@@ -40,36 +46,44 @@ func ReadHeld(ctx context.Context, repoDir string) ([]HeldFile, error) {
 		}
 	}
 	if blob == "" {
-		return []HeldFile{}, nil
+		return HeldList{Files: []HeldFile{}}, nil
 	}
 
 	out, err := gitutil.RunOutput(ctx, repoDir, "cat-file", "blob", blob)
 	if err != nil {
-		return nil, domain.Error(err, "read held blob failed", slog.String("ref", HeldRef))
+		return HeldList{}, domain.Error(err, "read held blob failed", slog.String("ref", HeldRef))
 	}
 
 	var doc heldDocument
 	if err := json.Unmarshal([]byte(out), &doc); err != nil {
-		return nil, domain.Error(domain.ErrInternal, "decode held list failed", slog.String("ref", HeldRef))
+		return HeldList{}, domain.Error(domain.ErrInternal, "decode held list failed", slog.String("ref", HeldRef))
 	}
 
 	if doc.Version != heldVersion {
-		return nil, domain.Error(domain.ErrInternal, "unsupported held list version",
+		return HeldList{}, domain.Error(domain.ErrInternal, "unsupported held list version",
 			slog.String("ref", HeldRef), slog.Int("version", doc.Version))
 	}
 
 	if doc.Files == nil {
-		return []HeldFile{}, nil
+		return HeldList{Files: []HeldFile{}, Object: blob}, nil
 	}
 
-	return doc.Files, nil
+	return HeldList{Files: doc.Files, Object: blob}, nil
 }
 
-func WriteHeld(ctx context.Context, reposDir, client string, files []HeldFile) error {
+func WriteHeld(ctx context.Context, reposDir, client, expected string, files []HeldFile) error {
 	repoDir := filepath.Join(reposDir, "clients", client+".git")
 
+	if len(files) == 0 && expected == "" {
+		transaction := []byte("start\nverify " + HeldRef + " \ncommit\n")
+		if _, err := gitutil.RunInput(ctx, repoDir, transaction, "update-ref", "--stdin"); err != nil {
+			return domain.Error(err, "verify absent held ref failed", slog.String("client", client))
+		}
+		return nil
+	}
+
 	if len(files) == 0 {
-		if err := gitutil.Run(ctx, repoDir, "update-ref", "-d", HeldRef); err != nil {
+		if err := gitutil.Run(ctx, repoDir, "update-ref", "-d", HeldRef, expected); err != nil {
 			return domain.Error(err, "delete held ref failed", slog.String("client", client))
 		}
 		return nil
@@ -80,11 +94,7 @@ func WriteHeld(ctx context.Context, reposDir, client string, files []HeldFile) e
 		byPath[file.Path] = file
 	}
 
-	unique := make([]HeldFile, 0, len(byPath))
-	for _, file := range byPath {
-		unique = append(unique, file)
-	}
-	sort.Slice(unique, func(i, j int) bool { return unique[i].Path < unique[j].Path })
+	unique := slices.SortedFunc(maps.Values(byPath), func(a, b HeldFile) int { return strings.Compare(a.Path, b.Path) })
 
 	data, err := json.Marshal(heldDocument{Version: heldVersion, Files: unique})
 	if err != nil {
@@ -96,7 +106,7 @@ func WriteHeld(ctx context.Context, reposDir, client string, files []HeldFile) e
 		return domain.Error(err, "write held blob failed", slog.String("client", client))
 	}
 
-	if err := gitutil.Run(ctx, repoDir, "update-ref", HeldRef, strings.TrimSpace(string(blob))); err != nil {
+	if err := gitutil.Run(ctx, repoDir, "update-ref", HeldRef, strings.TrimSpace(string(blob)), expected); err != nil {
 		return domain.Error(err, "update held ref failed", slog.String("client", client))
 	}
 	return nil
