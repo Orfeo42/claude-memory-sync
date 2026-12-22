@@ -61,10 +61,11 @@ type interruptArgs struct {
 }
 
 type listArgs struct {
-	Flow   *string    `db:"flow"`
-	Status *string    `db:"status"`
-	Before *time.Time `db:"before"`
-	Limit  int        `db:"limit"`
+	Flow     *string    `db:"flow"`
+	Status   *string    `db:"status"`
+	Before   *time.Time `db:"before"`
+	Limit    int        `db:"limit"`
+	HideIdle bool       `db:"hide_idle"`
 }
 
 type pruneArgs struct {

@@ -112,6 +112,15 @@ func TestListRuns(t *testing.T) {
 		assert.Contains(t, rec.query, "status=failed")
 		assert.Contains(t, rec.query, "limit=5")
 		assert.Contains(t, rec.query, "before=2026-01-02T00%3A00%3A00Z")
+		assert.NotContains(t, rec.query, "hide_idle")
+	})
+
+	t.Run("sends hide_idle when set", func(t *testing.T) {
+		c, rec := fakeServer(t, http.StatusOK, `{"runs":[]}`)
+
+		_, err := c.ListRuns(t.Context(), ListRunsParams{HideIdle: true})
+		require.NoError(t, err)
+		assert.Equal(t, "hide_idle=true", rec.query)
 	})
 
 	t.Run("null runs becomes empty slice", func(t *testing.T) {

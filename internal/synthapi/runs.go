@@ -5,17 +5,21 @@ import (
 	"net/http"
 	"time"
 
+	"claude-memory-sync/internal/changes"
 	"claude-memory-sync/internal/pipeline/client"
 	"claude-memory-sync/internal/runs"
 
 	"github.com/danielgtaylor/huma/v2"
 )
 
+const maxRunChanges = 500
+
 type listRunsInput struct {
-	Flow   string    `query:"flow"`
-	Status string    `query:"status" enum:"running,succeeded,failed,partial,interrupted"`
-	Limit  int       `query:"limit" minimum:"1" maximum:"200" default:"50"`
-	Before time.Time `query:"before" format:"date-time"`
+	Flow     string    `query:"flow"`
+	Status   string    `query:"status" enum:"running,succeeded,failed,partial,interrupted"`
+	Limit    int       `query:"limit" minimum:"1" maximum:"200" default:"50"`
+	Before   time.Time `query:"before" format:"date-time"`
+	HideIdle bool      `query:"hide_idle" default:"false"`
 }
 
 type listRunsOutput struct {
@@ -29,7 +33,10 @@ type getRunInput struct {
 }
 
 type getRunOutput struct {
-	Body runs.RunDetail
+	Body struct {
+		runs.RunDetail
+		Changes []changes.Change `json:"changes"`
+	}
 }
 
 func (s *server) registerRuns(api huma.API) {
@@ -38,7 +45,7 @@ func (s *server) registerRuns(api huma.API) {
 }
 
 func (s *server) listRuns(ctx context.Context, in *listRunsInput) (*listRunsOutput, error) {
-	params := client.ListRunsParams{Flow: in.Flow, Limit: in.Limit}
+	params := client.ListRunsParams{Flow: in.Flow, Limit: in.Limit, HideIdle: in.HideIdle}
 	if in.Status != "" {
 		status := runs.Status(in.Status)
 		params.Status = &status
@@ -68,5 +75,17 @@ func (s *server) getRun(ctx context.Context, in *getRunInput) (*getRunOutput, er
 	if detail.Steps == nil {
 		detail.Steps = []runs.Step{}
 	}
-	return &getRunOutput{Body: detail}, nil
+
+	made, err := s.Changes.ListChanges(ctx, client.ListChangesParams{RunID: in.ID, Limit: maxRunChanges})
+	if err != nil {
+		return nil, toHumaError(ctx, err)
+	}
+	if made == nil {
+		made = []changes.Change{}
+	}
+
+	out := &getRunOutput{}
+	out.Body.RunDetail = detail
+	out.Body.Changes = made
+	return out, nil
 }

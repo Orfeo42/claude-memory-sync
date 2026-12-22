@@ -60,6 +60,17 @@ FROM runs
 WHERE (CAST(:flow AS text) IS NULL OR flow = CAST(:flow AS text))
     AND (CAST(:status AS text) IS NULL OR status = CAST(:status AS text))
     AND (CAST(:before AS timestamptz) IS NULL OR started_at < CAST(:before AS timestamptz))
+    AND (NOT CAST(:hide_idle AS boolean)
+        OR status <> 'succeeded'
+        OR CASE WHEN jsonb_typeof(summary) = 'object'
+            THEN EXISTS (
+                SELECT 1
+                FROM jsonb_each(summary) AS entry
+                WHERE entry.value NOT IN (
+                    CAST('0' AS jsonb), CAST('false' AS jsonb), CAST('null' AS jsonb),
+                    CAST('""' AS jsonb), CAST('[]' AS jsonb), CAST('{}' AS jsonb)))
+            ELSE TRUE
+        END)
 ORDER BY started_at DESC, id
 LIMIT :limit`
 
@@ -189,7 +200,7 @@ func (r *Repository) InterruptRuns(ctx context.Context, flow *string) (int, erro
 }
 
 func (r *Repository) ListRuns(ctx context.Context, f runs.ListFilter) ([]runs.Run, error) {
-	args := listArgs{Flow: f.Flow, Before: f.Before, Limit: f.Limit}
+	args := listArgs{Flow: f.Flow, Before: f.Before, Limit: f.Limit, HideIdle: f.HideIdle}
 	if f.Status != nil {
 		status := string(*f.Status)
 		args.Status = &status

@@ -257,6 +257,22 @@ func TestListRuns(t *testing.T) {
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
 		require.Len(t, got.Runs, 1)
 		assert.Equal(t, 50, repo.ListRunsCalls()[0].F.Limit)
+		assert.False(t, repo.ListRunsCalls()[0].F.HideIdle)
+	})
+
+	t.Run("passes hide_idle", func(t *testing.T) {
+		repo := &runs.MockRepository{
+			ListRunsFunc: func(_ context.Context, _ runs.ListFilter) ([]runs.Run, error) { return nil, nil },
+		}
+
+		rec := do(t, newHandler(repo), http.MethodGet, "/v1/runs?hide_idle=true", writerToken, "")
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.True(t, repo.ListRunsCalls()[0].F.HideIdle)
+	})
+
+	t.Run("invalid hide_idle is rejected", func(t *testing.T) {
+		rec := do(t, newHandler(&runs.MockRepository{}), http.MethodGet, "/v1/runs?hide_idle=maybe", writerToken, "")
+		assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
 	})
 
 	t.Run("passes filters", func(t *testing.T) {

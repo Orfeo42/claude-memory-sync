@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -223,6 +224,106 @@ func TestRepositoryListRuns(t *testing.T) {
 		got, err = repo.ListRuns(ctx, runs.ListFilter{Limit: 1})
 		require.NoError(t, err)
 		assert.Len(t, got, 1)
+	})
+
+	t.Run("hide idle leaves out only succeeded runs where nothing happened", func(t *testing.T) {
+		tests := []struct {
+			name    string
+			status  runs.Status
+			summary string
+			hidden  bool
+		}{
+			{name: "no summary", status: runs.StatusSucceeded, hidden: true},
+			{name: "empty object", status: runs.StatusSucceeded, summary: `{}`, hidden: true},
+			{name: "zero", status: runs.StatusSucceeded, summary: `{"a":0}`, hidden: true},
+			{name: "decimal zero", status: runs.StatusSucceeded, summary: `{"a":0.0}`, hidden: true},
+			{name: "false", status: runs.StatusSucceeded, summary: `{"a":false}`, hidden: true},
+			{name: "null", status: runs.StatusSucceeded, summary: `{"a":null}`, hidden: true},
+			{name: "empty string", status: runs.StatusSucceeded, summary: `{"a":""}`, hidden: true},
+			{name: "empty array", status: runs.StatusSucceeded, summary: `{"a":[]}`, hidden: true},
+			{name: "empty nested object", status: runs.StatusSucceeded, summary: `{"a":{}}`, hidden: true},
+			{name: "every empty value", status: runs.StatusSucceeded, summary: `{"a":0,"b":false,"c":null,"d":"","e":[],"f":{}}`, hidden: true},
+			{name: "count", status: runs.StatusSucceeded, summary: `{"a":2}`},
+			{name: "true", status: runs.StatusSucceeded, summary: `{"a":true}`},
+			{name: "text", status: runs.StatusSucceeded, summary: `{"a":"x"}`},
+			{name: "string zero", status: runs.StatusSucceeded, summary: `{"a":"0"}`},
+			{name: "filled array", status: runs.StatusSucceeded, summary: `{"a":[0]}`},
+			{name: "filled object", status: runs.StatusSucceeded, summary: `{"a":{"b":0}}`},
+			{name: "mixed", status: runs.StatusSucceeded, summary: `{"a":0,"b":"","c":1}`},
+			{name: "non object summary", status: runs.StatusSucceeded, summary: `null`},
+			{name: "failed", status: runs.StatusFailed, summary: `{"a":0}`},
+			{name: "partial", status: runs.StatusPartial},
+		}
+		ctx := t.Context()
+		repo := setup(ctx, t)
+
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				flow := strings.ReplaceAll(tt.name, " ", "-")
+				run := mustCreate(ctx, t, repo, flow)
+				_, err := repo.FinishRun(ctx, runs.Finish{ID: run.ID, Status: tt.status, Summary: json.RawMessage(tt.summary)})
+				require.NoError(t, err)
+
+				got, err := repo.ListRuns(ctx, runs.ListFilter{Flow: &flow, Limit: 10, HideIdle: true})
+				require.NoError(t, err)
+				if tt.hidden {
+					assert.Empty(t, got)
+				} else {
+					require.Len(t, got, 1)
+					assert.Equal(t, run.ID, got[0].ID)
+				}
+
+				got, err = repo.ListRuns(ctx, runs.ListFilter{Flow: &flow, Limit: 10})
+				require.NoError(t, err)
+				assert.Len(t, got, 1)
+			})
+		}
+	})
+
+	t.Run("hide idle keeps running and interrupted runs", func(t *testing.T) {
+		ctx := t.Context()
+		repo := setup(ctx, t)
+		interrupted := mustCreate(ctx, t, repo, "intake")
+		_, err := repo.InterruptRuns(ctx, nil)
+		require.NoError(t, err)
+		running := mustCreate(ctx, t, repo, "intake")
+
+		got, err := repo.ListRuns(ctx, runs.ListFilter{Limit: 10, HideIdle: true})
+		require.NoError(t, err)
+		require.Len(t, got, 2)
+		assert.Equal(t, running.ID, got[0].ID)
+		assert.Equal(t, interrupted.ID, got[1].ID)
+	})
+
+	t.Run("hide idle applies before the limit and the before cursor", func(t *testing.T) {
+		ctx := t.Context()
+		repo := setup(ctx, t)
+		finished := func(summary string, age time.Duration) string {
+			run := mustCreate(ctx, t, repo, "intake")
+			_, err := repo.FinishRun(ctx, runs.Finish{ID: run.ID, Status: runs.StatusSucceeded, Summary: json.RawMessage(summary)})
+			require.NoError(t, err)
+			backdateStarted(ctx, t, run.ID, age)
+			return run.ID
+		}
+		older := finished(`{"a":1}`, 5*time.Hour)
+		finished(`{"a":0}`, 4*time.Hour)
+		finished(`{"a":0}`, 3*time.Hour)
+		newer := finished(`{"a":1}`, 2*time.Hour)
+		finished(`{"a":0}`, time.Hour)
+
+		first, err := repo.ListRuns(ctx, runs.ListFilter{Limit: 1, HideIdle: true})
+		require.NoError(t, err)
+		require.Len(t, first, 1)
+		assert.Equal(t, newer, first[0].ID)
+
+		second, err := repo.ListRuns(ctx, runs.ListFilter{Limit: 1, HideIdle: true, Before: &first[0].StartedAt})
+		require.NoError(t, err)
+		require.Len(t, second, 1)
+		assert.Equal(t, older, second[0].ID)
+
+		last, err := repo.ListRuns(ctx, runs.ListFilter{Limit: 1, HideIdle: true, Before: &second[0].StartedAt})
+		require.NoError(t, err)
+		assert.Empty(t, last)
 	})
 
 	t.Run("empty result is an empty slice", func(t *testing.T) {

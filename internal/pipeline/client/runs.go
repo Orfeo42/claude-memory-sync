@@ -34,10 +34,11 @@ type FinishRunRequest struct {
 }
 
 type ListRunsParams struct {
-	Flow   string
-	Status *runs.Status
-	Before *time.Time
-	Limit  int
+	Flow     string
+	Status   *runs.Status
+	Before   *time.Time
+	Limit    int
+	HideIdle bool
 }
 
 type interruptRunsRequest struct {
@@ -115,6 +116,9 @@ func (c *Client) ListRuns(ctx context.Context, params ListRunsParams) ([]runs.Ru
 	}
 	if params.Limit > 0 {
 		query.Set("limit", strconv.Itoa(params.Limit))
+	}
+	if params.HideIdle {
+		query.Set("hide_idle", strconv.FormatBool(params.HideIdle))
 	}
 
 	data, _, err := c.do(ctx, "list_runs", http.MethodGet, "/v1/runs?"+query.Encode(), nil)

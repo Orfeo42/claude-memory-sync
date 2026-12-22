@@ -67,10 +67,11 @@ type countOutput struct {
 }
 
 type listInput struct {
-	Flow   string    `query:"flow" maxLength:"64"`
-	Status string    `query:"status" enum:"running,succeeded,failed,partial,interrupted"`
-	Limit  int       `query:"limit" minimum:"1" maximum:"200" default:"50"`
-	Before time.Time `query:"before" format:"date-time"`
+	Flow     string    `query:"flow" maxLength:"64"`
+	Status   string    `query:"status" enum:"running,succeeded,failed,partial,interrupted"`
+	Limit    int       `query:"limit" minimum:"1" maximum:"200" default:"50"`
+	Before   time.Time `query:"before" format:"date-time"`
+	HideIdle bool      `query:"hide_idle" default:"false"`
 }
 
 type listOutput struct {
@@ -174,7 +175,7 @@ func (c *controller) interrupt(ctx context.Context, in *interruptInput) (*countO
 }
 
 func (c *controller) list(ctx context.Context, in *listInput) (*listOutput, error) {
-	filter := runs.ListFilter{Limit: in.Limit}
+	filter := runs.ListFilter{Limit: in.Limit, HideIdle: in.HideIdle}
 
 	if in.Flow != "" {
 		filter.Flow = &in.Flow

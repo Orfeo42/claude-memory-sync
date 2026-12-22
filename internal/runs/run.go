@@ -55,8 +55,9 @@ type Finish struct {
 }
 
 type ListFilter struct {
-	Flow   *string
-	Status *Status
-	Before *time.Time
-	Limit  int
+	Flow     *string
+	Status   *Status
+	Before   *time.Time
+	Limit    int
+	HideIdle bool
 }
