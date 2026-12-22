@@ -2,6 +2,7 @@ package synthapi
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -23,6 +24,13 @@ const (
 	listLimit       = 200
 	chatPromptName  = "proposal-chat"
 	chatMaxBodySize = 4 * 1024 * 1024
+)
+
+const (
+	fileNew       = "new"
+	fileChanged   = "changed"
+	fileUnchanged = "unchanged"
+	fileDeleted   = "deleted"
 )
 
 type listProposalsInput struct {
@@ -68,8 +76,24 @@ type proposalsOutput struct {
 	}
 }
 
+type reviewFile struct {
+	pipeline.File
+	Change string `json:"change"`
+	Diff   string `json:"diff"`
+}
+
+type reviewProposal struct {
+	pipeline.Proposal
+	Files []reviewFile `json:"files"`
+}
+
+type reviewDetail struct {
+	Proposal reviewProposal   `json:"proposal"`
+	Events   []pipeline.Event `json:"events"`
+}
+
 type proposalDetailOutput struct {
-	Body pipeline.ProposalDetail
+	Body reviewDetail
 }
 
 type decisionOutput struct {
@@ -102,7 +126,7 @@ func (s *server) registerProposals(api huma.API) {
 }
 
 func (s *server) listProposals(ctx context.Context, in *listProposalsInput) (*proposalsOutput, error) {
-	statuses := []pipeline.Status{pipeline.StatusPending, pipeline.StatusFailed, pipeline.StatusApproved, pipeline.StatusApplying}
+	statuses := openStatuses()
 	if in.Status != "" {
 		statuses = []pipeline.Status{pipeline.Status(in.Status)}
 	}
@@ -122,6 +146,10 @@ func (s *server) listProposals(ctx context.Context, in *listProposalsInput) (*pr
 	return out, nil
 }
 
+func openStatuses() []pipeline.Status {
+	return []pipeline.Status{pipeline.StatusPending, pipeline.StatusFailed, pipeline.StatusApproved, pipeline.StatusApplying}
+}
+
 func (s *server) getProposal(ctx context.Context, in *proposalIDInput) (*proposalDetailOutput, error) {
 	detail, err := s.Pipeline.Get(ctx, in.ID)
 	if err != nil {
@@ -130,7 +158,59 @@ func (s *server) getProposal(ctx context.Context, in *proposalIDInput) (*proposa
 	if detail.Events == nil {
 		detail.Events = []pipeline.Event{}
 	}
-	return &proposalDetailOutput{Body: detail}, nil
+
+	var files []reviewFile
+	if detail.Proposal.Files != nil {
+		files = make([]reviewFile, 0, len(detail.Proposal.Files))
+	}
+	open := slices.Contains(openStatuses(), detail.Proposal.Status)
+	for _, file := range detail.Proposal.Files {
+		reviewed := reviewFile{File: file}
+		if open {
+			reviewed, err = s.compareWithStore(ctx, file)
+			if err != nil {
+				return nil, toHumaError(ctx, err)
+			}
+		}
+		files = append(files, reviewed)
+	}
+
+	return &proposalDetailOutput{Body: reviewDetail{
+		Proposal: reviewProposal{Proposal: detail.Proposal, Files: files},
+		Events:   detail.Events,
+	}}, nil
+}
+
+func (s *server) compareWithStore(ctx context.Context, file pipeline.File) (reviewFile, error) {
+	reviewed := reviewFile{File: file}
+	content := file.Content
+	stored, err := s.Library.Read(ctx, file.TargetPath)
+	switch {
+	case errors.Is(err, domain.ErrValidation):
+		return reviewed, nil
+	case errors.Is(err, domain.ErrNotFound) && file.Delete:
+		reviewed.Change = fileDeleted
+		return reviewed, nil
+	case errors.Is(err, domain.ErrNotFound):
+		reviewed.Change = fileNew
+		return reviewed, nil
+	case err != nil:
+		return reviewFile{}, err
+	case file.Delete:
+		reviewed.Change = fileDeleted
+		content = ""
+	case stored.Content == content:
+		reviewed.Change = fileUnchanged
+		return reviewed, nil
+	default:
+		reviewed.Change = fileChanged
+	}
+
+	reviewed.Diff, err = s.Library.Diff(ctx, file.TargetPath, stored.Content, content)
+	if err != nil {
+		return reviewFile{}, err
+	}
+	return reviewed, nil
 }
 
 func (s *server) startApply(ctx context.Context) bool {

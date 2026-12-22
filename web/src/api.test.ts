@@ -66,6 +66,12 @@ describe("api", () => {
       expect(lastCall().url).toBe("/api/proposals");
     });
 
+    it("sends the proposal status filter", async () => {
+      fetchMock.mockResolvedValue(json({ proposals: [] }));
+      await listProposals("rejected");
+      expect(lastCall().url).toBe("/api/proposals?status=rejected");
+    });
+
     it("rejects a bare array instead of a wrapped list", async () => {
       fetchMock.mockResolvedValue(json([makeProposal()]));
       await expect(listProposals()).rejects.toThrow("Malformed proposals");
@@ -399,6 +405,14 @@ describe("changes api", () => {
     await listChanges({ runId: "r 1", undone: false, limit: 20 });
     expect(lastCall().url).toBe(
       "/api/changes?run_id=r+1&undone=false&limit=20",
+    );
+  });
+
+  it("lists changes of a flow before a time", async () => {
+    fetchMock.mockResolvedValue(json({ changes: [] }));
+    await listChanges({ flow: "dream", before: "2026-11-02T09:00:00.123456+01:00" });
+    expect(lastCall().url).toBe(
+      "/api/changes?flow=dream&before=2026-11-02T09%3A00%3A00.123456%2B01%3A00",
     );
   });
 

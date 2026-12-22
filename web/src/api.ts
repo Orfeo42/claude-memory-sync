@@ -55,6 +55,7 @@ import type {
   PromptVersion,
   Proposal,
   ProposalDetail,
+  ProposalStatus,
   RevisionResult,
   Run,
   RunDetail,
@@ -138,9 +139,11 @@ const malformed = (what: string): ApiError =>
 const enc = encodeURIComponent;
 
 export const listProposals = async (
+  status?: ProposalStatus,
   signal?: AbortSignal,
 ): Promise<Proposal[]> => {
-  const data = await request("GET", "/proposals", undefined, signal);
+  const suffix = status === undefined ? "" : `?status=${status}`;
+  const data = await request("GET", `/proposals${suffix}`, undefined, signal);
   if (!isProposalList(data)) {
     throw malformed("proposals");
   }
@@ -524,7 +527,9 @@ export const getOverview = async (signal?: AbortSignal): Promise<Overview> => {
 
 export type ChangeQuery = {
   runId?: string;
+  flow?: string;
   undone?: boolean;
+  before?: string;
   limit?: number;
 };
 
@@ -536,8 +541,14 @@ export const listChanges = async (
   if (query.runId !== undefined) {
     params.set("run_id", query.runId);
   }
+  if (query.flow !== undefined) {
+    params.set("flow", query.flow);
+  }
   if (query.undone !== undefined) {
     params.set("undone", String(query.undone));
+  }
+  if (query.before !== undefined) {
+    params.set("before", query.before);
   }
   if (query.limit !== undefined) {
     params.set("limit", String(query.limit));

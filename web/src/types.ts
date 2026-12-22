@@ -7,11 +7,17 @@ export type ProposalStatus =
   | "expired"
   | "failed";
 
+export const FILE_CHANGES = ["new", "changed", "unchanged", "deleted", ""] as const;
+
+export type FileChange = (typeof FILE_CHANGES)[number];
+
 export type ProposalFile = {
   target_path: string;
   content: string;
   delete?: boolean;
   note?: string;
+  change?: FileChange;
+  diff?: string;
 };
 
 export type Proposal = {
@@ -553,7 +559,9 @@ export const isProposalFile = (value: unknown): value is ProposalFile =>
   typeof value.target_path === "string" &&
   typeof value.content === "string" &&
   (value.delete === undefined || typeof value.delete === "boolean") &&
-  (value.note === undefined || typeof value.note === "string");
+  (value.note === undefined || typeof value.note === "string") &&
+  (value.change === undefined || FILE_CHANGES.some((change) => change === value.change)) &&
+  (value.diff === undefined || typeof value.diff === "string");
 
 export const isProposal = (value: unknown): value is Proposal =>
   isRecord(value) &&

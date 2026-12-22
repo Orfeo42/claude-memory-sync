@@ -9,6 +9,7 @@ import (
 
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/flows"
+	"claude-memory-sync/internal/library"
 	"claude-memory-sync/internal/llm"
 	"claude-memory-sync/internal/pipeline"
 	"claude-memory-sync/internal/pipeline/client"
@@ -78,7 +79,7 @@ func TestGetProposal(t *testing.T) {
 		pl := &MockPipeline{GetFunc: func(_ context.Context, id string) (pipeline.ProposalDetail, error) {
 			return pipeline.ProposalDetail{Proposal: testProposal(id, pipeline.StatusPending, t0)}, nil
 		}}
-		rec := do(t, New(Deps{Pipeline: pl}), http.MethodGet, "/api/proposals/p1", "")
+		rec := do(t, New(Deps{Pipeline: pl, Library: storeWithout()}), http.MethodGet, "/api/proposals/p1", "")
 
 		require.Equal(t, http.StatusOK, rec.Code)
 		assert.Contains(t, rec.Body.String(), `"events":[]`)
@@ -92,6 +93,140 @@ func TestGetProposal(t *testing.T) {
 		rec := do(t, New(Deps{Pipeline: pl}), http.MethodGet, "/api/proposals/x", "")
 		assert.Equal(t, http.StatusNotFound, rec.Code)
 	})
+
+	t.Run("absent file is new and keeps the existing fields", func(t *testing.T) {
+		lib := storeWithout()
+		file := pipeline.File{TargetPath: skillAPath, Content: "text\n", Note: "why"}
+		rec := do(t, New(Deps{Pipeline: proposalWith(pipeline.StatusPending, file), Library: lib}), http.MethodGet, "/api/proposals/p1", "")
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Contains(t, rec.Body.String(), `"files":[{"target_path":"`+skillAPath+`","content":"text\n","note":"why","change":"new","diff":""}]`)
+		assert.Empty(t, lib.DiffCalls())
+	})
+
+	t.Run("absent deleted file has no diff", func(t *testing.T) {
+		lib := storeWithout()
+		file := pipeline.File{TargetPath: skillAPath, Delete: true}
+		rec := do(t, New(Deps{Pipeline: proposalWith(pipeline.StatusApproved, file), Library: lib}), http.MethodGet, "/api/proposals/p1", "")
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Contains(t, rec.Body.String(), `"change":"deleted","diff":""`)
+		assert.Empty(t, lib.DiffCalls())
+	})
+
+	t.Run("different content is changed with a diff", func(t *testing.T) {
+		lib := storeWith("old\n")
+		file := pipeline.File{TargetPath: skillAPath, Content: "new\n"}
+		rec := do(t, New(Deps{Pipeline: proposalWith(pipeline.StatusFailed, file), Library: lib}), http.MethodGet, "/api/proposals/p1", "")
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Contains(t, rec.Body.String(), `"change":"changed","diff":"the diff"`)
+		require.Len(t, lib.DiffCalls(), 1)
+		assert.Equal(t, skillAPath, lib.DiffCalls()[0].Path)
+		assert.Equal(t, "old\n", lib.DiffCalls()[0].OldContent)
+		assert.Equal(t, "new\n", lib.DiffCalls()[0].NewContent)
+	})
+
+	t.Run("same content is unchanged", func(t *testing.T) {
+		lib := storeWith("same\n")
+		file := pipeline.File{TargetPath: skillAPath, Content: "same\n"}
+		rec := do(t, New(Deps{Pipeline: proposalWith(pipeline.StatusApplying, file), Library: lib}), http.MethodGet, "/api/proposals/p1", "")
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Contains(t, rec.Body.String(), `"change":"unchanged","diff":""`)
+		assert.Empty(t, lib.DiffCalls())
+	})
+
+	t.Run("present deleted file diffs to nothing", func(t *testing.T) {
+		lib := storeWith("old\n")
+		file := pipeline.File{TargetPath: skillAPath, Delete: true}
+		rec := do(t, New(Deps{Pipeline: proposalWith(pipeline.StatusPending, file), Library: lib}), http.MethodGet, "/api/proposals/p1", "")
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Contains(t, rec.Body.String(), `"change":"deleted","diff":"the diff"`)
+		require.Len(t, lib.DiffCalls(), 1)
+		assert.Equal(t, "old\n", lib.DiffCalls()[0].OldContent)
+		assert.Empty(t, lib.DiffCalls()[0].NewContent)
+	})
+
+	t.Run("applied proposal is not compared", func(t *testing.T) {
+		file := pipeline.File{TargetPath: skillAPath, Content: "new\n"}
+		rec := do(t, New(Deps{Pipeline: proposalWith(pipeline.StatusApplied, file), Library: &MockLibrary{}}), http.MethodGet, "/api/proposals/p1", "")
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Contains(t, rec.Body.String(), `"change":"","diff":""`)
+	})
+
+	t.Run("rejected proposal is not compared", func(t *testing.T) {
+		file := pipeline.File{TargetPath: skillAPath, Content: "new\n"}
+		rec := do(t, New(Deps{Pipeline: proposalWith(pipeline.StatusRejected, file), Library: &MockLibrary{}}), http.MethodGet, "/api/proposals/p1", "")
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Contains(t, rec.Body.String(), `"change":"","diff":""`)
+	})
+
+	t.Run("expired proposal is not compared", func(t *testing.T) {
+		file := pipeline.File{TargetPath: skillAPath, Content: "new\n"}
+		rec := do(t, New(Deps{Pipeline: proposalWith(pipeline.StatusExpired, file), Library: &MockLibrary{}}), http.MethodGet, "/api/proposals/p1", "")
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Contains(t, rec.Body.String(), `"change":"","diff":""`)
+	})
+
+	t.Run("invalid path leaves change and diff empty", func(t *testing.T) {
+		lib := &MockLibrary{ReadFunc: func(_ context.Context, _ string) (library.Document, error) {
+			return library.Document{}, domain.Error(domain.ErrValidation, "proposal path is not in an allowed location")
+		}}
+		file := pipeline.File{TargetPath: "global/rules/a.md", Content: "new\n"}
+		rec := do(t, New(Deps{Pipeline: proposalWith(pipeline.StatusPending, file), Library: lib}), http.MethodGet, "/api/proposals/p1", "")
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Contains(t, rec.Body.String(), `"change":"","diff":""`)
+	})
+
+	t.Run("read error fails the request", func(t *testing.T) {
+		lib := &MockLibrary{ReadFunc: func(_ context.Context, _ string) (library.Document, error) {
+			return library.Document{}, domain.Error(domain.ErrUpstream, "down")
+		}}
+		file := pipeline.File{TargetPath: skillAPath, Content: "new\n"}
+		rec := do(t, New(Deps{Pipeline: proposalWith(pipeline.StatusPending, file), Library: lib}), http.MethodGet, "/api/proposals/p1", "")
+
+		assert.Equal(t, http.StatusBadGateway, rec.Code)
+	})
+
+	t.Run("diff error fails the request", func(t *testing.T) {
+		lib := storeWith("old\n")
+		lib.DiffFunc = func(_ context.Context, _, _, _ string) (string, error) {
+			return "", domain.Error(domain.ErrInternal, "compute diff failed")
+		}
+		file := pipeline.File{TargetPath: skillAPath, Content: "new\n"}
+		rec := do(t, New(Deps{Pipeline: proposalWith(pipeline.StatusPending, file), Library: lib}), http.MethodGet, "/api/proposals/p1", "")
+
+		assert.Equal(t, http.StatusInternalServerError, rec.Code)
+	})
+}
+
+func proposalWith(status pipeline.Status, file pipeline.File) *MockPipeline {
+	return &MockPipeline{GetFunc: func(_ context.Context, id string) (pipeline.ProposalDetail, error) {
+		p := testProposal(id, status, t0)
+		p.Files = []pipeline.File{file}
+		return pipeline.ProposalDetail{Proposal: p}, nil
+	}}
+}
+
+func storeWithout() *MockLibrary {
+	return &MockLibrary{ReadFunc: func(_ context.Context, _ string) (library.Document, error) {
+		return library.Document{}, domain.Error(domain.ErrNotFound, "file not found at HEAD")
+	}}
+}
+
+func storeWith(content string) *MockLibrary {
+	return &MockLibrary{
+		ReadFunc: func(_ context.Context, p string) (library.Document, error) {
+			return library.Document{Path: p, Content: content}, nil
+		},
+		DiffFunc: func(_ context.Context, _, _, _ string) (string, error) { return "the diff", nil },
+	}
 }
 
 func decisionFixtures(started chan struct{}, running bool) (*MockPipeline, *MockFlows) {

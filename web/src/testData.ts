@@ -39,6 +39,8 @@ export const makeMixedProposal = (): Proposal =>
       {
         target_path: "global/skills/alpha/SKILL.md",
         content: "# Alpha steps",
+        change: "changed",
+        diff: "@@ -1 +1 @@\n-# Old steps\n+# Alpha steps\n",
       },
       {
         target_path: "global/skills/beta/SKILL.md",

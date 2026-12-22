@@ -1,0 +1,117 @@
+.split {
+  display: grid;
+  grid-template-columns: minmax(17rem, 24rem) minmax(0, 1fr);
+  gap: var(--mantine-spacing-xl);
+  align-items: start;
+}
+
+.list {
+  position: sticky;
+  top: calc(var(--app-shell-header-height, 3.5rem) + var(--mantine-spacing-md));
+  max-height: calc(100dvh - var(--app-shell-header-height, 3.5rem) - 2 * var(--mantine-spacing-md));
+  overflow-y: auto;
+}
+
+.detail {
+  min-width: 0;
+}
+
+.items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.item {
+  position: relative;
+  overflow-wrap: anywhere;
+}
+
+.item:hover {
+  background: var(--mantine-color-default-hover);
+}
+
+.item[data-selected] {
+  border-color: var(--mantine-primary-color-filled);
+  background: var(--mantine-primary-color-light);
+  box-shadow: inset 4px 0 0 var(--mantine-primary-color-filled);
+}
+
+.link {
+  color: var(--mantine-color-text);
+}
+
+.link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.link:focus-visible {
+  outline: none;
+}
+
+.link:focus-visible::after {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: -2px;
+  border-radius: var(--mantine-radius-default);
+}
+
+.raised {
+  position: relative;
+  z-index: 1;
+}
+
+.header {
+  position: sticky;
+  top: var(--app-shell-header-height, 3.5rem);
+  z-index: 5;
+  padding: var(--mantine-spacing-sm) 0;
+  background: var(--mantine-color-body);
+  border-bottom: 1px solid var(--mantine-color-default-border);
+}
+
+.title {
+  min-width: 0;
+  flex: 1 1 14rem;
+  overflow-wrap: anywhere;
+}
+
+.prose {
+  max-width: 100ch;
+  overflow-wrap: anywhere;
+}
+
+.source {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.message[data-role="user"] {
+  background: var(--mantine-primary-color-light);
+}
+
+.back {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--mantine-spacing-xs);
+}
+
+.prose h1 {
+  font-size: var(--mantine-h3-font-size);
+}
+
+.prose h2 {
+  font-size: var(--mantine-h4-font-size);
+}
+
+.prose h3 {
+  font-size: var(--mantine-h5-font-size);
+}
+
+.diff code {
+  width: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

@@ -39,7 +39,7 @@ export const ProposalsPage = (): JSX.Element => {
 
   const load = useCallback(async (signal?: AbortSignal): Promise<void> => {
     try {
-      const list = await listProposals(signal);
+      const list = await listProposals(undefined, signal);
       setProposals(list);
       setError(null);
     } catch (loadError: unknown) {

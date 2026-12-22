@@ -1,12 +1,203 @@
+import { Anchor, Button, Group, NativeSelect, Stack } from "@mantine/core";
+import { useMediaQuery } from "@mantine/hooks";
+import { IconArrowLeft, IconCircleCheck, IconInbox } from "@tabler/icons-react";
+import { useEffect, useState } from "react";
 import type { JSX } from "react";
-import { ProposalsPage } from "../ProposalsPage";
+import { listProposals } from "../api";
+import { hrefFor } from "../route";
+import { EmptyState } from "../ui/EmptyState";
+import { ErrorState } from "../ui/ErrorState";
+import { Loading } from "../ui/Loading";
+import { PageHeader } from "../ui/PageHeader";
+import { useLoad } from "../ui/useLoad";
+import type { Chats } from "./Discussion";
+import { FILTERS } from "./filters";
+import type { Filter } from "./filters";
+import classes from "./Inbox.module.css";
+import { isRunning, POLL_MS } from "./proposal";
+import { ProposalList } from "./ProposalList";
+import { ProposalView } from "./ProposalView";
+import type { Model } from "../types";
+
+const NARROW_QUERY = "(max-width: 56.25em)";
+const EMPTY_ICON_SIZE = 32;
 
 type Props = {
   id: string | null;
 };
 
-export const InboxPage: (props: Props) => JSX.Element = () => (
-  <div className="legacy">
-    <ProposalsPage />
-  </div>
-);
+const open = (id: string | null): void => {
+  window.location.hash = hrefFor({ section: "inbox", id });
+};
+
+export const InboxPage = ({ id }: Props): JSX.Element => {
+  const [filter, setFilter] = useState<Filter>("open");
+  const [chats, setChats] = useState<Chats>({});
+  const [model, setModel] = useState<Model>("sonnet");
+  const narrow = useMediaQuery(NARROW_QUERY, false, { getInitialValueInEffect: false });
+  const list = useLoad(
+    (signal) => listProposals(filter === "open" ? undefined : filter, signal),
+    [filter],
+  );
+
+  const proposals = list.status === "ready" ? list.data : [];
+  const settled = list.status === "ready" && !list.reloading;
+  const showsWaiting = filter === "open" || filter === "pending";
+  const first = showsWaiting
+    ? proposals.find((proposal) => proposal.status === "pending")
+    : proposals[0];
+  const preselected = !narrow && id === null && settled ? (first?.id ?? null) : null;
+
+  useEffect(() => {
+    if (preselected !== null) {
+      window.location.replace(hrefFor({ section: "inbox", id: preselected }));
+    }
+  }, [preselected]);
+
+  const running = proposals.some(isRunning);
+  const reload = list.status === "ready" ? list.reload : null;
+  const reloading = list.status === "ready" && list.reloading;
+
+  useEffect(() => {
+    if (!running || reloading || reload === null) {
+      return;
+    }
+    const timer = window.setTimeout(reload, POLL_MS);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [running, reloading, reload]);
+
+  const decided = (decidedId: string): void => {
+    reload?.();
+    const here = [null, decidedId].map((target) => hrefFor({ section: "inbox", id: target }));
+    if (!here.includes(window.location.hash)) {
+      return;
+    }
+    const position = proposals.findIndex((proposal) => proposal.id === decidedId);
+    const others = [...proposals.slice(position + 1), ...proposals.slice(0, position + 1)];
+    const next = others.find(
+      (proposal) => proposal.status === "pending" && proposal.id !== decidedId,
+    );
+    open(next?.id ?? null);
+  };
+
+  const changeFilter = (value: string): void => {
+    const next = FILTERS.find((option) => option.value === value);
+    if (next !== undefined) {
+      setFilter(next.value);
+      open(null);
+    }
+  };
+
+  const header = (
+    <PageHeader
+      title="Inbox"
+      description="Changes to your rules, skills, agents and instructions that need your decision."
+      actions={
+        <Group gap="sm">
+          <NativeSelect
+            aria-label="Show"
+            data={[...FILTERS]}
+            value={filter}
+            onChange={(event) => {
+              changeFilter(event.currentTarget.value);
+            }}
+          />
+          <Button variant="default" size="md" loading={reloading} onClick={() => reload?.()}>
+            Refresh
+          </Button>
+        </Group>
+      }
+    />
+  );
+
+  const caughtUp = showsWaiting ? (
+    <EmptyState
+      icon={<IconCircleCheck size={EMPTY_ICON_SIZE} />}
+      title="All caught up"
+      text="Nothing is waiting for your decision."
+    />
+  ) : (
+    <EmptyState
+      icon={<IconInbox size={EMPTY_ICON_SIZE} />}
+      title="Nothing here"
+      text="No proposals have this status."
+    />
+  );
+
+  const view =
+    id === null ? null : (
+      <ProposalView
+        key={id}
+        id={id}
+        chats={chats}
+        setChats={setChats}
+        model={model}
+        onModelChange={setModel}
+        onDecided={decided}
+        onChanged={() => reload?.()}
+      />
+    );
+
+  if (narrow && view !== null) {
+    return (
+      <Stack gap="sm" align="stretch">
+        <Anchor href={hrefFor({ section: "inbox", id: null })} className={classes.back}>
+          <IconArrowLeft size="1rem" aria-hidden /> Back to the list
+        </Anchor>
+        {view}
+      </Stack>
+    );
+  }
+
+  if (list.status === "loading") {
+    return (
+      <>
+        {header}
+        <Loading />
+      </>
+    );
+  }
+
+  if (list.status === "error" && view === null) {
+    return (
+      <>
+        {header}
+        <ErrorState message={list.message} onRetry={list.retry} />
+      </>
+    );
+  }
+
+  if (settled && proposals.length === 0 && view === null) {
+    return (
+      <>
+        {header}
+        {caughtUp}
+      </>
+    );
+  }
+
+  const items =
+    list.status === "error" ? (
+      <ErrorState message={list.message} onRetry={list.retry} />
+    ) : proposals.length === 0 ? (
+      caughtUp
+    ) : (
+      <ProposalList proposals={proposals} selectedId={id} onSelect={open} />
+    );
+
+  return (
+    <>
+      {header}
+      {narrow ? (
+        items
+      ) : (
+        <div className={classes.split}>
+          <div className={classes.list}>{items}</div>
+          <div className={classes.detail}>{view ?? (settled ? caughtUp : null)}</div>
+        </div>
+      )}
+    </>
+  );
+};
