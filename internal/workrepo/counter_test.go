@@ -18,6 +18,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+const concurrentRecords = 100
+
 func TestWithCommitCounter(t *testing.T) {
 	t.Run("every commit helper and revert records", func(t *testing.T) {
 		workDir := newTestWorkDir(t)
@@ -81,12 +83,12 @@ func TestWithCommitCounter(t *testing.T) {
 		ctx := WithCommitCounter(t.Context(), counter)
 		var wg sync.WaitGroup
 
-		for range 100 {
+		for range concurrentRecords {
 			wg.Go(func() { recordCommit(ctx) })
 		}
 		wg.Wait()
 
-		assert.Equal(t, 100, counter.Count())
+		assert.Equal(t, concurrentRecords, counter.Count())
 	})
 }
 
