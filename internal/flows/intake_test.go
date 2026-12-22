@@ -414,9 +414,8 @@ func TestIntakeAddHeld(t *testing.T) {
 
 	t.Run("applied names and applied sources are released", func(t *testing.T) {
 		applied := ops.ApplyResult{
-			Applied:     []string{"good.md"},
-			AppliedFrom: []string{"two.md"},
-			Held:        []ops.RejectedOp{{Name: "bad.md", Reason: "bad"}},
+			AppliedSources: map[string][]string{"good.md": {}, "merged.md": {"two.md"}},
+			Held:           []ops.RejectedOp{{Name: "bad.md", Reason: "bad"}},
 		}
 
 		held := run(applied, client("alpha-pc", "bad.md", "good.md", "two.md", "four.md"))
@@ -429,9 +428,8 @@ func TestIntakeAddHeld(t *testing.T) {
 
 	t.Run("a source shared by an applied op and a held op is held", func(t *testing.T) {
 		applied := ops.ApplyResult{
-			Applied:     []string{"good.md"},
-			AppliedFrom: []string{"split.md"},
-			Held:        []ops.RejectedOp{{Name: "bad.md", Reason: "bad", Sources: []string{"split.md"}}},
+			AppliedSources: map[string][]string{"good.md": {"split.md"}},
+			Held:           []ops.RejectedOp{{Name: "bad.md", Reason: "bad", Sources: []string{"split.md"}}},
 		}
 
 		held := run(applied, client("alpha-pc", "split.md"))
@@ -441,13 +439,47 @@ func TestIntakeAddHeld(t *testing.T) {
 
 	t.Run("an applied name listed by a held op is held", func(t *testing.T) {
 		applied := ops.ApplyResult{
-			Applied: []string{"one.md"},
-			Held:    []ops.RejectedOp{{Name: "bad.md", Reason: "bad", Sources: []string{"one.md"}}},
+			AppliedSources: map[string][]string{"one.md": {}},
+			Held:           []ops.RejectedOp{{Name: "bad.md", Reason: "bad", Sources: []string{"one.md"}}},
 		}
 
 		held := run(applied, client("alpha-pc", "one.md"))
 
 		assert.Equal(t, map[string][]intake.HeldFile{"alpha-pc": {file("one.md", "held op bad.md: bad")}}, held)
+	})
+
+	t.Run("an applied name does not release a candidate its sources omit", func(t *testing.T) {
+		applied := ops.ApplyResult{
+			AppliedSources: map[string][]string{"one.md": {"two.md"}},
+			Held:           []ops.RejectedOp{{Name: "bad.md", Reason: "bad"}},
+		}
+
+		held := run(applied, client("alpha-pc", "one.md", "two.md"))
+
+		assert.Equal(t, map[string][]intake.HeldFile{"alpha-pc": {file("one.md", "unmatched held op bad.md: bad")}}, held)
+	})
+
+	t.Run("sources of an overwritten write do not release", func(t *testing.T) {
+		applied := ops.ApplyResult{
+			Applied:        []string{"x.md", "x.md"},
+			AppliedSources: map[string][]string{"x.md": {"two.md"}},
+			Held:           []ops.RejectedOp{{Name: "bad.md", Reason: "bad"}},
+		}
+
+		held := run(applied, client("alpha-pc", "one.md", "two.md"))
+
+		assert.Equal(t, map[string][]intake.HeldFile{"alpha-pc": {file("one.md", "unmatched held op bad.md: bad")}}, held)
+	})
+
+	t.Run("sources release only the exact file name", func(t *testing.T) {
+		applied := ops.ApplyResult{
+			AppliedSources: map[string][]string{"foo-bar.md": {"foo-bar.md"}},
+			Held:           []ops.RejectedOp{{Name: "bad.md", Reason: "bad"}},
+		}
+
+		held := run(applied, client("alpha-pc", "foo_bar.md", "foo-bar.md"))
+
+		assert.Equal(t, map[string][]intake.HeldFile{"alpha-pc": {file("foo_bar.md", "unmatched held op bad.md: bad")}}, held)
 	})
 
 	t.Run("names are compared in normalized form", func(t *testing.T) {
@@ -475,7 +507,7 @@ func TestIntakeAddHeld(t *testing.T) {
 	})
 
 	t.Run("no held op holds nothing", func(t *testing.T) {
-		assert.Empty(t, run(ops.ApplyResult{Applied: []string{"one.md"}}, client("alpha-pc", "one.md", "two.md")))
+		assert.Empty(t, run(ops.ApplyResult{AppliedSources: map[string][]string{"one.md": {}}}, client("alpha-pc", "one.md", "two.md")))
 	})
 
 	t.Run("a file keeps its own reason over a later op listing it as a source", func(t *testing.T) {

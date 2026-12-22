@@ -168,11 +168,8 @@ func intakeAddHeld(key string, scan intake.ScanResult, applied ops.ApplyResult, 
 		return
 	}
 
-	accounted := map[string]bool{}
-	for _, name := range slices.Concat(applied.Applied, applied.AppliedFrom) {
-		accounted[guardrails.NormalizeFilenameCase(name)] = true
-	}
-	reasons := intakeHeldReasons(applied.Held)
+	copied, rewritten := intakeReleased(applied.AppliedSources)
+	ownReasons, sourceReasons := intakeHeldReasons(applied.Held)
 	unmatched := intakeUnmatchedPrefix + applied.Held[0].Name + ": " + applied.Held[0].Reason
 
 	for _, client := range scan.Clients {
@@ -180,9 +177,10 @@ func intakeAddHeld(key string, scan intake.ScanResult, applied ops.ApplyResult, 
 			continue
 		}
 		for _, cand := range client.Memory {
-			name := guardrails.NormalizeFilenameCase(path.Base(cand.StorePath))
-			reason, named := reasons[name]
-			if cand.Project != key || (accounted[name] && !named) {
+			base := path.Base(cand.StorePath)
+			name := guardrails.NormalizeFilenameCase(base)
+			reason := cmp.Or(ownReasons[name], sourceReasons[base])
+			if cand.Project != key || (reason == "" && (copied[base] || rewritten[name])) {
 				continue
 			}
 			held[client.ID] = append(held[client.ID], intake.HeldFile{Path: cand.Path, Reason: cmp.Or(reason, unmatched)})
@@ -190,17 +188,30 @@ func intakeAddHeld(key string, scan intake.ScanResult, applied ops.ApplyResult, 
 	}
 }
 
-func intakeHeldReasons(heldOps []ops.RejectedOp) map[string]string {
-	reasons := map[string]string{}
-	for _, op := range slices.Backward(heldOps) {
-		for _, source := range op.Sources {
-			reasons[guardrails.NormalizeFilenameCase(source)] = intakeHeldOpPrefix + op.Name + ": " + op.Reason
+func intakeReleased(appliedSources map[string][]string) (map[string]bool, map[string]bool) {
+	copied := map[string]bool{}
+	rewritten := map[string]bool{}
+	for name, sources := range appliedSources {
+		if len(sources) == 0 {
+			rewritten[guardrails.NormalizeFilenameCase(name)] = true
+		}
+		for _, source := range sources {
+			copied[source] = true
 		}
 	}
+	return copied, rewritten
+}
+
+func intakeHeldReasons(heldOps []ops.RejectedOp) (map[string]string, map[string]string) {
+	own := map[string]string{}
+	sourced := map[string]string{}
 	for _, op := range slices.Backward(heldOps) {
-		reasons[guardrails.NormalizeFilenameCase(op.Name)] = op.Reason
+		own[guardrails.NormalizeFilenameCase(op.Name)] = op.Reason
+		for _, source := range op.Sources {
+			sourced[source] = intakeHeldOpPrefix + op.Name + ": " + op.Reason
+		}
 	}
-	return reasons
+	return own, sourced
 }
 
 func (r *Runner) intakeDropArchived(ctx context.Context, scan *intake.ScanResult) (string, error) {
