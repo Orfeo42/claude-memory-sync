@@ -3,6 +3,7 @@ package synthsettings
 import (
 	"context"
 	"log/slog"
+	"time"
 
 	"github.com/robfig/cron/v3"
 
@@ -46,4 +47,12 @@ func (s *Service) ResetSchedule(ctx context.Context, flow flows.Name) (string, e
 		return "", err
 	}
 	return DefaultSchedule(flow), nil
+}
+
+func NextRun(spec string, now time.Time) (time.Time, error) {
+	schedule, err := cron.ParseStandard(spec)
+	if err != nil {
+		return time.Time{}, domain.Error(domain.ErrValidation, "invalid cron expression", slog.String("schedule", spec))
+	}
+	return schedule.Next(now.In(time.Local)), nil
 }

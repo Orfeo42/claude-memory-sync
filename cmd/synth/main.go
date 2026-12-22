@@ -89,6 +89,7 @@ func run(ctx context.Context) error {
 		Options:  library.Options{WorkDir: cfg.workDir, ReposDir: cfg.reposDir, Lock: cfg.lock},
 	}
 	registry := machines.Store{Path: cfg.machines}
+	syncStatus := syncstatus.Source{ReposDir: cfg.reposDir, Registry: registry}
 	srv := &http.Server{
 		Addr: cfg.addr,
 		Handler: synthapi.New(synthapi.Deps{
@@ -103,8 +104,8 @@ func run(ctx context.Context) error {
 			Changes:    pipe,
 			ChangeUndo: undoer,
 			Library:    lib,
-			Overview:   overview.Service{},
-			Sync:       syncstatus.Source{ReposDir: cfg.reposDir, Registry: registry},
+			Overview:   overview.Service{Pipeline: pipe, Settings: settings, Flows: flowRunner, Graph: graph, Sync: syncStatus, WorkDir: cfg.workDir, ReposDir: cfg.reposDir},
+			Sync:       syncStatus,
 			Registry:   registry,
 			WorkDir:    cfg.workDir,
 			WebDir:     cfg.webDir,

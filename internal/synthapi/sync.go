@@ -5,10 +5,10 @@ import (
 	"net/http"
 	"time"
 
-	"claude-memory-sync/internal/flows"
 	"claude-memory-sync/internal/machines"
 	"claude-memory-sync/internal/synclist"
 	"claude-memory-sync/internal/syncstatus"
+	"claude-memory-sync/internal/synthsettings"
 
 	"github.com/danielgtaylor/huma/v2"
 )
@@ -59,15 +59,7 @@ func (s *server) getSyncMachines(ctx context.Context, _ *emptyInput) (*syncMachi
 	if err != nil {
 		return nil, toHumaError(ctx, err)
 	}
-	rules := synclist.Rules{Include: []string{}, Exclude: []string{}}
-	for _, param := range params {
-		switch param.Key {
-		case flows.ParamSyncInclude:
-			rules.Include = synclist.ParseLines(param.Value)
-		case flows.ParamSyncExclude:
-			rules.Exclude = synclist.ParseLines(param.Value)
-		}
-	}
+	rules := synthsettings.SyncRules(params)
 
 	machines, err := s.Sync.Machines(ctx, rules)
 	if err != nil {

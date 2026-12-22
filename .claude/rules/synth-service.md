@@ -4,6 +4,7 @@ paths:
   - "internal/synthsched/**"
   - "internal/synthapi/**"
   - "internal/synthsettings/**"
+  - "internal/overview/**"
   - "internal/llm/**"
   - "internal/notify/**"
   - "internal/footprint/**"
@@ -42,6 +43,7 @@ paths:
 
 - The huma v2 API under `/api` (`internal/synthapi`) covers proposals (decision, retry, chat, revision), flows (list, run-now, schedules), runs, prompts, settings and params, the token, the library, changes, the graph and the footprint report. It fronts pipeline-api so the admin token stays server-side.
 - The SPA from `web/` is served from `SYNTH_WEB_DIR`.
+- `GET /api/overview` (`internal/synthapi/overview.go`) is computed by `internal/overview` (the web UI only renders it): attention items (pending proposals, failed/partial/interrupted runs of the last 24 hours, held files, machines without an active token, broken links), flows with next run (`synthsettings.NextRun`, same local time zone as the scheduler), machines, store totals and the 10 newest changes; an error from any source fails the whole request.
 - There is no auth: anyone who reaches the port can approve proposals into the store's instructions, rules, skills and agents (synced to every machine) and replace the token. The compose port is therefore bound to `127.0.0.1` by default (`SYNTH_BIND`); on the cluster synth sits behind a Traefik basic-auth middleware.
 - `internal/synthsettings` layers prompt overrides (with history and reset to the embedded defaults in `internal/flows/prompts/*.md`; an override that contains an old store term gets `Warnings` from `prompts.LegacyTerms`, shown on the Prompts page, and is not changed; the embedded prompts name no store path), params (`synth_model`, `fidelity_model`, `dream_archive_max_percent`, `skill_review_days`, `knowledge_pages`, `notify_url`, and the `lines` kind params `sync_include` and `sync_exclude`), schedules and the write-only token over the pipeline-api settings domain.
 - `internal/footprint` computes the memory footprint report on demand (`/api/report/footprint`): per project the entry count and the notes' total bytes (`notes_bytes`) plus sessions and start-context figures, and for the shared knowledge the instructions bytes (`instructions_bytes`) and the rules split into unconditional and path-scoped (`applies_to`). There are no `MEMORY.md` limits.

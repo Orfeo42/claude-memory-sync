@@ -10,8 +10,10 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 )
 
+type overviewBody overview.Overview
+
 type overviewOutput struct {
-	Body overview.Overview
+	Body overviewBody
 }
 
 func (s *server) registerOverview(api huma.API) {
@@ -23,5 +25,5 @@ func (s *server) getOverview(ctx context.Context, _ *emptyInput) (*overviewOutpu
 	if err != nil {
 		return nil, toHumaError(ctx, err)
 	}
-	return &overviewOutput{Body: view}, nil
+	return &overviewOutput{Body: overviewBody(view)}, nil
 }
