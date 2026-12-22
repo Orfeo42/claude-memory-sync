@@ -103,6 +103,7 @@ export type LibraryContent = {
   path: string;
   content: string;
   sha256: string;
+  siblings?: string[];
 };
 
 export type LibraryRevision = {
@@ -1024,7 +1025,8 @@ export const isLibraryContent = (value: unknown): value is LibraryContent =>
   isRecord(value) &&
   typeof value.path === "string" &&
   typeof value.content === "string" &&
-  typeof value.sha256 === "string";
+  typeof value.sha256 === "string" &&
+  (value.siblings === undefined || isStringArray(value.siblings));
 
 export const isLibraryRevision = (value: unknown): value is LibraryRevision =>
   isRecord(value) &&

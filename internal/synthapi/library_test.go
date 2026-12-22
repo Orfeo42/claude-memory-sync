@@ -21,7 +21,7 @@ const (
 
 func libraryReader() *MockLibrary {
 	return &MockLibrary{ReadFunc: func(_ context.Context, p string) (library.Document, error) {
-		return library.Document{Path: p, Content: ruleText, SHA256: ruleHash}, nil
+		return library.Document{Path: p, Content: ruleText, SHA256: ruleHash, Siblings: []string{}}, nil
 	}}
 }
 
@@ -61,7 +61,7 @@ func TestGetLibraryFile(t *testing.T) {
 		rec := do(t, New(Deps{Library: libraryReader()}), http.MethodGet, "/api/library/file?path="+ruleFilePath, "")
 
 		require.Equal(t, http.StatusOK, rec.Code)
-		assert.JSONEq(t, `{"path":"`+ruleFilePath+`","content":"---\nname: git\n---\nold\n","sha256":"abc123"}`, rec.Body.String())
+		assert.JSONEq(t, `{"path":"`+ruleFilePath+`","content":"---\nname: git\n---\nold\n","sha256":"abc123","siblings":[]}`, rec.Body.String())
 	})
 
 	t.Run("unknown file is 404", func(t *testing.T) {

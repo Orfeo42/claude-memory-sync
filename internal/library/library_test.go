@@ -299,6 +299,42 @@ func TestRead(t *testing.T) {
 		assert.Equal(t, note, got.Content)
 	})
 
+	t.Run("a skill file lists the other files of the skill", func(t *testing.T) {
+		f := newFixture(t)
+
+		got, err := f.service(emptyPipeline()).Read(context.Background(), deployPath)
+
+		require.NoError(t, err)
+		assert.Equal(t, []string{deployRefPath}, got.Siblings)
+	})
+
+	t.Run("a skill side file lists the skill itself", func(t *testing.T) {
+		f := newFixture(t)
+
+		got, err := f.service(emptyPipeline()).Read(context.Background(), deployRefPath)
+
+		require.NoError(t, err)
+		assert.Equal(t, []string{deployPath}, got.Siblings)
+	})
+
+	t.Run("a skill with a single file has no siblings", func(t *testing.T) {
+		f := newFixture(t)
+
+		got, err := f.service(emptyPipeline()).Read(context.Background(), otherSkillPath)
+
+		require.NoError(t, err)
+		assert.Equal(t, []string{}, got.Siblings)
+	})
+
+	t.Run("a file outside a skill has no siblings", func(t *testing.T) {
+		f := newFixture(t)
+
+		got, err := f.service(emptyPipeline()).Read(context.Background(), rulePath)
+
+		require.NoError(t, err)
+		assert.Equal(t, []string{}, got.Siblings)
+	})
+
 	t.Run("unknown file is not found", func(t *testing.T) {
 		f := newFixture(t)
 

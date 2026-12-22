@@ -84,9 +84,10 @@ type Listing struct {
 }
 
 type Document struct {
-	Path    string `json:"path"`
-	Content string `json:"content"`
-	SHA256  string `json:"sha256"`
+	Path     string   `json:"path"`
+	Content  string   `json:"content"`
+	SHA256   string   `json:"sha256"`
+	Siblings []string `json:"siblings"`
 }
 
 func Hash(content []byte) string {
@@ -139,7 +140,20 @@ func (s Service) Read(ctx context.Context, p string) (Document, error) {
 	if err != nil {
 		return Document{}, err
 	}
-	return Document{Path: p, Content: string(content), SHA256: Hash(content)}, nil
+	siblings := []string{}
+	if name, inSkill := layout.SkillName(p); inSkill {
+		stored, err := workrepo.ListHead(ctx, s.Options.WorkDir, layout.SkillDir(name))
+		if err != nil {
+			return Document{}, err
+		}
+		for _, other := range stored {
+			if other != p {
+				siblings = append(siblings, other)
+			}
+		}
+		slices.Sort(siblings)
+	}
+	return Document{Path: p, Content: string(content), SHA256: Hash(content), Siblings: siblings}, nil
 }
 
 func (s Service) ensureWork(ctx context.Context) error {
