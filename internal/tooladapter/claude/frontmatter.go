@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strings"
 
+	"go.yaml.in/yaml/v4"
+
 	"claude-memory-sync/internal/frontmatter"
 )
 
@@ -28,6 +30,8 @@ const (
 	toolItemIndent   = "    "
 	blankSpaceMarks  = " \t"
 	metadataLineSize = 2
+	unlimitedWidth   = -1
+	trailingStarts   = "\n#"
 )
 
 type item struct {
@@ -176,11 +180,39 @@ func neutralItem(it item, isRule, convertible bool) (item, bool) {
 	return item{}, false
 }
 
+func blockMetadata(items []item) {
+	for i, it := range items {
+		if it.key != metadataKey {
+			continue
+		}
+		var parsed map[string]yaml.Node
+		if err := yaml.Unmarshal([]byte(strings.Join(it.lines, "")), &parsed); err != nil {
+			continue
+		}
+		node := parsed[metadataKey]
+		if node.Kind != yaml.MappingNode || node.Style&yaml.FlowStyle == 0 || len(node.Content) == 0 {
+			continue
+		}
+		node.Style &^= yaml.FlowStyle
+		block, err := yaml.Dump(map[string]*yaml.Node{metadataKey: &node},
+			yaml.WithIndent(len(metadataIndent)), yaml.WithLineWidth(unlimitedWidth))
+		if err != nil {
+			continue
+		}
+		end := len(it.lines)
+		for end > 1 && strings.IndexByte(trailingStarts, it.lines[end-1][0]) >= 0 {
+			end--
+		}
+		items[i].lines = append(slices.Collect(strings.Lines(string(block))), it.lines[end:]...)
+	}
+}
+
 func frontmatterToNeutral(content string, isRule bool) string {
 	doc, ok := parseDocument(content)
 	if !ok {
 		return content
 	}
+	blockMetadata(doc.items)
 	convertible := hasConvertibleMetadata(doc.items)
 	var kept, toolOnly []item
 	for _, it := range doc.items {

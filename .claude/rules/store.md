@@ -24,6 +24,7 @@ Design record: `.docs/18-tool-neutral-store.md`.
 - `internal/tooladapter.Adapter` (`Tool`, `ToKnowledge`, `FromKnowledge`, `ToKnowledgePath`, `FromKnowledgePath`, `ReservesNoteFile`, `DerivedFile`) is the only code that knows a tool's paths and frontmatter. `internal/tooladapter/claude` is the only implementation. Adapters are registered in `internal/tooladapter/supported` (`supported.Registry()`), the only place to add one.
 - The store keeps no notes index. The Claude adapter derives a `MEMORY.md` stub per project on the way out and drops the machine's own on the way in. `DerivedFile(toolPath)` returns the file a tool expects at a path whose content is derived and never stored (Claude: the notes index of any project), `machinestore.Converter.DerivedMachineFile` routes it by root kind; `ReservesNoteFile` names the note files a tool owns; `guardrails.NormalizeFilename` and `ops` refuse them.
 - Skill file name in the store is `skill.md` (`layout.SkillFileName()`); on a Claude machine it is `SKILL.md` (`machinelayout.SkillFileName()`).
+- The Claude adapter stores a flow-style `metadata` mapping in block form (same keys and values), so writing a different store type back always lands in the block; the machine file changes layout once, and `storemigrate.Renormalize` rewrites existing store entries at synth start-up, except an entry whose top-level `type` differs from the type inside a flow `metadata` under `extra.claude`, which it reports as lossy and leaves untouched.
 
 ## Conversion edges
 
