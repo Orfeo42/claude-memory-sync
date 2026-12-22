@@ -835,6 +835,35 @@ func TestToKnowledgeFlowMetadata(t *testing.T) {
 		require.Contains(t, store, "    metadata: {type: feedback, a: b}\n      # own line\n")
 		require.Contains(t, fromKnowledgeContent(t, notePath, store), "metadata: {type: feedback, a: b}\n  # own line\n")
 	})
+	t.Run("plain question mark value is unchanged", func(t *testing.T) {
+		in := doc("---", "name: a", "metadata: {type: user, a: ?}", "---", "body")
+		store := toKnowledgeContent(t, machinePath, in)
+		parsed, err := frontmatter.Parse([]byte(store))
+		require.NoError(t, err)
+		require.Equal(t, "user", parsed.Type)
+		require.Contains(t, store, "    "+"metadata: {type: user, a: ?}"+"\n")
+		require.Contains(t, fromKnowledgeContent(t, notePath, store), "\n"+"metadata: {type: user, a: ?}"+"\n")
+	})
+	t.Run("plain value with a line separator is unchanged", func(t *testing.T) {
+		in := doc("---", "name: a", "metadata: {type: user, a: b\u20281}", "---", "body")
+		store := toKnowledgeContent(t, machinePath, in)
+		parsed, err := frontmatter.Parse([]byte(store))
+		require.NoError(t, err)
+		require.Equal(t, "user", parsed.Type)
+		require.Contains(t, store, "    "+"metadata: {type: user, a: b\u20281}"+"\n")
+		require.Contains(t, fromKnowledgeContent(t, notePath, store), "\n"+"metadata: {type: user, a: b\u20281}"+"\n")
+	})
+	t.Run("plain key with a line separator is unchanged", func(t *testing.T) {
+		line := "metadata: {type: user, b\u20281: c}"
+		store := toKnowledgeContent(t, machinePath, doc("---", "name: a", line, "---", "body"))
+		require.Contains(t, store, "    "+line+"\n")
+		require.Contains(t, fromKnowledgeContent(t, notePath, store), "\n"+line+"\n")
+	})
+	t.Run("plain question mark inside a word is still converted", func(t *testing.T) {
+		in := doc("---", "metadata: {type: user, a: b?}", "---", "body")
+		want := doc("---", "metadata:", "  type: user", "  a: b?", "---", "body")
+		require.Equal(t, want, fromKnowledgeContent(t, notePath, toKnowledgeContent(t, machinePath, in)))
+	})
 	t.Run("plain non-BMP value is written as is", func(t *testing.T) {
 		in := doc("---", "metadata: {type: feedback, a: é🎉}", "---", "body")
 		want := doc("---", "metadata:", "  type: feedback", "  a: é🎉", "---", "body")

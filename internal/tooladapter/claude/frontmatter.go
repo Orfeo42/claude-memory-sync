@@ -1,6 +1,8 @@
 package claude
 
 import (
+	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"unicode"
@@ -227,7 +229,17 @@ func blockMetadata(it item) item {
 		}
 		lines = append(lines, metadataIndent+key+keySeparator+value+lineBreak)
 	}
+	if !sameValues(it.lines[0], strings.Join(lines, "")) {
+		return it
+	}
 	return item{key: it.key, lines: lines}
+}
+
+func sameValues(original, rewritten string) bool {
+	var before, after map[string]any
+	beforeErr := yaml.Unmarshal([]byte(original), &before)
+	afterErr := yaml.Unmarshal([]byte(rewritten), &after)
+	return errors.Join(beforeErr, afterErr) == nil && reflect.DeepEqual(before, after)
 }
 
 func frontmatterToNeutral(content string, isRule bool) string {
