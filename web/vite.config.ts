@@ -5,7 +5,7 @@ export default defineConfig({
   plugins: [react()],
   server: {
     proxy: {
-      "/api": "http://localhost:8082",
+      "/api": process.env.SYNTH_URL ?? "http://localhost:8082",
     },
   },
   build: {
