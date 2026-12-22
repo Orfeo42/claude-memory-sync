@@ -1,15 +1,46 @@
-import { Button, Code, Group, Modal, Stack, Text } from "@mantine/core";
+import { Button, Code, CopyButton, Group, Modal, Stack, Text } from "@mantine/core";
 import { useState } from "react";
 import type { JSX } from "react";
 import { errorMessage } from "../../api";
 
+const ENV_FILE = "/etc/claude-memory-agent/<user>.env";
+const TOKEN_LINE = "MEMORY_TOKEN=<the token above>";
+const NEW_ENV_LINES = [
+  "MEMORY_SERVER_URL=<sync address of this deployment>",
+  TOKEN_LINE,
+  "MEMORY_SLUG_PREFIX=<slug of the home folder, for example -home-alice>",
+].join("\n");
+const ENABLE_COMMAND = "sudo systemctl enable --now claude-memory-agent@<user>.service";
+const RESTART_COMMAND = "sudo systemctl restart claude-memory-agent@<user>.service";
+
+const CopyBlock = ({ text, label }: { text: string; label: string }): JSX.Element => (
+  <Stack gap={4} align="flex-end">
+    <Code block fz="sm" w="100%" style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+      {text}
+    </Code>
+    <CopyButton value={text}>
+      {({ copied, copy }) => (
+        <Button variant="default" size="compact-md" aria-label={label} onClick={copy}>
+          {copied ? "Copied" : "Copy"}
+        </Button>
+      )}
+    </CopyButton>
+  </Stack>
+);
+
 type Props = {
   machine: string;
   token: string;
+  added: boolean;
   onClose: () => void;
 };
 
-export const IssuedTokenDialog = ({ machine, token, onClose }: Props): JSX.Element => {
+export const IssuedTokenDialog = ({
+  machine,
+  token,
+  added,
+  onClose,
+}: Props): JSX.Element => {
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -39,12 +70,16 @@ export const IssuedTokenDialog = ({ machine, token, onClose }: Props): JSX.Eleme
           {token}
         </Code>
         <Text>
-          On {machine}, put it in <Code fz="sm">{"/etc/claude-memory-agent/<user>.env"}</Code> as{" "}
-          <Code fz="sm">MEMORY_TOKEN</Code>, then restart the agent:
+          {added ? `On ${machine}, create ` : `On ${machine}, replace the token in `}
+          <Code fz="sm">{ENV_FILE}</Code>
+          {added ? " (mode 600, owned by root) with these lines, filling in each value:" : ":"}
         </Text>
-        <Code block fz="sm" style={{ whiteSpace: "pre-wrap" }}>
-          {"sudo systemctl restart claude-memory-agent@<user>.service"}
-        </Code>
+        <CopyBlock
+          text={added ? NEW_ENV_LINES : TOKEN_LINE}
+          label={added ? "Copy the env file lines" : "Copy the token line"}
+        />
+        <Text>{added ? "Then start the agent:" : "Then restart the agent:"}</Text>
+        <CopyBlock text={added ? ENABLE_COMMAND : RESTART_COMMAND} label="Copy the command" />
         {error !== null ? (
           <Text c="var(--mantine-color-error)" role="alert">
             {error}

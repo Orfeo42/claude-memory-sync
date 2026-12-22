@@ -218,6 +218,54 @@ describe("GeneralPage", () => {
     expect(await screen.findByText("Not set")).toBeInTheDocument();
   });
 
+  it("says what clearing does and that the saved token was removed", async () => {
+    const user = userEvent.setup();
+    load([], true);
+    vi.mocked(api.clearToken).mockResolvedValue({ set: true, updated_at: null });
+    testRender(<GeneralPage />);
+    await user.click(await screen.findByRole("button", { name: "Clear token" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent(
+      "The saved token is removed. The server then uses its own start-up token if it has one; otherwise Claude cannot run until you save a new one.",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Clear token" }));
+    expect(notifications.show).toHaveBeenCalledWith(
+      expect.objectContaining({ message: "Saved token removed" }),
+    );
+    expect(screen.getByText(/comes from the server's environment/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Clear token" })).not.toBeInTheDocument();
+  });
+
+  it("offers no clear and no date for a token from the environment", async () => {
+    vi.mocked(api.getSettings).mockResolvedValue({
+      params: [],
+      token: { set: true, updated_at: null },
+    });
+    testRender(<GeneralPage />);
+    expect(await screen.findByText("Set")).toBeInTheDocument();
+    expect(screen.getByText(/comes from the server's environment/)).toBeInTheDocument();
+    expect(screen.queryByText(/Updated/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Clear token" })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["changes the field again", "5"],
+    ["puts the stored value back", "20"],
+  ])("drops a save error when the user %s", async (_, typed) => {
+    const user = userEvent.setup();
+    vi.mocked(api.saveParam).mockRejectedValue(new api.ApiError("must be at least 1", 422));
+    testRender(<GeneralPage />);
+    const input = await screen.findByLabelText("Archive limit");
+    await user.clear(input);
+    await user.type(input, "0");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("must be at least 1")).toBeInTheDocument();
+    await user.clear(input);
+    await user.type(input, typed);
+    expect(screen.queryByText("must be at least 1")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Could not save/)).not.toBeInTheDocument();
+  });
+
   it("shows token save errors without echoing the value", async () => {
     const user = userEvent.setup();
     vi.mocked(api.saveToken).mockRejectedValue(new api.ApiError("token rejected", 422));

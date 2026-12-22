@@ -25,6 +25,7 @@ export const SettingsSection = ({ title, params, onSaved }: Props): JSX.Element 
   const [busy, setBusy] = useState(false);
 
   const change = (param: Param, value: string): void => {
+    setErrors((current) => without(current, param.key));
     setDrafts((current) =>
       value === param.value ? without(current, param.key) : new Map(current).set(param.key, value),
     );

@@ -18,6 +18,7 @@ import { ServerLists } from "./ServerLists";
 type IssuedView = {
   machine: string;
   token: string;
+  added: boolean;
 };
 
 type ViewProps = {
@@ -33,9 +34,12 @@ const MachinesView = ({ data, onChanged, onIssued }: ViewProps): JSX.Element => 
   const issue = async (name: string): Promise<boolean> => {
     setBusy(true);
     setError(null);
+    const added = !data.machines.some(
+      (machine) => machine.id === name && machine.last_push !== null,
+    );
     try {
       const result = await issueMachineToken(name);
-      onIssued({ machine: name, token: result.token });
+      onIssued({ machine: name, token: result.token, added });
       setBusy(false);
       onChanged();
       return true;
@@ -116,6 +120,7 @@ export const MachinesPage = (): JSX.Element => {
         <IssuedTokenDialog
           machine={issued.machine}
           token={issued.token}
+          added={issued.added}
           onClose={() => {
             setIssued(null);
           }}

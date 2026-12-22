@@ -133,10 +133,19 @@ describe("MachinesPage", () => {
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText("cms_test-token")).toBeInTheDocument();
     expect(within(dialog).getByText(/shown only once/)).toBeInTheDocument();
-    expect(within(dialog).getByText("MEMORY_TOKEN")).toBeInTheDocument();
+    expect(within(dialog).getByText("MEMORY_TOKEN=<the token above>")).toBeInTheDocument();
     expect(
       within(dialog).getByText("/etc/claude-memory-agent/<user>.env"),
     ).toBeInTheDocument();
+    expect(
+      within(dialog).getByText("sudo systemctl restart claude-memory-agent@<user>.service"),
+    ).toBeInTheDocument();
+    expect(dialog).not.toHaveTextContent("MEMORY_SERVER_URL");
+    expect(dialog).not.toHaveTextContent("enable --now");
+    await user.click(within(dialog).getByRole("button", { name: "Copy the command" }));
+    expect(await window.navigator.clipboard.readText()).toBe(
+      "sudo systemctl restart claude-memory-agent@<user>.service",
+    );
     await user.click(within(dialog).getByRole("button", { name: "Copy token" }));
     expect(await within(dialog).findByRole("button", { name: "Copied" })).toBeInTheDocument();
     expect(await window.navigator.clipboard.readText()).toBe("cms_test-token");
@@ -213,6 +222,35 @@ describe("MachinesPage", () => {
     expect(api.issueMachineToken).toHaveBeenCalledWith("test-pc");
     expect(await screen.findByText("cms_test-token")).toBeInTheDocument();
     expect(screen.getByLabelText("Add a machine")).toHaveValue("");
+  });
+
+  it("gives a new machine the whole env file and the enable command", async () => {
+    const user = userEvent.setup();
+    issueWorks();
+    testRender(<MachinesPage />);
+    await user.type(await screen.findByLabelText("Add a machine"), "test-pc{Enter}");
+    const dialog = await screen.findByRole("dialog");
+    for (const name of ["MEMORY_SERVER_URL", "MEMORY_TOKEN", "MEMORY_SLUG_PREFIX"]) {
+      expect(dialog).toHaveTextContent(`${name}=<`);
+    }
+    expect(dialog).toHaveTextContent("mode 600, owned by root");
+    expect(
+      within(dialog).getByText("sudo systemctl enable --now claude-memory-agent@<user>.service"),
+    ).toBeInTheDocument();
+    expect(dialog).not.toHaveTextContent("systemctl restart");
+    await user.click(within(dialog).getByRole("button", { name: "Copy the env file lines" }));
+    const copied = await window.navigator.clipboard.readText();
+    expect(copied.split("\n")).toHaveLength(3);
+    expect(copied).not.toContain("cms_test-token");
+  });
+
+  it("gives a listed machine that never pushed the setup steps", async () => {
+    const user = userEvent.setup();
+    issueWorks();
+    load([makeSyncMachine({ last_push: null, access: null })]);
+    testRender(<MachinesPage />);
+    await user.click(await screen.findByRole("button", { name: "New token" }));
+    expect(await screen.findByRole("dialog")).toHaveTextContent("systemctl enable --now");
   });
 
   it("keeps the name when issuing fails", async () => {

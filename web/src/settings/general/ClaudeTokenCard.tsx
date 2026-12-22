@@ -13,6 +13,7 @@ export const ClaudeTokenCard = ({ initial }: { initial: TokenStatus }): JSX.Elem
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const savedAt = token.updated_at ?? null;
 
   const save = async (): Promise<void> => {
     setBusy(true);
@@ -32,7 +33,7 @@ export const ClaudeTokenCard = ({ initial }: { initial: TokenStatus }): JSX.Elem
     setError(null);
     try {
       setToken(await clearToken());
-      notifications.show({ color: "green", message: "Claude token cleared" });
+      notifications.show({ color: "green", message: "Saved token removed" });
     } catch (clearError: unknown) {
       setError(errorMessage(clearError));
     }
@@ -50,17 +51,20 @@ export const ClaudeTokenCard = ({ initial }: { initial: TokenStatus }): JSX.Elem
             <Badge variant="dot" color={token.set ? "green" : "orange"}>
               {token.set ? "Set" : "Not set"}
             </Badge>
-            {token.set ? (
+            {savedAt === null ? null : (
               <Text c="dimmed">
-                Updated <RelativeTime value={token.updated_at} />
+                Updated <RelativeTime value={savedAt} />
               </Text>
-            ) : null}
+            )}
           </Group>
         </Group>
         <Text c="dimmed">
           The OAuth token the server uses to run Claude. It can be replaced or cleared, never read
           back.
         </Text>
+        {token.set && savedAt === null ? (
+          <Text>The token in use comes from the server's environment.</Text>
+        ) : null}
         <Group gap="sm" align="flex-end">
           <TextInput
             type="password"
@@ -83,11 +87,11 @@ export const ClaudeTokenCard = ({ initial }: { initial: TokenStatus }): JSX.Elem
           >
             Save token
           </Button>
-          {token.set ? (
+          {token.set && savedAt !== null ? (
             <ConfirmButton
               label="Clear token"
               title="Clear the Claude token?"
-              message="The server cannot run Claude until you save a new token."
+              message="The saved token is removed. The server then uses its own start-up token if it has one; otherwise Claude cannot run until you save a new one."
               danger
               disabled={busy}
               onConfirm={() => {
