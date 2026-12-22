@@ -3,6 +3,7 @@ package storemigrate_test
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -134,5 +135,30 @@ func TestRenormalize(t *testing.T) {
 		require.Empty(t, result.Rewritten)
 		require.Equal(t, store.head, gitOutput(t, store.canonical, "rev-parse", "refs/heads/main"))
 		require.Equal(t, []string{unknownPath}, result.Lossy)
+	})
+
+	t.Run("rewrites a stored flow metadata block with more keys in block form", func(t *testing.T) {
+		flowPath := layout.Note("alpha-project", "flow.md")
+		flowNote := "---\nname: f\ndescription: d\ntype: user\nextra:\n  claude:\n    metadata: {type: user, a: b}\n---\nbody\n"
+		store := seedNewStore(t, map[string]string{flowPath: flowNote})
+		result, err := storemigrate.Renormalize(ctx, store.opts)
+		require.NoError(t, err)
+
+		require.Equal(t, []string{flowPath}, result.Rewritten)
+		require.Empty(t, result.Lossy)
+		want := "---\nname: f\ndescription: d\ntype: user\nextra:\n  claude:\n    metadata:\n      type: user\n      a: b\n---\nbody"
+		require.Equal(t, want, strings.TrimRight(blob(t, store.canonical, result.Commit, flowPath), "\n"))
+	})
+
+	t.Run("reports a stored flow metadata block with only the type as lossy and leaves it", func(t *testing.T) {
+		flowPath := layout.Note("alpha-project", "flow.md")
+		flowNote := "---\nname: f\ndescription: d\ntype: user\nextra:\n  claude:\n    metadata: {type: user}\n---\nbody\n"
+		store := seedNewStore(t, map[string]string{flowPath: flowNote})
+		result, err := storemigrate.Renormalize(ctx, store.opts)
+		require.NoError(t, err)
+
+		require.Empty(t, result.Commit)
+		require.Equal(t, []string{flowPath}, result.Lossy)
+		require.Equal(t, store.head, gitOutput(t, store.canonical, "rev-parse", "refs/heads/main"))
 	})
 }

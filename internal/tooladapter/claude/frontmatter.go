@@ -3,6 +3,7 @@ package claude
 import (
 	"slices"
 	"strings"
+	"unicode"
 
 	"go.yaml.in/yaml/v4"
 
@@ -30,8 +31,11 @@ const (
 	toolItemIndent   = "    "
 	blankSpaceMarks  = " \t"
 	metadataLineSize = 2
-	unlimitedWidth   = -1
-	trailingStarts   = "\n#"
+	keySeparator     = ": "
+	mappingTag       = "!!map"
+	nonSpecificTag   = "!"
+	singleQuote      = "'"
+	lastBasicRune    = 0xFFFF
 )
 
 type item struct {
@@ -180,31 +184,50 @@ func neutralItem(it item, isRule, convertible bool) (item, bool) {
 	return item{}, false
 }
 
-func blockMetadata(items []item) {
-	for i, it := range items {
-		if it.key != metadataKey {
-			continue
-		}
-		var parsed map[string]yaml.Node
-		if err := yaml.Unmarshal([]byte(strings.Join(it.lines, "")), &parsed); err != nil {
-			continue
-		}
-		node := parsed[metadataKey]
-		if node.Kind != yaml.MappingNode || node.Style&yaml.FlowStyle == 0 || len(node.Content) == 0 {
-			continue
-		}
-		node.Style &^= yaml.FlowStyle
-		block, err := yaml.Dump(map[string]*yaml.Node{metadataKey: &node},
-			yaml.WithIndent(len(metadataIndent)), yaml.WithLineWidth(unlimitedWidth))
-		if err != nil {
-			continue
-		}
-		end := len(it.lines)
-		for end > 1 && strings.IndexByte(trailingStarts, it.lines[end-1][0]) >= 0 {
-			end--
-		}
-		items[i].lines = append(slices.Collect(strings.Lines(string(block))), it.lines[end:]...)
+func scalarText(node *yaml.Node) (string, bool) {
+	if node.Kind != yaml.ScalarNode || node.Anchor != "" || node.Tag == nonSpecificTag {
+		return "", false
 	}
+	if node.Style == 0 {
+		return node.Value, node.Value != ""
+	}
+	quoted := node.Style == yaml.DoubleQuotedStyle || node.Style == yaml.SingleQuotedStyle
+	if !quoted || strings.ContainsFunc(node.Value, func(r rune) bool { return !unicode.IsPrint(r) }) {
+		return "", false
+	}
+	if strings.ContainsFunc(node.Value, func(r rune) bool { return r > lastBasicRune }) {
+		return singleQuote + strings.ReplaceAll(node.Value, singleQuote, singleQuote+singleQuote) + singleQuote, true
+	}
+	return frontmatter.Scalar(node.Value), true
+}
+
+func isPlainFlowMapping(node yaml.Node) bool {
+	return node.Kind == yaml.MappingNode && node.Style == yaml.FlowStyle && node.Tag == mappingTag &&
+		node.Anchor == "" && node.LineComment == "" && len(node.Content) > 0
+}
+
+func blockMetadata(it item) item {
+	if it.key != metadataKey || len(it.lines) != 1 {
+		return it
+	}
+	var parsed map[string]yaml.Node
+	if err := yaml.Unmarshal([]byte(it.lines[0]), &parsed); err != nil {
+		return it
+	}
+	node := parsed[metadataKey]
+	if !isPlainFlowMapping(node) {
+		return it
+	}
+	lines := []string{metadataLine + lineBreak}
+	for i := 0; i+1 < len(node.Content); i += 2 {
+		key, keyOK := scalarText(node.Content[i])
+		value, valueOK := scalarText(node.Content[i+1])
+		if !keyOK || !valueOK {
+			return it
+		}
+		lines = append(lines, metadataIndent+key+keySeparator+value+lineBreak)
+	}
+	return item{key: it.key, lines: lines}
 }
 
 func frontmatterToNeutral(content string, isRule bool) string {
@@ -212,7 +235,9 @@ func frontmatterToNeutral(content string, isRule bool) string {
 	if !ok {
 		return content
 	}
-	blockMetadata(doc.items)
+	for i, it := range doc.items {
+		doc.items[i] = blockMetadata(it)
+	}
 	convertible := hasConvertibleMetadata(doc.items)
 	var kept, toolOnly []item
 	for _, it := range doc.items {

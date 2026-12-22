@@ -718,11 +718,11 @@ func TestClaudeCodeMetadataBlock(t *testing.T) {
 		want := doc("---", "name: a", "type: user", "metadata:", "  - x", "  - y", "---", "body")
 		require.Equal(t, want, fromKnowledgeContent(t, notePath, store))
 	})
-	t.Run("flow mapping with changed store type is a top-level line", func(t *testing.T) {
+	t.Run("stored flow mapping takes the store type inside the block", func(t *testing.T) {
 		store := doc("---", "name: a", "type: feedback", "extra:", "  claude:", "    metadata: {a: 1}", "---", "body")
-		want := doc("---", "name: a", "type: feedback", "metadata: {a: 1}", "---", "body")
+		want := doc("---", "name: a", "metadata:", "  type: feedback", "  a: 1", "---", "body")
 		require.Equal(t, want, fromKnowledgeContent(t, notePath, store))
-		block := doc("---", "name: a", "type: feedback", "extra:", "  claude:", "    metadata:", "      a: 1", "---", "body")
+		block := doc("---", "name: a", "type: feedback", "extra:", "  claude:", "    metadata:", "      type: feedback", "      a: 1", "---", "body")
 		require.Equal(t, block, toKnowledgeContent(t, machinePath, want))
 	})
 	t.Run("two-line quoted type keeps raw text and round trips", func(t *testing.T) {
@@ -775,17 +775,85 @@ func TestToKnowledgeFlowMetadata(t *testing.T) {
 		require.Equal(t, strings.Replace(block, "type: feedback", "type: project", 1), machine)
 		require.Equal(t, machine, fromKnowledgeContent(t, notePath, toKnowledgeContent(t, machinePath, machine)))
 	})
-	t.Run("nested sequence keeps all keys and values", func(t *testing.T) {
-		in := doc("---", "name: a", "metadata: {type: feedback, tags: [alpha, \"b: c\"], originSessionId: a1b2c3d4}", "---", "body")
+	t.Run("nested sequence is unchanged", func(t *testing.T) {
+		in := doc("---", "name: a", "metadata: {type: feedback, tags: [alpha, beta]}", "---", "body")
+		store := toKnowledgeContent(t, machinePath, in)
+		require.Contains(t, store, "    "+"metadata: {type: feedback, tags: [alpha, beta]}"+"\n")
+		require.Contains(t, fromKnowledgeContent(t, notePath, store), "\n"+"metadata: {type: feedback, tags: [alpha, beta]}"+"\n")
+	})
+	t.Run("nested mapping is unchanged", func(t *testing.T) {
+		in := doc("---", "name: a", "metadata: {type: feedback, more: {a: b}}", "---", "body")
+		store := toKnowledgeContent(t, machinePath, in)
+		require.Contains(t, store, "    "+"metadata: {type: feedback, more: {a: b}}"+"\n")
+		require.Contains(t, fromKnowledgeContent(t, notePath, store), "\n"+"metadata: {type: feedback, more: {a: b}}"+"\n")
+	})
+	t.Run("inline comment is unchanged", func(t *testing.T) {
+		in := doc("---", "name: a", "metadata: {type: feedback, a: b} # inline", "---", "body")
+		store := toKnowledgeContent(t, machinePath, in)
+		require.Contains(t, store, "    "+"metadata: {type: feedback, a: b} # inline"+"\n")
+		require.Contains(t, fromKnowledgeContent(t, notePath, store), "\n"+"metadata: {type: feedback, a: b} # inline"+"\n")
+	})
+	t.Run("anchor on the mapping is unchanged", func(t *testing.T) {
+		in := doc("---", "name: a", "metadata: &m {type: feedback, a: b}", "---", "body")
+		store := toKnowledgeContent(t, machinePath, in)
+		require.Contains(t, store, "    "+"metadata: &m {type: feedback, a: b}"+"\n")
+		require.Contains(t, fromKnowledgeContent(t, notePath, store), "\n"+"metadata: &m {type: feedback, a: b}"+"\n")
+	})
+	t.Run("anchor on a value is unchanged", func(t *testing.T) {
+		in := doc("---", "name: a", "metadata: {type: feedback, a: &v b}", "---", "body")
+		store := toKnowledgeContent(t, machinePath, in)
+		require.Contains(t, store, "    "+"metadata: {type: feedback, a: &v b}"+"\n")
+		require.Contains(t, fromKnowledgeContent(t, notePath, store), "\n"+"metadata: {type: feedback, a: &v b}"+"\n")
+	})
+	t.Run("tag on the mapping is unchanged", func(t *testing.T) {
+		in := doc("---", "name: a", "metadata: !!map {type: feedback, a: b}", "---", "body")
+		store := toKnowledgeContent(t, machinePath, in)
+		require.Contains(t, store, "    "+"metadata: !!map {type: feedback, a: b}"+"\n")
+		require.Contains(t, fromKnowledgeContent(t, notePath, store), "\n"+"metadata: !!map {type: feedback, a: b}"+"\n")
+	})
+	t.Run("tag on a value is unchanged", func(t *testing.T) {
+		in := doc("---", "name: a", "metadata: {type: feedback, a: !!str b}", "---", "body")
+		store := toKnowledgeContent(t, machinePath, in)
+		require.Contains(t, store, "    "+"metadata: {type: feedback, a: !!str b}"+"\n")
+		require.Contains(t, fromKnowledgeContent(t, notePath, store), "\n"+"metadata: {type: feedback, a: !!str b}"+"\n")
+	})
+	t.Run("key without value is unchanged", func(t *testing.T) {
+		in := doc("---", "name: a", "metadata: {type: feedback, a}", "---", "body")
+		store := toKnowledgeContent(t, machinePath, in)
+		require.Contains(t, store, "    "+"metadata: {type: feedback, a}"+"\n")
+		require.Contains(t, fromKnowledgeContent(t, notePath, store), "\n"+"metadata: {type: feedback, a}"+"\n")
+	})
+	t.Run("escaped line break in a value is unchanged", func(t *testing.T) {
+		in := doc("---", "name: a", "metadata: {type: feedback, a: \"b\\nc\"}", "---", "body")
+		store := toKnowledgeContent(t, machinePath, in)
+		require.Contains(t, store, "    "+"metadata: {type: feedback, a: \"b\\nc\"}"+"\n")
+		require.Contains(t, fromKnowledgeContent(t, notePath, store), "\n"+"metadata: {type: feedback, a: \"b\\nc\"}"+"\n")
+	})
+	t.Run("indented comment on its own line is unchanged", func(t *testing.T) {
+		in := doc("---", "metadata: {type: feedback, a: b}", "  # own line", "---", "body")
+		store := toKnowledgeContent(t, machinePath, in)
+		require.Contains(t, store, "    metadata: {type: feedback, a: b}\n      # own line\n")
+		require.Contains(t, fromKnowledgeContent(t, notePath, store), "metadata: {type: feedback, a: b}\n  # own line\n")
+	})
+	t.Run("plain non-BMP value is written as is", func(t *testing.T) {
+		in := doc("---", "metadata: {type: feedback, a: é🎉}", "---", "body")
+		want := doc("---", "metadata:", "  type: feedback", "  a: é🎉", "---", "body")
+		require.Equal(t, want, fromKnowledgeContent(t, notePath, toKnowledgeContent(t, machinePath, in)))
+	})
+	t.Run("quoted non-BMP value is written unescaped", func(t *testing.T) {
+		in := doc("---", "metadata: {type: feedback, \"a\": \"é🎉 it's\"}", "---", "body")
+		want := doc("---", "metadata:", "  type: feedback", "  a: 'é🎉 it''s'", "---", "body")
 		machine := fromKnowledgeContent(t, notePath, toKnowledgeContent(t, machinePath, in))
-		require.Equal(t, doc("---", "name: a", "metadata:", "  type: feedback", "  tags: [alpha, \"b: c\"]", "  originSessionId: a1b2c3d4", "---", "body"), machine)
+		require.Equal(t, want, machine)
+		require.True(t, frontmatter.Extends([]byte(in), []byte(machine)))
+	})
+	t.Run("scalar types and quoted strings keep their values", func(t *testing.T) {
+		in := doc("---", "metadata: {type: feedback, n: 1, t: 2026-12-15T15:58:33.482Z, z: ~, q: \"1\", c: 'a: b'}", "---", "body")
+		want := doc("---", "metadata:", "  type: feedback", "  n: 1", "  t: 2026-12-15T15:58:33.482Z", "  z: ~", "  q: \"1\"", "  c: 'a: b'", "---", "body")
+		machine := fromKnowledgeContent(t, notePath, toKnowledgeContent(t, machinePath, in))
+		require.Equal(t, want, machine)
 		require.True(t, frontmatter.Extends([]byte(in), []byte(machine)))
 		require.True(t, frontmatter.Extends([]byte(machine), []byte(in)))
-	})
-	t.Run("trailing comment and blank line are kept", func(t *testing.T) {
-		in := doc("---", "metadata: {type: feedback, originSessionId: a1b2c3d4}", "", "# kept", "---", "body")
-		want := doc("---", "metadata:", "  type: feedback", "  originSessionId: a1b2c3d4", "", "# kept", "---", "body")
-		require.Equal(t, want, fromKnowledgeContent(t, notePath, toKnowledgeContent(t, machinePath, in)))
 	})
 	t.Run("block form is unchanged", func(t *testing.T) {
 		require.Equal(t, blockStore, toKnowledgeContent(t, machinePath, block))
@@ -795,5 +863,29 @@ func TestToKnowledgeFlowMetadata(t *testing.T) {
 		in := doc("---", "name: a", "metadata: {}", "---", "body")
 		want := doc("---", "name: a", "extra:", "  claude:", "    metadata: {}", "---", "body")
 		require.Equal(t, want, toKnowledgeContent(t, machinePath, in))
+	})
+}
+
+func TestOldFlowStoreShapes(t *testing.T) {
+	notePath := layout.Note("alpha-project", "a.md")
+	machinePath := "projects/alpha-project/memory/a.md"
+	shapeA := doc("---", "name: a", "type: user", "extra:", "  claude:", "    metadata: {type: user}", "---", "body")
+	shapeC := doc("---", "name: a", "type: user", "extra:", "  claude:", "    metadata: {type: user, a: b}", "---", "body")
+	roundTrip := func(t *testing.T, store string) string {
+		t.Helper()
+		return toKnowledgeContent(t, machinePath, fromKnowledgeContent(t, notePath, store))
+	}
+	t.Run("type only shape converges to the top-level type and drops extra", func(t *testing.T) {
+		require.Equal(t, doc("---", "name: a", "type: user", "---", "body"), roundTrip(t, shapeA))
+	})
+	t.Run("changed store type survives the round trip", func(t *testing.T) {
+		store := strings.Replace(shapeA, "type: user\nextra", "type: project\nextra", 1)
+		require.Equal(t, doc("---", "name: a", "metadata:", "  type: project", "---", "body"), fromKnowledgeContent(t, notePath, store))
+		require.Equal(t, doc("---", "name: a", "type: project", "---", "body"), roundTrip(t, store))
+	})
+	t.Run("shape with more keys has one type on the machine and no extra type", func(t *testing.T) {
+		require.Equal(t, doc("---", "name: a", "metadata:", "  type: user", "  a: b", "---", "body"), fromKnowledgeContent(t, notePath, shapeC))
+		want := doc("---", "name: a", "type: user", "extra:", "  claude:", "    metadata:", "      type: user", "      a: b", "---", "body")
+		require.Equal(t, want, roundTrip(t, shapeC))
 	})
 }
