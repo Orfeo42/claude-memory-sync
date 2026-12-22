@@ -89,7 +89,7 @@ func withMetadataType(extra item, value string) (item, int) {
 	if at < 0 {
 		return extra, metadataAbsent
 	}
-	updated, handled := setMetadataType(blockMetadata(sections[at]), value)
+	updated, handled := setMetadataType(sections[at], value)
 	if !handled {
 		return extra, metadataRejected
 	}
