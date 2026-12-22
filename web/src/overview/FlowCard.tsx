@@ -1,26 +1,17 @@
 import { Anchor, Badge, Button, Card, Group, Stack, Text, Title } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
-import { useState, useSyncExternalStore } from "react";
+import { useState } from "react";
 import type { JSX } from "react";
 import { ApiError, errorMessage, runFlow } from "../api";
 import { hrefFor } from "../route";
 import type { OverviewFlow } from "../types";
 import { RelativeTime } from "../ui/RelativeTime";
 import { StatusBadge } from "../ui/StatusBadge";
+import { useNow } from "../ui/useNow";
 import { flowText } from "./flowNames";
 
 const CONFLICT = 409;
-const TICK_MS = 10_000;
 const DUE_MS = 60_000;
-
-const subscribe = (onTick: () => void): (() => void) => {
-  const timer = window.setInterval(onTick, TICK_MS);
-  return () => {
-    window.clearInterval(timer);
-  };
-};
-
-const currentTick = (): number => Math.floor(Date.now() / TICK_MS) * TICK_MS;
 
 type Props = {
   flow: OverviewFlow;
@@ -30,7 +21,7 @@ type Props = {
 export const FlowCard = ({ flow, onRan }: Props): JSX.Element => {
   const [starting, setStarting] = useState(false);
   const { title, description } = flowText(flow.name);
-  const now = useSyncExternalStore(subscribe, currentTick);
+  const now = useNow();
   const due = flow.next_run !== null && new Date(flow.next_run).getTime() - now < DUE_MS;
 
   const run = async (): Promise<void> => {

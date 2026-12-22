@@ -128,6 +128,8 @@ describe("OverviewPage", () => {
       "href",
       "#/activity/run-1",
     );
+    expect(intake.getByText(/^in \d+ years?$/)).toBeInTheDocument();
+    expect(intake.queryByText("Next run: due now")).toBeNull();
     const dream = within(screen.getByRole("article", { name: "Dream" }));
     expect(dream.getByText("running now")).toBeInTheDocument();
     expect(dream.getByText("Never run")).toBeInTheDocument();

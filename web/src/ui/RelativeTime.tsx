@@ -1,9 +1,8 @@
 import { Text, Tooltip } from "@mantine/core";
-import { useSyncExternalStore } from "react";
 import type { JSX } from "react";
 import { formatTime } from "../format";
+import { useNow } from "./useNow";
 
-const TICK_MS = 10_000;
 const MINUTE_MS = 60_000;
 
 const UNITS: readonly { unit: Intl.RelativeTimeFormatUnit; ms: number }[] = [
@@ -17,21 +16,12 @@ const UNITS: readonly { unit: Intl.RelativeTimeFormatUnit; ms: number }[] = [
 
 const FORMAT = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
 
-const subscribe = (onTick: () => void): (() => void) => {
-  const timer = window.setInterval(onTick, TICK_MS);
-  return () => {
-    window.clearInterval(timer);
-  };
-};
-
-const currentTick = (): number => Math.floor(Date.now() / TICK_MS) * TICK_MS;
-
 type Props = {
   value: string | null | undefined;
 };
 
 export const RelativeTime = ({ value }: Props): JSX.Element => {
-  const now = useSyncExternalStore(subscribe, currentTick);
+  const now = useNow();
 
   if (value === null || value === undefined || value === "") {
     return <>{formatTime(value)}</>;
