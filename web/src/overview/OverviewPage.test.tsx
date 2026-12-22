@@ -36,7 +36,7 @@ const makeOverview = (overrides: Partial<Overview> = {}): Overview => ({
   generated_at: "2026-11-02T09:00:00Z",
   attention: calm,
   flows: [
-    { name: "intake", running: false, last_run: makeRun({ id: "run-1" }), next_run: "2030-01-01T00:00:00Z" },
+    { name: "intake", running: false, last_run: makeRun({ id: "run-1" }), next_run: "2999-01-01T00:00:00Z" },
     { name: "dream", running: true, last_run: null, next_run: null },
   ],
   machines: [
