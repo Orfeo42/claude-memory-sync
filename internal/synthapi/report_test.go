@@ -32,6 +32,29 @@ func TestGetFootprint(t *testing.T) {
 		assert.Contains(t, rec.Body.String(), `"instructions_bytes":321`)
 	})
 
+	t.Run("missing rule lists are empty arrays", func(t *testing.T) {
+		fn := func(_ string, _ time.Time) (footprint.Report, error) { return footprint.Report{}, nil }
+		rec := do(t, New(Deps{Footprint: fn}), http.MethodGet, "/api/report/footprint", "")
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Contains(t, rec.Body.String(), `"unconditional_rules":[]`)
+		assert.Contains(t, rec.Body.String(), `"scoped_rules":[]`)
+	})
+
+	t.Run("returns the rule entries", func(t *testing.T) {
+		fn := func(_ string, _ time.Time) (footprint.Report, error) {
+			return footprint.Report{Global: footprint.Global{
+				UnconditionalRules: []footprint.RuleEntry{{Path: ruleFilePath, Name: "git", Bytes: 5}},
+				ScopedRules:        []footprint.RuleEntry{{Path: ruleNonePath, Name: "none", Bytes: 7, AppliesTo: []string{"src/**"}}},
+			}}, nil
+		}
+		rec := do(t, New(Deps{Footprint: fn}), http.MethodGet, "/api/report/footprint", "")
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Contains(t, rec.Body.String(), `"unconditional_rules":[{"path":"`+ruleFilePath+`","name":"git","bytes":5}]`)
+		assert.Contains(t, rec.Body.String(), `"scoped_rules":[{"path":"`+ruleNonePath+`","name":"none","bytes":7,"applies_to":["src/**"]}]`)
+	})
+
 	t.Run("upstream error is 502", func(t *testing.T) {
 		fn := func(_ string, _ time.Time) (footprint.Report, error) {
 			return footprint.Report{}, domain.Error(domain.ErrUpstream, "down")

@@ -107,6 +107,35 @@ func TestBuild(t *testing.T) {
 		assert.Equal(t, len("---\nname: x\n---\napplies_to: in body\n")+len("---\ndescription: d\n---\nbody\n")+len("plain")+len("---\napplies_to: x\n"), got.Global.RulesUnconditionalBytes)
 	})
 
+	t.Run("lists the rules of each group by bytes then path", func(t *testing.T) {
+		root := t.TempDir()
+		named := "---\nname: Alpha naming\napplies_to:\n  - src/**\n---\nbody\n"
+		write(t, root, layout.Rule("scoped.md"), named)
+		write(t, root, layout.Rule("b-small.md"), "12")
+		write(t, root, layout.Rule("a-small.md"), "12")
+		write(t, root, layout.Rule("large.md"), "12345")
+
+		got, err := footprint.Build(root, now)
+
+		require.NoError(t, err)
+		assert.Equal(t, []footprint.RuleEntry{{Path: layout.Rule("scoped.md"), Name: "Alpha naming", Bytes: len(named), AppliesTo: []string{"src/**"}}}, got.Global.ScopedRules)
+		assert.Equal(t, []footprint.RuleEntry{
+			{Path: layout.Rule("large.md"), Name: "large", Bytes: 5},
+			{Path: layout.Rule("a-small.md"), Name: "a-small", Bytes: 2},
+			{Path: layout.Rule("b-small.md"), Name: "b-small", Bytes: 2},
+		}, got.Global.UnconditionalRules)
+		assert.Equal(t, len(named), got.Global.RulesScopedBytes)
+		assert.Equal(t, 5+2+2, got.Global.RulesUnconditionalBytes)
+	})
+
+	t.Run("no rules gives empty rule lists", func(t *testing.T) {
+		got, err := footprint.Build(t.TempDir(), now)
+
+		require.NoError(t, err)
+		assert.Equal(t, []footprint.RuleEntry{}, got.Global.ScopedRules)
+		assert.Equal(t, []footprint.RuleEntry{}, got.Global.UnconditionalRules)
+	})
+
 	t.Run("skills count ignores dirs without a skill file", func(t *testing.T) {
 		root := t.TempDir()
 		write(t, root, layout.Skill("one"), "x")

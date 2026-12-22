@@ -213,7 +213,7 @@ func describe(p, content string) Entry {
 		}
 	}
 	entry.Description = doc.Summary()
-	entry.Name = nameOf(p, kind, doc)
+	entry.Name = NameOf(p, kind, doc)
 	entry.Scope = ScopeOnDemand
 
 	switch {
@@ -251,7 +251,7 @@ func kindOf(p string) Kind {
 	}
 }
 
-func nameOf(p string, kind Kind, doc frontmatter.Document) string {
+func NameOf(p string, kind Kind, doc frontmatter.Document) string {
 	switch {
 	case doc.Name != "":
 		return doc.Name

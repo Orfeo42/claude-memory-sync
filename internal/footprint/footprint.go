@@ -18,6 +18,13 @@ type Project struct {
 	TokensPerSession int `json:"tokens_per_session"`
 }
 
+type RuleEntry struct {
+	Path      string   `json:"path"`
+	Name      string   `json:"name"`
+	Bytes     int      `json:"bytes"`
+	AppliesTo []string `json:"applies_to,omitempty"`
+}
+
 type Global struct {
 	InstructionsBytes       int      `json:"instructions_bytes"`
 	RulesUnconditionalBytes int      `json:"rules_unconditional_bytes"`
@@ -25,6 +32,9 @@ type Global struct {
 	RulesUnconditional      []string `json:"rules_unconditional"`
 	RulesScoped             []string `json:"rules_scoped"`
 	Skills                  int      `json:"skills"`
+
+	UnconditionalRules []RuleEntry `json:"unconditional_rules"`
+	ScopedRules        []RuleEntry `json:"scoped_rules"`
 }
 
 type Report struct {

@@ -1,11 +1,13 @@
 package footprint
 
 import (
+	"cmp"
 	"errors"
 	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -13,6 +15,7 @@ import (
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/frontmatter"
 	"claude-memory-sync/internal/layout"
+	"claude-memory-sync/internal/library"
 )
 
 func Build(workDir string, now time.Time) (Report, error) {
@@ -146,8 +149,17 @@ func buildGlobal(workDir string) (Global, error) {
 	return global, nil
 }
 
+func compareRules(a, b RuleEntry) int {
+	return cmp.Or(cmp.Compare(b.Bytes, a.Bytes), strings.Compare(a.Path, b.Path))
+}
+
 func buildRules(rulesDir string) (Global, error) {
-	global := Global{RulesUnconditional: []string{}, RulesScoped: []string{}}
+	global := Global{
+		RulesUnconditional: []string{},
+		RulesScoped:        []string{},
+		UnconditionalRules: []RuleEntry{},
+		ScopedRules:        []RuleEntry{},
+	}
 	rules, err := readDir(rulesDir)
 	if err != nil {
 		return Global{}, err
@@ -161,16 +173,26 @@ func buildRules(rulesDir string) (Global, error) {
 			return Global{}, err
 		}
 		doc, err := frontmatter.Parse(data)
-		if err == nil && len(doc.AppliesTo) > 0 {
+		if err != nil {
+			doc = frontmatter.Document{}
+		}
+		path := layout.Rule(r.Name())
+		entry := RuleEntry{Path: path, Name: library.NameOf(path, library.KindRule, doc), Bytes: len(data)}
+		if len(doc.AppliesTo) > 0 {
+			entry.AppliesTo = doc.AppliesTo
+			global.ScopedRules = append(global.ScopedRules, entry)
 			global.RulesScoped = append(global.RulesScoped, r.Name())
 			global.RulesScopedBytes += len(data)
 			continue
 		}
+		global.UnconditionalRules = append(global.UnconditionalRules, entry)
 		global.RulesUnconditional = append(global.RulesUnconditional, r.Name())
 		global.RulesUnconditionalBytes += len(data)
 	}
 	sort.Strings(global.RulesScoped)
 	sort.Strings(global.RulesUnconditional)
+	slices.SortFunc(global.ScopedRules, compareRules)
+	slices.SortFunc(global.UnconditionalRules, compareRules)
 	return global, nil
 }
 

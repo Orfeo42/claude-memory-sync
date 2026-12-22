@@ -70,9 +70,15 @@ type revisionInput struct {
 	}
 }
 
+type listedProposal struct {
+	pipeline.Proposal
+	FileCount    int `json:"file_count"`
+	DeletedCount int `json:"deleted_count"`
+}
+
 type proposalsOutput struct {
 	Body struct {
-		Proposals []pipeline.Proposal `json:"proposals"`
+		Proposals []listedProposal `json:"proposals"`
 	}
 }
 
@@ -142,7 +148,16 @@ func (s *server) listProposals(ctx context.Context, in *listProposalsInput) (*pr
 	slices.SortFunc(merged, func(a, b pipeline.Proposal) int { return b.CreatedAt.Compare(a.CreatedAt) })
 
 	out := &proposalsOutput{}
-	out.Body.Proposals = merged
+	out.Body.Proposals = make([]listedProposal, 0, len(merged))
+	for _, proposal := range merged {
+		listed := listedProposal{Proposal: proposal, FileCount: len(proposal.Files)}
+		for _, file := range proposal.Files {
+			if file.Delete {
+				listed.DeletedCount++
+			}
+		}
+		out.Body.Proposals = append(out.Body.Proposals, listed)
+	}
 	return out, nil
 }
 

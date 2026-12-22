@@ -34,6 +34,12 @@ func (s *server) getFootprint(ctx context.Context, _ *emptyInput) (*footprintOut
 	if report.Global.RulesScoped == nil {
 		report.Global.RulesScoped = []string{}
 	}
+	if report.Global.UnconditionalRules == nil {
+		report.Global.UnconditionalRules = []footprint.RuleEntry{}
+	}
+	if report.Global.ScopedRules == nil {
+		report.Global.ScopedRules = []footprint.RuleEntry{}
+	}
 	if s.Usage != nil {
 		totals, err := s.Usage.Load(ctx, now, footprint.UsageWindowDays)
 		if err != nil {

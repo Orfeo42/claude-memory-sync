@@ -57,8 +57,8 @@ func (r Result) Summary() string {
 		one  string
 		many string
 	}{
-		{r.Linked, "note linked to topics", "notes linked to topics"},
-		{r.Unlinked, "note unlinked from topics", "notes unlinked from topics"},
+		{r.Linked, "topic link added", "topic links added"},
+		{r.Unlinked, "topic link removed", "topic links removed"},
 		{len(r.Created), "topic created", "topics created"},
 		{len(r.Merged), "topic merged", "topics merged"},
 		{len(r.Deleted), "topic deleted", "topics deleted"},

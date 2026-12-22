@@ -48,6 +48,36 @@ func TestListProposals(t *testing.T) {
 		assert.Equal(t, []pipeline.Status{pipeline.StatusPending, pipeline.StatusFailed, pipeline.StatusApproved, pipeline.StatusApplying}, statuses)
 	})
 
+	t.Run("counts the files and deletions of each proposal", func(t *testing.T) {
+		pl := &MockPipeline{ListFunc: func(_ context.Context, _ client.ListParams) ([]pipeline.Proposal, error) {
+			proposal := testProposal("p1", pipeline.StatusApplied, t0)
+			proposal.Files = []pipeline.File{
+				{TargetPath: skillAPath, Content: "new\n"},
+				{TargetPath: skillARefPath, Delete: true},
+				{TargetPath: skillBPath, Delete: true},
+			}
+			return []pipeline.Proposal{proposal}, nil
+		}}
+		rec := do(t, New(Deps{Pipeline: pl}), http.MethodGet, "/api/proposals?status=applied", "")
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Contains(t, rec.Body.String(), `"id":"p1"`)
+		assert.Contains(t, rec.Body.String(), `"file_count":3`)
+		assert.Contains(t, rec.Body.String(), `"deleted_count":2`)
+		assert.Contains(t, rec.Body.String(), `"target_path":`)
+	})
+
+	t.Run("a proposal without files counts zero", func(t *testing.T) {
+		pl := &MockPipeline{ListFunc: func(_ context.Context, _ client.ListParams) ([]pipeline.Proposal, error) {
+			return []pipeline.Proposal{{ID: "p1", Status: pipeline.StatusApplied, CreatedAt: t0}}, nil
+		}}
+		rec := do(t, New(Deps{Pipeline: pl}), http.MethodGet, "/api/proposals?status=applied", "")
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Contains(t, rec.Body.String(), `"file_count":0`)
+		assert.Contains(t, rec.Body.String(), `"deleted_count":0`)
+	})
+
 	t.Run("status filter makes a single call", func(t *testing.T) {
 		pl := &MockPipeline{ListFunc: func(_ context.Context, _ client.ListParams) ([]pipeline.Proposal, error) {
 			return nil, nil
