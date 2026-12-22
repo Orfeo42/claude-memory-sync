@@ -1,0 +1,140 @@
+.body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: var(--mantine-spacing-md);
+
+  &:fullscreen {
+    flex-wrap: nowrap;
+    padding: var(--mantine-spacing-md);
+    background: var(--mantine-color-body);
+  }
+}
+
+.stage {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 32rem;
+  min-width: 0;
+  height: max(30rem, calc(100dvh - 19rem));
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-md);
+  overflow: hidden;
+
+  .body:fullscreen & {
+    height: 100%;
+  }
+}
+
+.plot {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.canvas {
+  position: absolute;
+  inset: 0;
+}
+
+.legend {
+  padding: var(--mantine-spacing-xs);
+  border-bottom: 1px solid var(--mantine-color-default-border);
+  max-height: 40%;
+  overflow-y: auto;
+}
+
+.entries {
+  width: 100%;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.entry {
+  display: flex;
+  align-items: center;
+  gap: var(--mantine-spacing-xs);
+  padding: 0 var(--mantine-spacing-xs);
+  border-radius: var(--mantine-radius-sm);
+
+  &:hover,
+  &[aria-pressed="true"] {
+    background: var(--mantine-color-default-hover);
+  }
+
+  &[aria-pressed="true"] {
+    font-weight: 700;
+  }
+}
+
+.dot,
+.diamond {
+  flex: none;
+  width: 0.75rem;
+  height: 0.75rem;
+}
+
+.dot {
+  border-radius: 50%;
+}
+
+.diamond {
+  transform: rotate(45deg) scale(0.85);
+}
+
+.controls {
+  position: absolute;
+  right: var(--mantine-spacing-xs);
+  bottom: var(--mantine-spacing-xs);
+  z-index: 1;
+}
+
+.panel {
+  flex: 1 1 20rem;
+  max-width: 100%;
+  height: max(30rem, calc(100dvh - 19rem));
+  overflow-y: auto;
+
+  @media (min-width: 62em) {
+    flex: 0 0 26rem;
+  }
+
+  .body:fullscreen & {
+    height: 100%;
+  }
+}
+
+.title {
+  overflow-wrap: anywhere;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--mantine-spacing-xs) var(--mantine-spacing-md);
+  margin: 0;
+}
+
+.fact {
+  display: contents;
+
+  & dd {
+    margin: 0;
+  }
+}
+
+.topic {
+  cursor: pointer;
+}
+
+.preview {
+  max-height: 24rem;
+  overflow-y: auto;
+}
+
+.arranging {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
