@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"claude-memory-sync/internal/domain"
@@ -40,8 +41,9 @@ type ProposalSubmitter interface {
 }
 
 type RejectedOp struct {
-	Name   string `json:"name"`
-	Reason string `json:"reason"`
+	Name    string   `json:"name"`
+	Reason  string   `json:"reason"`
+	Sources []string `json:"sources,omitempty"`
 }
 
 type ApplyResult struct {
@@ -131,24 +133,24 @@ func reject(result *ApplyResult, name, reason string) {
 	result.Rejected = append(result.Rejected, RejectedOp{Name: name, Reason: reason})
 }
 
-func hold(result *ApplyResult, name, reason string) {
-	result.Held = append(result.Held, RejectedOp{Name: name, Reason: reason})
+func hold(result *ApplyResult, name, reason string, sources []string) {
+	result.Held = append(result.Held, RejectedOp{Name: name, Reason: reason, Sources: slices.Clone(sources)})
 }
 
 func applyFileOps(memoryDir string, reserved func(file string) bool, files []FileOp, result *ApplyResult) error {
 	for _, f := range files {
 		name, err := guardrails.NormalizeFilename(f.Name, reserved)
 		if err != nil {
-			hold(result, f.Name, err.Error())
+			hold(result, f.Name, err.Error(), f.Sources)
 			continue
 		}
 		repaired := guardrails.Repair(name, f.Content)
 		if err := guardrails.ValidateFrontmatter(repaired.Content); err != nil {
-			hold(result, name, err.Error())
+			hold(result, name, err.Error(), f.Sources)
 			continue
 		}
 		if err := scanContent(repaired.Content); err != nil {
-			hold(result, name, err.Error())
+			hold(result, name, err.Error(), f.Sources)
 			continue
 		}
 		if err := os.WriteFile(filepath.Join(memoryDir, name), repaired.Content, 0o600); err != nil {

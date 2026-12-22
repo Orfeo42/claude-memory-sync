@@ -2,6 +2,7 @@ package ops
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -210,6 +211,43 @@ func TestApply(t *testing.T) {
 		assert.Empty(t, result.Deleted)
 		assert.Empty(t, result.Proposals)
 		assert.Empty(t, result.Rejected)
+	})
+
+	t.Run("held file name keeps its sources", func(t *testing.T) {
+		input := "===FILE: v1.2-note.md FROM: a.md, b.md===\n" + validEntry + "===END===\n"
+
+		result, err := Apply(context.Background(), ApplyOptions{ReservesNoteFile: reservesNothing, MemoryDir: t.TempDir()}, strings.NewReader(input))
+		require.NoError(t, err)
+		assert.Empty(t, result.Applied)
+		require.Len(t, result.Held, 1)
+		assert.Equal(t, "v1.2-note.md", result.Held[0].Name)
+		assert.Equal(t, []string{"a.md", "b.md"}, result.Held[0].Sources)
+	})
+
+	t.Run("held frontmatter keeps its sources", func(t *testing.T) {
+		input := "===FILE: bad.md FROM: a.md===\n---\nname: [unclosed\n---\nbody\n===END===\n"
+
+		result, err := Apply(context.Background(), ApplyOptions{ReservesNoteFile: reservesNothing, MemoryDir: t.TempDir()}, strings.NewReader(input))
+		require.NoError(t, err)
+		require.Len(t, result.Held, 1)
+		assert.Equal(t, []string{"a.md"}, result.Held[0].Sources)
+	})
+
+	t.Run("file op with sources is applied", func(t *testing.T) {
+		input := "===FILE: foo.md FROM: a.md===\n" + validEntry + "===END===\n"
+
+		result, err := Apply(context.Background(), ApplyOptions{ReservesNoteFile: reservesNothing, MemoryDir: t.TempDir()}, strings.NewReader(input))
+		require.NoError(t, err)
+		assert.Equal(t, []string{"foo.md"}, result.Applied)
+		assert.Empty(t, result.Held)
+		assert.Empty(t, result.Rejected)
+	})
+
+	t.Run("rejected op without sources has no sources key in JSON", func(t *testing.T) {
+		payload, err := json.Marshal(RejectedOp{Name: "r.md", Reason: "nope"})
+
+		require.NoError(t, err)
+		assert.JSONEq(t, `{"name":"r.md","reason":"nope"}`, string(payload))
 	})
 }
 

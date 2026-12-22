@@ -12,6 +12,8 @@ const (
 	deleteMarkerPrefix   = "===DELETE: "
 	proposalMarkerPrefix = "===PROPOSAL: "
 	markerSuffix         = "==="
+	sourcesMarker        = " FROM:"
+	sourceSeparator      = ","
 	endMarker            = "===END==="
 	nothingMarker        = "NOTHING"
 )
@@ -27,6 +29,7 @@ const (
 
 type FileOp struct {
 	Name    string
+	Sources []string
 	Content []byte
 }
 
@@ -51,6 +54,7 @@ type parser struct {
 	sawNothing bool
 	kind       blockKind
 	name       string
+	sources    []string
 	lines      []string
 }
 
@@ -122,19 +126,28 @@ func (p *parser) handleTopLevelLine(line string) error {
 }
 
 func (p *parser) openBlock(kind blockKind, line, prefix string) error {
-	name, err := extractName(line, prefix)
+	header, list, _ := strings.Cut(strings.TrimPrefix(line, prefix), sourcesMarker)
+	name, err := extractName(line, header)
 	if err != nil {
 		return err
 	}
 
+	sources := []string{}
+	for _, source := range strings.Split(strings.TrimSuffix(list, markerSuffix), sourceSeparator) {
+		if trimmed := strings.TrimSpace(source); trimmed != "" {
+			sources = append(sources, trimmed)
+		}
+	}
+
 	p.kind = kind
 	p.name = name
+	p.sources = sources
 	p.lines = nil
 	return nil
 }
 
 func (p *parser) handleDelete(line string) error {
-	name, err := extractName(line, deleteMarkerPrefix)
+	name, err := extractName(line, strings.TrimPrefix(line, deleteMarkerPrefix))
 	if err != nil {
 		return err
 	}
@@ -145,7 +158,7 @@ func (p *parser) handleDelete(line string) error {
 
 func (p *parser) closeBlock() {
 	content := []byte(strings.Join(p.lines, "\n") + "\n")
-	op := FileOp{Name: p.name, Content: content}
+	op := FileOp{Name: p.name, Sources: p.sources, Content: content}
 
 	switch p.kind {
 	case blockFile:
@@ -157,11 +170,11 @@ func (p *parser) closeBlock() {
 
 	p.kind = blockNone
 	p.name = ""
+	p.sources = nil
 	p.lines = nil
 }
 
-func extractName(line, prefix string) (string, error) {
-	rest := strings.TrimPrefix(line, prefix)
+func extractName(line, rest string) (string, error) {
 	name := strings.TrimSuffix(rest, markerSuffix)
 	name = strings.TrimSpace(name)
 

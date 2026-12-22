@@ -130,4 +130,67 @@ func TestParse(t *testing.T) {
 		require.Len(t, result.Files, 1)
 		assert.Equal(t, "first line\n\nthird line\n", string(result.Files[0].Content))
 	})
+
+	t.Run("header with one source", func(t *testing.T) {
+		input := "===FILE: n.md FROM: a.md===\ncontent\n===END===\n"
+
+		result, err := Parse(strings.NewReader(input))
+
+		require.NoError(t, err)
+		require.Len(t, result.Files, 1)
+		assert.Equal(t, "n.md", result.Files[0].Name)
+		assert.Equal(t, []string{"a.md"}, result.Files[0].Sources)
+	})
+
+	t.Run("header with two sources and extra spaces", func(t *testing.T) {
+		input := "===FILE: n.md FROM: a.md ,  b.md===\ncontent\n===END===\n"
+
+		result, err := Parse(strings.NewReader(input))
+
+		require.NoError(t, err)
+		require.Len(t, result.Files, 1)
+		assert.Equal(t, "n.md", result.Files[0].Name)
+		assert.Equal(t, []string{"a.md", "b.md"}, result.Files[0].Sources)
+	})
+
+	t.Run("header without FROM has empty sources", func(t *testing.T) {
+		input := "===FILE: n.md===\ncontent\n===END===\n"
+
+		result, err := Parse(strings.NewReader(input))
+
+		require.NoError(t, err)
+		require.Len(t, result.Files, 1)
+		assert.Equal(t, "n.md", result.Files[0].Name)
+		assert.Equal(t, []string{}, result.Files[0].Sources)
+	})
+
+	t.Run("header with nothing after FROM has empty sources", func(t *testing.T) {
+		input := "===FILE: n.md FROM: ===\ncontent\n===END===\n"
+
+		result, err := Parse(strings.NewReader(input))
+
+		require.NoError(t, err)
+		require.Len(t, result.Files, 1)
+		assert.Equal(t, "n.md", result.Files[0].Name)
+		assert.Equal(t, []string{}, result.Files[0].Sources)
+	})
+
+	t.Run("PROPOSAL header with FROM", func(t *testing.T) {
+		input := "===PROPOSAL: c/d.md FROM: a.md, b.md===\ncontent\n===END===\n"
+
+		result, err := Parse(strings.NewReader(input))
+
+		require.NoError(t, err)
+		require.Len(t, result.Proposals, 1)
+		assert.Equal(t, "c/d.md", result.Proposals[0].Name)
+		assert.Equal(t, []string{"a.md", "b.md"}, result.Proposals[0].Sources)
+	})
+
+	t.Run("empty name before FROM returns ErrEmptyOpName", func(t *testing.T) {
+		input := "===FILE:  FROM: a.md===\ncontent\n===END===\n"
+
+		_, err := Parse(strings.NewReader(input))
+
+		require.ErrorIs(t, err, ErrEmptyOpName)
+	})
 }
