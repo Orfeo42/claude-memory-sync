@@ -188,9 +188,9 @@ func TestToKnowledgeFrontmatter(t *testing.T) {
 		in := doc("---", "name: a", "type: project", "---", "body")
 		require.Equal(t, in, toKnowledgeContent(t, "projects/alpha-project/memory/a.md", in))
 	})
-	t.Run("top-level type wins over the metadata type", func(t *testing.T) {
+	t.Run("top-level type next to convertible metadata is tool-only", func(t *testing.T) {
 		in := doc("---", "type: project", "metadata:", "  type: feedback", "---", "body")
-		want := doc("---", "type: project", "extra:", "  claude:", "    metadata:", "      type: feedback", "---", "body")
+		want := doc("---", "type: feedback", "extra:", "  claude:", "    type: project", "---", "body")
 		require.Equal(t, want, toKnowledgeContent(t, "projects/alpha-project/memory/a.md", in))
 	})
 	t.Run("rule paths become applies_to inline", func(t *testing.T) {
@@ -916,80 +916,5 @@ func TestOldFlowStoreShapes(t *testing.T) {
 		require.Equal(t, doc("---", "name: a", "metadata:", "  type: user", "  a: b", "---", "body"), fromKnowledgeContent(t, notePath, shapeC))
 		want := doc("---", "name: a", "type: user", "extra:", "  claude:", "    metadata:", "      type: user", "      a: b", "---", "body")
 		require.Equal(t, want, roundTrip(t, shapeC))
-	})
-}
-
-func TestTypeFixpoint(t *testing.T) {
-	notePath := layout.Note("alpha-project", "a.md")
-	machinePath := "projects/alpha-project/memory/a.md"
-	pass := func(t *testing.T, store string) (string, string) {
-		t.Helper()
-		machine := fromKnowledgeContent(t, notePath, store)
-		return machine, toKnowledgeContent(t, machinePath, machine)
-	}
-	requireStable := func(t *testing.T, store, typeLine string) {
-		t.Helper()
-		firstMachine, first := pass(t, store)
-		secondMachine, second := pass(t, first)
-		thirdMachine, third := pass(t, second)
-		require.Equal(t, store, first)
-		require.Equal(t, first, second)
-		require.Equal(t, first, third)
-		require.Equal(t, firstMachine, secondMachine)
-		require.Equal(t, firstMachine, thirdMachine)
-		require.Equal(t, 1, strings.Count(firstMachine, "\ntype:"))
-		require.Contains(t, firstMachine, "\n"+typeLine+"\n")
-	}
-	t.Run("nested sequence with a different type", func(t *testing.T) {
-		store := doc("---", "name: a", "type: project", "extra:", "  claude:", "    "+"metadata: {type: user, tags: [x]}", "---", "body")
-		requireStable(t, store, "type: project")
-	})
-	t.Run("nested type equal to the store type", func(t *testing.T) {
-		store := doc("---", "name: a", "type: user", "extra:", "  claude:", "    "+"metadata: {type: user, tags: [x]}", "---", "body")
-		requireStable(t, store, "type: user")
-	})
-	t.Run("trailing inline comment", func(t *testing.T) {
-		store := doc("---", "name: a", "type: project", "extra:", "  claude:", "    "+"metadata: {type: user, a: b} # c", "---", "body")
-		requireStable(t, store, "type: project")
-	})
-	t.Run("not a number value", func(t *testing.T) {
-		store := doc("---", "name: a", "type: project", "extra:", "  claude:", "    "+"metadata: {type: user, a: .nan}", "---", "body")
-		requireStable(t, store, "type: project")
-	})
-	t.Run("unknown store type with a mapping without type is dropped once", func(t *testing.T) {
-		store := doc("---", "name: a", "type: unknown", "extra:", "  claude:", "    metadata: {a: b}", "---", "body")
-		want := doc("---", "name: a", "extra:", "  claude:", "    metadata:", "      a: b", "---", "body")
-		firstMachine, first := pass(t, store)
-		secondMachine, second := pass(t, first)
-		_, third := pass(t, second)
-		require.Equal(t, want, first)
-		require.Equal(t, first, second)
-		require.Equal(t, first, third)
-		require.Equal(t, firstMachine, secondMachine)
-		require.NotContains(t, firstMachine, "\ntype:")
-	})
-	t.Run("stale tool type does not override the store type", func(t *testing.T) {
-		store := doc("---", "name: a", "type: feedback", "extra:", "  claude:", "    type: project", "    metadata:", "      type: feedback", "      a: b", "---", "body")
-		machine, first := pass(t, store)
-		require.Equal(t, doc("---", "name: a", "metadata:", "  type: feedback", "  a: b", "---", "body"), machine)
-		_, second := pass(t, first)
-		require.Equal(t, first, second)
-		require.Contains(t, first, "\ntype: feedback\n")
-	})
-	t.Run("repeated top-level type lines collapse to the first", func(t *testing.T) {
-		in := doc("---", "type: project", "metadata: {type: user, tags: [x]}", "type: user", "---", "body")
-		want := doc("---", "type: project", "extra:", "  claude:", "    metadata: {type: user, tags: [x]}", "---", "body")
-		require.Equal(t, want, toKnowledgeContent(t, machinePath, in))
-	})
-	t.Run("empty top-level type yields to the metadata type", func(t *testing.T) {
-		in := doc("---", "type:", "metadata:", "  type: user", "  a: b", "---", "body")
-		want := doc("---", "type: user", "extra:", "  claude:", "    metadata:", "      type: user", "      a: b", "---", "body")
-		require.Equal(t, want, toKnowledgeContent(t, machinePath, in))
-	})
-	t.Run("top-level type followed by a blank line stays renderable", func(t *testing.T) {
-		in := doc("---", "type: project", "", "metadata:", "  type: user", "  a: b", "---", "body")
-		store := toKnowledgeContent(t, machinePath, in)
-		require.Contains(t, store, "---\ntype: project\nextra:")
-		require.Contains(t, fromKnowledgeContent(t, notePath, store), "  type: project\n")
 	})
 }

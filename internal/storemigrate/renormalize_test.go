@@ -161,28 +161,4 @@ func TestRenormalize(t *testing.T) {
 		require.Equal(t, []string{flowPath}, result.Lossy)
 		require.Equal(t, store.head, gitOutput(t, store.canonical, "rev-parse", "refs/heads/main"))
 	})
-
-	t.Run("reports an unknown type next to a flow mapping without type as lossy", func(t *testing.T) {
-		notePath := layout.Note("alpha-project", "stale.md")
-		note := "---\nname: f\ndescription: d\ntype: unknown\nextra:\n  claude:\n    metadata: {a: b}\n---\nbody\n"
-		store := seedNewStore(t, map[string]string{notePath: note})
-		result, err := storemigrate.Renormalize(ctx, store.opts)
-		require.NoError(t, err)
-
-		require.Empty(t, result.Commit)
-		require.Equal(t, []string{notePath}, result.Lossy)
-		require.Equal(t, store.head, gitOutput(t, store.canonical, "rev-parse", "refs/heads/main"))
-	})
-
-	t.Run("reports a stale tool type next to the store type as lossy", func(t *testing.T) {
-		notePath := layout.Note("alpha-project", "stale.md")
-		note := "---\nname: f\ndescription: d\ntype: feedback\nextra:\n  claude:\n    type: project\n    metadata:\n      type: feedback\n      a: b\n---\nbody\n"
-		store := seedNewStore(t, map[string]string{notePath: note})
-		result, err := storemigrate.Renormalize(ctx, store.opts)
-		require.NoError(t, err)
-
-		require.Empty(t, result.Commit)
-		require.Equal(t, []string{notePath}, result.Lossy)
-		require.Equal(t, store.head, gitOutput(t, store.canonical, "rev-parse", "refs/heads/main"))
-	})
 }

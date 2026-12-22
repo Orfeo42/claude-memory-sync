@@ -162,40 +162,11 @@ func hasConvertibleMetadata(items []item) bool {
 	})
 }
 
-func typeValue(it item) string {
-	parsed, _ := frontmatter.Parse([]byte(delimiterLine + strings.Join(it.lines, "") + delimiterLine))
-	return parsed.Type
-}
-
-func keepTopType(items []item) ([]item, bool) {
-	kept := make([]item, 0, len(items))
-	found := false
-	for _, it := range items {
-		if it.key != typeKey {
-			kept = append(kept, it)
-			continue
-		}
-		value := typeValue(it)
-		if found || value == "" {
-			continue
-		}
-		found = true
-		if len(it.lines) != 1 {
-			it = item{key: typeKey, lines: []string{typePrefix + " " + frontmatter.Scalar(value) + lineBreak}}
-		}
-		kept = append(kept, it)
-	}
-	return kept, found
-}
-
-func neutralItem(it item, isRule, hasTopType bool) (item, bool) {
+func neutralItem(it item, isRule, convertible bool) (item, bool) {
 	switch it.key {
-	case nameKey, descriptionKey, typeKey:
+	case nameKey, descriptionKey:
 		return it, true
 	case metadataKey:
-		if hasTopType {
-			return item{}, false
-		}
 		if raw, simple := metadataType(it); simple {
 			return item{key: typeKey, lines: []string{typePrefix + " " + raw + lineBreak}}, true
 		}
@@ -204,6 +175,8 @@ func neutralItem(it item, isRule, hasTopType bool) (item, bool) {
 			return item{}, false
 		}
 		return item{key: typeKey, lines: []string{typePrefix + " " + frontmatter.Scalar(value) + lineBreak}}, true
+	case typeKey:
+		return it, !convertible
 	case pathsKey:
 		if !isRule {
 			return item{}, false
@@ -277,13 +250,10 @@ func frontmatterToNeutral(content string, isRule bool) string {
 	for i, it := range doc.items {
 		doc.items[i] = blockMetadata(it)
 	}
-	hasTopType := false
-	if hasConvertibleMetadata(doc.items) {
-		doc.items, hasTopType = keepTopType(doc.items)
-	}
+	convertible := hasConvertibleMetadata(doc.items)
 	var kept, toolOnly []item
 	for _, it := range doc.items {
-		neutral, isNeutral := neutralItem(it, isRule, hasTopType)
+		neutral, isNeutral := neutralItem(it, isRule, convertible)
 		if isNeutral {
 			kept = append(kept, neutral)
 		}
