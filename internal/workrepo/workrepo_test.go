@@ -43,6 +43,15 @@ func localCommit(t *testing.T, workDir, name string) {
 func TestEnsureWork(t *testing.T) {
 	ctx := context.Background()
 
+	t.Run("a file in place of the work dir is a stat error", func(t *testing.T) {
+		reposDir, _, workDir := newEnsureWorkFixture(t)
+		require.NoError(t, os.WriteFile(workDir, nil, 0o600))
+
+		err := EnsureWork(ctx, reposDir, workDir)
+
+		assert.ErrorContains(t, err, "stat work clone failed")
+	})
+
 	t.Run("fresh clones the canonical repo", func(t *testing.T) {
 		reposDir, bare, workDir := newEnsureWorkFixture(t)
 

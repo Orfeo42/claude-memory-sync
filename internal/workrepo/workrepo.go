@@ -43,7 +43,11 @@ func EnsureWork(ctx context.Context, reposDir, workDir string) error {
 func ensureWorkClone(ctx context.Context, reposDir, workDir string) error {
 	canonicalRepo := filepath.Join(reposDir, "canonical.git")
 
-	if _, err := os.Stat(filepath.Join(workDir, ".git")); os.IsNotExist(err) {
+	cloned, err := HasClone(workDir)
+	if err != nil {
+		return err
+	}
+	if !cloned {
 		if err := gitutil.Run(ctx, "", "clone", canonicalRepo, workDir); err != nil {
 			return domain.Error(err, "clone canonical repo failed")
 		}

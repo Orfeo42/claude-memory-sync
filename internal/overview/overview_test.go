@@ -2,6 +2,7 @@ package overview
 
 import (
 	"context"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"testing"
@@ -399,7 +400,9 @@ func TestBuild(t *testing.T) {
 
 		_, err := f.service().Build(t.Context(), testNow)
 
-		assert.ErrorIs(t, err, domain.ErrNotFound)
+		require.NotErrorIs(t, err, domain.ErrNotFound)
+		require.ErrorIs(t, err, domain.ErrInternal)
+		assert.Contains(t, domain.ErrorAttrs(err), slog.String("cause", "git object not readable: not found"))
 	})
 
 	t.Run("broken held list fails the build", func(t *testing.T) {

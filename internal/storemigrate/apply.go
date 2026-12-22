@@ -8,7 +8,6 @@ import (
 	"maps"
 	"os"
 	"path"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -158,8 +157,11 @@ func commitPlan(ctx context.Context, opts Options, canonical, head string, plan 
 }
 
 func ensureCleanWork(ctx context.Context, opts Options) error {
-	_, err := os.Stat(filepath.Join(opts.WorkDir, ".git"))
-	if !errors.Is(err, fs.ErrNotExist) {
+	cloned, err := workrepo.HasClone(opts.WorkDir)
+	if err != nil {
+		return err
+	}
+	if cloned {
 		status, err := gitutil.RunOutput(ctx, opts.WorkDir, "status", "--porcelain")
 		if err != nil {
 			return domain.Error(err, "read work tree status failed")

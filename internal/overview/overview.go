@@ -3,6 +3,7 @@ package overview
 import (
 	"cmp"
 	"context"
+	"errors"
 	"log/slog"
 	"path/filepath"
 	"slices"
@@ -292,6 +293,10 @@ func (s Service) storeSummary(ctx context.Context, now time.Time) (storeSummary,
 		return storeSummary{}, nil
 	}
 	graph, err := s.Graph.View(ctx, knowgraph.Filter{})
+	if errors.Is(err, domain.ErrNotFound) {
+		attrs := append(domain.ErrorAttrs(err), slog.String("work_dir", s.WorkDir), slog.String("cause", err.Error()))
+		return storeSummary{}, domain.Error(domain.ErrInternal, "read knowledge graph of the work clone failed", attrs...)
+	}
 	if err != nil {
 		return storeSummary{}, domain.WrapError(err)
 	}
