@@ -1,12 +1,10 @@
 import type { JSX } from "react";
-import { PromptsPage as PromptViews } from "../../PromptsPage";
+import { PromptEditor } from "./PromptEditor";
+import { PromptList } from "./PromptList";
 
 type Props = {
   name: string | null;
 };
 
-export const PromptsPage = ({ name }: Props): JSX.Element => (
-  <div className="legacy">
-    <PromptViews name={name} />
-  </div>
-);
+export const PromptsPage = ({ name }: Props): JSX.Element =>
+  name === null ? <PromptList /> : <PromptEditor key={name} name={name} />;

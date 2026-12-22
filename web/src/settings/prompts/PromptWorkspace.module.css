@@ -1,0 +1,6 @@
+.editor {
+  height: max(24rem, calc(100dvh - 20rem));
+  font-family: var(--mantine-font-family-monospace);
+  line-height: 1.5;
+  resize: vertical;
+}
