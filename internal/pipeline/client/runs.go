@@ -112,7 +112,7 @@ func (c *Client) ListRuns(ctx context.Context, params ListRunsParams) ([]runs.Ru
 		query.Set("status", string(*params.Status))
 	}
 	if params.Before != nil {
-		query.Set("before", params.Before.Format(time.RFC3339))
+		query.Set("before", params.Before.Format(time.RFC3339Nano))
 	}
 	if params.Limit > 0 {
 		query.Set("limit", strconv.Itoa(params.Limit))

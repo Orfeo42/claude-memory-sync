@@ -221,6 +221,18 @@ func TestRunnerDreamRules(t *testing.T) {
 		assert.NotContains(t, f.rules.judgeInputs[0], "NEW:")
 	})
 
+	t.Run("one covered note is written in the singular", func(t *testing.T) {
+		f := newDreamFixture(t, rulesSeed(t, map[string]string{skillTarget: skillOld}))
+		f.rules.selectAnswer = skillTarget
+		f.rules.plans["tooling"] = []string{"===COVERED: " + skillTarget + " <= " + noteA + "===\n"}
+
+		f.run(t)
+
+		records := f.liftedRecords()
+		require.Len(t, records, 1)
+		assert.Equal(t, "archived 1 note covered by "+skillTarget, records[0].Summary)
+	})
+
 	t.Run("a large change to an existing rule is applied without a proposal", func(t *testing.T) {
 		f := newDreamFixture(t, rulesSeed(t, map[string]string{ruleTarget: ruleExisting}))
 		f.rules.plans["tooling"] = []string{ruleOp("go-style.md", "# Other\nA.\nB.\nC.\nD.\nE.\n", noteA, noteL)}

@@ -63,7 +63,7 @@ func (c *Client) ListChanges(ctx context.Context, params ListChangesParams) ([]c
 		query.Set("undone", strconv.FormatBool(*params.Undone))
 	}
 	if params.Before != nil {
-		query.Set("before", params.Before.Format(time.RFC3339))
+		query.Set("before", params.Before.Format(time.RFC3339Nano))
 	}
 	if params.Limit > 0 {
 		query.Set("limit", strconv.Itoa(params.Limit))

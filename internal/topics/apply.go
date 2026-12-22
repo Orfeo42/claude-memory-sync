@@ -52,8 +52,35 @@ func (r Result) Changed() bool {
 }
 
 func (r Result) Summary() string {
-	return fmt.Sprintf("topics: %d created, %d merged, %d deleted; entries: %d linked, %d unlinked; relations: %d related, %d unrelated",
-		len(r.Created), len(r.Merged), len(r.Deleted), r.Linked, r.Unlinked, r.Related, r.Unrelated)
+	counts := []struct {
+		n    int
+		one  string
+		many string
+	}{
+		{r.Linked, "note linked to topics", "notes linked to topics"},
+		{r.Unlinked, "note unlinked from topics", "notes unlinked from topics"},
+		{len(r.Created), "topic created", "topics created"},
+		{len(r.Merged), "topic merged", "topics merged"},
+		{len(r.Deleted), "topic deleted", "topics deleted"},
+		{r.Related, "topic relation added", "topic relations added"},
+		{r.Unrelated, "topic relation removed", "topic relations removed"},
+	}
+
+	var parts []string
+	for _, count := range counts {
+		if count.n == 0 {
+			continue
+		}
+		noun := count.many
+		if count.n == 1 {
+			noun = count.one
+		}
+		parts = append(parts, fmt.Sprintf("%d %s", count.n, noun))
+	}
+	if len(parts) == 0 {
+		return "topic pages updated"
+	}
+	return strings.Join(parts, ", ")
 }
 
 type applier struct {

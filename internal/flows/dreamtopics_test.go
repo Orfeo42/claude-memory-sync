@@ -291,7 +291,7 @@ func TestRunnerDreamTopicsCurate(t *testing.T) {
 		index := slices.IndexFunc(f.created, func(req client.CreateChangeRequest) bool { return req.Reason == "topics curated" })
 		require.GreaterOrEqual(t, index, 0)
 		assert.Equal(t, changes.KindTopics, f.created[index].Kind)
-		assert.Contains(t, f.created[index].Summary, "1 related")
+		assert.Contains(t, f.created[index].Summary, "1 topic relation added")
 		assert.Contains(t, f.created[index].Paths, layout.Topic("go"))
 		assert.Contains(t, f.created[index].Paths, layout.Topic("ops"))
 	})

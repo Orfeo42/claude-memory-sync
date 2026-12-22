@@ -682,7 +682,11 @@ func (r *Runner) dreamRulesApply(ctx context.Context, x *run, verdict lift.Verdi
 }
 
 func dreamRulesSummary(op lift.Op, paths []string) string {
-	archived := fmt.Sprintf("archived %d notes", len(op.Covers))
+	noun := "notes"
+	if len(op.Covers) == 1 {
+		noun = "note"
+	}
+	archived := fmt.Sprintf("archived %d %s", len(op.Covers), noun)
 	switch {
 	case op.Kind == lift.KindCovered, len(op.Covers) > 0 && !slices.Contains(paths, op.Target):
 		return archived + " covered by " + op.Target

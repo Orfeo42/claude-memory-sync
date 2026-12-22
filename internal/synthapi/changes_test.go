@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"claude-memory-sync/internal/changes"
 	"claude-memory-sync/internal/domain"
@@ -34,6 +35,31 @@ func TestListChanges(t *testing.T) {
 		assert.Equal(t, "dream", got.Flow)
 		assert.Equal(t, 5, got.Limit)
 		assert.Contains(t, rec.Body.String(), `"id":"c1"`)
+	})
+
+	t.Run("before is forwarded with its fraction", func(t *testing.T) {
+		var got client.ListChangesParams
+		c := &MockChanges{ListChangesFunc: func(_ context.Context, p client.ListChangesParams) ([]changes.Change, error) {
+			got = p
+			return nil, nil
+		}}
+		rec := do(t, New(Deps{Changes: c}), http.MethodGet, "/api/changes?before=2026-01-02T03:04:05.123456Z", "")
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		require.NotNil(t, got.Before)
+		assert.True(t, time.Date(2026, 1, 2, 3, 4, 5, 123456000, time.UTC).Equal(*got.Before))
+	})
+
+	t.Run("no params leaves before unset", func(t *testing.T) {
+		var got client.ListChangesParams
+		c := &MockChanges{ListChangesFunc: func(_ context.Context, p client.ListChangesParams) ([]changes.Change, error) {
+			got = p
+			return nil, nil
+		}}
+		rec := do(t, New(Deps{Changes: c}), http.MethodGet, "/api/changes", "")
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Nil(t, got.Before)
 	})
 
 	t.Run("no params leaves undone unset and defaults the limit", func(t *testing.T) {

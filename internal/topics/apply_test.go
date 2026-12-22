@@ -30,7 +30,7 @@ func TestApplyTopic(t *testing.T) {
 		assert.Equal(t, 1, result.Linked)
 		assert.Equal(t, []string{layout.TopicsIndex(), layout.Topic("keycloak")}, result.Paths)
 		assert.True(t, result.Changed())
-		assert.Equal(t, "topics: 1 created, 0 merged, 0 deleted; entries: 1 linked, 0 unlinked; relations: 0 related, 0 unrelated", result.Summary())
+		assert.Equal(t, "1 note linked to topics, 1 topic created", result.Summary())
 		assert.Equal(t, []string{appEntry}, mustLoad(t, dir)["keycloak"].Entries)
 	})
 
@@ -457,9 +457,18 @@ func TestApplyOrder(t *testing.T) {
 }
 
 func TestResultSummary(t *testing.T) {
-	t.Run("renders counts", func(t *testing.T) {
+	t.Run("renders non-zero counts in words", func(t *testing.T) {
 		result := topics.Result{Created: []string{"a", "b"}, Merged: []string{"c"}, Linked: 12, Unlinked: 1, Related: 3, Unrelated: 2}
-		assert.Equal(t, "topics: 2 created, 1 merged, 0 deleted; entries: 12 linked, 1 unlinked; relations: 3 related, 2 unrelated", result.Summary())
+		assert.Equal(t, "12 notes linked to topics, 1 note unlinked from topics, 2 topics created, 1 topic merged, 3 topic relations added, 2 topic relations removed", result.Summary())
+	})
+
+	t.Run("uses the singular and the plural of each part", func(t *testing.T) {
+		result := topics.Result{Deleted: []string{"a"}, Linked: 2, Related: 1, Unrelated: 1}
+		assert.Equal(t, "2 notes linked to topics, 1 topic deleted, 1 topic relation added, 1 topic relation removed", result.Summary())
+	})
+
+	t.Run("says the pages changed when nothing is counted", func(t *testing.T) {
+		assert.Equal(t, "topic pages updated", topics.Result{}.Summary())
 	})
 }
 

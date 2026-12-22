@@ -131,7 +131,7 @@ func (c *Client) List(ctx context.Context, params ListParams) ([]pipeline.Propos
 		query.Set("kind", string(*params.Kind))
 	}
 	if params.Before != nil {
-		query.Set("before", params.Before.Format(time.RFC3339))
+		query.Set("before", params.Before.Format(time.RFC3339Nano))
 	}
 	if params.Limit > 0 {
 		query.Set("limit", strconv.Itoa(params.Limit))

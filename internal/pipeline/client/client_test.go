@@ -134,6 +134,15 @@ func TestList(t *testing.T) {
 		assert.Equal(t, "Bearer "+testToken, rec.auth)
 	})
 
+	t.Run("sends before with its fraction", func(t *testing.T) {
+		c, rec := fakeServer(t, http.StatusOK, `{"proposals":[]}`)
+		before := time.Date(2026, 1, 2, 3, 4, 5, 123456000, time.UTC)
+
+		_, err := c.List(t.Context(), ListParams{Before: &before})
+		require.NoError(t, err)
+		assert.Equal(t, "before=2026-01-02T03%3A04%3A05.123456Z", rec.query)
+	})
+
 	t.Run("null proposals becomes empty slice", func(t *testing.T) {
 		c, _ := fakeServer(t, http.StatusOK, `{"proposals":null}`)
 

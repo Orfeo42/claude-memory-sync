@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"testing"
+	"time"
 
 	"claude-memory-sync/internal/changes"
 	"claude-memory-sync/internal/domain"
@@ -46,6 +47,16 @@ func TestListRuns(t *testing.T) {
 		require.Equal(t, http.StatusOK, rec.Code)
 		assert.JSONEq(t, `{"runs":[]}`, rec.Body.String())
 		assert.True(t, t0.Equal(*pl.ListRunsCalls()[0].Params.Before))
+		assert.Equal(t, 5, pl.ListRunsCalls()[0].Params.Limit)
+	})
+
+	t.Run("before keeps its fraction", func(t *testing.T) {
+		pl := &MockPipeline{ListRunsFunc: func(_ context.Context, _ client.ListRunsParams) ([]runs.Run, error) { return nil, nil }}
+		rec := do(t, New(Deps{Pipeline: pl}), http.MethodGet, "/api/runs?before=2026-01-01T00:00:00.123456Z&limit=5", "")
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.JSONEq(t, `{"runs":[]}`, rec.Body.String())
+		assert.True(t, t0.Add(123456*time.Microsecond).Equal(*pl.ListRunsCalls()[0].Params.Before))
 		assert.Equal(t, 5, pl.ListRunsCalls()[0].Params.Limit)
 	})
 

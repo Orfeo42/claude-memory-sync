@@ -3,6 +3,7 @@ package synthapi
 import (
 	"context"
 	"net/http"
+	"time"
 
 	"claude-memory-sync/internal/changes"
 	"claude-memory-sync/internal/domain"
@@ -13,10 +14,11 @@ import (
 )
 
 type changesListInput struct {
-	RunID  string `query:"run_id" format:"uuid"`
-	Flow   string `query:"flow" maxLength:"64"`
-	Undone string `query:"undone" enum:"true,false"`
-	Limit  int    `query:"limit" minimum:"1" maximum:"500" default:"100"`
+	RunID  string    `query:"run_id" format:"uuid"`
+	Flow   string    `query:"flow" maxLength:"64"`
+	Undone string    `query:"undone" enum:"true,false"`
+	Before time.Time `query:"before" format:"date-time"`
+	Limit  int       `query:"limit" minimum:"1" maximum:"500" default:"100"`
 }
 
 type changesListOutput struct {
@@ -51,6 +53,9 @@ func (s *server) listChanges(ctx context.Context, in *changesListInput) (*change
 	if in.Undone != "" {
 		undone := in.Undone == "true"
 		params.Undone = &undone
+	}
+	if !in.Before.IsZero() {
+		params.Before = &in.Before
 	}
 
 	list, err := s.Changes.ListChanges(ctx, params)
