@@ -16,6 +16,13 @@ vi.mock("../api", async (importOriginal) => ({
 
 vi.mock("@mantine/notifications", () => ({ notifications: { show: vi.fn() } }));
 
+const CONFLICT = 409;
+const SERVER_ERROR = 500;
+const REFRESH_MS = 60_000;
+const SEVERAL_REFRESHES_MS = 3 * REFRESH_MS;
+const NOW_MS = 0;
+const DUE_SOON_MS = 30_000;
+
 const calm: Attention = {
   pending_proposals: 0,
   failed_runs: [],
@@ -95,11 +102,12 @@ describe("OverviewPage", () => {
     expect(view.getByRole("link", { name: "Review in Inbox" })).toHaveAttribute("href", "#/inbox");
     expect(view.getByText("model timeout")).toBeInTheDocument();
     expect(view.getByText("failed")).toBeInTheDocument();
-    expect(view.getByRole("link", { name: "Open the failed Dream run" })).toHaveAttribute(
+    expect(view.getByRole("link", { name: "Open the unsuccessful Dream run" })).toHaveAttribute(
       "href",
       "#/activity/run-9",
     );
-    expect(view.getAllByText("alpha-pc")).toHaveLength(1);
+    expect(view.getByText("Last run had problems")).toBeInTheDocument();
+    expect(view.getAllByText("alpha-pc")).toHaveLength(2);
     expect(view.getByText("projects/alpha-project/memory/a.md")).toBeInTheDocument();
     expect(view.getByText("bad frontmatter")).toBeInTheDocument();
     expect(view.getByRole("link", { name: "Issue a token" })).toHaveAttribute("href", "#/settings/machines");
@@ -140,6 +148,31 @@ describe("OverviewPage", () => {
     );
   });
 
+  it("marks an undone change", async () => {
+    vi.mocked(api.getOverview).mockResolvedValue(
+      makeOverview({ latest_changes: [makeChange({ undone_at: "2026-11-03T09:00:00Z" })] }),
+    );
+    testRender(<OverviewPage />);
+    expect(await screen.findByText("undone")).toBeInTheDocument();
+    expect(screen.getByText(/^Undone/)).toBeInTheDocument();
+    expect(screen.getByText("Merged two deploy notes")).toBeInTheDocument();
+  });
+
+  it("does not mark a change that was not undone", async () => {
+    testRender(<OverviewPage />);
+    expect(await screen.findByText("Merged two deploy notes")).toBeInTheDocument();
+    expect(screen.queryByText("undone")).toBeNull();
+  });
+
+  it("says a run is due now when its time is here", async () => {
+    const next_run = new Date(Date.now() + DUE_SOON_MS).toISOString();
+    vi.mocked(api.getOverview).mockResolvedValue(
+      makeOverview({ flows: [{ name: "intake", running: false, last_run: null, next_run }] }),
+    );
+    testRender(<OverviewPage />);
+    expect(await screen.findByText("Next run: due now")).toBeInTheDocument();
+  });
+
   it("shows empty states", async () => {
     vi.mocked(api.getOverview).mockResolvedValue(makeOverview({ flows: [], machines: [], latest_changes: [] }));
     testRender(<OverviewPage />);
@@ -150,7 +183,7 @@ describe("OverviewPage", () => {
 
   it("shows an error and retries", async () => {
     const user = userEvent.setup();
-    vi.mocked(api.getOverview).mockRejectedValueOnce(new api.ApiError("boom", 500));
+    vi.mocked(api.getOverview).mockRejectedValueOnce(new api.ApiError("boom", SERVER_ERROR));
     testRender(<OverviewPage />);
     await user.click(await screen.findByRole("button", { name: "Retry" }));
     expect(await screen.findByText("Nothing needs you")).toBeInTheDocument();
@@ -167,8 +200,8 @@ describe("OverviewPage", () => {
   });
 
   it.each([
-    [new api.ApiError("conflict", 409), "yellow", "Intake is already running"],
-    [new api.ApiError("server down", 500), "red", "server down"],
+    [new api.ApiError("conflict", CONFLICT), "yellow", "Intake is already running"],
+    [new api.ApiError("server down", SERVER_ERROR), "red", "server down"],
   ])("reports a run that could not start (%s)", async (error, color, message) => {
     const user = userEvent.setup();
     vi.mocked(api.runFlow).mockRejectedValue(error);
@@ -181,12 +214,12 @@ describe("OverviewPage", () => {
   it("refreshes every minute while visible and stops on unmount", async () => {
     vi.useFakeTimers();
     const view = testRender(<OverviewPage />);
-    await advance(0);
+    await advance(NOW_MS);
     expect(api.getOverview).toHaveBeenCalledTimes(1);
-    await advance(60_000);
+    await advance(REFRESH_MS);
     expect(api.getOverview).toHaveBeenCalledTimes(2);
     view.unmount();
-    await advance(180_000);
+    await advance(SEVERAL_REFRESHES_MS);
     expect(api.getOverview).toHaveBeenCalledTimes(2);
   });
 
@@ -194,17 +227,17 @@ describe("OverviewPage", () => {
     vi.useFakeTimers();
     vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
     testRender(<OverviewPage />);
-    await advance(0);
-    await advance(180_000);
+    await advance(NOW_MS);
+    await advance(SEVERAL_REFRESHES_MS);
     expect(api.getOverview).toHaveBeenCalledTimes(1);
   });
 
   it("keeps the old data when a refresh fails", async () => {
     vi.useFakeTimers();
     testRender(<OverviewPage />);
-    await advance(0);
-    vi.mocked(api.getOverview).mockRejectedValue(new api.ApiError("server down", 500));
-    await advance(60_000);
+    await advance(NOW_MS);
+    vi.mocked(api.getOverview).mockRejectedValue(new api.ApiError("server down", SERVER_ERROR));
+    await advance(REFRESH_MS);
     expect(screen.getByText("Could not refresh, showing older data")).toBeInTheDocument();
     expect(screen.getByText("server down")).toBeInTheDocument();
     expect(screen.getByText("Nothing needs you")).toBeInTheDocument();

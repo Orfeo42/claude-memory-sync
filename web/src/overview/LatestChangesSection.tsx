@@ -27,12 +27,27 @@ export const LatestChangesSection = ({ changes }: Props): JSX.Element => (
                 <Box flex="0 0 auto">
                   <StatusBadge status={change.kind} />
                 </Box>
-                <Text style={{ overflowWrap: "anywhere" }}>{change.summary}</Text>
+                {typeof change.undone_at === "string" && (
+                  <Box flex="0 0 auto">
+                    <StatusBadge status="undone" />
+                  </Box>
+                )}
+                <Text
+                  c={typeof change.undone_at === "string" ? "dimmed" : undefined}
+                  style={{ overflowWrap: "anywhere" }}
+                >
+                  {change.summary}
+                </Text>
               </Group>
               <Group gap="md">
                 <Text c="dimmed">
                   <RelativeTime value={change.created_at} />
                 </Text>
+                {typeof change.undone_at === "string" && (
+                  <Text c="dimmed">
+                    Undone <RelativeTime value={change.undone_at} />
+                  </Text>
+                )}
                 <Anchor
                   href={hrefFor({ section: "activity", id: change.run_id })}
                   aria-label={`Open run: ${change.summary}`}

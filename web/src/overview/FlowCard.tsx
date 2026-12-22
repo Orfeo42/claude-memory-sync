@@ -1,6 +1,6 @@
 import { Anchor, Badge, Button, Card, Group, Stack, Text, Title } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import type { JSX } from "react";
 import { ApiError, errorMessage, runFlow } from "../api";
 import { hrefFor } from "../route";
@@ -10,6 +10,17 @@ import { StatusBadge } from "../ui/StatusBadge";
 import { flowText } from "./flowNames";
 
 const CONFLICT = 409;
+const TICK_MS = 10_000;
+const DUE_MS = 60_000;
+
+const subscribe = (onTick: () => void): (() => void) => {
+  const timer = window.setInterval(onTick, TICK_MS);
+  return () => {
+    window.clearInterval(timer);
+  };
+};
+
+const currentTick = (): number => Math.floor(Date.now() / TICK_MS) * TICK_MS;
 
 type Props = {
   flow: OverviewFlow;
@@ -19,6 +30,8 @@ type Props = {
 export const FlowCard = ({ flow, onRan }: Props): JSX.Element => {
   const [starting, setStarting] = useState(false);
   const { title, description } = flowText(flow.name);
+  const now = useSyncExternalStore(subscribe, currentTick);
+  const due = flow.next_run !== null && new Date(flow.next_run).getTime() - now < DUE_MS;
 
   const run = async (): Promise<void> => {
     setStarting(true);
@@ -67,9 +80,9 @@ export const FlowCard = ({ flow, onRan }: Props): JSX.Element => {
             </Group>
           )}
           <Text>
-            {flow.next_run === null ? (
-              "Not scheduled"
-            ) : (
+            {flow.next_run === null && "Not scheduled"}
+            {due && "Next run: due now"}
+            {flow.next_run !== null && !due && (
               <>
                 Next run <RelativeTime value={flow.next_run} />
               </>

@@ -2,7 +2,7 @@ import { Anchor, Button, Card, Group, SimpleGrid, Stack, Text, ThemeIcon, Title 
 import { IconCircleCheck, IconInbox } from "@tabler/icons-react";
 import type { JSX } from "react";
 import { hrefFor } from "../route";
-import type { Attention, HeldFile } from "../types";
+import type { Attention } from "../types";
 import { CodePath } from "../ui/CodePath";
 import { EmptyState } from "../ui/EmptyState";
 import { RelativeTime } from "../ui/RelativeTime";
@@ -13,21 +13,13 @@ type Props = {
   attention: Attention;
 };
 
-type MachineFiles = {
-  machine: string;
-  files: HeldFile[];
-};
-
 export const AttentionSection = ({ attention }: Props): JSX.Element => {
-  const heldGroups: MachineFiles[] = [];
-  for (const file of attention.held_files) {
-    const last = heldGroups[heldGroups.length - 1];
-    if (last?.machine === file.machine) {
-      last.files.push(file);
-    } else {
-      heldGroups.push({ machine: file.machine, files: [file] });
-    }
-  }
+  const problemCards = [
+    attention.failed_runs.length,
+    attention.held_files.length,
+    attention.machines_without_token.length,
+    attention.broken_links,
+  ].filter((count) => count > 0).length;
 
   return (
     <Stack component="section" gap="md" aria-labelledby="attention-title">
@@ -39,7 +31,7 @@ export const AttentionSection = ({ attention }: Props): JSX.Element => {
           <EmptyState
             icon={<IconCircleCheck />}
             title="Nothing needs you"
-            text="No proposals to review, no failed runs and nothing held back."
+            text="No proposals to review, no run problems and nothing held back."
           />
         </Card>
       ) : (
@@ -66,11 +58,11 @@ export const AttentionSection = ({ attention }: Props): JSX.Element => {
               </Group>
             </Card>
           )}
-          <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md">
+          <SimpleGrid cols={{ base: 1, md: problemCards === 1 ? 1 : 2 }} spacing="md">
             {attention.failed_runs.length > 0 && (
               <Card withBorder>
                 <Stack gap="md">
-                  <Title order={4}>Flows that failed last time</Title>
+                  <Title order={4}>Last run had problems</Title>
                   {attention.failed_runs.map((run) => (
                     <Stack key={run.id} gap={4} align="flex-start">
                       <Group gap="sm">
@@ -87,7 +79,7 @@ export const AttentionSection = ({ attention }: Props): JSX.Element => {
                       )}
                       <Anchor
                         href={hrefFor({ section: "activity", id: run.id })}
-                        aria-label={`Open the failed ${flowText(run.flow).title} run`}
+                        aria-label={`Open the unsuccessful ${flowText(run.flow).title} run`}
                       >
                         Open run
                       </Anchor>
@@ -101,17 +93,17 @@ export const AttentionSection = ({ attention }: Props): JSX.Element => {
                 <Stack gap="md" align="flex-start">
                   <Title order={4}>Held files</Title>
                   <Text>The server could not take these in. They stay on the machine.</Text>
-                  {heldGroups.map((group) => (
-                    <Stack key={group.machine} gap="xs" w="100%">
-                      <Text fw={600}>{group.machine}</Text>
-                      {group.files.map((file) => (
-                        <Stack key={file.path} gap={2} align="flex-start">
+                  <Stack gap="sm" component="ul" m={0} p={0} w="100%" style={{ listStyle: "none" }}>
+                    {attention.held_files.map((file) => (
+                      <Stack key={`${file.machine}/${file.path}`} component="li" gap={2} align="flex-start">
+                        <Group gap="sm">
+                          <Text fw={600}>{file.machine}</Text>
                           <CodePath path={file.path} />
-                          <Text c="dimmed">{file.reason}</Text>
-                        </Stack>
-                      ))}
-                    </Stack>
-                  ))}
+                        </Group>
+                        <Text c="dimmed">{file.reason}</Text>
+                      </Stack>
+                    ))}
+                  </Stack>
                   <Anchor href={hrefFor({ section: "settings", page: "machines" })}>View machines</Anchor>
                 </Stack>
               </Card>
