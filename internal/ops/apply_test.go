@@ -249,6 +249,37 @@ func TestApply(t *testing.T) {
 		require.NoError(t, err)
 		assert.JSONEq(t, `{"name":"r.md","reason":"nope"}`, string(payload))
 	})
+
+	apply := func(t *testing.T, input string) ApplyResult {
+		t.Helper()
+		result, err := Apply(context.Background(), ApplyOptions{ReservesNoteFile: reservesNothing, MemoryDir: t.TempDir()}, strings.NewReader(input))
+		require.NoError(t, err)
+		return result
+	}
+
+	t.Run("the last write of a name wins", func(t *testing.T) {
+		input := "===FILE: foo.md FROM: a.md===\n" + validEntry + "===END===\n" +
+			"===FILE: bar.md FROM: c.md, d.md===\n" + validEntry + "===END===\n" +
+			"===FILE: foo.md FROM: b.md===\n" + validEntry + "===END===\n"
+
+		result := apply(t, input)
+
+		assert.Equal(t, map[string][]string{"foo.md": {"b.md"}, "bar.md": {"c.md", "d.md"}}, result.AppliedSources)
+	})
+
+	t.Run("a held op is absent", func(t *testing.T) {
+		result := apply(t, "===FILE: bad.md FROM: a.md===\n---\nname: [unclosed\n---\nbody\n===END===\n")
+
+		require.Len(t, result.Held, 1)
+		assert.NotNil(t, result.AppliedSources)
+		assert.Empty(t, result.AppliedSources)
+	})
+
+	t.Run("no sources gives an empty list for the name", func(t *testing.T) {
+		result := apply(t, "===FILE: foo.md===\n"+validEntry+"===END===\n")
+
+		assert.Equal(t, map[string][]string{"foo.md": {}}, result.AppliedSources)
+	})
 }
 
 func TestApplyWithSubmitter(t *testing.T) {
@@ -351,36 +382,3 @@ type submitTestError string
 func (e submitTestError) Error() string { return string(e) }
 
 const errSubmitFailed submitTestError = "submit failed"
-
-func TestApplyAppliedSources(t *testing.T) {
-	apply := func(t *testing.T, input string) ApplyResult {
-		t.Helper()
-		result, err := Apply(context.Background(), ApplyOptions{ReservesNoteFile: reservesNothing, MemoryDir: t.TempDir()}, strings.NewReader(input))
-		require.NoError(t, err)
-		return result
-	}
-
-	t.Run("the last write of a name wins", func(t *testing.T) {
-		input := "===FILE: foo.md FROM: a.md===\n" + validEntry + "===END===\n" +
-			"===FILE: bar.md FROM: c.md, d.md===\n" + validEntry + "===END===\n" +
-			"===FILE: foo.md FROM: b.md===\n" + validEntry + "===END===\n"
-
-		result := apply(t, input)
-
-		assert.Equal(t, map[string][]string{"foo.md": {"b.md"}, "bar.md": {"c.md", "d.md"}}, result.AppliedSources)
-	})
-
-	t.Run("a held op is absent", func(t *testing.T) {
-		result := apply(t, "===FILE: bad.md FROM: a.md===\n---\nname: [unclosed\n---\nbody\n===END===\n")
-
-		require.Len(t, result.Held, 1)
-		assert.NotNil(t, result.AppliedSources)
-		assert.Empty(t, result.AppliedSources)
-	})
-
-	t.Run("no sources gives an empty list for the name", func(t *testing.T) {
-		result := apply(t, "===FILE: foo.md===\n"+validEntry+"===END===\n")
-
-		assert.Equal(t, map[string][]string{"foo.md": {}}, result.AppliedSources)
-	})
-}

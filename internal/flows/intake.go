@@ -31,6 +31,16 @@ const (
 	intakeUnmatchedPrefix = "unmatched " + intakeHeldOpPrefix
 )
 
+type intakeReleasedNames struct {
+	copied    map[string]bool
+	rewritten map[string]bool
+}
+
+type intakeReasons struct {
+	own     map[string]string
+	sourced map[string]string
+}
+
 func (r *Runner) intake(ctx context.Context, x *run) error {
 	var rules synclist.Rules
 	err := x.step(ctx, "sync_rules", func(ctx context.Context) (string, error) {
@@ -168,8 +178,8 @@ func intakeAddHeld(key string, scan intake.ScanResult, applied ops.ApplyResult, 
 		return
 	}
 
-	copied, rewritten := intakeReleased(applied.AppliedSources)
-	ownReasons, sourceReasons := intakeHeldReasons(applied.Held)
+	released := intakeReleased(applied.AppliedSources)
+	reasons := intakeHeldReasons(applied.Held)
 	unmatched := intakeUnmatchedPrefix + applied.Held[0].Name + ": " + applied.Held[0].Reason
 
 	for _, client := range scan.Clients {
@@ -179,8 +189,8 @@ func intakeAddHeld(key string, scan intake.ScanResult, applied ops.ApplyResult, 
 		for _, cand := range client.Memory {
 			base := path.Base(cand.StorePath)
 			name := guardrails.NormalizeFilenameCase(base)
-			reason := cmp.Or(ownReasons[name], sourceReasons[base])
-			if cand.Project != key || (reason == "" && (copied[base] || rewritten[name])) {
+			reason := cmp.Or(reasons.own[name], reasons.sourced[base])
+			if cand.Project != key || (reason == "" && (released.copied[base] || released.rewritten[name])) {
 				continue
 			}
 			held[client.ID] = append(held[client.ID], intake.HeldFile{Path: cand.Path, Reason: cmp.Or(reason, unmatched)})
@@ -188,30 +198,28 @@ func intakeAddHeld(key string, scan intake.ScanResult, applied ops.ApplyResult, 
 	}
 }
 
-func intakeReleased(appliedSources map[string][]string) (map[string]bool, map[string]bool) {
-	copied := map[string]bool{}
-	rewritten := map[string]bool{}
+func intakeReleased(appliedSources map[string][]string) intakeReleasedNames {
+	released := intakeReleasedNames{copied: map[string]bool{}, rewritten: map[string]bool{}}
 	for name, sources := range appliedSources {
 		if len(sources) == 0 {
-			rewritten[guardrails.NormalizeFilenameCase(name)] = true
+			released.rewritten[guardrails.NormalizeFilenameCase(name)] = true
 		}
 		for _, source := range sources {
-			copied[source] = true
+			released.copied[source] = true
 		}
 	}
-	return copied, rewritten
+	return released
 }
 
-func intakeHeldReasons(heldOps []ops.RejectedOp) (map[string]string, map[string]string) {
-	own := map[string]string{}
-	sourced := map[string]string{}
+func intakeHeldReasons(heldOps []ops.RejectedOp) intakeReasons {
+	reasons := intakeReasons{own: map[string]string{}, sourced: map[string]string{}}
 	for _, op := range slices.Backward(heldOps) {
-		own[guardrails.NormalizeFilenameCase(op.Name)] = op.Reason
+		reasons.own[guardrails.NormalizeFilenameCase(op.Name)] = op.Reason
 		for _, source := range op.Sources {
-			sourced[source] = intakeHeldOpPrefix + op.Name + ": " + op.Reason
+			reasons.sourced[source] = intakeHeldOpPrefix + op.Name + ": " + op.Reason
 		}
 	}
-	return own, sourced
+	return reasons
 }
 
 func (r *Runner) intakeDropArchived(ctx context.Context, scan *intake.ScanResult) (string, error) {
