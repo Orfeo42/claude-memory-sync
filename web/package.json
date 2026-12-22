@@ -15,6 +15,7 @@
     "@mantine/notifications": "9.9.1",
     "@react-sigma/core": "6.0.0",
     "@tabler/icons-react": "3.61.0",
+    "diff": "9.0.0",
     "graphology": "0.26.0",
     "graphology-layout-forceatlas2": "0.10.1",
     "react": "19.3.1",
