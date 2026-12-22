@@ -15,8 +15,17 @@ import (
 
 const maxIntParam = 1000000
 
+const (
+	sectionModels        = "Models"
+	sectionDream         = "Dream"
+	sectionNotifications = "Notifications"
+	sectionSync          = "Sync"
+)
+
 type paramDef struct {
 	key         string
+	title       string
+	section     string
 	def         string
 	kind        ParamKind
 	description string
@@ -24,14 +33,14 @@ type paramDef struct {
 
 func paramCatalog() []paramDef {
 	return []paramDef{
-		{flows.ParamSynthModel, "sonnet", KindModel, "Model used for synthesis and drafting steps."},
-		{flows.ParamFidelityModel, "haiku", KindModel, "Model used for cheap fidelity and judgment checks."},
-		{flows.ParamDreamArchiveMaxPercent, "20", KindInt, "Largest share of a project's entries, in percent, that one dream run may archive. A project over it is skipped and reported."},
-		{flows.ParamNotifyURL, "", KindURL, "URL that receives a JSON POST when a run fails or ends partially, and after every dream run. Empty turns notifications off."},
-		{flows.ParamSkillReviewDays, "7", KindInt, "Fewest days between two reviews of the global skills (merge, split, generalise, retire). Each review sends its suggestions as proposals."},
-		{flows.ParamKnowledgePages, "false", KindBool, "Build the readable knowledge pages: the dream writes facts onto topic pages and the web UI shows the Knowledge tab. Off: the facts stage is skipped; topics still sort notes for the rules stage."},
-		{flows.ParamSyncInclude, synclist.JoinLines(synclist.DefaultServer().Include), KindLines, "Paths of the knowledge base the server takes in from the machines, works on and sends back, one pattern per line. Patterns match by path segment: global/skills covers the whole folder, * stays inside one segment."},
-		{flows.ParamSyncExclude, synclist.JoinLines(synclist.DefaultServer().Exclude), KindLines, "Paths left out even when sync_include matches them, one pattern per line. A machine may still send them; the server stores them and does not use them."},
+		{key: flows.ParamSynthModel, title: "Synthesis model", section: sectionModels, def: "sonnet", kind: KindModel, description: "Model used for synthesis and drafting steps."},
+		{key: flows.ParamFidelityModel, title: "Fidelity check model", section: sectionModels, def: "haiku", kind: KindModel, description: "Model used for cheap fidelity and judgment checks."},
+		{key: flows.ParamDreamArchiveMaxPercent, title: "Archive limit per project (%)", section: sectionDream, def: "20", kind: KindInt, description: "Largest share of a project's entries, in percent, that one dream run may archive. A project over it is skipped and reported."},
+		{key: flows.ParamSkillReviewDays, title: "Days between skill reviews", section: sectionDream, def: "7", kind: KindInt, description: "Fewest days between two reviews of the global skills (merge, split, generalise, retire). Each review sends its suggestions as proposals."},
+		{key: flows.ParamKnowledgePages, title: "Build knowledge pages", section: sectionDream, def: "false", kind: KindBool, description: "Build the readable knowledge pages: the dream writes facts onto topic pages and the web UI shows the Knowledge tab. Off: the facts stage is skipped; topics still sort notes for the rules stage."},
+		{key: flows.ParamNotifyURL, title: "Notification URL", section: sectionNotifications, def: "", kind: KindURL, description: "URL that receives a JSON POST when a run fails or ends partially, and after every dream run. Empty turns notifications off."},
+		{key: flows.ParamSyncInclude, title: "Paths to take in", section: sectionSync, def: synclist.JoinLines(synclist.DefaultServer().Include), kind: KindLines, description: "Paths of the knowledge base the server takes in from the machines, works on and sends back, one pattern per line. Patterns match by path segment: global/skills covers the whole folder, * stays inside one segment."},
+		{key: flows.ParamSyncExclude, title: "Paths to leave out", section: sectionSync, def: synclist.JoinLines(synclist.DefaultServer().Exclude), kind: KindLines, description: "Paths left out even when sync_include matches them, one pattern per line. A machine may still send them; the server stores them and does not use them."},
 	}
 }
 
@@ -68,7 +77,7 @@ func (d paramDef) validate(value string) error {
 }
 
 func (d paramDef) build(override settings.Setting, overridden bool) Param {
-	p := Param{Key: d.key, Value: d.def, Default: d.def, Kind: d.kind, Description: d.description}
+	p := Param{Key: d.key, Title: d.title, Section: d.section, Value: d.def, Default: d.def, Kind: d.kind, Description: d.description}
 	if overridden {
 		p.Value = *override.Value
 		p.Overridden = true

@@ -3,6 +3,7 @@ package synthsettings
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -121,6 +122,12 @@ func TestServicePrompts(t *testing.T) {
 		require.Len(t, infos, len(names))
 		assert.Equal(t, names[0], infos[0].Name)
 		assert.False(t, infos[0].Overridden)
+		for _, info := range infos {
+			want, err := prompts.Describe(info.Name)
+			require.NoError(t, err)
+			assert.Equal(t, want.Description, info.Description, info.Name)
+			assert.Equal(t, want.Section, info.Section, info.Name)
+		}
 		assert.Equal(t, names[1], infos[1].Name)
 		assert.True(t, infos[1].Overridden)
 	})
@@ -321,20 +328,32 @@ func TestServiceParams(t *testing.T) {
 		assert.Equal(t, flows.ParamDreamArchiveMaxPercent, got[2].Key)
 		assert.Equal(t, KindInt, got[2].Kind)
 		assert.Equal(t, "20", got[2].Default)
-		assert.Equal(t, flows.ParamNotifyURL, got[3].Key)
-		assert.Equal(t, KindURL, got[3].Kind)
-		assert.Empty(t, got[3].Default)
-		assert.Equal(t, flows.ParamSkillReviewDays, got[4].Key)
-		assert.Equal(t, KindInt, got[4].Kind)
-		assert.Equal(t, "7", got[4].Default)
-		assert.Equal(t, flows.ParamKnowledgePages, got[5].Key)
-		assert.Equal(t, KindBool, got[5].Kind)
-		assert.Equal(t, "false", got[5].Default)
+		assert.Equal(t, flows.ParamSkillReviewDays, got[3].Key)
+		assert.Equal(t, KindInt, got[3].Kind)
+		assert.Equal(t, "7", got[3].Default)
+		assert.Equal(t, flows.ParamKnowledgePages, got[4].Key)
+		assert.Equal(t, KindBool, got[4].Kind)
+		assert.Equal(t, "false", got[4].Default)
+		assert.Equal(t, flows.ParamNotifyURL, got[5].Key)
+		assert.Equal(t, KindURL, got[5].Kind)
+		assert.Empty(t, got[5].Default)
 		assert.Equal(t, "opus", got[1].Value)
 		assert.Equal(t, "haiku", got[1].Default)
 		assert.True(t, got[1].Overridden)
 		assert.Equal(t, "sonnet", got[0].Value)
 		assert.False(t, got[0].Overridden)
+	})
+
+	t.Run("every param has a title and sections are adjacent", func(t *testing.T) {
+		got, err := New(&MockStore{ListSettingsFunc: func(_ context.Context) ([]settings.Setting, error) { return nil, nil }}, "").Params(context.Background())
+		require.NoError(t, err)
+		sections := make([]string, 0, len(got))
+		for _, param := range got {
+			assert.NotEmpty(t, param.Title, param.Key)
+			assert.NotEmpty(t, param.Section, param.Key)
+			sections = append(sections, param.Section)
+		}
+		assert.Equal(t, []string{"Models", "Dream", "Notifications", "Sync"}, slices.Compact(sections))
 	})
 
 	t.Run("store error propagates", func(t *testing.T) {

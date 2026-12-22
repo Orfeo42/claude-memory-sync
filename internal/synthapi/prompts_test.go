@@ -15,12 +15,12 @@ import (
 func TestListPrompts(t *testing.T) {
 	t.Run("wraps list", func(t *testing.T) {
 		st := &MockSettings{PromptsFunc: func(_ context.Context) ([]synthsettings.PromptInfo, error) {
-			return []synthsettings.PromptInfo{{Name: "a", Overridden: true}}, nil
+			return []synthsettings.PromptInfo{{Name: "a", Description: "what", Section: "Dream", Overridden: true}}, nil
 		}}
 		rec := do(t, New(Deps{Settings: st}), http.MethodGet, "/api/prompts", "")
 
 		require.Equal(t, http.StatusOK, rec.Code)
-		assert.JSONEq(t, `{"prompts":[{"name":"a","overridden":true,"updated_at":null}]}`, rec.Body.String())
+		assert.JSONEq(t, `{"prompts":[{"name":"a","description":"what","section":"Dream","overridden":true,"updated_at":null}]}`, rec.Body.String())
 	})
 
 	t.Run("empty is an empty list", func(t *testing.T) {

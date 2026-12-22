@@ -35,6 +35,50 @@ func Default(name string) (string, error) {
 }
 
 const (
+	sectionIntake    = "Intake"
+	sectionDream     = "Dream"
+	sectionLibrary   = "Library"
+	sectionProposals = "Proposals"
+)
+
+type Info struct {
+	Description string
+	Section     string
+}
+
+func catalog() map[string]Info {
+	return map[string]Info{
+		"dream-facts":          {Section: sectionDream, Description: "With knowledge pages on, turns the new or changed notes of a topic into short facts that cite their sources."},
+		"dream-facts-judge":    {Section: sectionDream, Description: "Checks new, replaced and generalised facts against their sources before they are written to the topic pages."},
+		"dream-facts-lift":     {Section: sectionDream, Description: "With knowledge pages on, states once on the parent topic a rule that several of its sub-topics share."},
+		"dream-fidelity":       {Section: sectionDream, Description: "Checks the note changes planned by the dream and blocks any that would lose or invent facts."},
+		"dream-plan":           {Section: sectionDream, Description: "Nightly review of the notes of one project: plans which to merge, rewrite, move or archive."},
+		"dream-rules":          {Section: sectionDream, Description: "Turns lasting, general lessons from the notes of a topic into changes to skills and rules."},
+		"dream-rules-fix":      {Section: sectionDream, Description: "When a rule or skill change is blocked, tries to correct it so the objection no longer applies."},
+		"dream-rules-judge":    {Section: sectionDream, Description: "Reviews the planned rule and skill changes and blocks weak or unsupported ones before they are written."},
+		"dream-rules-select":   {Section: sectionDream, Description: "Before rules are written from a topic, picks the existing rules and skills about the same subject."},
+		"dream-skills-judge":   {Section: sectionDream, Description: "Checks each skill merge, split, generalisation or retirement for lost or invented instructions."},
+		"dream-skills-review":  {Section: sectionDream, Description: "Every few days, looks across all global skills for ones to merge, split, generalise or retire."},
+		"dream-skills-rewrite": {Section: sectionDream, Description: "Writes the new text of the skills that the skills review chose to merge, split or generalise."},
+		"dream-topics":         {Section: sectionDream, Description: "During the dream, sorts the notes of a project by topic and adds a topic when none fits."},
+		"dream-topics-curate":  {Section: sectionDream, Description: "After topic sorting, when needed, arranges the topics into a hierarchy and links related ones."},
+		"intake-judge":         {Section: sectionIntake, Description: "During intake, keeps from the files machines send only what is new or updates an existing note."},
+		"library-chat":         {Section: sectionLibrary, Description: "Answers you when you chat in the library about how to improve a file."},
+		"library-revise":       {Section: sectionLibrary, Description: "Writes the new text of a library file from the conversation you had about it."},
+		"proposal-chat":        {Section: sectionProposals, Description: "Answers you while you discuss and refine a proposal before approving it."},
+		"taskmine-cleanup":     {Section: sectionProposals, Description: "After an approved skill proposal is applied, deletes or trims the notes that the skill now covers."},
+	}
+}
+
+func Describe(name string) (Info, error) {
+	info, ok := catalog()[name]
+	if !ok {
+		return Info{}, domain.Error(domain.ErrNotFound, "unknown prompt", slog.String("name", name))
+	}
+	return info, nil
+}
+
+const (
 	legacyGlobalDir     = "global/"
 	legacyNotesIndex    = "MEMORY.md"
 	legacyInstructions  = "CLAUDE.md"

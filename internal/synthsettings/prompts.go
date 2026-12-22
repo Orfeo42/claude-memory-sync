@@ -39,7 +39,11 @@ func (s *Service) Prompts(ctx context.Context) ([]PromptInfo, error) {
 	names := prompts.Names()
 	infos := make([]PromptInfo, 0, len(names))
 	for _, name := range names {
-		info := PromptInfo{Name: name}
+		meta, err := prompts.Describe(name)
+		if err != nil {
+			return nil, err
+		}
+		info := PromptInfo{Name: name, Description: meta.Description, Section: meta.Section}
 		if override, ok := byKey[promptPrefix+name]; ok {
 			updated := override.UpdatedAt
 			info.Overridden = true
