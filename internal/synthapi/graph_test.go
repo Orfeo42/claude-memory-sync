@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 
 	"claude-memory-sync/internal/domain"
@@ -63,6 +64,26 @@ func TestGetGraph(t *testing.T) {
 
 		require.Equal(t, http.StatusOK, rec.Code)
 		assert.Equal(t, knowgraph.KindTopic, got.Kind)
+	})
+
+	t.Run("comma separated edge kinds reach the filter", func(t *testing.T) {
+		var got knowgraph.Filter
+		g := &MockGraph{ViewFunc: func(_ context.Context, f knowgraph.Filter) (knowgraph.Graph, error) {
+			got = f
+			return knowgraph.Graph{}, nil
+		}}
+		rec := do(t, New(Deps{Graph: g}), http.MethodGet, "/api/graph?edge_kinds=link,topic,parent,related", "")
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Equal(t, []knowgraph.EdgeKind{knowgraph.EdgeLink, knowgraph.EdgeTopic, knowgraph.EdgeParent, knowgraph.EdgeRelated}, got.EdgeKinds)
+	})
+
+	t.Run("invalid edge kind is 422 and view not called", func(t *testing.T) {
+		g := &MockGraph{}
+		rec := do(t, New(Deps{Graph: g}), http.MethodGet, "/api/graph?edge_kinds=link,project", "")
+
+		assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
+		assert.Empty(t, g.ViewCalls())
 	})
 
 	t.Run("invalid kind is 422 and view not called", func(t *testing.T) {
@@ -228,5 +249,111 @@ func TestGetGraphNodePage(t *testing.T) {
 
 		require.Equal(t, http.StatusOK, rec.Code)
 		assert.NotContains(t, rec.Body.String(), `"page"`)
+	})
+}
+
+func TestSearchGraph(t *testing.T) {
+	capture := func(got *knowgraph.SearchQuery) *MockGraph {
+		return &MockGraph{SearchFunc: func(_ context.Context, q knowgraph.SearchQuery) (knowgraph.SearchResult, error) {
+			*got = q
+			return knowgraph.SearchResult{Total: 1, Projects: []string{"a"}, Nodes: []knowgraph.Node{}}, nil
+		}}
+	}
+
+	t.Run("maps every body field and returns the result", func(t *testing.T) {
+		var got knowgraph.SearchQuery
+		body := `{"text":"git push","project":"a","kinds":["memory","topic"],"orphans":true,"broken":true,"sort":"uses","limit":10,"offset":20}`
+		rec := do(t, New(Deps{Graph: capture(&got)}), http.MethodPost, "/api/graph/search", body)
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Equal(t, knowgraph.SearchQuery{
+			Text: "git push", Project: "a", Kinds: []knowgraph.NodeKind{knowgraph.KindMemory, knowgraph.KindTopic},
+			Orphans: true, Broken: true, Sort: knowgraph.SortUses, Limit: 10, Offset: 20,
+		}, got)
+		assert.Contains(t, rec.Body.String(), `"total":1,"projects":["a"],"nodes":[]`)
+	})
+
+	t.Run("empty body object gets the defaults", func(t *testing.T) {
+		var got knowgraph.SearchQuery
+		rec := do(t, New(Deps{Graph: capture(&got)}), http.MethodPost, "/api/graph/search", `{}`)
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Equal(t, knowgraph.SearchQuery{Sort: knowgraph.SortName, Limit: 50}, got)
+	})
+
+	invalid := map[string]string{
+		"text too long":    `{"text":"` + strings.Repeat("a", 201) + `"}`,
+		"project too long": `{"project":"` + strings.Repeat("a", 201) + `"}`,
+		"project kind":     `{"kinds":["project"]}`,
+		"unknown sort":     `{"sort":"bogus"}`,
+		"limit zero":       `{"limit":0}`,
+		"limit too high":   `{"limit":201}`,
+		"negative offset":  `{"offset":-1}`,
+	}
+	for name, body := range invalid {
+		t.Run(name+" is 422", func(t *testing.T) {
+			g := &MockGraph{}
+			rec := do(t, New(Deps{Graph: g}), http.MethodPost, "/api/graph/search", body)
+
+			assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
+			assert.Empty(t, g.SearchCalls())
+		})
+	}
+
+	t.Run("own error is 500", func(t *testing.T) {
+		g := &MockGraph{SearchFunc: func(_ context.Context, _ knowgraph.SearchQuery) (knowgraph.SearchResult, error) {
+			return knowgraph.SearchResult{}, assert.AnError
+		}}
+		rec := do(t, New(Deps{Graph: g}), http.MethodPost, "/api/graph/search", `{}`)
+
+		assert.Equal(t, http.StatusInternalServerError, rec.Code)
+	})
+}
+
+func TestGetGraphNeighbourhood(t *testing.T) {
+	capture := func(gotID *string, gotDepth *int) *MockGraph {
+		return &MockGraph{NeighbourhoodFunc: func(_ context.Context, id string, depth int) (knowgraph.Graph, error) {
+			*gotID, *gotDepth = id, depth
+			return knowgraph.Graph{BuiltFrom: "abc", Nodes: []knowgraph.Node{}}, nil
+		}}
+	}
+
+	t.Run("passes id and depth and returns the graph", func(t *testing.T) {
+		var id string
+		var depth int
+		rec := do(t, New(Deps{Graph: capture(&id, &depth)}), http.MethodGet, "/api/graph/neighbourhood?id="+noteXPath+"&depth=3", "")
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Equal(t, noteXPath, id)
+		assert.Equal(t, 3, depth)
+		assert.Contains(t, rec.Body.String(), `"built_from":"abc"`)
+	})
+
+	t.Run("depth defaults to one", func(t *testing.T) {
+		var id string
+		var depth int
+		rec := do(t, New(Deps{Graph: capture(&id, &depth)}), http.MethodGet, "/api/graph/neighbourhood?id=x", "")
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Equal(t, 1, depth)
+	})
+
+	for _, query := range []string{"", "?id=x&depth=0", "?id=x&depth=4", "?id=x&depth=a"} {
+		t.Run("invalid query "+query+" is 422", func(t *testing.T) {
+			g := &MockGraph{}
+			rec := do(t, New(Deps{Graph: g}), http.MethodGet, "/api/graph/neighbourhood"+query, "")
+
+			assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
+			assert.Empty(t, g.NeighbourhoodCalls())
+		})
+	}
+
+	t.Run("not found is 404", func(t *testing.T) {
+		g := &MockGraph{NeighbourhoodFunc: func(_ context.Context, _ string, _ int) (knowgraph.Graph, error) {
+			return knowgraph.Graph{}, domain.Error(domain.ErrNotFound, "no node")
+		}}
+		rec := do(t, New(Deps{Graph: g}), http.MethodGet, "/api/graph/neighbourhood?id=x", "")
+
+		assert.Equal(t, http.StatusNotFound, rec.Code)
 	})
 }

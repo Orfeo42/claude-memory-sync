@@ -196,8 +196,10 @@ func (b *builder) linkProjects() map[string]map[string]bool {
 }
 
 func (b *builder) addNodes(ids []string) {
-	in, out, brokenCount := map[string]int{}, map[string]int{}, map[string]int{}
+	in, out, brokenCount, connections := map[string]int{}, map[string]int{}, map[string]int{}, map[string]int{}
 	for _, edge := range b.result.edges {
+		connections[edge.Source]++
+		connections[edge.Target]++
 		if edge.Kind == EdgeLink {
 			out[edge.Source]++
 			in[edge.Target]++
@@ -214,7 +216,7 @@ func (b *builder) addNodes(ids []string) {
 		node := Node{
 			ID: id, Kind: facts.Kind, Project: facts.Project, Name: facts.Name, Type: facts.Type,
 			Description: facts.Description, Bytes: facts.Bytes, Lines: facts.Lines, LastCommit: facts.LastCommit,
-			Scoped: facts.Scoped, InDegree: in[id], OutDegree: out[id], BrokenLinks: brokenCount[id],
+			Scoped: facts.Scoped, InDegree: in[id], OutDegree: out[id], Connections: connections[id], BrokenLinks: brokenCount[id],
 			Topics: index.slugs[id], TopicIDs: index.ids[id], Members: index.members[id], Parent: facts.Parent, Depth: -1,
 		}
 		b.result.linking[id] = len(linkProjects[id])

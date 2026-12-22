@@ -208,6 +208,40 @@ func TestStoreView(t *testing.T) {
 		require.NoError(t, err)
 		assert.Len(t, got.Nodes, 1)
 	})
+
+	t.Run("edge kinds keep only those edges and every node", func(t *testing.T) {
+		got, err := store.View(ctx, Filter{EdgeKinds: []EdgeKind{EdgeTopic}})
+		require.NoError(t, err)
+		assert.Len(t, got.Nodes, len(full.Nodes))
+		assert.Empty(t, got.Edges)
+		assert.NotNil(t, got.Edges)
+
+		links, err := store.View(ctx, Filter{EdgeKinds: []EdgeKind{EdgeLink, EdgeParent}})
+		require.NoError(t, err)
+		assert.Equal(t, full.Edges, links.Edges)
+	})
+
+	t.Run("edge kinds also apply to project edges", func(t *testing.T) {
+		got, err := store.View(ctx, Filter{Projects: true, EdgeKinds: []EdgeKind{EdgeLink}})
+		require.NoError(t, err)
+		assert.Equal(t, full.Edges, got.Edges)
+		assert.Greater(t, len(got.Nodes), len(full.Nodes))
+	})
+
+	t.Run("connections count the whole graph whatever the filter", func(t *testing.T) {
+		assert.Equal(t, 12, nodeByID(t, full, fixtureA).Connections)
+		assert.Zero(t, nodeByID(t, full, fixtureD).Connections)
+
+		got, err := store.View(ctx, Filter{Type: "feedback"})
+		require.NoError(t, err)
+		assert.Equal(t, 12, nodeByID(t, got, fixtureA).Connections)
+	})
+
+	t.Run("project node connections are its member count", func(t *testing.T) {
+		got, err := store.View(ctx, Filter{Projects: true})
+		require.NoError(t, err)
+		assert.Equal(t, 4, nodeByID(t, got, layout.ProjectDir("alpha")).Connections)
+	})
 }
 
 func TestStoreViewEmptyRepo(t *testing.T) {

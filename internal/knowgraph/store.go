@@ -38,16 +38,14 @@ func matches(filter Filter, node Node) bool {
 		(!filter.Broken || node.BrokenLinks > 0)
 }
 
-func filterBuilt(b built, filter Filter) Graph {
+func subgraph(b built, kept map[string]bool) Graph {
 	graph := Graph{
 		Nodes:       []Node{},
 		Edges:       []Edge{},
 		BrokenLinks: []BrokenLink{},
 	}
-	kept := map[string]bool{}
 	for _, node := range b.nodes {
-		if matches(filter, node) {
-			kept[node.ID] = true
+		if kept[node.ID] {
 			graph.Nodes = append(graph.Nodes, node)
 		}
 	}
@@ -74,9 +72,18 @@ func (s *Store) View(ctx context.Context, filter Filter) (Graph, error) {
 	b := buildGraph(snap.Files)
 	s.overlayUsage(ctx, &b, now)
 
-	graph := filterBuilt(b, filter)
+	kept := map[string]bool{}
+	for _, node := range b.nodes {
+		if matches(filter, node) {
+			kept[node.ID] = true
+		}
+	}
+	graph := subgraph(b, kept)
 	if filter.Projects {
 		graph.addProjects()
+	}
+	if len(filter.EdgeKinds) > 0 {
+		graph.Edges = slices.DeleteFunc(graph.Edges, func(edge Edge) bool { return !slices.Contains(filter.EdgeKinds, edge.Kind) })
 	}
 	graph.BuiltFrom = snap.BuiltFrom
 	graph.GeneratedAt = now
