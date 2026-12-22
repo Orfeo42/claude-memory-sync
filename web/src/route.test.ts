@@ -1,57 +1,95 @@
-import { describe, expect, it } from "vitest";
-import { knowledgeHref } from "./graphStyle";
-import { parseRoute } from "./route";
+import { act, renderHook } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+import { hrefFor, parseRoute, useRoute } from "./route";
+import type { Route } from "./route";
 
-describe("parseRoute", () => {
-  it("defaults to proposals", () => {
-    expect(parseRoute("")).toEqual({ tab: "proposals", id: null });
+const ROUTES: [string, Route][] = [
+  ["#/overview", { section: "overview" }],
+  ["#/inbox", { section: "inbox", id: null }],
+  ["#/inbox/p1", { section: "inbox", id: "p1" }],
+  ["#/knowledge/files", { section: "knowledge", page: "files", path: null }],
+  [
+    "#/knowledge/files/global%2Frules%2Fgo.md",
+    { section: "knowledge", page: "files", path: "global/rules/go.md" },
+  ],
+  ["#/knowledge/network", { section: "knowledge", page: "network", id: null }],
+  [
+    "#/knowledge/network/topics%2Ftesting.md",
+    { section: "knowledge", page: "network", id: "topics/testing.md" },
+  ],
+  ["#/knowledge/insights", { section: "knowledge", page: "insights" }],
+  ["#/knowledge/cost", { section: "knowledge", page: "cost" }],
+  ["#/activity", { section: "activity", id: null }],
+  ["#/activity/run-1", { section: "activity", id: "run-1" }],
+  ["#/settings/general", { section: "settings", page: "general" }],
+  ["#/settings/schedules", { section: "settings", page: "schedules" }],
+  ["#/settings/machines", { section: "settings", page: "machines" }],
+  ["#/settings/prompts", { section: "settings", page: "prompts", name: null }],
+  ["#/settings/prompts/a%20b", { section: "settings", page: "prompts", name: "a b" }],
+];
+
+const LEGACY: [string, string][] = [
+  ["#/proposals", "#/inbox"],
+  ["#/library", "#/knowledge/files"],
+  ["#/library/global%2Frules%2Fgo.md", "#/knowledge/files/global%2Frules%2Fgo.md"],
+  ["#/knowledge", "#/knowledge/files"],
+  ["#/knowledge/topics%2Funit-tests.md", "#/knowledge/network/topics%2Funit-tests.md"],
+  ["#/graph", "#/knowledge/network"],
+  ["#/graph/projects%2Falpha%2Fa.md", "#/knowledge/network/projects%2Falpha%2Fa.md"],
+  ["#/footprint", "#/knowledge/cost"],
+  ["#/runs", "#/activity"],
+  ["#/runs/run-1", "#/activity/run-1"],
+  ["#/changes", "#/activity"],
+  ["#/prompts", "#/settings/prompts"],
+  ["#/prompts/intake-judge", "#/settings/prompts/intake-judge"],
+  ["#/settings", "#/settings/general"],
+  ["#/nope", "#/overview"],
+];
+
+afterEach(() => {
+  window.location.hash = "";
+});
+
+describe("route", () => {
+  it("defaults to the overview", () => {
+    expect(parseRoute("")).toEqual({ section: "overview" });
   });
 
-  it("falls back to proposals for an unknown tab", () => {
-    expect(parseRoute("#/nope")).toEqual({ tab: "proposals", id: null });
+  it.each(ROUTES)("parses and builds %s", (hash, route) => {
+    expect(parseRoute(hash)).toEqual(route);
+    expect(hrefFor(route)).toBe(hash);
   });
 
-  it("parses a proposals tab", () => {
-    expect(parseRoute("#/proposals")).toEqual({ tab: "proposals", id: null });
+  it.each(LEGACY)("maps %s to %s", (legacy, current) => {
+    expect(hrefFor(parseRoute(legacy))).toBe(current);
   });
 
-  it("round-trips a knowledge id containing slashes", () => {
-    const id = "projects/HOME-alpha/memory/a.md";
-    expect(parseRoute(knowledgeHref(id))).toEqual({ tab: "knowledge", id });
-  });
-
-  it("parses a library file path", () => {
-    const path = "global/rules/go.md";
-    expect(parseRoute(`#/library/${encodeURIComponent(path)}`)).toEqual({
-      tab: "library",
-      id: path,
+  it("ignores an undecodable part", () => {
+    expect(parseRoute("#/settings/prompts/%E0%A4%A")).toEqual({
+      section: "settings",
+      page: "prompts",
+      name: null,
     });
   });
 
-  it("parses a tab", () => {
-    expect(parseRoute("#/settings")).toEqual({ tab: "settings", id: null });
-  });
-
-  it("parses a tab with an id", () => {
-    expect(parseRoute("#/runs/abc-1")).toEqual({ tab: "runs", id: "abc-1" });
-  });
-
-  it("decodes the id", () => {
-    expect(parseRoute("#/prompts/a%20b")).toEqual({ tab: "prompts", id: "a b" });
-  });
-
-  it("ignores an undecodable id", () => {
-    expect(parseRoute("#/prompts/%E0%A4%A")).toEqual({ tab: "prompts", id: null });
-  });
-
-  it("parses a graph node id", () => {
-    expect(parseRoute("#/graph/projects%2Falpha%2Fa.md")).toEqual({
-      tab: "graph",
-      id: "projects/alpha/a.md",
+  it("replaces an old hash without adding a history entry", async () => {
+    window.location.hash = "#/runs/run-1";
+    const length = window.history.length;
+    const { result } = renderHook(() => useRoute());
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
     });
+    expect(window.location.hash).toBe("#/activity/run-1");
+    expect(window.history.length).toBe(length);
+    expect(result.current).toEqual({ section: "activity", id: "run-1" });
   });
 
-  it("parses the changes tab", () => {
-    expect(parseRoute("#/changes")).toEqual({ tab: "changes", id: null });
+  it("follows hash changes", () => {
+    const { result } = renderHook(() => useRoute());
+    act(() => {
+      window.location.hash = "#/inbox";
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    });
+    expect(result.current).toEqual({ section: "inbox", id: null });
   });
 });

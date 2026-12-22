@@ -1,0 +1,38 @@
+.block {
+  margin: 0;
+  overflow-x: auto;
+  max-width: 100%;
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-default);
+  font-family: var(--mantine-font-family-monospace);
+  font-size: var(--mantine-font-size-sm);
+  line-height: 1.6;
+}
+
+.lines {
+  display: block;
+  width: max-content;
+  min-width: 100%;
+  font-family: inherit;
+}
+
+.meta,
+.added,
+.removed,
+.context {
+  display: block;
+  padding: 0 var(--mantine-spacing-sm);
+}
+
+.meta {
+  color: var(--mantine-color-dimmed);
+  font-weight: 600;
+}
+
+.added {
+  background: var(--mantine-color-green-light);
+}
+
+.removed {
+  background: var(--mantine-color-red-light);
+}

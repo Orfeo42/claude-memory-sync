@@ -15,6 +15,7 @@ import {
   isLibraryRevision,
   isLibrarySaveResult,
   isNodeDetail,
+  isOverview,
   isParam,
   isProblem,
   isPrompt,
@@ -25,6 +26,7 @@ import {
   isRevisionResult,
   isRunDetail,
   isRunList,
+  isSearchResult,
   isSettings,
   isIssuedToken,
   isSyncMachines,
@@ -35,6 +37,7 @@ import type {
   ChangeDetail,
   ChatTurn,
   DecideResult,
+  EdgeKind,
   Flow,
   Footprint,
   Graph,
@@ -45,6 +48,7 @@ import type {
   Model,
   NodeDetail,
   NodeKind,
+  Overview,
   Param,
   Prompt,
   PromptSummary,
@@ -54,6 +58,8 @@ import type {
   RevisionResult,
   Run,
   RunDetail,
+  SearchQuery,
+  SearchResult,
   Settings,
   IssuedToken,
   SyncMachines,
@@ -242,6 +248,7 @@ export type RunQuery = {
   status?: string;
   before?: string;
   limit?: number;
+  hideIdle?: boolean;
 };
 
 export const listRuns = async (
@@ -260,6 +267,9 @@ export const listRuns = async (
   }
   if (query.limit !== undefined) {
     params.set("limit", String(query.limit));
+  }
+  if (query.hideIdle === true) {
+    params.set("hide_idle", "true");
   }
   const suffix = params.size === 0 ? "" : `?${params.toString()}`;
   const data = await request("GET", `/runs${suffix}`, undefined, signal);
@@ -413,6 +423,7 @@ export type GraphFilter = {
   orphans: boolean;
   broken: boolean;
   projects: boolean;
+  edgeKinds?: EdgeKind[];
 };
 
 export const getGraph = async (
@@ -437,6 +448,9 @@ export const getGraph = async (
   }
   if (filter.projects) {
     params.set("projects", "true");
+  }
+  if (filter.edgeKinds !== undefined && filter.edgeKinds.length > 0) {
+    params.set("edge_kinds", filter.edgeKinds.join(","));
   }
   const suffix = params.size === 0 ? "" : `?${params.toString()}`;
   const data = await request("GET", `/graph${suffix}`, undefined, signal);
@@ -468,6 +482,42 @@ export const getGraphNode = async (
   );
   if (!isNodeDetail(data)) {
     throw malformed("graph node");
+  }
+  return data;
+};
+
+export const searchGraph = async (
+  query: SearchQuery,
+  signal?: AbortSignal,
+): Promise<SearchResult> => {
+  const data = await request("POST", "/graph/search", query, signal);
+  if (!isSearchResult(data)) {
+    throw malformed("graph search");
+  }
+  return data;
+};
+
+export const getNeighbourhood = async (
+  id: string,
+  depth: number,
+  signal?: AbortSignal,
+): Promise<Graph> => {
+  const data = await request(
+    "GET",
+    `/graph/neighbourhood?id=${enc(id)}&depth=${String(depth)}`,
+    undefined,
+    signal,
+  );
+  if (!isGraph(data)) {
+    throw malformed("graph neighbourhood");
+  }
+  return data;
+};
+
+export const getOverview = async (signal?: AbortSignal): Promise<Overview> => {
+  const data = await request("GET", "/overview", undefined, signal);
+  if (!isOverview(data)) {
+    throw malformed("overview");
   }
   return data;
 };

@@ -22,8 +22,8 @@ describe("PromptsPage", () => {
 
   it("lists prompts with the overridden badge", async () => {
     vi.mocked(api.listPrompts).mockResolvedValue([
-      { name: "intake-judge", overridden: true, updated_at: "2026-11-03T10:00:00Z" },
-      { name: "synth-condense", overridden: false, updated_at: null },
+      { name: "intake-judge", description: "", section: "", overridden: true, updated_at: "2026-11-03T10:00:00Z" },
+      { name: "synth-condense", description: "", section: "", overridden: false, updated_at: null },
     ]);
     render(<PromptsPage name={null} />);
     expect(await screen.findByRole("link", { name: "intake-judge" })).toHaveAttribute(

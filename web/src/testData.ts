@@ -111,6 +111,8 @@ export const makePrompt = (overrides: Partial<Prompt> = {}): Prompt => ({
 
 export const makeParam = (overrides: Partial<Param> = {}): Param => ({
   key: "synth_model",
+  title: "Model",
+  section: "General",
   value: "sonnet",
   default: "sonnet",
   kind: "model",

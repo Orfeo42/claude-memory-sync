@@ -13,6 +13,7 @@ export const makeGraphNode = (overrides: Partial<GraphNode> = {}): GraphNode => 
   scoped: false,
   in_degree: 3,
   out_degree: 1,
+  connections: 4,
   broken_links: 0,
   orphan: false,
   promotion_candidate: false,

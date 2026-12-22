@@ -22,6 +22,7 @@ describe("RunDetailView", () => {
     const user = userEvent.setup();
     vi.mocked(api.getRun).mockResolvedValue({
       run: makeRun({ status: "partial", error: "one client failed" }),
+      changes: [],
       steps: [
         makeStep({ id: 1, step: "scan" }),
         makeStep({
@@ -47,6 +48,7 @@ describe("RunDetailView", () => {
     vi.mocked(api.getRun).mockResolvedValue({
       run: makeRun({ summary: {} }),
       steps: [],
+      changes: [],
     });
     render(<RunDetailView id="run-1" />);
     expect(await screen.findByText("No summary.")).toBeInTheDocument();
@@ -60,7 +62,7 @@ describe("RunDetailView", () => {
   });
 
   it("hides the changes section when the run has no changes", async () => {
-    vi.mocked(api.getRun).mockResolvedValue({ run: makeRun(), steps: [] });
+    vi.mocked(api.getRun).mockResolvedValue({ run: makeRun(), steps: [], changes: [] });
     render(<RunDetailView id="run-1" />);
     await screen.findByText("No steps recorded.");
     expect(api.listChanges).toHaveBeenCalledWith(
@@ -72,7 +74,7 @@ describe("RunDetailView", () => {
 
   it("lists the run's changes and undoes one", async () => {
     const user = userEvent.setup();
-    vi.mocked(api.getRun).mockResolvedValue({ run: makeRun(), steps: [] });
+    vi.mocked(api.getRun).mockResolvedValue({ run: makeRun(), steps: [], changes: [] });
     vi.mocked(api.listChanges).mockResolvedValue([makeChange()]);
     vi.mocked(api.undoChange).mockResolvedValue(
       makeChange({ undone_at: "2026-11-03T09:00:00Z", undo_sha: "abc" }),

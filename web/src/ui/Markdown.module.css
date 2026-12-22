@@ -1,0 +1,15 @@
+.markdown {
+  max-width: 75ch;
+  overflow-wrap: anywhere;
+  padding: 0;
+
+  & pre {
+    overflow-x: auto;
+    font-size: var(--mantine-font-size-sm);
+  }
+
+  & code {
+    font-family: var(--mantine-font-family-monospace);
+    font-size: var(--mantine-font-size-sm);
+  }
+}

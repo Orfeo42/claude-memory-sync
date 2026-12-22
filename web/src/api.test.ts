@@ -6,6 +6,8 @@ import {
   getGraph,
   getGraphNode,
   getGraphReport,
+  getNeighbourhood,
+  getOverview,
   getPrompt,
   getRun,
   getSettings,
@@ -18,6 +20,7 @@ import {
   runFlow,
   saveToken,
   savePrompt,
+  searchGraph,
   undoChange,
 } from "./api";
 import { makeGraph, makeNodeDetail, makeReport } from "./graphData";
@@ -137,7 +140,7 @@ describe("api", () => {
 
     it("rejects a run detail whose steps are malformed", async () => {
       fetchMock.mockResolvedValue(
-        json({ run: makeRun(), steps: [{ ...makeStep(), status: "bogus" }] }),
+        json({ run: makeRun(), steps: [{ ...makeStep(), status: "bogus" }], changes: [] }),
       );
       await expect(getRun("run-1")).rejects.toThrow("Malformed run");
     });
@@ -438,5 +441,77 @@ describe("changes api", () => {
       status: 409,
       message: "revert conflicts with later edits",
     });
+  });
+});
+
+describe("redesign endpoints", () => {
+  const overview = {
+    generated_at: "2026-11-06T10:00:00Z",
+    attention: {
+      pending_proposals: 1,
+      failed_runs: [makeRun()],
+      held_files: [{ machine: "a", path: "b", reason: "c" }],
+      machines_without_token: ["a"],
+      broken_links: 0,
+      total: 2,
+    },
+    flows: [{ name: "dream", running: false, last_run: null, next_run: null }],
+    machines: [
+      { name: "a", last_push: null, conflict: "local", active_token: true, held_files: 0 },
+    ],
+    store: { files: 1, topics: 0, projects: 1, bytes: 2, always_loaded_bytes: 1 },
+    latest_changes: [makeChange()],
+  };
+
+  beforeEach(() => {
+    fetchMock.mockReset();
+    vi.stubGlobal("fetch", fetchMock);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("reads the overview", async () => {
+    fetchMock.mockResolvedValue(json(overview));
+    await expect(getOverview()).resolves.toEqual(overview);
+    expect(lastCall().url).toBe("/api/overview");
+  });
+
+  it("rejects a malformed overview", async () => {
+    fetchMock.mockResolvedValue(json({ ...overview, store: {} }));
+    await expect(getOverview()).rejects.toThrow("Malformed overview");
+  });
+
+  it("posts a graph search", async () => {
+    fetchMock.mockResolvedValue(json({ total: 0, projects: [], nodes: [] }));
+    await searchGraph({ text: "go", kinds: ["rule"], sort: "uses", limit: 20 });
+    const { url, init } = lastCall();
+    expect(url).toBe("/api/graph/search");
+    expect(init.method).toBe("POST");
+    expect(init.body).toBe('{"text":"go","kinds":["rule"],"sort":"uses","limit":20}');
+  });
+
+  it("reads a neighbourhood", async () => {
+    fetchMock.mockResolvedValue(json(makeGraph()));
+    await getNeighbourhood("topics/a b.md", 2);
+    expect(lastCall().url).toBe("/api/graph/neighbourhood?id=topics%2Fa%20b.md&depth=2");
+  });
+
+  it("sends edge kinds and hides idle runs", async () => {
+    fetchMock.mockResolvedValue(json(makeGraph()));
+    await getGraph({
+      project: "",
+      kind: "",
+      type: "",
+      orphans: false,
+      broken: false,
+      projects: false,
+      edgeKinds: ["link", "topic"],
+    });
+    expect(lastCall().url).toBe("/api/graph?edge_kinds=link%2Ctopic");
+    fetchMock.mockResolvedValue(json({ runs: [] }));
+    await listRuns({ hideIdle: true });
+    expect(lastCall().url).toBe("/api/runs?hide_idle=true");
   });
 });

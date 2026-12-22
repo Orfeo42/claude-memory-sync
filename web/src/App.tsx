@@ -1,120 +1,78 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import { MantineProvider } from "@mantine/core";
+import { Notifications } from "@mantine/notifications";
+import { lazy, Suspense } from "react";
 import type { JSX } from "react";
-import { getSettings } from "./api";
-import { ChangesPage } from "./ChangesPage";
-import { FootprintPage } from "./FootprintPage";
-import { KnowledgePage } from "./KnowledgePage";
-import { LibraryPage } from "./LibraryPage";
-import { PromptsPage } from "./PromptsPage";
-import { ProposalsPage } from "./ProposalsPage";
-import { RunsPage } from "./RunsPage";
-import { SettingsPage } from "./SettingsPage";
-import { TABS, useRoute } from "./route";
+import { ActivityPage } from "./activity/ActivityPage";
+import { InboxPage } from "./inbox/InboxPage";
+import { CostPage } from "./knowledge/cost/CostPage";
+import { FilesPage } from "./knowledge/files/FilesPage";
+import { InsightsPage } from "./knowledge/insights/InsightsPage";
+import { OverviewPage } from "./overview/OverviewPage";
+import { useRoute } from "./route";
 import type { Route } from "./route";
-import type { Param } from "./types";
+import { GeneralPage } from "./settings/general/GeneralPage";
+import { MachinesPage } from "./settings/machines/MachinesPage";
+import { PromptsPage } from "./settings/prompts/PromptsPage";
+import { SchedulesPage } from "./settings/schedules/SchedulesPage";
+import { Shell } from "./shell/Shell";
+import { cssVariablesResolver, theme } from "./theme";
+import { Loading } from "./ui/Loading";
 
-const GraphPage = lazy(async () => {
-  const module = await import("./GraphPage");
-  return { default: module.GraphPage };
+const NetworkPage = lazy(async () => {
+  const module = await import("./knowledge/network/NetworkPage");
+  return { default: module.NetworkPage };
 });
 
-const LABELS = {
-  knowledge: "Knowledge",
-  library: "Library",
-  proposals: "Proposals",
-  runs: "Runs",
-  changes: "Changes",
-  prompts: "Prompts",
-  settings: "Settings",
-  footprint: "Footprint",
-  graph: "Graph",
-} as const;
-
-type PageProps = {
-  route: Route;
-  onParamSaved: (param: Param) => void;
-};
-
-const Page = ({ route, onParamSaved }: PageProps): JSX.Element => {
-  switch (route.tab) {
+const Page = ({ route }: { route: Route }): JSX.Element => {
+  switch (route.section) {
+    case "overview":
+      return <OverviewPage />;
+    case "inbox":
+      return <InboxPage id={route.id} />;
+    case "activity":
+      return <ActivityPage id={route.id} />;
     case "knowledge":
-      return <KnowledgePage selectedId={route.id} />;
-    case "library":
-      return <LibraryPage path={route.id} />;
-    case "proposals":
-      return <ProposalsPage />;
-    case "runs":
-      return <RunsPage id={route.id} />;
-    case "changes":
-      return <ChangesPage />;
-    case "prompts":
-      return <PromptsPage name={route.id} />;
+      if (route.page === "files") {
+        return <FilesPage path={route.path} />;
+      }
+      if (route.page === "network") {
+        return (
+          <Suspense fallback={<Loading />}>
+            <NetworkPage id={route.id} />
+          </Suspense>
+        );
+      }
+      if (route.page === "insights") {
+        return <InsightsPage />;
+      }
+      return <CostPage />;
     case "settings":
-      return <SettingsPage onParamSaved={onParamSaved} />;
-    case "footprint":
-      return <FootprintPage />;
-    case "graph":
-      return (
-        <Suspense fallback={<p className="hint">Loading…</p>}>
-          <GraphPage selectedId={route.id} />
-        </Suspense>
-      );
+      switch (route.page) {
+        case "general":
+          return <GeneralPage />;
+        case "schedules":
+          return <SchedulesPage />;
+        case "machines":
+          return <MachinesPage />;
+        case "prompts":
+          return <PromptsPage name={route.name} />;
+      }
   }
 };
 
 export const App = (): JSX.Element => {
-  const requested = useRoute();
-  const [knowledgePages, setKnowledgePages] = useState(false);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    const load = async (): Promise<void> => {
-      try {
-        const settings = await getSettings(controller.signal);
-        setKnowledgePages(
-          settings.params.some(
-            (param) => param.key === "knowledge_pages" && param.value === "true",
-          ),
-        );
-      } catch {
-        setKnowledgePages(false);
-      }
-    };
-    void load();
-    return () => {
-      controller.abort();
-    };
-  }, []);
-
-  const onParamSaved = useCallback((param: Param): void => {
-    if (param.key === "knowledge_pages") {
-      setKnowledgePages(param.value === "true");
-    }
-  }, []);
-
-  const route: Route =
-    requested.tab === "knowledge" && !knowledgePages
-      ? { tab: "proposals", id: null }
-      : requested;
-  const tabs = TABS.filter((tab) => tab !== "knowledge" || knowledgePages);
+  const route = useRoute();
 
   return (
-    <div className="app">
-      <nav className="topnav" aria-label="Sections">
-        <strong className="brand">Synth</strong>
-        {tabs.map((tab) => (
-          <a
-            key={tab}
-            href={`#/${tab}`}
-            aria-current={route.tab === tab ? "page" : undefined}
-          >
-            {LABELS[tab]}
-          </a>
-        ))}
-      </nav>
-      <main className="content">
-        <Page route={route} onParamSaved={onParamSaved} />
-      </main>
-    </div>
+    <MantineProvider
+      theme={theme}
+      cssVariablesResolver={cssVariablesResolver}
+      defaultColorScheme="auto"
+    >
+      <Notifications />
+      <Shell route={route}>
+        <Page route={route} />
+      </Shell>
+    </MantineProvider>
   );
 };

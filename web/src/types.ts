@@ -148,6 +148,7 @@ export type Step = {
 export type RunDetail = {
   run: Run;
   steps: Step[];
+  changes: Change[];
 };
 
 export type Flow = {
@@ -160,6 +161,8 @@ export type Flow = {
 
 export type PromptSummary = {
   name: string;
+  description: string;
+  section: string;
   overridden: boolean;
   updated_at?: string | null;
 };
@@ -184,6 +187,8 @@ export type ParamKind = "model" | "bool" | "int" | "url" | "lines";
 
 export type Param = {
   key: string;
+  title: string;
+  section: string;
   value: string;
   default: string;
   kind: ParamKind;
@@ -314,6 +319,7 @@ export type GraphNode = {
   scoped: boolean;
   in_degree: number;
   out_degree: number;
+  connections: number;
   broken_links: number;
   orphan: boolean;
   promotion_candidate: boolean;
@@ -409,6 +415,72 @@ export type GraphReport = {
   broken_links: BrokenLink[];
   topics: TopicSummary[];
   untopiced: UntopicedCount[];
+};
+
+export type SearchSort = "name" | "size" | "uses" | "connections" | "updated";
+
+export type SearchQuery = {
+  text?: string;
+  project?: string;
+  kinds?: NodeKind[];
+  orphans?: boolean;
+  broken?: boolean;
+  sort?: SearchSort;
+  limit?: number;
+  offset?: number;
+};
+
+export type SearchResult = {
+  total: number;
+  projects: string[];
+  nodes: GraphNode[];
+};
+
+export type HeldFile = {
+  machine: string;
+  path: string;
+  reason: string;
+};
+
+export type Attention = {
+  pending_proposals: number;
+  failed_runs: Run[];
+  held_files: HeldFile[];
+  machines_without_token: string[];
+  broken_links: number;
+  total: number;
+};
+
+export type OverviewFlow = {
+  name: string;
+  running: boolean;
+  last_run: Run | null;
+  next_run: string | null;
+};
+
+export type OverviewMachine = {
+  name: string;
+  last_push: string | null;
+  conflict: string;
+  active_token: boolean;
+  held_files: number;
+};
+
+export type OverviewStore = {
+  files: number;
+  topics: number;
+  projects: number;
+  bytes: number;
+  always_loaded_bytes: number;
+};
+
+export type Overview = {
+  generated_at: string;
+  attention: Attention;
+  flows: OverviewFlow[];
+  machines: OverviewMachine[];
+  store: OverviewStore;
+  latest_changes: Change[];
 };
 
 export type Neighbour = NodeRef & {
@@ -575,7 +647,10 @@ export const isRunList = (value: unknown): value is { runs: Run[] } =>
   isRecord(value) && isArrayOf(value.runs, isRun);
 
 export const isRunDetail = (value: unknown): value is RunDetail =>
-  isRecord(value) && isRun(value.run) && isArrayOf(value.steps, isStep);
+  isRecord(value) &&
+  isRun(value.run) &&
+  isArrayOf(value.steps, isStep) &&
+  isArrayOf(value.changes, isChange);
 
 export const isFlow = (value: unknown): value is Flow =>
   isRecord(value) &&
@@ -596,6 +671,8 @@ export const isFlowRunStarted = (value: unknown): value is { flow: string } =>
 const isPromptSummary = (value: unknown): value is PromptSummary =>
   isRecord(value) &&
   typeof value.name === "string" &&
+  typeof value.description === "string" &&
+  typeof value.section === "string" &&
   typeof value.overridden === "boolean" &&
   isOptionalString(value.updated_at);
 
@@ -628,6 +705,8 @@ export const isPromptHistory = (
 export const isParam = (value: unknown): value is Param =>
   isRecord(value) &&
   typeof value.key === "string" &&
+  typeof value.title === "string" &&
+  typeof value.section === "string" &&
   typeof value.value === "string" &&
   typeof value.default === "string" &&
   (value.kind === "model" ||
@@ -773,6 +852,7 @@ export const isGraphNode = (value: unknown): value is GraphNode =>
   typeof value.scoped === "boolean" &&
   typeof value.in_degree === "number" &&
   typeof value.out_degree === "number" &&
+  typeof value.connections === "number" &&
   typeof value.broken_links === "number" &&
   typeof value.orphan === "boolean" &&
   typeof value.promotion_candidate === "boolean" &&
@@ -958,3 +1038,56 @@ export const isLibrarySaveResult = (
 
 export const isChangeDetail = (value: unknown): value is ChangeDetail =>
   isChange(value) && "diff" in value && typeof value.diff === "string";
+
+export const isSearchResult = (value: unknown): value is SearchResult =>
+  isRecord(value) &&
+  typeof value.total === "number" &&
+  isStringArray(value.projects) &&
+  isArrayOf(value.nodes, isGraphNode);
+
+const isHeldFile = (value: unknown): value is HeldFile =>
+  isRecord(value) &&
+  typeof value.machine === "string" &&
+  typeof value.path === "string" &&
+  typeof value.reason === "string";
+
+const isAttention = (value: unknown): value is Attention =>
+  isRecord(value) &&
+  typeof value.pending_proposals === "number" &&
+  isArrayOf(value.failed_runs, isRun) &&
+  isArrayOf(value.held_files, isHeldFile) &&
+  isStringArray(value.machines_without_token) &&
+  typeof value.broken_links === "number" &&
+  typeof value.total === "number";
+
+const isOverviewFlow = (value: unknown): value is OverviewFlow =>
+  isRecord(value) &&
+  typeof value.name === "string" &&
+  typeof value.running === "boolean" &&
+  (value.last_run === null || isRun(value.last_run)) &&
+  isStringOrNull(value.next_run);
+
+const isOverviewMachine = (value: unknown): value is OverviewMachine =>
+  isRecord(value) &&
+  typeof value.name === "string" &&
+  isStringOrNull(value.last_push) &&
+  typeof value.conflict === "string" &&
+  typeof value.active_token === "boolean" &&
+  typeof value.held_files === "number";
+
+const isOverviewStore = (value: unknown): value is OverviewStore =>
+  isRecord(value) &&
+  typeof value.files === "number" &&
+  typeof value.topics === "number" &&
+  typeof value.projects === "number" &&
+  typeof value.bytes === "number" &&
+  typeof value.always_loaded_bytes === "number";
+
+export const isOverview = (value: unknown): value is Overview =>
+  isRecord(value) &&
+  typeof value.generated_at === "string" &&
+  isAttention(value.attention) &&
+  isArrayOf(value.flows, isOverviewFlow) &&
+  isArrayOf(value.machines, isOverviewMachine) &&
+  isOverviewStore(value.store) &&
+  isArrayOf(value.latest_changes, isChange);
