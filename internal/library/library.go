@@ -4,9 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"os"
 	"path"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -25,7 +23,6 @@ import (
 //go:generate go tool moq -out library_mock.go . Pipeline:MockPipeline
 
 const (
-	gitDir        = ".git"
 	markdownExt   = ".md"
 	usageDays     = 30
 	proposalLimit = 500
@@ -146,7 +143,11 @@ func (s Service) Read(ctx context.Context, p string) (Document, error) {
 }
 
 func (s Service) ensureWork(ctx context.Context) error {
-	if _, err := os.Stat(filepath.Join(s.Options.WorkDir, gitDir)); !os.IsNotExist(err) {
+	cloned, err := workrepo.HasClone(s.Options.WorkDir)
+	if err != nil {
+		return err
+	}
+	if cloned {
 		return nil
 	}
 	return gitutil.WithFileLock(s.Options.Lock, func() error {

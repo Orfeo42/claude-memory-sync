@@ -20,6 +20,7 @@ import (
 	"claude-memory-sync/internal/synclist"
 	"claude-memory-sync/internal/syncstatus"
 	"claude-memory-sync/internal/synthsettings"
+	"claude-memory-sync/internal/workrepo"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -43,6 +44,14 @@ type fixture struct {
 	reposDir string
 }
 
+func initWorkRepo(t *testing.T) string {
+	t.Helper()
+	workDir := filepath.Join(t.TempDir(), "work")
+	gittest.RunGit(t, "", nil, "init", "--initial-branch=main", workDir)
+	gittest.RunGit(t, workDir, nil, "-c", "user.name=test-seed", "-c", "user.email=test-seed@test.local", "commit", "--allow-empty", "-m", "seed")
+	return workDir
+}
+
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	return &fixture{
@@ -62,7 +71,7 @@ func newFixture(t *testing.T) *fixture {
 			ViewFunc: func(_ context.Context, _ knowgraph.Filter) (knowgraph.Graph, error) { return knowgraph.Graph{}, nil },
 		},
 		sync:     &MockSyncStatus{MachinesFunc: func(_ context.Context, _ synclist.Rules) ([]syncstatus.Machine, error) { return nil, nil }},
-		workDir:  t.TempDir(),
+		workDir:  initWorkRepo(t),
 		reposDir: t.TempDir(),
 	}
 }
@@ -350,27 +359,47 @@ func TestBuild(t *testing.T) {
 		assertUpstreamFailure(t, f)
 	})
 
-	t.Run("graph not found gives an empty store with the rest intact", func(t *testing.T) {
-		f := emptyStoreFixture(t)
-		writeStoreFile(t, f.workDir, layout.Instructions(), instructionsText)
-		f.graph.ViewFunc = func(_ context.Context, _ knowgraph.Filter) (knowgraph.Graph, error) {
-			return knowgraph.Graph{}, domain.Error(domain.ErrNotFound, "work repo has no HEAD")
-		}
-
-		assertEmptyStore(t, buildWith(t, f))
-	})
-
-	t.Run("missing work dir gives an empty store with the rest intact", func(t *testing.T) {
+	t.Run("absent clone gives an empty store with the rest intact", func(t *testing.T) {
 		f := emptyStoreFixture(t)
 		f.workDir = filepath.Join(f.workDir, "none")
-		f.graph.ViewFunc = func(_ context.Context, _ knowgraph.Filter) (knowgraph.Graph, error) {
-			return knowgraph.Graph{
-				Nodes:       []knowgraph.Node{{Kind: knowgraph.KindMemory, Bytes: 10}},
-				BrokenLinks: []knowgraph.BrokenLink{{Source: "a"}},
-			}, nil
-		}
 
 		assertEmptyStore(t, buildWith(t, f))
+		assert.Empty(t, f.graph.ViewCalls())
+		assert.NoDirExists(t, f.workDir)
+	})
+
+	t.Run("clone of a canonical repo without commits gives an empty store", func(t *testing.T) {
+		f := emptyStoreFixture(t)
+		gittest.InitBareRepo(t, filepath.Join(f.reposDir, "canonical.git"))
+		f.workDir = filepath.Join(t.TempDir(), "work")
+		require.NoError(t, workrepo.EnsureWork(t.Context(), f.reposDir, f.workDir))
+		service := f.service()
+		service.Graph = knowgraph.NewStore(f.workDir, filepath.Join(t.TempDir(), "graph.json"), nil)
+
+		got, err := service.Build(t.Context(), testNow)
+
+		require.NoError(t, err)
+		assertEmptyStore(t, got)
+	})
+
+	t.Run("corrupted HEAD fails the build", func(t *testing.T) {
+		f := newFixture(t)
+		require.NoError(t, os.WriteFile(filepath.Join(f.workDir, ".git", "HEAD"), []byte("broken\n"), 0o600))
+
+		_, err := f.service().Build(t.Context(), testNow)
+
+		assert.Error(t, err)
+	})
+
+	t.Run("graph not found with a clone present fails the build", func(t *testing.T) {
+		f := newFixture(t)
+		f.graph.ViewFunc = func(_ context.Context, _ knowgraph.Filter) (knowgraph.Graph, error) {
+			return knowgraph.Graph{}, domain.Error(domain.ErrNotFound, "git object not readable")
+		}
+
+		_, err := f.service().Build(t.Context(), testNow)
+
+		assert.ErrorIs(t, err, domain.ErrNotFound)
 	})
 
 	t.Run("broken held list fails the build", func(t *testing.T) {

@@ -2,6 +2,8 @@ package workrepo
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -11,6 +13,17 @@ import (
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/gitutil"
 )
+
+func HasClone(workDir string) (bool, error) {
+	_, err := os.Stat(filepath.Join(workDir, ".git"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, domain.Error(err, "stat work clone failed", slog.String("work_dir", workDir))
+	}
+	return true, nil
+}
 
 func EnsureWork(ctx context.Context, reposDir, workDir string) error {
 	if err := ensureWorkClone(ctx, reposDir, workDir); err != nil {

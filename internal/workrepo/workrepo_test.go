@@ -155,3 +155,38 @@ func TestFetchRefs(t *testing.T) {
 		require.NoError(t, FetchRefs(ctx, workDir, []string{missingRef}))
 	})
 }
+
+func TestHasClone(t *testing.T) {
+	t.Run("missing work dir has no clone", func(t *testing.T) {
+		got, err := HasClone(filepath.Join(t.TempDir(), "none"))
+
+		require.NoError(t, err)
+		assert.False(t, got)
+	})
+
+	t.Run("plain directory has no clone", func(t *testing.T) {
+		got, err := HasClone(t.TempDir())
+
+		require.NoError(t, err)
+		assert.False(t, got)
+	})
+
+	t.Run("cloned work dir has a clone", func(t *testing.T) {
+		reposDir, _, workDir := newEnsureWorkFixture(t)
+		require.NoError(t, EnsureWork(t.Context(), reposDir, workDir))
+
+		got, err := HasClone(workDir)
+
+		require.NoError(t, err)
+		assert.True(t, got)
+	})
+
+	t.Run("a file in place of the work dir is an error", func(t *testing.T) {
+		file := filepath.Join(t.TempDir(), "work")
+		require.NoError(t, os.WriteFile(file, nil, 0o600))
+
+		_, err := HasClone(file)
+
+		assert.Error(t, err)
+	})
+}

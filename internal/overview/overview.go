@@ -3,7 +3,6 @@ package overview
 import (
 	"cmp"
 	"context"
-	"errors"
 	"log/slog"
 	"path/filepath"
 	"slices"
@@ -23,6 +22,7 @@ import (
 	"claude-memory-sync/internal/synclist"
 	"claude-memory-sync/internal/syncstatus"
 	"claude-memory-sync/internal/synthsettings"
+	"claude-memory-sync/internal/workrepo"
 )
 
 const (
@@ -271,18 +271,31 @@ func (s Service) machineSummary(ctx context.Context) (machineSummary, error) {
 	return summary, nil
 }
 
+func (s Service) hasStore(ctx context.Context) (bool, error) {
+	cloned, err := workrepo.HasClone(s.WorkDir)
+	if err != nil || !cloned {
+		return false, err
+	}
+	commit, err := gitutil.RunOutput(ctx, s.WorkDir, "rev-list", "--max-count=1", "--all")
+	if err != nil {
+		return false, domain.Error(err, "read work clone commits failed", slog.String("work_dir", s.WorkDir))
+	}
+	return commit != "", nil
+}
+
 func (s Service) storeSummary(ctx context.Context, now time.Time) (storeSummary, error) {
-	graph, err := s.Graph.View(ctx, knowgraph.Filter{})
-	if errors.Is(err, domain.ErrNotFound) {
+	filled, err := s.hasStore(ctx)
+	if err != nil {
+		return storeSummary{}, domain.WrapError(err)
+	}
+	if !filled {
 		return storeSummary{}, nil
 	}
+	graph, err := s.Graph.View(ctx, knowgraph.Filter{})
 	if err != nil {
 		return storeSummary{}, domain.WrapError(err)
 	}
 	report, err := footprint.Build(s.WorkDir, now)
-	if errors.Is(err, domain.ErrNotFound) {
-		return storeSummary{}, nil
-	}
 	if err != nil {
 		return storeSummary{}, domain.WrapError(err)
 	}
