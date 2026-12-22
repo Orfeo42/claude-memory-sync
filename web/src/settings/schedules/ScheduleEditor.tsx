@@ -4,7 +4,7 @@ import { useState } from "react";
 import type { JSX } from "react";
 import { errorMessage, setSchedule } from "../../api";
 import type { Flow } from "../../types";
-import { humanName } from "../humanName";
+import { flowName } from "../../ui/names";
 import { describeCron } from "./cron";
 
 const CUSTOM = "";
@@ -40,7 +40,7 @@ export const ScheduleEditor = ({ flow, onClose, onSaved }: Props): JSX.Element =
     setError(null);
     try {
       await setSchedule(flow.name, draft.trim());
-      notifications.show({ color: "green", message: `${humanName(flow.name)} schedule saved` });
+      notifications.show({ color: "green", message: `${flowName(flow.name)} schedule saved` });
       onSaved();
     } catch (saveError: unknown) {
       setError(errorMessage(saveError));

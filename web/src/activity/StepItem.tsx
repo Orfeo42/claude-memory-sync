@@ -1,4 +1,4 @@
-import { Code, Group, Paper, Stack, Text } from "@mantine/core";
+import { Code, Group, Paper, Stack, Text, Tooltip } from "@mantine/core";
 import type { JSX } from "react";
 import type { Step } from "../types";
 import { StatusBadge } from "../ui/StatusBadge";
@@ -13,7 +13,7 @@ type Props = {
 };
 
 export const StepItem = ({ step }: Props): JSX.Element => {
-  const { name, subject } = stepName(step.step);
+  const { name, subject, projectKey } = stepName(step.step);
   const output = step.output_tail ?? "";
   return (
     <Paper component="li" withBorder p="sm">
@@ -27,10 +27,22 @@ export const StepItem = ({ step }: Props): JSX.Element => {
             {formatDuration(step.started_at, step.finished_at)}
           </Text>
         </Group>
-        {subject !== null && (
+        {subject !== null && projectKey === null && (
           <Text size="sm" c="dimmed" style={{ overflowWrap: "anywhere" }}>
             {subject}
           </Text>
+        )}
+        {subject !== null && projectKey !== null && (
+          <Tooltip label={projectKey} events={{ hover: true, focus: true, touch: true }}>
+            <Text
+              size="sm"
+              c="dimmed"
+              tabIndex={0}
+              style={{ overflowWrap: "anywhere", alignSelf: "flex-start" }}
+            >
+              {subject}
+            </Text>
+          </Tooltip>
         )}
         {step.error !== null && step.error !== undefined && (
           <Text c="var(--mantine-color-error)" style={{ overflowWrap: "anywhere" }}>

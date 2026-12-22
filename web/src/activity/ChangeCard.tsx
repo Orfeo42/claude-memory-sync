@@ -8,11 +8,10 @@ import type { Change } from "../types";
 import { ConfirmButton } from "../ui/ConfirmButton";
 import { RelativeTime } from "../ui/RelativeTime";
 import { StatusBadge } from "../ui/StatusBadge";
+import { flowName, LIBRARY_FLOW } from "../ui/names";
 import { ChangeDiff } from "./ChangeDiff";
-import { flowName } from "./labels";
 
 const SHORT_SHA_LENGTH = 7;
-const LIBRARY_FLOW = "library";
 
 type Props = {
   change: Change;

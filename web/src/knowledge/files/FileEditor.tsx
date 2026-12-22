@@ -4,8 +4,8 @@ import type { JSX } from "react";
 import { saveLibraryFile } from "../../api";
 import type { LibraryContent } from "../../types";
 import { Diff } from "../../ui/Diff";
+import { textDiff } from "../../ui/textDiff";
 import classes from "./files.module.css";
-import { lineDiff } from "./lineDiff";
 import { notifySaved } from "./notifySaved";
 import { toProblem } from "./problem";
 import type { Problem } from "./problem";
@@ -51,7 +51,7 @@ export const FileEditor = ({ file, onClose, onSaved, onReload }: Props): JSX.Ele
       {preview ? (
         <Stack gap="xs">
           <Text fw={600}>Your changes</Text>
-          <Diff text={lineDiff(base.content, text)} label="Your changes" />
+          <Diff text={textDiff(base.content, text)} label="Your changes" />
         </Stack>
       ) : (
         <Textarea

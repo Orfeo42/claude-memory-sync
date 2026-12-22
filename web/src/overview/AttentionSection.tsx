@@ -5,9 +5,9 @@ import { hrefFor } from "../route";
 import type { Attention } from "../types";
 import { CodePath } from "../ui/CodePath";
 import { EmptyState } from "../ui/EmptyState";
+import { flowName } from "../ui/names";
 import { RelativeTime } from "../ui/RelativeTime";
 import { StatusBadge } from "../ui/StatusBadge";
-import { flowText } from "./flowNames";
 
 type Props = {
   attention: Attention;
@@ -66,7 +66,7 @@ export const AttentionSection = ({ attention }: Props): JSX.Element => {
                   {attention.failed_runs.map((run) => (
                     <Stack key={run.id} gap={4} align="flex-start">
                       <Group gap="sm">
-                        <Text fw={600}>{flowText(run.flow).title}</Text>
+                        <Text fw={600}>{flowName(run.flow)}</Text>
                         <StatusBadge status={run.status} />
                         <Text c="dimmed">
                           <RelativeTime value={run.started_at} />
@@ -79,7 +79,7 @@ export const AttentionSection = ({ attention }: Props): JSX.Element => {
                       )}
                       <Anchor
                         href={hrefFor({ section: "activity", id: run.id })}
-                        aria-label={`Open the unsuccessful ${flowText(run.flow).title} run`}
+                        aria-label={`Open the unsuccessful ${flowName(run.flow)} run`}
                       >
                         Open run
                       </Anchor>

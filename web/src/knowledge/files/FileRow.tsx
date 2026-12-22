@@ -1,6 +1,6 @@
 import { Anchor, Badge, Text, Tooltip } from "@mantine/core";
 import type { JSX } from "react";
-import { projectLabel } from "../../graphStyle";
+import { projectLabel } from "../../ui/names";
 import { hrefFor } from "../../route";
 import type { GraphNode } from "../../types";
 import { Bytes } from "../../ui/Bytes";

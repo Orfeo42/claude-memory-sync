@@ -1,6 +1,6 @@
 import { Progress, Stack, Table, Text, Tooltip } from "@mantine/core";
 import type { JSX } from "react";
-import { projectLabel } from "../../graphStyle";
+import { projectLabel } from "../../ui/names";
 import type { FootprintProject } from "../../types";
 import { Bytes } from "../../ui/Bytes";
 

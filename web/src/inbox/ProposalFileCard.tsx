@@ -39,9 +39,7 @@ export const ProposalFileCard = ({ file }: Props): JSX.Element => {
     diff !== "" && file.change !== "new" ? "changes" : markdown ? "rendered" : "source";
   const view = views.some((option) => option.value === chosen) ? chosen : initial;
   const changes = (
-    <div className={classes.diff}>
-      <Diff text={diff} label={`Changes to ${file.target_path}`} />
-    </div>
+    <Diff text={diff} label={`Changes to ${file.target_path}`} />
   );
 
   return (

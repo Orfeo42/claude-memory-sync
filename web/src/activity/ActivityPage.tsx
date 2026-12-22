@@ -1,13 +1,11 @@
 import { Box, SegmentedControl } from "@mantine/core";
-import { IconListDetails } from "@tabler/icons-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { JSX } from "react";
 import { hrefFor } from "../route";
-import { EmptyState } from "../ui/EmptyState";
 import { PageHeader } from "../ui/PageHeader";
 import classes from "./ActivityPage.module.css";
 import { ChangeList } from "./ChangeList";
-import type { ChangeFilter } from "./ChangeList";
+import type { ChangeFilters } from "./ChangeList";
 import { RunDetail } from "./RunDetail";
 import { RunList } from "./RunList";
 import type { RunFilters } from "./RunList";
@@ -32,7 +30,11 @@ export const ActivityPage = ({ id }: Props): JSX.Element => {
     hideIdle: true,
     pages: 1,
   });
-  const [changeFilter, setChangeFilter] = useState<ChangeFilter>("all");
+  const [changeFilters, setChangeFilters] = useState<ChangeFilters>({
+    flow: "",
+    undone: "all",
+    pages: 1,
+  });
   const listScroll = useRef(0);
   const shown = id === null ? view : "runs";
 
@@ -64,9 +66,9 @@ export const ActivityPage = ({ id }: Props): JSX.Element => {
         }
       />
       {shown === "changes" ? (
-        <ChangeList filter={changeFilter} onFilter={setChangeFilter} />
+        <ChangeList filters={changeFilters} onFilters={setChangeFilters} />
       ) : (
-        <div className={classes.split}>
+        <div className={id === null ? undefined : classes.split}>
           <Box miw={0} {...(id === null ? {} : { visibleFrom: "md" })}>
             <RunList
               filters={runFilters}
@@ -79,15 +81,7 @@ export const ActivityPage = ({ id }: Props): JSX.Element => {
               }}
             />
           </Box>
-          {id === null ? (
-            <Box visibleFrom="md" className={classes.panel}>
-              <EmptyState
-                icon={<IconListDetails aria-hidden />}
-                title="Pick a run"
-                text="Its changes and steps appear here."
-              />
-            </Box>
-          ) : (
+          {id !== null && (
             <Box miw={0} className={classes.panel}>
               <RunDetail key={id} id={id} />
             </Box>

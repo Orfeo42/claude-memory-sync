@@ -9,6 +9,8 @@ import { EmptyState } from "../ui/EmptyState";
 import { ErrorState } from "../ui/ErrorState";
 import { Loading } from "../ui/Loading";
 import { PageHeader } from "../ui/PageHeader";
+import { ReloadAlert } from "../ui/ReloadAlert";
+import { useAutoReload } from "../ui/useAutoReload";
 import { useLoad } from "../ui/useLoad";
 import type { Chats } from "./Discussion";
 import { FILTERS } from "./filters";
@@ -58,15 +60,7 @@ export const InboxPage = ({ id }: Props): JSX.Element => {
   const reload = list.status === "ready" ? list.reload : null;
   const reloading = list.status === "ready" && list.reloading;
 
-  useEffect(() => {
-    if (!running || reloading || reload === null) {
-      return;
-    }
-    const timer = window.setTimeout(reload, POLL_MS);
-    return () => {
-      window.clearTimeout(timer);
-    };
-  }, [running, reloading, reload]);
+  useAutoReload(running && !reloading ? reload : null, POLL_MS);
 
   const decided = (decidedId: string): void => {
     reload?.();
@@ -91,25 +85,31 @@ export const InboxPage = ({ id }: Props): JSX.Element => {
   };
 
   const header = (
-    <PageHeader
-      title="Inbox"
-      description="Changes to your rules, skills, agents and instructions that need your decision."
-      actions={
-        <Group gap="sm">
-          <NativeSelect
-            aria-label="Show"
-            data={[...FILTERS]}
-            value={filter}
-            onChange={(event) => {
-              changeFilter(event.currentTarget.value);
-            }}
-          />
-          <Button variant="default" size="md" loading={reloading} onClick={() => reload?.()}>
-            Refresh
-          </Button>
-        </Group>
-      }
-    />
+    <>
+      <PageHeader
+        title="Inbox"
+        description="Changes to your rules, skills, agents and instructions that need your decision."
+        actions={
+          <Group gap="sm">
+            <NativeSelect
+              aria-label="Show"
+              data={[...FILTERS]}
+              value={filter}
+              onChange={(event) => {
+                changeFilter(event.currentTarget.value);
+              }}
+            />
+            <Button variant="default" size="md" loading={reloading} onClick={() => reload?.()}>
+              Refresh
+            </Button>
+          </Group>
+        }
+      />
+      <ReloadAlert
+        error={list.status === "ready" ? list.reloadError : null}
+        onRetry={() => reload?.()}
+      />
+    </>
   );
 
   const caughtUp = showsWaiting ? (

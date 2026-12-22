@@ -22,7 +22,7 @@ const fullPage = Array.from({ length: 50 }, (_, index) =>
 );
 
 const runLinks = (): HTMLElement[] =>
-  screen.getAllByRole("link", { name: /On schedule|Started by hand/ });
+  screen.getAllByRole("link", { name: /Intake|Dream/ });
 
 const advance = async (milliseconds: number): Promise<void> => {
   await act(async () => {
@@ -57,6 +57,16 @@ describe("ActivityPage", () => {
       { limit: 50, hideIdle: true },
       expect.any(AbortSignal),
     );
+  });
+
+  it("shows the trigger only when it is not the schedule", async () => {
+    vi.mocked(api.listRuns).mockResolvedValue([
+      makeRun({ id: "run-2", trigger: "manual" }),
+      makeRun({ id: "run-1" }),
+    ]);
+    testRender(<ActivityPage id={null} />);
+    expect(await screen.findByText("Started by hand")).toBeInTheDocument();
+    expect(screen.queryByText("On schedule")).toBeNull();
   });
 
   it("sends the filters to the server", async () => {

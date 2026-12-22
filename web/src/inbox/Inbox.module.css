@@ -109,9 +109,3 @@
 .prose h3 {
   font-size: var(--mantine-h5-font-size);
 }
-
-.diff code {
-  width: auto;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}

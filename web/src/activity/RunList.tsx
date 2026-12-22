@@ -1,15 +1,15 @@
-import { Alert, Button, Group, Loader, NativeSelect, Paper, Stack, Switch, Title } from "@mantine/core";
-import { useInterval } from "@mantine/hooks";
+import { Button, Group, Loader, NativeSelect, Paper, Stack, Switch, Title } from "@mantine/core";
 import { IconHistory } from "@tabler/icons-react";
-import { useRef } from "react";
 import type { JSX } from "react";
-import { errorMessage, listFlows, listRuns } from "../api";
+import { listFlows, listRuns } from "../api";
 import type { Run, RunStatus } from "../types";
 import { EmptyState } from "../ui/EmptyState";
 import { ErrorState } from "../ui/ErrorState";
 import { Loading } from "../ui/Loading";
+import { ReloadAlert } from "../ui/ReloadAlert";
+import { useAutoReload } from "../ui/useAutoReload";
 import { useLoad } from "../ui/useLoad";
-import { flowName } from "./labels";
+import { flowName } from "../ui/names";
 import { RunRow } from "./RunRow";
 import { groupByDay } from "./time";
 
@@ -30,11 +30,6 @@ export type RunFilters = {
   pages: number;
 };
 
-type Loaded = {
-  runs: Run[];
-  hasMore: boolean;
-};
-
 type Props = {
   filters: RunFilters;
   selected: string | null;
@@ -44,55 +39,34 @@ type Props = {
 
 export const RunList = ({ filters, selected, onFilters, onOpen }: Props): JSX.Element => {
   const { flow, status, hideIdle, pages } = filters;
-  const last = useRef<{ key: string; loaded: Loaded } | null>(null);
   const flows = useLoad((signal) => listFlows(signal), []);
   const state = useLoad(
     async (signal) => {
-      const key = JSON.stringify([flow, status, hideIdle]);
-      try {
-        const runs: Run[] = [];
-        let hasMore = true;
-        for (let page = 0; page < pages && hasMore; page += 1) {
-          const before = runs.at(-1)?.started_at;
-          const batch = await listRuns(
-            {
-              limit: PAGE_SIZE,
-              ...(flow === "" ? {} : { flow }),
-              ...(status === "" ? {} : { status }),
-              ...(hideIdle ? { hideIdle } : {}),
-              ...(before === undefined ? {} : { before }),
-            },
-            signal,
-          );
-          runs.push(...batch);
-          hasMore = batch.length === PAGE_SIZE;
-        }
-        last.current = { key, loaded: { runs, hasMore } };
-        return { runs, hasMore, problem: null };
-      } catch (error: unknown) {
-        if (last.current?.key !== key) {
-          throw error;
-        }
-        return { ...last.current.loaded, problem: errorMessage(error) };
+      const runs: Run[] = [];
+      let hasMore = true;
+      for (let page = 0; page < pages && hasMore; page += 1) {
+        const before = runs.at(-1)?.started_at;
+        const batch = await listRuns(
+          {
+            limit: PAGE_SIZE,
+            ...(flow === "" ? {} : { flow }),
+            ...(status === "" ? {} : { status }),
+            ...(hideIdle ? { hideIdle } : {}),
+            ...(before === undefined ? {} : { before }),
+          },
+          signal,
+        );
+        runs.push(...batch);
+        hasMore = batch.length === PAGE_SIZE;
       }
+      return { runs, hasMore };
     },
-    [flow, status, hideIdle, pages],
+    [flow, status, hideIdle],
   );
 
-  useInterval(
-    () => {
-      if (document.visibilityState !== "visible") {
-        return;
-      }
-      if (state.status === "ready" && !state.reloading) {
-        state.reload();
-      }
-      if (state.status === "error") {
-        state.retry();
-      }
-    },
+  useAutoReload(
+    state.status === "error" ? state.retry : state.status === "ready" && !state.reloading ? state.reload : null,
     REFRESH_MS,
-    { autoInvoke: true },
   );
 
   const flowNames = flows.status === "ready" ? flows.data.map((item) => item.name) : [];
@@ -136,11 +110,7 @@ export const RunList = ({ filters, selected, onFilters, onOpen }: Props): JSX.El
       {state.status === "error" && <ErrorState message={state.message} onRetry={state.retry} />}
       {state.status === "ready" && (
         <>
-          {state.data.problem !== null && (
-            <Alert color="red" title="Could not refresh">
-              {state.data.problem}
-            </Alert>
-          )}
+          <ReloadAlert error={state.reloadError} onRetry={state.reload} />
           {state.data.runs.length === 0 && (
             <EmptyState
               icon={<IconHistory aria-hidden />}
@@ -170,6 +140,7 @@ export const RunList = ({ filters, selected, onFilters, onOpen }: Props): JSX.El
               loading={state.reloading}
               onClick={() => {
                 onFilters({ ...filters, pages: pages + 1 });
+                state.reload();
               }}
             >
               Load older

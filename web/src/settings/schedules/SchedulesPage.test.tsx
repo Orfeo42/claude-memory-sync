@@ -162,4 +162,27 @@ describe("SchedulesPage", () => {
     });
     expect(api.listFlows).toHaveBeenCalledTimes(2);
   });
+
+  it("keeps an open draft, shows the alert and goes on polling when a poll fails", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTimeAsync });
+    testRender(<SchedulesPage />);
+    await user.click(await screen.findByRole("button", { name: "Edit Intake schedule" }));
+    const input = screen.getByLabelText(/Cron expression/);
+    await user.clear(input);
+    await user.type(input, "5 4 * * *");
+    vi.mocked(api.listFlows).mockRejectedValueOnce(new api.ApiError("server down", 500));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent("server down");
+    expect(screen.getByLabelText(/Cron expression/)).toHaveValue("5 4 * * *");
+    const polls = vi.mocked(api.listFlows).mock.calls.length;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+    expect(api.listFlows).toHaveBeenCalledTimes(polls + 1);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByLabelText(/Cron expression/)).toHaveValue("5 4 * * *");
+  });
 });

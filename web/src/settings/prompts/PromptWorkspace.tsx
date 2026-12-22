@@ -8,9 +8,10 @@ import type { Prompt } from "../../types";
 import { ConfirmButton } from "../../ui/ConfirmButton";
 import { Diff } from "../../ui/Diff";
 import { PageHeader } from "../../ui/PageHeader";
+import { ReloadAlert } from "../../ui/ReloadAlert";
+import { textDiff } from "../../ui/textDiff";
 import { useLoad } from "../../ui/useLoad";
-import { humanName } from "../humanName";
-import { lineDiff } from "./lineDiff";
+import { keyInWords } from "../../ui/names";
 import { PromptHistory } from "./PromptHistory";
 import classes from "./PromptWorkspace.module.css";
 
@@ -23,7 +24,7 @@ export const PromptWorkspace = ({ initial }: { initial: Prompt }): JSX.Element =
   const [error, setError] = useState<string | null>(null);
   const history = useLoad((signal) => getPromptHistory(name, signal), [name]);
   const dirty = draft !== prompt.content;
-  const difference = tab === "changes" ? lineDiff(prompt.default, draft) : "";
+  const difference = tab === "changes" ? textDiff(prompt.default, draft) : "";
 
   const apply = (stored: Prompt, message: string): void => {
     setPrompt(stored);
@@ -64,7 +65,7 @@ export const PromptWorkspace = ({ initial }: { initial: Prompt }): JSX.Element =
   return (
     <Stack gap="md">
       <PageHeader
-        title={humanName(name)}
+        title={keyInWords(name)}
         actions={
           <>
             {dirty ? (
@@ -131,6 +132,9 @@ export const PromptWorkspace = ({ initial }: { initial: Prompt }): JSX.Element =
           )}
         </Tabs.Panel>
         <Tabs.Panel value="history">
+          {history.status === "ready" ? (
+            <ReloadAlert error={history.reloadError} onRetry={history.reload} />
+          ) : null}
           <PromptHistory history={history} dirty={dirty} onRestore={restore} />
         </Tabs.Panel>
       </Tabs>

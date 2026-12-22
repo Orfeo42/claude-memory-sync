@@ -3,9 +3,12 @@ import type { JSX } from "react";
 import { hrefFor } from "../route";
 import type { Run } from "../types";
 import { StatusBadge } from "../ui/StatusBadge";
+import { flowName } from "../ui/names";
 import classes from "./ActivityPage.module.css";
-import { flowName, summaryParts, triggerName } from "./labels";
+import { summaryParts, triggerName } from "./labels";
 import { formatClock, formatDuration } from "./time";
+
+const SCHEDULE_TRIGGER = "schedule";
 
 type Props = {
   run: Run;
@@ -44,7 +47,7 @@ export const RunRow = ({ run, selected, onOpen }: Props): JSX.Element => {
               {run.error}
             </Text>
           )}
-          <Text span>{triggerName(run.trigger)}</Text>
+          {run.trigger !== SCHEDULE_TRIGGER && <Text span>{triggerName(run.trigger)}</Text>}
         </Stack>
       }
       rightSection={

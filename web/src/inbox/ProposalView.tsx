@@ -1,9 +1,10 @@
-import { useEffect } from "react";
 import type { Dispatch, JSX, SetStateAction } from "react";
 import { getProposal } from "../api";
 import type { Model } from "../types";
 import { ErrorState } from "../ui/ErrorState";
 import { Loading } from "../ui/Loading";
+import { ReloadAlert } from "../ui/ReloadAlert";
+import { useAutoReload } from "../ui/useAutoReload";
 import { useLoad } from "../ui/useLoad";
 import type { Chats } from "./Discussion";
 import { isRunning, POLL_MS } from "./proposal";
@@ -33,15 +34,7 @@ export const ProposalView = ({
   const reload = state.status === "ready" ? state.reload : null;
   const reloading = state.status === "ready" && state.reloading;
 
-  useEffect(() => {
-    if (!running || reloading || reload === null) {
-      return;
-    }
-    const timer = window.setTimeout(reload, POLL_MS);
-    return () => {
-      window.clearTimeout(timer);
-    };
-  }, [running, reloading, reload]);
+  useAutoReload(running && !reloading ? reload : null, POLL_MS);
 
   if (state.status === "loading") {
     return <Loading />;
@@ -50,17 +43,20 @@ export const ProposalView = ({
     return <ErrorState message={state.message} onRetry={state.retry} />;
   }
   return (
-    <ProposalDetail
-      detail={state.data}
-      chats={chats}
-      setChats={setChats}
-      model={model}
-      onModelChange={onModelChange}
-      onDecided={onDecided}
-      onChanged={() => {
-        state.reload();
-        onChanged();
-      }}
-    />
+    <>
+      <ReloadAlert error={state.reloadError} onRetry={state.reload} />
+      <ProposalDetail
+        detail={state.data}
+        chats={chats}
+        setChats={setChats}
+        model={model}
+        onModelChange={onModelChange}
+        onDecided={onDecided}
+        onChanged={() => {
+          state.reload();
+          onChanged();
+        }}
+      />
+    </>
   );
 };

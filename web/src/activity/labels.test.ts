@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { makeRun } from "../testData";
-import { flowName, stepName, summaryParts, triggerName } from "./labels";
+import { stepName, summaryParts, triggerName } from "./labels";
 
 describe("labels", () => {
   it("shows only non-zero counters in words", () => {
@@ -21,13 +21,23 @@ describe("labels", () => {
     expect(summaryParts(makeRun({ summary: null }))).toEqual([]);
   });
 
-  it("names flows, triggers and steps", () => {
-    expect(flowName("proposal-apply")).toBe("Apply proposals");
-    expect(flowName("new_flow")).toBe("new flow");
+  it("names triggers and steps", () => {
     expect(triggerName("manual")).toBe("Started by hand");
-    expect(stepName("ensure_work")).toEqual({ name: "Prepare the working copy", subject: null });
-    expect(stepName("judge:HOME")).toEqual({ name: "Review notes", subject: "HOME" });
-    expect(stepName("topics:curate")).toEqual({ name: "Curate topics", subject: null });
-    expect(stepName("skills:merge:go")).toEqual({ name: "Review skills", subject: "merge · go" });
+    expect(stepName("ensure_work")).toEqual({ name: "Prepare the working copy", subject: null, projectKey: null });
+    expect(stepName("judge:HOME-dev-app")).toEqual({
+      name: "Review notes",
+      subject: "dev-app",
+      projectKey: "HOME-dev-app",
+    });
+    expect(stepName("topics:curate")).toEqual({
+      name: "Curate topics",
+      subject: null,
+      projectKey: null,
+    });
+    expect(stepName("skills:merge:go")).toEqual({
+      name: "Review skills",
+      subject: "merge · go",
+      projectKey: null,
+    });
   });
 });

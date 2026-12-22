@@ -1,25 +1,34 @@
-import { screen, within } from "@testing-library/react";
+import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import type { JSX } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../api";
-import { makeChange } from "../testData";
+import { makeChange, makeFlow } from "../testData";
 import { testRender } from "../ui/testRender";
 import { ChangeList } from "./ChangeList";
-import type { ChangeFilter } from "./ChangeList";
+import type { ChangeFilters } from "./ChangeList";
 
 vi.mock("../api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api")>()),
   getChange: vi.fn(),
   listChanges: vi.fn(),
+  listFlows: vi.fn(),
   undoChange: vi.fn(),
 }));
 
 const Harness = (): JSX.Element => {
-  const [filter, setFilter] = useState<ChangeFilter>("all");
-  return <ChangeList filter={filter} onFilter={setFilter} />;
+  const [filters, setFilters] = useState<ChangeFilters>({ flow: "", undone: "all", pages: 1 });
+  return <ChangeList filters={filters} onFilters={setFilters} />;
 };
+
+const fullPage = Array.from({ length: 50 }, (_, index) =>
+  makeChange({
+    id: `c-${String(index)}`,
+    summary: `Change ${String(index)}`,
+    created_at: `2026-11-02T09:00:${String(59 - index).padStart(2, "0")}.5Z`,
+  }),
+);
 
 const confirmUndo = async (): Promise<void> => {
   const user = userEvent.setup();
@@ -32,6 +41,11 @@ describe("ChangeList", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     vi.mocked(api.listChanges).mockResolvedValue([makeChange()]);
+    vi.mocked(api.listFlows).mockResolvedValue([makeFlow({ name: "dream" })]);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it("shows a change with its files and run", async () => {
@@ -50,7 +64,7 @@ describe("ChangeList", () => {
       "href",
       "#/activity/run-1",
     );
-    expect(api.listChanges).toHaveBeenCalledWith({ limit: 100 }, expect.any(AbortSignal));
+    expect(api.listChanges).toHaveBeenCalledWith({ limit: 50 }, expect.any(AbortSignal));
   });
 
   it("has no run link for a library edit", async () => {
@@ -68,14 +82,64 @@ describe("ChangeList", () => {
     await screen.findByText("Merged two deploy notes");
     await user.selectOptions(screen.getByLabelText("Show"), "active");
     expect(api.listChanges).toHaveBeenLastCalledWith(
-      { limit: 100, undone: false },
+      { limit: 50, undone: false },
       expect.any(AbortSignal),
     );
     await user.selectOptions(screen.getByLabelText("Show"), "undone");
     expect(api.listChanges).toHaveBeenLastCalledWith(
-      { limit: 100, undone: true },
+      { limit: 50, undone: true },
       expect.any(AbortSignal),
     );
+  });
+
+  it("filters by flow, library edits included", async () => {
+    const user = userEvent.setup();
+    testRender(<Harness />);
+    await screen.findByRole("option", { name: "Dream" });
+    await user.selectOptions(screen.getByLabelText("Flow"), "library");
+    expect(api.listChanges).toHaveBeenLastCalledWith(
+      { limit: 50, flow: "library" },
+      expect.any(AbortSignal),
+    );
+  });
+
+  it("loads older changes using before", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listChanges).mockImplementation((query) =>
+      Promise.resolve(
+        query.before === undefined ? fullPage : [makeChange({ id: "old", summary: "Oldest" })],
+      ),
+    );
+    testRender(<Harness />);
+    await user.click(await screen.findByRole("button", { name: "Load older" }));
+    expect(api.listChanges).toHaveBeenLastCalledWith(
+      { limit: 50, before: "2026-11-02T09:00:10.5Z" },
+      expect.any(AbortSignal),
+    );
+    expect(screen.getAllByRole("article")).toHaveLength(51);
+    expect(screen.queryByRole("button", { name: "Load older" })).toBeNull();
+  });
+
+  it("refreshes every 30 seconds and keeps the list when it fails", async () => {
+    vi.useFakeTimers();
+    testRender(<Harness />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    vi.mocked(api.listChanges).mockRejectedValueOnce(new Error("offline"));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+    expect(api.listChanges).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("alert")).toHaveTextContent("offline");
+    expect(screen.getByText("Merged two deploy notes")).toBeInTheDocument();
+  });
+
+  it("shows a summary of an older build as it is", async () => {
+    const summary = "topics: 0 created, 0 merged, 0 deleted; entries: 2 linked, 0 unlinked";
+    vi.mocked(api.listChanges).mockResolvedValue([makeChange({ kind: "topics", summary })]);
+    testRender(<Harness />);
+    expect(await screen.findByText(summary)).toBeInTheDocument();
   });
 
   it("shows the empty state", async () => {

@@ -1,21 +1,25 @@
 import { Alert, Button, Group, Stack, Text, Title } from "@mantine/core";
-import { useInterval } from "@mantine/hooks";
 import { IconArrowLeft } from "@tabler/icons-react";
+import { useState } from "react";
 import type { JSX } from "react";
 import { getRun } from "../api";
 import { hrefFor } from "../route";
 import { ErrorState } from "../ui/ErrorState";
 import { Loading } from "../ui/Loading";
 import { RelativeTime } from "../ui/RelativeTime";
+import { ReloadAlert } from "../ui/ReloadAlert";
+import { useAutoReload } from "../ui/useAutoReload";
 import { StatusBadge } from "../ui/StatusBadge";
+import { flowName } from "../ui/names";
 import { useLoad } from "../ui/useLoad";
 import { formatTime } from "../format";
 import { ChangeCard } from "./ChangeCard";
-import { flowName, summaryParts, triggerName } from "./labels";
+import { summaryParts, triggerName } from "./labels";
 import { StepItem } from "./StepItem";
 import { formatDuration } from "./time";
 
 const REFRESH_MS = 30_000;
+const SHORT_STEP_LIST = 10;
 
 type Props = {
   id: string;
@@ -23,19 +27,13 @@ type Props = {
 
 export const RunDetail = ({ id }: Props): JSX.Element => {
   const state = useLoad((signal) => getRun(id, signal), [id]);
+  const [allSteps, setAllSteps] = useState(false);
 
-  useInterval(
-    () => {
-      if (
-        document.visibilityState === "visible" &&
-        state.status === "ready" &&
-        state.data.run.status === "running"
-      ) {
-        state.reload();
-      }
-    },
+  useAutoReload(
+    state.status === "ready" && !state.reloading && state.data.run.status === "running"
+      ? state.reload
+      : null,
     REFRESH_MS,
-    { autoInvoke: true },
   );
 
   const back = (
@@ -66,10 +64,16 @@ export const RunDetail = ({ id }: Props): JSX.Element => {
 
   const { run, changes, steps } = state.data;
   const parts = summaryParts(run);
+  const collapsible = steps.length > SHORT_STEP_LIST;
+  const shownSteps =
+    collapsible && !allSteps
+      ? steps.filter((step) => step.status === "failed" || step.status === "lossy")
+      : steps;
 
   return (
     <Stack gap="lg">
       {back}
+      <ReloadAlert error={state.reloadError} onRetry={state.reload} />
       <Stack gap={4}>
         <Group gap="sm">
           <Title order={3}>{flowName(run.flow)}</Title>
@@ -98,14 +102,25 @@ export const RunDetail = ({ id }: Props): JSX.Element => {
       )}
       <Stack gap="sm" component="section">
         <Title order={4}>Steps</Title>
-        {steps.length === 0 ? (
-          <Text c="dimmed">No steps recorded.</Text>
-        ) : (
+        {steps.length === 0 && <Text c="dimmed">No steps recorded.</Text>}
+        {shownSteps.length > 0 && (
           <Stack gap="xs" component="ol" m={0} p={0}>
-            {steps.map((step) => (
+            {shownSteps.map((step) => (
               <StepItem key={step.id} step={step} />
             ))}
           </Stack>
+        )}
+        {collapsible && (
+          <Button
+            variant="default"
+            aria-expanded={allSteps}
+            style={{ alignSelf: "flex-start" }}
+            onClick={() => {
+              setAllSteps(!allSteps);
+            }}
+          >
+            {allSteps ? "Show fewer steps" : `Show all ${String(steps.length)} steps`}
+          </Button>
         )}
       </Stack>
     </Stack>

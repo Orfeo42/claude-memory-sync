@@ -9,6 +9,7 @@ import { EmptyState } from "../../ui/EmptyState";
 import { ErrorState } from "../../ui/ErrorState";
 import { Loading } from "../../ui/Loading";
 import { PageHeader } from "../../ui/PageHeader";
+import { ReloadAlert } from "../../ui/ReloadAlert";
 import { useLoad } from "../../ui/useLoad";
 import { AddMachine } from "./AddMachine";
 import { IssuedTokenDialog } from "./IssuedTokenDialog";
@@ -114,7 +115,10 @@ export const MachinesPage = (): JSX.Element => {
         <ErrorState message={machines.message} onRetry={machines.retry} />
       ) : null}
       {machines.status === "ready" ? (
-        <MachinesView data={machines.data} onChanged={machines.reload} onIssued={setIssued} />
+        <>
+          <ReloadAlert error={machines.reloadError} onRetry={machines.reload} />
+          <MachinesView data={machines.data} onChanged={machines.reload} onIssued={setIssued} />
+        </>
       ) : null}
       {issued !== null ? (
         <IssuedTokenDialog

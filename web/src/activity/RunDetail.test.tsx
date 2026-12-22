@@ -39,10 +39,46 @@ describe("RunDetail", () => {
     expect(screen.getByText("lossy")).toBeInTheDocument();
     expect(screen.getByText("Scan the machines")).toBeInTheDocument();
     expect(screen.getByText("alpha")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /steps/ })).toBeNull();
     expect(screen.getByText("dropped 2 lines")).not.toBeVisible();
     await user.click(screen.getByText("Output"));
     expect(screen.getByText("dropped 2 lines")).toBeVisible();
     expect(screen.queryByRole("heading", { name: "Changes" })).toBeNull();
+  });
+
+  it("collapses a long step list to the failed and lossy steps", async () => {
+    const user = userEvent.setup();
+    const steps = Array.from({ length: 12 }, (_, index) =>
+      makeStep({ id: index + 1, step: `facts:topic-${String(index + 1)}` }),
+    ).map((step) => {
+      if (step.id === 3) {
+        return { ...step, status: "lossy" as const };
+      }
+      return step.id === 9 ? { ...step, status: "failed" as const } : step;
+    });
+    vi.mocked(api.getRun).mockResolvedValue({ run: makeRun(), steps, changes: [] });
+    testRender(<RunDetail id="run-1" />);
+    await screen.findByRole("button", { name: "Show all 12 steps" });
+    expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+      expect.stringContaining("topic-3"),
+      expect.stringContaining("topic-9"),
+    ]);
+    await user.click(screen.getByRole("button", { name: "Show all 12 steps" }));
+    expect(screen.getAllByRole("listitem")).toHaveLength(12);
+    await user.click(screen.getByRole("button", { name: "Show fewer steps" }));
+    expect(screen.getAllByRole("listitem")).toHaveLength(2);
+  });
+
+  it("names a project step and keeps the full key in a tooltip", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.getRun).mockResolvedValue({
+      run: makeRun(),
+      steps: [makeStep({ step: "judge:HOME-dev-app" })],
+      changes: [],
+    });
+    testRender(<RunDetail id="run-1" />);
+    await user.hover(await screen.findByText("dev-app"));
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("HOME-dev-app");
   });
 
   it("lists the run's changes without a run link", async () => {

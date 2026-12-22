@@ -1,15 +1,7 @@
 import type { Run } from "../types";
+import { keyInWords, projectLabel } from "../ui/names";
 
 type Forms = readonly [one: string, many: string];
-
-const FLOW_NAMES: Partial<Record<string, string>> = {
-  intake: "Intake",
-  dream: "Dream",
-  "proposal-apply": "Apply proposals",
-  "daily-synth": "Daily synthesis",
-  taskmine: "Task mining",
-  library: "Library edit",
-};
 
 const TRIGGERS: Partial<Record<string, string>> = {
   schedule: "On schedule",
@@ -115,21 +107,27 @@ const STEP_PREFIXES: Partial<Record<string, string>> = {
   topics: "Sort topics",
 };
 
+const PROJECT_STEPS: readonly string[] = ["condense", "dream", "judge", "topics"];
+
 const spaced = (key: string): string => key.replaceAll("_", " ");
 
-export const flowName = (flow: string): string => FLOW_NAMES[flow] ?? spaced(flow);
+export const triggerName = (trigger: string): string => TRIGGERS[trigger] ?? keyInWords(trigger);
 
-export const triggerName = (trigger: string): string => TRIGGERS[trigger] ?? spaced(trigger);
-
-export const stepName = (step: string): { name: string; subject: string | null } => {
+export const stepName = (
+  step: string,
+): { name: string; subject: string | null; projectKey: string | null } => {
   const exact = STEPS[step];
   const colon = step.indexOf(":");
   if (exact !== undefined || colon < 0) {
-    return { name: exact ?? spaced(step), subject: null };
+    return { name: exact ?? keyInWords(step), subject: null, projectKey: null };
   }
   const prefix = step.slice(0, colon);
-  const subject = step.slice(colon + 1).replaceAll(":", " · ");
-  return { name: STEP_PREFIXES[prefix] ?? spaced(prefix), subject };
+  const rest = step.slice(colon + 1);
+  const name = STEP_PREFIXES[prefix] ?? keyInWords(prefix);
+  if (PROJECT_STEPS.includes(prefix)) {
+    return { name, subject: projectLabel(rest), projectKey: rest };
+  }
+  return { name, subject: rest.replaceAll(":", " · "), projectKey: null };
 };
 
 export const summaryParts = (run: Run): string[] =>

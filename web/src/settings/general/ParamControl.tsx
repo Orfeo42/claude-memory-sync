@@ -2,9 +2,9 @@ import { NativeSelect, Switch, TextInput, Textarea } from "@mantine/core";
 import type { JSX } from "react";
 import { MODELS } from "../../types";
 import type { Param } from "../../types";
-import { humanName } from "../humanName";
+import { keyInWords } from "../../ui/names";
 
-const MODEL_OPTIONS = MODELS.map((model) => ({ value: model, label: humanName(model) }));
+const MODEL_OPTIONS = MODELS.map((model) => ({ value: model, label: keyInWords(model) }));
 const SHORT_WIDTH = "14rem";
 const MIN_ROWS = 4;
 const MAX_ROWS = 14;

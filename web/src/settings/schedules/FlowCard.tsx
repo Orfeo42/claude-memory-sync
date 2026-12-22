@@ -8,17 +8,11 @@ import type { Flow } from "../../types";
 import { ConfirmButton } from "../../ui/ConfirmButton";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { StatusBadge } from "../../ui/StatusBadge";
-import { humanName } from "../humanName";
+import { flowDescription, flowName } from "../../ui/names";
 import { describeCron } from "./cron";
 import { ScheduleEditor } from "./ScheduleEditor";
 
 const ALREADY_RUNNING = 409;
-
-const DESCRIPTIONS: Partial<Record<string, string>> = {
-  intake: "Takes in what the machines send and keeps what is new.",
-  dream: "Reviews the notes: merges, moves and archives them, and proposes changes.",
-  "proposal-apply": "Writes approved proposals into the knowledge base.",
-};
 
 type Props = {
   flow: Flow;
@@ -31,7 +25,7 @@ export const FlowCard = ({ flow, nextRun, onChanged }: Props): JSX.Element => {
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const name = humanName(flow.name);
+  const name = flowName(flow.name);
   const lastRun = flow.last_run ?? null;
 
   const run = async (): Promise<void> => {
@@ -75,7 +69,7 @@ export const FlowCard = ({ flow, nextRun, onChanged }: Props): JSX.Element => {
             </Title>
             {flow.running ? <StatusBadge status="running" /> : null}
           </Group>
-          <Text c="dimmed">{DESCRIPTIONS[flow.name]}</Text>
+          <Text c="dimmed">{flowDescription(flow.name)}</Text>
         </Stack>
         <Stack gap={4} align="flex-start">
           <Text size="xl" fw={700}>

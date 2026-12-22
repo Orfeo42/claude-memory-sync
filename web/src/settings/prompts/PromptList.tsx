@@ -10,7 +10,7 @@ import { Loading } from "../../ui/Loading";
 import { PageHeader } from "../../ui/PageHeader";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { useLoad } from "../../ui/useLoad";
-import { humanName } from "../humanName";
+import { keyInWords } from "../../ui/names";
 
 const PromptSections = ({ prompts }: { prompts: readonly PromptSummary[] }): JSX.Element => (
   <Stack gap="xl">
@@ -31,7 +31,7 @@ const PromptSections = ({ prompts }: { prompts: readonly PromptSummary[] }): JSX
                   <Stack gap="xs">
                     <Group justify="space-between" gap="sm">
                       <Text fw={700} size="lg" c="var(--mantine-color-anchor)">
-                        {humanName(prompt.name)}
+                        {keyInWords(prompt.name)}
                       </Text>
                       {prompt.overridden ? <Badge variant="light">Changed</Badge> : null}
                     </Group>

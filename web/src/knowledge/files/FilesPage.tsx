@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { JSX } from "react";
 import { searchGraph } from "../../api";
 import { PageHeader } from "../../ui/PageHeader";
+import { ReloadAlert } from "../../ui/ReloadAlert";
 import { useLoad } from "../../ui/useLoad";
 import { FileList } from "./FileList";
 import { FileView } from "./FileView";
@@ -51,6 +52,9 @@ export const FilesPage = ({ path }: Props): JSX.Element => {
           setPage(1);
         }}
       />
+      {list.status === "ready" ? (
+        <ReloadAlert error={list.reloadError} onRetry={list.reload} />
+      ) : null}
       <FileList
         list={list}
         page={page}

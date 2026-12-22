@@ -1,6 +1,5 @@
 .block {
   margin: 0;
-  overflow-x: auto;
   max-width: 100%;
   border: 1px solid var(--mantine-color-default-border);
   border-radius: var(--mantine-radius-default);
@@ -11,8 +10,8 @@
 
 .lines {
   display: block;
-  width: max-content;
-  min-width: 100%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   font-family: inherit;
 }
 
@@ -21,7 +20,8 @@
 .removed,
 .context {
   display: block;
-  padding: 0 var(--mantine-spacing-sm);
+  padding: 0 var(--mantine-spacing-sm) 0 calc(var(--mantine-spacing-sm) + 2ch);
+  text-indent: -2ch;
 }
 
 .meta {

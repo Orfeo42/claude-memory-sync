@@ -1,12 +1,13 @@
 import { SimpleGrid } from "@mantine/core";
 import { IconCalendarTime } from "@tabler/icons-react";
-import { useEffect } from "react";
 import type { JSX } from "react";
 import { getOverview, listFlows } from "../../api";
 import { EmptyState } from "../../ui/EmptyState";
 import { ErrorState } from "../../ui/ErrorState";
 import { Loading } from "../../ui/Loading";
 import { PageHeader } from "../../ui/PageHeader";
+import { ReloadAlert } from "../../ui/ReloadAlert";
+import { useAutoReload } from "../../ui/useAutoReload";
 import { useLoad } from "../../ui/useLoad";
 import { FlowCard } from "./FlowCard";
 
@@ -17,23 +18,18 @@ export const SchedulesPage = (): JSX.Element => {
   const overview = useLoad(getOverview, []);
   const reloadFlows = flows.status === "ready" ? flows.reload : undefined;
   const reloadOverview = overview.status === "ready" ? overview.reload : undefined;
+  const reloading =
+    (flows.status === "ready" && flows.reloading) ||
+    (overview.status === "ready" && overview.reloading);
+  const flowsError = flows.status === "ready" ? flows.reloadError : null;
+  const overviewError = overview.status === "ready" ? overview.reloadError : null;
 
   const refresh = (): void => {
     reloadFlows?.();
     reloadOverview?.();
   };
 
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") {
-        reloadFlows?.();
-        reloadOverview?.();
-      }
-    }, REFRESH_MS);
-    return () => {
-      window.clearInterval(timer);
-    };
-  }, [reloadFlows, reloadOverview]);
+  useAutoReload(flows.status === "ready" && !reloading ? refresh : null, REFRESH_MS);
 
   return (
     <>
@@ -41,6 +37,7 @@ export const SchedulesPage = (): JSX.Element => {
         title="Schedules"
         description="When the server does its work. Schedule times are in the server's time zone."
       />
+      <ReloadAlert error={flowsError ?? overviewError} onRetry={refresh} />
       {flows.status === "loading" ? <Loading /> : null}
       {flows.status === "error" ? (
         <ErrorState message={flows.message} onRetry={flows.retry} />

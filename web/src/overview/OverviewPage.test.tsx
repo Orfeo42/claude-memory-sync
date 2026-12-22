@@ -122,7 +122,7 @@ describe("OverviewPage", () => {
   it("shows flows, machines, store figures and latest changes", async () => {
     testRender(<OverviewPage />);
     const intake = within(await screen.findByRole("article", { name: "Intake" }));
-    expect(intake.getByText("Takes in what the machines send.")).toBeInTheDocument();
+    expect(intake.getByText("Takes in what the machines send and keeps what is new.")).toBeInTheDocument();
     expect(intake.getByText("succeeded")).toBeInTheDocument();
     expect(intake.getByRole("link", { name: "Open the last Intake run" })).toHaveAttribute(
       "href",

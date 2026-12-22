@@ -2,7 +2,7 @@ import { Badge, Button, Code, Grid, Group, Stack, Text } from "@mantine/core";
 import { useId } from "react";
 import type { JSX } from "react";
 import type { Param } from "../../types";
-import { humanName } from "../humanName";
+import { keyInWords } from "../../ui/names";
 import { ParamControl } from "./ParamControl";
 
 type Props = {
@@ -21,7 +21,7 @@ const defaultText = (param: Param): string => {
   if (param.kind === "bool") {
     return param.default === "true" ? "On" : "Off";
   }
-  return param.kind === "model" ? humanName(param.default) : param.default;
+  return param.kind === "model" ? keyInWords(param.default) : param.default;
 };
 
 export const ParamField = ({

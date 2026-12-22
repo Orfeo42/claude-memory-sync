@@ -5,10 +5,10 @@ import type { JSX } from "react";
 import { ApiError, errorMessage, runFlow } from "../api";
 import { hrefFor } from "../route";
 import type { OverviewFlow } from "../types";
+import { flowDescription, flowName } from "../ui/names";
 import { RelativeTime } from "../ui/RelativeTime";
 import { StatusBadge } from "../ui/StatusBadge";
 import { useNow } from "../ui/useNow";
-import { flowText } from "./flowNames";
 
 const CONFLICT = 409;
 const DUE_MS = 60_000;
@@ -20,7 +20,7 @@ type Props = {
 
 export const FlowCard = ({ flow, onRan }: Props): JSX.Element => {
   const [starting, setStarting] = useState(false);
-  const { title, description } = flowText(flow.name);
+  const title = flowName(flow.name);
   const now = useNow();
   const due = flow.next_run !== null && new Date(flow.next_run).getTime() - now < DUE_MS;
 
@@ -45,7 +45,7 @@ export const FlowCard = ({ flow, onRan }: Props): JSX.Element => {
       <Stack gap="sm" h="100%" justify="space-between" align="flex-start">
         <Stack gap={4}>
           <Title order={4}>{title}</Title>
-          <Text c="dimmed">{description}</Text>
+          <Text c="dimmed">{flowDescription(flow.name)}</Text>
         </Stack>
         <Stack gap="xs">
           {flow.running && (

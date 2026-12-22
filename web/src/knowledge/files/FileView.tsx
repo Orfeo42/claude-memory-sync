@@ -7,6 +7,7 @@ import { hrefFor } from "../../route";
 import { ErrorState } from "../../ui/ErrorState";
 import { Loading } from "../../ui/Loading";
 import { PageHeader } from "../../ui/PageHeader";
+import { ReloadAlert } from "../../ui/ReloadAlert";
 import { useLoad } from "../../ui/useLoad";
 import { FileContent } from "./FileContent";
 import { FileDetails } from "./FileDetails";
@@ -64,6 +65,7 @@ export const FileView = ({ path, onSaved }: Props): JSX.Element => {
       library.reload();
     }
   };
+  const libraryError = library.status === "ready" ? library.reloadError : null;
   const saved = (): void => {
     reload();
     onSaved();
@@ -72,6 +74,7 @@ export const FileView = ({ path, onSaved }: Props): JSX.Element => {
   return (
     <article>
       {back}
+      <ReloadAlert error={loaded.reloadError ?? libraryError} onRetry={reload} />
       <PageHeader
         title={detail?.node.name ?? entry?.name ?? fileName(path)}
         actions={

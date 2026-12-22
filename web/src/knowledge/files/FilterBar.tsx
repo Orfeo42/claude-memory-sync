@@ -3,7 +3,7 @@ import { useHotkeys } from "@mantine/hooks";
 import { IconSearch } from "@tabler/icons-react";
 import { useRef } from "react";
 import type { JSX } from "react";
-import { projectLabel } from "../../graphStyle";
+import { projectLabel } from "../../ui/names";
 import { isNodeKind } from "../../types";
 import type { Filters } from "./filters";
 import { FILTER_KINDS, KIND_LABELS, SORT_OPTIONS } from "./labels";
