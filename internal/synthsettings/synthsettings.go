@@ -26,6 +26,8 @@ const (
 
 type Param struct {
 	Key         string    `json:"key"`
+	Title       string    `json:"title"`
+	Section     string    `json:"section"`
 	Value       string    `json:"value"`
 	Default     string    `json:"default"`
 	Kind        ParamKind `json:"kind"`
@@ -34,9 +36,11 @@ type Param struct {
 }
 
 type PromptInfo struct {
-	Name       string     `json:"name"`
-	Overridden bool       `json:"overridden"`
-	UpdatedAt  *time.Time `json:"updated_at"`
+	Name        string     `json:"name"`
+	Description string     `json:"description"`
+	Section     string     `json:"section"`
+	Overridden  bool       `json:"overridden"`
+	UpdatedAt   *time.Time `json:"updated_at"`
 }
 
 type Prompt struct {

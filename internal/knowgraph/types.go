@@ -46,6 +46,7 @@ type Node struct {
 	Scoped             bool     `json:"scoped"`
 	InDegree           int      `json:"in_degree"`
 	OutDegree          int      `json:"out_degree"`
+	Connections        int      `json:"connections"`
 	BrokenLinks        int      `json:"broken_links"`
 	Orphan             bool     `json:"orphan"`
 	PromotionCandidate bool     `json:"promotion_candidate"`
@@ -91,6 +92,35 @@ type Filter struct {
 	Orphans  bool
 	Broken   bool
 	Projects bool
+
+	EdgeKinds []EdgeKind
+}
+
+type SearchSort string
+
+const (
+	SortName        SearchSort = "name"
+	SortSize        SearchSort = "size"
+	SortUses        SearchSort = "uses"
+	SortConnections SearchSort = "connections"
+	SortUpdated     SearchSort = "updated"
+)
+
+type SearchQuery struct {
+	Text    string
+	Project string
+	Kinds   []NodeKind
+	Orphans bool
+	Broken  bool
+	Sort    SearchSort
+	Limit   int
+	Offset  int
+}
+
+type SearchResult struct {
+	Total    int      `json:"total"`
+	Projects []string `json:"projects"`
+	Nodes    []Node   `json:"nodes"`
 }
 
 type NodeRef struct {

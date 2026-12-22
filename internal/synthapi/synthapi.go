@@ -13,6 +13,7 @@ import (
 	"claude-memory-sync/internal/knowgraph"
 	"claude-memory-sync/internal/library"
 	"claude-memory-sync/internal/llm"
+	"claude-memory-sync/internal/overview"
 	"claude-memory-sync/internal/pipeline"
 	"claude-memory-sync/internal/pipeline/client"
 	"claude-memory-sync/internal/runs"
@@ -28,7 +29,7 @@ const (
 	apiPrefix  = "/api/"
 )
 
-//go:generate go tool moq -out synthapi_mock.go . Pipeline:MockPipeline Settings:MockSettings Flows:MockFlows Scheduler:MockScheduler LLM:MockLLM Graph:MockGraph Changes:MockChanges ChangeUndo:MockChangeUndo Library:MockLibrary SyncStatus:MockSyncStatus MachineRegistry:MockMachineRegistry
+//go:generate go tool moq -out synthapi_mock.go . Pipeline:MockPipeline Settings:MockSettings Flows:MockFlows Scheduler:MockScheduler LLM:MockLLM Graph:MockGraph Changes:MockChanges ChangeUndo:MockChangeUndo Library:MockLibrary SyncStatus:MockSyncStatus MachineRegistry:MockMachineRegistry Overview:MockOverview
 
 type Pipeline interface {
 	List(ctx context.Context, params client.ListParams) ([]pipeline.Proposal, error)
@@ -91,6 +92,12 @@ type Graph interface {
 	View(ctx context.Context, filter knowgraph.Filter) (knowgraph.Graph, error)
 	Report(ctx context.Context) (knowgraph.Overview, error)
 	Node(ctx context.Context, id string) (knowgraph.NodeDetail, error)
+	Search(ctx context.Context, query knowgraph.SearchQuery) (knowgraph.SearchResult, error)
+	Neighbourhood(ctx context.Context, id string, depth int) (knowgraph.Graph, error)
+}
+
+type Overview interface {
+	Build(ctx context.Context, now time.Time) (overview.Overview, error)
 }
 
 type Changes interface {
@@ -123,6 +130,7 @@ type Deps struct {
 	Changes    Changes
 	ChangeUndo ChangeUndo
 	Library    Library
+	Overview   Overview
 	Sync       SyncStatus
 	Registry   MachineRegistry
 	WorkDir    string
@@ -156,6 +164,7 @@ func New(deps Deps) http.Handler {
 	s.registerChanges(humaAPI)
 	s.registerLibrary(humaAPI)
 	s.registerSync(humaAPI)
+	s.registerOverview(humaAPI)
 
 	mux.Handle(apiPrefix, http.NotFoundHandler())
 	mux.Handle("/", spaHandler(deps.WebDir))

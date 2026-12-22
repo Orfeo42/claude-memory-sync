@@ -20,6 +20,7 @@ import (
 	"claude-memory-sync/internal/machines"
 	"claude-memory-sync/internal/machinestore"
 	"claude-memory-sync/internal/notify"
+	"claude-memory-sync/internal/overview"
 	"claude-memory-sync/internal/pipeline/client"
 	"claude-memory-sync/internal/syncstatus"
 	"claude-memory-sync/internal/synthapi"
@@ -102,6 +103,7 @@ func run(ctx context.Context) error {
 			Changes:    pipe,
 			ChangeUndo: undoer,
 			Library:    lib,
+			Overview:   overview.Service{},
 			Sync:       syncstatus.Source{ReposDir: cfg.reposDir, Registry: registry},
 			Registry:   registry,
 			WorkDir:    cfg.workDir,
