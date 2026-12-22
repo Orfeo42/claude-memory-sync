@@ -68,7 +68,7 @@ func TestStoreSearch(t *testing.T) {
 
 	t.Run("projects are distinct sorted and ignore filters", func(t *testing.T) {
 		got := search(t, SearchQuery{Text: "no such word"})
-		assert.Equal(t, []string{"alpha", "beta"}, got.Projects)
+		assert.Equal(t, []string{GlobalProject, "alpha", "beta"}, got.Projects)
 		assert.Zero(t, got.Total)
 		assert.NotNil(t, got.Nodes)
 	})
@@ -93,6 +93,12 @@ func TestStoreSearch(t *testing.T) {
 		assert.Equal(t, []string{rule, topic}, ids(search(t, SearchQuery{Kinds: []NodeKind{KindRule, KindTopic}}).Nodes))
 		assert.Equal(t, []string{noteOne}, ids(search(t, SearchQuery{Broken: true}).Nodes))
 		assert.Empty(t, search(t, SearchQuery{Orphans: true}).Nodes)
+	})
+
+	t.Run("global project selects global files without topics", func(t *testing.T) {
+		got := search(t, SearchQuery{Project: GlobalProject})
+		assert.Equal(t, []string{rule}, ids(got.Nodes))
+		assert.Equal(t, 1, got.Total)
 	})
 
 	t.Run("filters combine with text", func(t *testing.T) {

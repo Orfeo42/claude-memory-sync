@@ -24,7 +24,7 @@ func TestGetGraph(t *testing.T) {
 		rec := do(t, New(Deps{Graph: g}), http.MethodGet, "/api/graph?project=p&kind=rule&type=feedback&orphans=true&broken=true", "")
 
 		require.Equal(t, http.StatusOK, rec.Code)
-		assert.Equal(t, knowgraph.Filter{Project: "p", Kind: knowgraph.KindRule, Type: "feedback", Orphans: true, Broken: true}, got)
+		assert.Equal(t, knowgraph.Filter{Project: "p", Kinds: []knowgraph.NodeKind{knowgraph.KindRule}, Type: "feedback", Orphans: true, Broken: true}, got)
 		assert.Contains(t, rec.Body.String(), `"built_from":"abc"`)
 		assert.Contains(t, rec.Body.String(), `"nodes":[]`)
 	})
@@ -39,7 +39,7 @@ func TestGetGraph(t *testing.T) {
 
 		require.Equal(t, http.StatusOK, rec.Code)
 		assert.True(t, got.Projects)
-		assert.Equal(t, knowgraph.KindProject, got.Kind)
+		assert.Equal(t, []knowgraph.NodeKind{knowgraph.KindProject}, got.Kinds)
 	})
 
 	t.Run("no params gives zero filter", func(t *testing.T) {
@@ -63,7 +63,27 @@ func TestGetGraph(t *testing.T) {
 		rec := do(t, New(Deps{Graph: g}), http.MethodGet, "/api/graph?kind=topic", "")
 
 		require.Equal(t, http.StatusOK, rec.Code)
-		assert.Equal(t, knowgraph.KindTopic, got.Kind)
+		assert.Equal(t, []knowgraph.NodeKind{knowgraph.KindTopic}, got.Kinds)
+	})
+
+	t.Run("comma separated kinds and the global project reach the filter", func(t *testing.T) {
+		var got knowgraph.Filter
+		g := &MockGraph{ViewFunc: func(_ context.Context, f knowgraph.Filter) (knowgraph.Graph, error) {
+			got = f
+			return knowgraph.Graph{}, nil
+		}}
+		rec := do(t, New(Deps{Graph: g}), http.MethodGet, "/api/graph?kind=memory,rule&project=%2Fglobal", "")
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Equal(t, knowgraph.Filter{Project: knowgraph.GlobalProject, Kinds: []knowgraph.NodeKind{knowgraph.KindMemory, knowgraph.KindRule}}, got)
+	})
+
+	t.Run("one unknown kind in a list is 422", func(t *testing.T) {
+		g := &MockGraph{}
+		rec := do(t, New(Deps{Graph: g}), http.MethodGet, "/api/graph?kind=rule,bogus", "")
+
+		assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
+		assert.Empty(t, g.ViewCalls())
 	})
 
 	t.Run("comma separated edge kinds reach the filter", func(t *testing.T) {
@@ -123,6 +143,16 @@ func TestGetGraphReport(t *testing.T) {
 		require.Equal(t, http.StatusOK, rec.Code)
 		assert.Contains(t, rec.Body.String(), `"built_from":"abc"`)
 		assert.Contains(t, rec.Body.String(), `"counts":{"nodes":3`)
+	})
+
+	t.Run("serialises promotion candidates", func(t *testing.T) {
+		g := &MockGraph{ReportFunc: func(_ context.Context) (knowgraph.Overview, error) {
+			return knowgraph.Overview{PromotionCandidates: []knowgraph.Hub{{NodeRef: knowgraph.NodeRef{ID: noteXPath, Name: "x", Project: "a", Kind: knowgraph.KindMemory}, InDegree: 3, LinkingProjects: 2, PromotionCandidate: true}}}, nil
+		}}
+		rec := do(t, New(Deps{Graph: g}), http.MethodGet, "/api/graph/report", "")
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Contains(t, rec.Body.String(), `"promotion_candidates":[{"id":"`+noteXPath+`","name":"x","project":"a","kind":"memory","in_degree":3,"linking_projects":2,"promotion_candidate":true}]`)
 	})
 
 	t.Run("serialises usage fields", func(t *testing.T) {

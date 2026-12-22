@@ -4,6 +4,8 @@ import "time"
 
 const FormatVersion = 4
 
+const GlobalProject = "/global"
+
 type NodeKind string
 
 const (
@@ -87,7 +89,7 @@ type Graph struct {
 
 type Filter struct {
 	Project  string
-	Kind     NodeKind
+	Kinds    []NodeKind
 	Type     string
 	Orphans  bool
 	Broken   bool
@@ -152,10 +154,13 @@ type Counts struct {
 }
 
 type Overview struct {
-	BuiltFrom   string       `json:"built_from"`
-	GeneratedAt time.Time    `json:"generated_at"`
-	Counts      Counts       `json:"counts"`
-	Hubs        []Hub        `json:"hubs"`
+	BuiltFrom   string    `json:"built_from"`
+	GeneratedAt time.Time `json:"generated_at"`
+	Counts      Counts    `json:"counts"`
+	Hubs        []Hub     `json:"hubs"`
+
+	PromotionCandidates []Hub `json:"promotion_candidates"`
+
 	Orphans     []NodeRef    `json:"orphans"`
 	BrokenLinks []BrokenLink `json:"broken_links"`
 

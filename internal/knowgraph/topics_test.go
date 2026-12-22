@@ -171,7 +171,7 @@ func TestStoreViewTopics(t *testing.T) {
 
 func TestStoreViewTopicKinds(t *testing.T) {
 	t.Run("kind topic filter", func(t *testing.T) {
-		graph, _ := topicView(t, Filter{Kind: KindTopic})
+		graph, _ := topicView(t, Filter{Kinds: []NodeKind{KindTopic}})
 		assert.Len(t, graph.Nodes, 4)
 		assert.Len(t, edgesBetween(graph, topicKeycloakFile, topicIdentityFile), 1)
 	})
@@ -291,14 +291,14 @@ func TestStoreViewProjects(t *testing.T) {
 	})
 
 	t.Run("kind filter without memory nodes adds no projects", func(t *testing.T) {
-		graph, _ := topicView(t, Filter{Projects: true, Kind: KindTopic})
+		graph, _ := topicView(t, Filter{Projects: true, Kinds: []NodeKind{KindTopic}})
 		for _, node := range graph.Nodes {
 			assert.NotEqual(t, KindProject, node.Kind)
 		}
 	})
 
 	t.Run("kind project filter yields nothing", func(t *testing.T) {
-		graph, _ := topicView(t, Filter{Projects: true, Kind: KindProject})
+		graph, _ := topicView(t, Filter{Projects: true, Kinds: []NodeKind{KindProject}})
 		assert.Empty(t, graph.Nodes)
 	})
 

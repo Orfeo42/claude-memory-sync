@@ -17,14 +17,14 @@ func (s *Store) Search(ctx context.Context, query SearchQuery) (SearchResult, er
 	s.overlayUsage(ctx, &b, s.now())
 
 	words := strings.Fields(strings.ToLower(query.Text))
-	filter := Filter{Project: query.Project, Orphans: query.Orphans, Broken: query.Broken}
+	filter := Filter{Project: query.Project, Kinds: query.Kinds, Orphans: query.Orphans, Broken: query.Broken}
 	projects := map[string]bool{}
 	found := []Node{}
 	for _, node := range b.nodes {
-		if node.Project != "" {
-			projects[node.Project] = true
+		if key := node.projectKey(); key != "" {
+			projects[key] = true
 		}
-		if !matches(filter, node) || (len(query.Kinds) > 0 && !slices.Contains(query.Kinds, node.Kind)) {
+		if !matches(filter, node) {
 			continue
 		}
 		haystack := strings.ToLower(strings.Join(append([]string{node.Name, node.Description, node.ID}, node.Topics...), "\n"))

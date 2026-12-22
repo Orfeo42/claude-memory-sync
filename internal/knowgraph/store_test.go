@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -166,14 +167,14 @@ func TestStoreView(t *testing.T) {
 	})
 
 	t.Run("filter kind rule", func(t *testing.T) {
-		got, err := store.View(ctx, Filter{Kind: KindRule})
+		got, err := store.View(ctx, Filter{Kinds: []NodeKind{KindRule}})
 		require.NoError(t, err)
 		assert.Len(t, got.Nodes, 2)
 		assert.Empty(t, got.Edges)
 	})
 
 	t.Run("filter kind memory in project keeps internal edges", func(t *testing.T) {
-		got, err := store.View(ctx, Filter{Kind: KindMemory, Project: "alpha"})
+		got, err := store.View(ctx, Filter{Kinds: []NodeKind{KindMemory}, Project: "alpha"})
 		require.NoError(t, err)
 		assert.Len(t, got.Nodes, 4)
 		assert.Len(t, got.Edges, 3)
@@ -244,6 +245,88 @@ func TestStoreView(t *testing.T) {
 	})
 }
 
+func TestStoreViewProjectFilter(t *testing.T) {
+	ctx := t.Context()
+	noteAlpha := layout.Note("alpha", "a.md")
+	noteBeta := layout.Note("beta", "b.md")
+	rule := layout.Rule("g.md")
+	leaf := layout.Topic("leaf")
+	mid := layout.Topic("mid")
+	top := layout.Topic("top")
+	other := layout.Topic("other")
+	topicFile := func(name, parent string, members ...string) string {
+		body := "---\nname: " + name + "\ndescription: x\ntype: topic\n---\n\n"
+		if parent != "" {
+			body += "Parent: [[" + parent + "]]\n\n"
+		}
+		body += "## Entries\n\n"
+		entries := make([]string, 0, len(members))
+		for _, member := range members {
+			entries = append(entries, "- "+member+"\n")
+		}
+		return body + strings.Join(entries, "")
+	}
+
+	dir := newRepo(ctx, t)
+	commit(ctx, t, dir, map[string]string{
+		noteAlpha: "a\n",
+		noteBeta:  "b\n",
+		rule:      "---\nname: Global Rule\n---\nrule\n",
+		leaf:      topicFile("leaf", "mid", noteAlpha),
+		mid:       topicFile("mid", "top"),
+		top:       topicFile("top", "", noteBeta),
+		other:     topicFile("other", "", noteBeta),
+	})
+	store := newStoreFor(t, dir)
+	view := func(t *testing.T, filter Filter) Graph {
+		t.Helper()
+		graph, err := store.View(ctx, filter)
+		require.NoError(t, err)
+		return graph
+	}
+	ids := func(graph Graph) []string {
+		got := make([]string, 0, len(graph.Nodes))
+		for _, node := range graph.Nodes {
+			got = append(got, node.ID)
+		}
+		return got
+	}
+
+	t.Run("keeps direct topics, their parents and the edges between them", func(t *testing.T) {
+		got := view(t, Filter{Project: "alpha"})
+		assert.ElementsMatch(t, []string{noteAlpha, leaf, mid, top}, ids(got))
+		assert.Len(t, edgesBetween(got, leaf, noteAlpha), 1)
+		assert.Len(t, edgesBetween(got, leaf, mid), 1)
+		assert.Len(t, edgesBetween(got, mid, top), 1)
+		assert.Len(t, got.Edges, 3)
+	})
+
+	t.Run("kind filter without topic drops the topics", func(t *testing.T) {
+		got := view(t, Filter{Project: "alpha", Kinds: []NodeKind{KindMemory}})
+		assert.Equal(t, []string{noteAlpha}, ids(got))
+	})
+
+	t.Run("several kinds with topic keep the topics", func(t *testing.T) {
+		got := view(t, Filter{Project: "alpha", Kinds: []NodeKind{KindMemory, KindTopic}})
+		assert.Len(t, got.Nodes, 4)
+	})
+
+	t.Run("several kinds without a project", func(t *testing.T) {
+		got := view(t, Filter{Kinds: []NodeKind{KindRule, KindMemory}})
+		assert.ElementsMatch(t, []string{noteAlpha, noteBeta, rule}, ids(got))
+	})
+
+	t.Run("global project selects global files only", func(t *testing.T) {
+		got := view(t, Filter{Project: GlobalProject})
+		assert.Equal(t, []string{rule}, ids(got))
+		assert.Empty(t, got.Nodes[0].Project)
+	})
+
+	t.Run("unknown project is empty", func(t *testing.T) {
+		assert.Empty(t, view(t, Filter{Project: "nope"}).Nodes)
+	})
+}
+
 func TestStoreViewEmptyRepo(t *testing.T) {
 	ctx := t.Context()
 	dir := newRepo(ctx, t)
@@ -265,6 +348,7 @@ func TestStoreViewEmptyRepo(t *testing.T) {
 		report, err := store.Report(ctx)
 		require.NoError(t, err)
 		assert.NotNil(t, report.Hubs)
+		assert.NotNil(t, report.PromotionCandidates)
 		assert.NotNil(t, report.Orphans)
 		assert.NotNil(t, report.BrokenLinks)
 		assert.NotNil(t, report.ForgetCandidates)
@@ -317,6 +401,28 @@ func TestStoreReport(t *testing.T) {
 
 	t.Run("orphans as refs", func(t *testing.T) {
 		assert.Equal(t, []NodeRef{{ID: fixtureD, Name: "d", Project: "alpha", Kind: KindMemory}}, report.Orphans)
+	})
+
+	t.Run("promotion candidates match the count", func(t *testing.T) {
+		require.Len(t, report.PromotionCandidates, report.Counts.Promotion)
+		assert.Equal(t, report.Hubs[0], report.PromotionCandidates[0])
+	})
+
+	t.Run("promotion candidates are not cut at the hub limit", func(t *testing.T) {
+		dir := newRepo(ctx, t)
+		files := map[string]string{}
+		for i := range 25 {
+			name := "t" + string(rune('a'+i))
+			files[layout.Note("p", name+".md")] = "x\n"
+			files[layout.Note("q", "from-"+name+".md")] = "[[" + name + "]]\n"
+			files[layout.Note("r", "from-"+name+".md")] = "[[" + name + "]]\n"
+		}
+		commit(ctx, t, dir, files)
+		got, err := newStoreFor(t, dir).Report(ctx)
+		require.NoError(t, err)
+		assert.Len(t, got.Hubs, 20)
+		assert.Len(t, got.PromotionCandidates, 25)
+		assert.Equal(t, 25, got.Counts.Promotion)
 	})
 
 	t.Run("broken links listed", func(t *testing.T) {

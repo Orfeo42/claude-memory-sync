@@ -30,9 +30,16 @@ func nodeRef(node Node) NodeRef {
 	return NodeRef{ID: node.ID, Name: node.Name, Project: node.Project, Kind: node.Kind}
 }
 
+func (n Node) projectKey() string {
+	if n.Project == "" && n.Kind != KindTopic {
+		return GlobalProject
+	}
+	return n.Project
+}
+
 func matches(filter Filter, node Node) bool {
-	return (filter.Project == "" || node.Project == filter.Project) &&
-		(filter.Kind == "" || node.Kind == filter.Kind) &&
+	return (filter.Project == "" || node.projectKey() == filter.Project) &&
+		(len(filter.Kinds) == 0 || slices.Contains(filter.Kinds, node.Kind)) &&
 		(filter.Type == "" || node.Type == filter.Type) &&
 		(!filter.Orphans || node.Orphan) &&
 		(!filter.Broken || node.BrokenLinks > 0)
@@ -78,6 +85,9 @@ func (s *Store) View(ctx context.Context, filter Filter) (Graph, error) {
 			kept[node.ID] = true
 		}
 	}
+	if filter.Project != "" && (len(filter.Kinds) == 0 || slices.Contains(filter.Kinds, KindTopic)) {
+		keepTopics(kept, b.nodes)
+	}
 	graph := subgraph(b, kept)
 	if filter.Projects {
 		graph.addProjects()
@@ -88,6 +98,20 @@ func (s *Store) View(ctx context.Context, filter Filter) (Graph, error) {
 	graph.BuiltFrom = snap.BuiltFrom
 	graph.GeneratedAt = now
 	return graph, nil
+}
+
+func keepTopics(kept map[string]bool, nodes []Node) {
+	byID := nodesByID(nodes)
+	for _, node := range nodes {
+		if !kept[node.ID] {
+			continue
+		}
+		for _, topicID := range node.TopicIDs {
+			for current := topicID; current != "" && !kept[current]; current = byID[current].ParentID {
+				kept[current] = true
+			}
+		}
+	}
 }
 
 func (s *Store) Report(ctx context.Context) (Overview, error) {
@@ -106,6 +130,8 @@ func (s *Store) Report(ctx context.Context) (Overview, error) {
 		Hubs:        []Hub{},
 		Orphans:     []NodeRef{},
 		BrokenLinks: b.broken,
+
+		PromotionCandidates: []Hub{},
 
 		UsageSince:       totals.Since,
 		ForgetCandidates: []NodeRef{},
@@ -128,6 +154,11 @@ func (s *Store) Report(ctx context.Context) (Overview, error) {
 	slices.SortStableFunc(report.Hubs, func(x, y Hub) int {
 		return cmp.Or(cmp.Compare(y.InDegree, x.InDegree), strings.Compare(x.ID, y.ID))
 	})
+	for _, hub := range report.Hubs {
+		if hub.PromotionCandidate {
+			report.PromotionCandidates = append(report.PromotionCandidates, hub)
+		}
+	}
 	if len(report.Hubs) > hubLimit {
 		report.Hubs = report.Hubs[:hubLimit]
 	}
