@@ -3,6 +3,7 @@ package overview
 import (
 	"cmp"
 	"context"
+	"errors"
 	"log/slog"
 	"path/filepath"
 	"slices"
@@ -25,8 +26,7 @@ import (
 )
 
 const (
-	failedRunWindow  = 24 * time.Hour
-	failedRunLimit   = 200
+	runHistoryLimit  = 2
 	pendingLimit     = 500
 	latestChangesMax = 10
 )
@@ -97,7 +97,6 @@ type FlowState interface {
 
 type Graph interface {
 	View(ctx context.Context, filter knowgraph.Filter) (knowgraph.Graph, error)
-	Report(ctx context.Context) (knowgraph.Overview, error)
 }
 
 type SyncStatus interface {
@@ -114,28 +113,37 @@ type Service struct {
 	ReposDir string
 }
 
+type flowSummary struct {
+	views  []Flow
+	failed []runs.Run
+}
+
+type machineSummary struct {
+	views        []MachineState
+	held         []HeldFile
+	withoutToken []string
+}
+
+type storeSummary struct {
+	totals      Store
+	brokenLinks int
+}
+
 func (s Service) Build(ctx context.Context, now time.Time) (Overview, error) {
-	attention, err := s.attention(ctx, now)
+	status := pipeline.StatusPending
+	pending, err := s.Pipeline.List(ctx, client.ListParams{Status: &status, Limit: pendingLimit})
 	if err != nil {
-		return Overview{}, domain.WrapError(err, slog.String("section", "attention"))
+		return Overview{}, domain.WrapError(err, slog.String("section", "proposals"))
 	}
-	flowViews, err := s.flowViews(ctx, now)
+	flowState, err := s.flowSummary(ctx, now)
 	if err != nil {
 		return Overview{}, domain.WrapError(err, slog.String("section", "flows"))
 	}
-	machines, err := s.machines(ctx, attention.HeldFiles)
+	machineState, err := s.machineSummary(ctx)
 	if err != nil {
 		return Overview{}, domain.WrapError(err, slog.String("section", "machines"))
 	}
-	for _, machine := range machines {
-		if !machine.ActiveToken {
-			attention.MachinesWithoutToken = append(attention.MachinesWithoutToken, machine.Name)
-		}
-	}
-	attention.Total = attention.PendingProposals + len(attention.FailedRuns) + len(attention.HeldFiles) +
-		len(attention.MachinesWithoutToken) + attention.BrokenLinks
-
-	store, err := s.store(ctx, now)
+	store, err := s.storeSummary(ctx, now)
 	if err != nil {
 		return Overview{}, domain.WrapError(err, slog.String("section", "store"))
 	}
@@ -147,59 +155,24 @@ func (s Service) Build(ctx context.Context, now time.Time) (Overview, error) {
 		latest = []changes.Change{}
 	}
 
+	attention := Attention{
+		PendingProposals:     len(pending),
+		FailedRuns:           flowState.failed,
+		HeldFiles:            machineState.held,
+		MachinesWithoutToken: machineState.withoutToken,
+		BrokenLinks:          store.brokenLinks,
+	}
+	attention.Total = attention.PendingProposals + len(attention.FailedRuns) + len(attention.HeldFiles) +
+		len(attention.MachinesWithoutToken) + attention.BrokenLinks
+
 	return Overview{
 		GeneratedAt:   now,
 		Attention:     attention,
-		Flows:         flowViews,
-		Machines:      machines,
-		Store:         store,
+		Flows:         flowState.views,
+		Machines:      machineState.views,
+		Store:         store.totals,
 		LatestChanges: latest,
 	}, nil
-}
-
-func (s Service) attention(ctx context.Context, now time.Time) (Attention, error) {
-	status := pipeline.StatusPending
-	pending, err := s.Pipeline.List(ctx, client.ListParams{Status: &status, Limit: pendingLimit})
-	if err != nil {
-		return Attention{}, domain.WrapError(err)
-	}
-	failed, err := s.failedRuns(ctx, now)
-	if err != nil {
-		return Attention{}, domain.WrapError(err)
-	}
-	held, err := s.heldFiles(ctx)
-	if err != nil {
-		return Attention{}, domain.WrapError(err)
-	}
-	report, err := s.Graph.Report(ctx)
-	if err != nil {
-		return Attention{}, domain.WrapError(err)
-	}
-	return Attention{
-		PendingProposals:     len(pending),
-		FailedRuns:           failed,
-		HeldFiles:            held,
-		MachinesWithoutToken: []string{},
-		BrokenLinks:          report.Counts.BrokenLinks,
-	}, nil
-}
-
-func (s Service) failedRuns(ctx context.Context, now time.Time) ([]runs.Run, error) {
-	since := now.Add(-failedRunWindow)
-	failed := []runs.Run{}
-	for _, status := range []runs.Status{runs.StatusFailed, runs.StatusPartial, runs.StatusInterrupted} {
-		listed, err := s.Pipeline.ListRuns(ctx, client.ListRunsParams{Status: &status, Limit: failedRunLimit})
-		if err != nil {
-			return nil, domain.WrapError(err, slog.String("status", string(status)))
-		}
-		for _, run := range listed {
-			if !run.StartedAt.Before(since) {
-				failed = append(failed, run)
-			}
-		}
-	}
-	slices.SortStableFunc(failed, func(a, b runs.Run) int { return b.StartedAt.Compare(a.StartedAt) })
-	return failed, nil
 }
 
 func (s Service) heldFiles(ctx context.Context) ([]HeldFile, error) {
@@ -224,50 +197,60 @@ func (s Service) heldFiles(ctx context.Context) ([]HeldFile, error) {
 	return held, nil
 }
 
-func (s Service) flowViews(ctx context.Context, now time.Time) ([]Flow, error) {
-	views := []Flow{}
+func (s Service) flowSummary(ctx context.Context, now time.Time) (flowSummary, error) {
+	summary := flowSummary{views: []Flow{}, failed: []runs.Run{}}
 	for _, name := range flows.Names() {
 		flowAttr := slog.String("flow", string(name))
 		spec, err := s.Settings.Schedule(ctx, name)
 		if err != nil {
-			return nil, domain.WrapError(err, flowAttr)
+			return flowSummary{}, domain.WrapError(err, flowAttr)
 		}
 		next, err := synthsettings.NextRun(spec, now)
 		if err != nil {
-			return nil, domain.WrapError(err, flowAttr)
+			return flowSummary{}, domain.WrapError(err, flowAttr)
 		}
-		last, err := s.Pipeline.ListRuns(ctx, client.ListRunsParams{Flow: string(name), Limit: 1})
+		recent, err := s.Pipeline.ListRuns(ctx, client.ListRunsParams{Flow: string(name), Limit: runHistoryLimit})
 		if err != nil {
-			return nil, domain.WrapError(err, flowAttr)
+			return flowSummary{}, domain.WrapError(err, flowAttr)
 		}
 
 		view := Flow{Name: string(name), Running: s.Flows.Running(name)}
-		if len(last) > 0 {
-			view.LastRun = &last[0]
+		if len(recent) > 0 {
+			view.LastRun = &recent[0]
 		}
 		if !next.IsZero() {
 			view.NextRun = &next
 		}
-		views = append(views, view)
+		summary.views = append(summary.views, view)
+
+		finished := slices.IndexFunc(recent, func(run runs.Run) bool { return run.Status != runs.StatusRunning })
+		if finished >= 0 && recent[finished].Status != runs.StatusSucceeded {
+			summary.failed = append(summary.failed, recent[finished])
+		}
 	}
-	return views, nil
+	slices.SortStableFunc(summary.failed, func(a, b runs.Run) int { return b.StartedAt.Compare(a.StartedAt) })
+	return summary, nil
 }
 
-func (s Service) machines(ctx context.Context, held []HeldFile) ([]MachineState, error) {
+func (s Service) machineSummary(ctx context.Context) (machineSummary, error) {
 	params, err := s.Settings.Params(ctx)
 	if err != nil {
-		return nil, domain.WrapError(err)
+		return machineSummary{}, domain.WrapError(err)
 	}
 	listed, err := s.Sync.Machines(ctx, synthsettings.SyncRules(params))
 	if err != nil {
-		return nil, domain.WrapError(err)
+		return machineSummary{}, domain.WrapError(err)
+	}
+	held, err := s.heldFiles(ctx)
+	if err != nil {
+		return machineSummary{}, domain.WrapError(err)
 	}
 
 	heldCount := map[string]int{}
 	for _, file := range held {
 		heldCount[file.Machine]++
 	}
-	views := make([]MachineState, 0, len(listed))
+	summary := machineSummary{views: make([]MachineState, 0, len(listed)), held: held, withoutToken: []string{}}
 	for _, machine := range listed {
 		view := MachineState{
 			Name:        machine.ID,
@@ -278,38 +261,48 @@ func (s Service) machines(ctx context.Context, held []HeldFile) ([]MachineState,
 		if machine.Lists != nil {
 			view.Conflict = machine.Lists.Conflict
 		}
-		views = append(views, view)
+		summary.views = append(summary.views, view)
+		if machine.Access == nil {
+			summary.withoutToken = append(summary.withoutToken, machine.ID)
+		}
 	}
-	slices.SortFunc(views, func(a, b MachineState) int { return strings.Compare(a.Name, b.Name) })
-	return views, nil
+	slices.SortFunc(summary.views, func(a, b MachineState) int { return strings.Compare(a.Name, b.Name) })
+	slices.Sort(summary.withoutToken)
+	return summary, nil
 }
 
-func (s Service) store(ctx context.Context, now time.Time) (Store, error) {
+func (s Service) storeSummary(ctx context.Context, now time.Time) (storeSummary, error) {
 	graph, err := s.Graph.View(ctx, knowgraph.Filter{})
+	if errors.Is(err, domain.ErrNotFound) {
+		return storeSummary{}, nil
+	}
 	if err != nil {
-		return Store{}, domain.WrapError(err)
+		return storeSummary{}, domain.WrapError(err)
 	}
 	report, err := footprint.Build(s.WorkDir, now)
+	if errors.Is(err, domain.ErrNotFound) {
+		return storeSummary{}, nil
+	}
 	if err != nil {
-		return Store{}, domain.WrapError(err)
+		return storeSummary{}, domain.WrapError(err)
 	}
 
-	store := Store{AlwaysLoadedBytes: report.Global.InstructionsBytes + report.Global.RulesUnconditionalBytes}
+	totals := Store{AlwaysLoadedBytes: report.Global.InstructionsBytes + report.Global.RulesUnconditionalBytes}
 	projects := map[string]bool{}
 	for _, node := range graph.Nodes {
 		if node.Kind == knowgraph.KindTopic {
-			store.Topics++
+			totals.Topics++
 			continue
 		}
 		if node.Kind == knowgraph.KindProject {
 			continue
 		}
-		store.Files++
-		store.Bytes += node.Bytes
+		totals.Files++
+		totals.Bytes += node.Bytes
 		if node.Project != "" {
 			projects[node.Project] = true
 		}
 	}
-	store.Projects = len(projects)
-	return store, nil
+	totals.Projects = len(projects)
+	return storeSummary{totals: totals, brokenLinks: len(graph.BrokenLinks)}, nil
 }

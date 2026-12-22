@@ -15,6 +15,14 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func overviewStatus(t *testing.T, err error) int {
+	t.Helper()
+	service := &MockOverview{BuildFunc: func(_ context.Context, _ time.Time) (overview.Overview, error) {
+		return overview.Overview{}, err
+	}}
+	return do(t, New(Deps{Overview: service}), http.MethodGet, "/api/overview", "").Code
+}
+
 func TestGetOverview(t *testing.T) {
 	t.Run("returns the built overview", func(t *testing.T) {
 		service := &MockOverview{BuildFunc: func(_ context.Context, _ time.Time) (overview.Overview, error) {
@@ -49,24 +57,15 @@ func TestGetOverview(t *testing.T) {
 		}`, rec.Body.String())
 	})
 
-	cases := []struct {
-		name   string
-		err    error
-		status int
-	}{
-		{"upstream error is 502", domain.Error(domain.ErrUpstream, "down"), http.StatusBadGateway},
-		{"not found error is 404", domain.Error(domain.ErrNotFound, "gone"), http.StatusNotFound},
-		{"unknown error is 500", assert.AnError, http.StatusInternalServerError},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			service := &MockOverview{BuildFunc: func(_ context.Context, _ time.Time) (overview.Overview, error) {
-				return overview.Overview{}, tc.err
-			}}
+	t.Run("upstream error is 502", func(t *testing.T) {
+		assert.Equal(t, http.StatusBadGateway, overviewStatus(t, domain.Error(domain.ErrUpstream, "down")))
+	})
 
-			rec := do(t, New(Deps{Overview: service}), http.MethodGet, "/api/overview", "")
+	t.Run("not found error is 404", func(t *testing.T) {
+		assert.Equal(t, http.StatusNotFound, overviewStatus(t, domain.Error(domain.ErrNotFound, "gone")))
+	})
 
-			assert.Equal(t, tc.status, rec.Code)
-		})
-	}
+	t.Run("unknown error is 500", func(t *testing.T) {
+		assert.Equal(t, http.StatusInternalServerError, overviewStatus(t, assert.AnError))
+	})
 }

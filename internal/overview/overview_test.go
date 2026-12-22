@@ -59,8 +59,7 @@ func newFixture(t *testing.T) *fixture {
 		},
 		flows: &MockFlowState{RunningFunc: func(_ flows.Name) bool { return false }},
 		graph: &MockGraph{
-			ViewFunc:   func(_ context.Context, _ knowgraph.Filter) (knowgraph.Graph, error) { return knowgraph.Graph{}, nil },
-			ReportFunc: func(_ context.Context) (knowgraph.Overview, error) { return knowgraph.Overview{}, nil },
+			ViewFunc: func(_ context.Context, _ knowgraph.Filter) (knowgraph.Graph, error) { return knowgraph.Graph{}, nil },
 		},
 		sync:     &MockSyncStatus{MachinesFunc: func(_ context.Context, _ synclist.Rules) ([]syncstatus.Machine, error) { return nil, nil }},
 		workDir:  t.TempDir(),
@@ -85,8 +84,49 @@ func seedHeld(t *testing.T, reposDir, machine string, files []intake.HeldFile) {
 	require.NoError(t, intake.WriteHeld(t.Context(), reposDir, machine, "", files))
 }
 
-func failedRun(id string, status runs.Status, age time.Duration) runs.Run {
+func run(id string, status runs.Status, age time.Duration) runs.Run {
 	return runs.Run{ID: id, Status: status, StartedAt: testNow.Add(-age)}
+}
+
+func (f *fixture) listRuns(byFlow map[flows.Name][]runs.Run) {
+	f.pipe.ListRunsFunc = func(_ context.Context, params client.ListRunsParams) ([]runs.Run, error) {
+		return byFlow[flows.Name(params.Flow)], nil
+	}
+}
+
+func buildWith(t *testing.T, f *fixture) Overview {
+	t.Helper()
+	got, err := f.service().Build(t.Context(), testNow)
+	require.NoError(t, err)
+	return got
+}
+
+func assertUpstreamFailure(t *testing.T, f *fixture) {
+	t.Helper()
+	_, err := f.service().Build(t.Context(), testNow)
+	assert.ErrorIs(t, err, domain.ErrUpstream)
+}
+
+func emptyStoreFixture(t *testing.T) *fixture {
+	t.Helper()
+	f := newFixture(t)
+	f.pipe.ListFunc = func(_ context.Context, _ client.ListParams) ([]pipeline.Proposal, error) {
+		return []pipeline.Proposal{{ID: "p1"}}, nil
+	}
+	f.pipe.ListChangesFunc = func(_ context.Context, _ client.ListChangesParams) ([]changes.Change, error) {
+		return []changes.Change{{ID: "c1"}}, nil
+	}
+	return f
+}
+
+func assertEmptyStore(t *testing.T, got Overview) {
+	t.Helper()
+	assert.Equal(t, Store{}, got.Store)
+	assert.Zero(t, got.Attention.BrokenLinks)
+	assert.Equal(t, 1, got.Attention.PendingProposals)
+	assert.Equal(t, 1, got.Attention.Total)
+	assert.Len(t, got.Flows, len(flows.Names()))
+	assert.Equal(t, []changes.Change{{ID: "c1"}}, got.LatestChanges)
 }
 
 func TestBuild(t *testing.T) {
@@ -112,38 +152,32 @@ func TestBuild(t *testing.T) {
 		f.pipe.ListFunc = func(_ context.Context, _ client.ListParams) ([]pipeline.Proposal, error) {
 			return []pipeline.Proposal{{ID: "p1"}, {ID: "p2"}}, nil
 		}
-		f.pipe.ListRunsFunc = func(_ context.Context, params client.ListRunsParams) ([]runs.Run, error) {
-			if params.Status == nil {
-				return nil, nil
-			}
-			byStatus := map[runs.Status][]runs.Run{
-				runs.StatusFailed:      {failedRun("old-failed", runs.StatusFailed, failedRunWindow+time.Minute)},
-				runs.StatusPartial:     {failedRun("partial", runs.StatusPartial, 2*time.Hour)},
-				runs.StatusInterrupted: {failedRun("interrupted", runs.StatusInterrupted, time.Hour)},
-			}
-			return byStatus[*params.Status], nil
-		}
-		f.graph.ReportFunc = func(_ context.Context) (knowgraph.Overview, error) {
-			return knowgraph.Overview{Counts: knowgraph.Counts{BrokenLinks: 3}}, nil
+		f.listRuns(map[flows.Name][]runs.Run{
+			flows.Intake:        {run("partial", runs.StatusPartial, 72*time.Hour)},
+			flows.Dream:         {run("interrupted", runs.StatusInterrupted, time.Hour)},
+			flows.ProposalApply: {run("failed", runs.StatusFailed, 2*time.Hour)},
+		})
+		f.graph.ViewFunc = func(_ context.Context, _ knowgraph.Filter) (knowgraph.Graph, error) {
+			return knowgraph.Graph{BrokenLinks: []knowgraph.BrokenLink{{Source: "a"}, {Source: "b"}, {Source: "c"}}}, nil
 		}
 		seedHeld(t, f.reposDir, "beta-laptop", []intake.HeldFile{{Path: "global/a.md", Reason: "r3"}})
 		seedHeld(t, f.reposDir, "alpha-pc", []intake.HeldFile{{Path: "global/b.md", Reason: "r2"}, {Path: "global/a.md", Reason: "r1"}})
-		revoked := testNow.Add(-time.Hour)
+		pushed := testNow.Add(-time.Hour)
 		f.sync.MachinesFunc = func(_ context.Context, _ synclist.Rules) ([]syncstatus.Machine, error) {
 			return []syncstatus.Machine{
-				{ID: "gamma-pc", Access: &syncstatus.Access{ID: "1", RevokedAt: &revoked}},
+				{ID: "gamma-pc"},
 				{ID: "beta-laptop"},
-				{ID: "alpha-pc", LastPush: &revoked, Lists: &syncstatus.Lists{Conflict: "local"}, Access: &syncstatus.Access{ID: "2"}},
+				{ID: "alpha-pc", LastPush: &pushed, Lists: &syncstatus.Lists{Conflict: "local"}, Access: &syncstatus.Access{ID: "2"}},
 			}, nil
 		}
 
-		got, err := f.service().Build(t.Context(), testNow)
+		got := buildWith(t, f)
 
-		require.NoError(t, err)
 		assert.Equal(t, 2, got.Attention.PendingProposals)
-		require.Len(t, got.Attention.FailedRuns, 2)
+		require.Len(t, got.Attention.FailedRuns, 3)
 		assert.Equal(t, "interrupted", got.Attention.FailedRuns[0].ID)
-		assert.Equal(t, "partial", got.Attention.FailedRuns[1].ID)
+		assert.Equal(t, "failed", got.Attention.FailedRuns[1].ID)
+		assert.Equal(t, "partial", got.Attention.FailedRuns[2].ID)
 		assert.Equal(t, []HeldFile{
 			{Machine: "alpha-pc", Path: "global/a.md", Reason: "r1"},
 			{Machine: "alpha-pc", Path: "global/b.md", Reason: "r2"},
@@ -151,9 +185,9 @@ func TestBuild(t *testing.T) {
 		}, got.Attention.HeldFiles)
 		assert.Equal(t, []string{"beta-laptop", "gamma-pc"}, got.Attention.MachinesWithoutToken)
 		assert.Equal(t, 3, got.Attention.BrokenLinks)
-		assert.Equal(t, 2+2+3+2+3, got.Attention.Total)
+		assert.Equal(t, 2+3+3+2+3, got.Attention.Total)
 		assert.Equal(t, []MachineState{
-			{Name: "alpha-pc", LastPush: &revoked, Conflict: "local", ActiveToken: true, HeldFiles: 2},
+			{Name: "alpha-pc", LastPush: &pushed, Conflict: "local", ActiveToken: true, HeldFiles: 2},
 			{Name: "beta-laptop", HeldFiles: 1},
 			{Name: "gamma-pc"},
 		}, got.Machines)
@@ -161,6 +195,48 @@ func TestBuild(t *testing.T) {
 		require.NotNil(t, f.pipe.ListCalls()[0].Params.Status)
 		assert.Equal(t, pipeline.StatusPending, *f.pipe.ListCalls()[0].Params.Status)
 		assert.Equal(t, pendingLimit, f.pipe.ListCalls()[0].Params.Limit)
+		require.Len(t, f.pipe.ListRunsCalls(), len(flows.Names()))
+		assert.Equal(t, client.ListRunsParams{Flow: "intake", Limit: runHistoryLimit}, f.pipe.ListRunsCalls()[0].Params)
+		assert.Len(t, f.graph.ViewCalls(), 1)
+	})
+
+	t.Run("revoked machine needs no attention", func(t *testing.T) {
+		f := newFixture(t)
+		revoked := testNow.Add(-time.Hour)
+		f.sync.MachinesFunc = func(_ context.Context, _ synclist.Rules) ([]syncstatus.Machine, error) {
+			return []syncstatus.Machine{{ID: "alpha-pc", Access: &syncstatus.Access{ID: "1", RevokedAt: &revoked}}}, nil
+		}
+
+		got := buildWith(t, f)
+
+		assert.Equal(t, []string{}, got.Attention.MachinesWithoutToken)
+		assert.Zero(t, got.Attention.Total)
+		assert.Equal(t, []MachineState{{Name: "alpha-pc"}}, got.Machines)
+	})
+
+	t.Run("failed then succeeded is cleared", func(t *testing.T) {
+		f := newFixture(t)
+		f.listRuns(map[flows.Name][]runs.Run{
+			flows.Dream: {run("ok", runs.StatusSucceeded, time.Hour), run("bad", runs.StatusFailed, 2*time.Hour)},
+		})
+
+		got := buildWith(t, f)
+
+		assert.Equal(t, []runs.Run{}, got.Attention.FailedRuns)
+		assert.Equal(t, "ok", got.Flows[1].LastRun.ID)
+	})
+
+	t.Run("running after failed still lists the failed one", func(t *testing.T) {
+		f := newFixture(t)
+		f.listRuns(map[flows.Name][]runs.Run{
+			flows.Dream: {run("now", runs.StatusRunning, time.Minute), run("bad", runs.StatusFailed, time.Hour)},
+		})
+
+		got := buildWith(t, f)
+
+		require.Len(t, got.Attention.FailedRuns, 1)
+		assert.Equal(t, "bad", got.Attention.FailedRuns[0].ID)
+		assert.Equal(t, "now", got.Flows[1].LastRun.ID)
 	})
 
 	t.Run("reports flows with running flag and last run", func(t *testing.T) {
@@ -211,69 +287,90 @@ func TestBuild(t *testing.T) {
 		assert.Equal(t, latestChangesMax, f.pipe.ListChangesCalls()[0].Params.Limit)
 	})
 
-	failures := []struct {
-		name     string
-		sabotage func(f *fixture)
-	}{
-		{"proposals", func(f *fixture) {
-			f.pipe.ListFunc = func(_ context.Context, _ client.ListParams) ([]pipeline.Proposal, error) {
-				return nil, domain.Error(domain.ErrUpstream, "down")
-			}
-		}},
-		{"runs", func(f *fixture) {
-			f.pipe.ListRunsFunc = func(_ context.Context, _ client.ListRunsParams) ([]runs.Run, error) {
-				return nil, domain.Error(domain.ErrUpstream, "down")
-			}
-		}},
-		{"graph report", func(f *fixture) {
-			f.graph.ReportFunc = func(_ context.Context) (knowgraph.Overview, error) {
-				return knowgraph.Overview{}, domain.Error(domain.ErrUpstream, "down")
-			}
-		}},
-		{"schedule", func(f *fixture) {
-			f.settings.ScheduleFunc = func(_ context.Context, _ flows.Name) (string, error) {
-				return "", domain.Error(domain.ErrUpstream, "down")
-			}
-		}},
-		{"params", func(f *fixture) {
-			f.settings.ParamsFunc = func(_ context.Context) ([]synthsettings.Param, error) {
-				return nil, domain.Error(domain.ErrUpstream, "down")
-			}
-		}},
-		{"sync status", func(f *fixture) {
-			f.sync.MachinesFunc = func(_ context.Context, _ synclist.Rules) ([]syncstatus.Machine, error) {
-				return nil, domain.Error(domain.ErrUpstream, "down")
-			}
-		}},
-		{"graph view", func(f *fixture) {
-			f.graph.ViewFunc = func(_ context.Context, _ knowgraph.Filter) (knowgraph.Graph, error) {
-				return knowgraph.Graph{}, domain.Error(domain.ErrUpstream, "down")
-			}
-		}},
-		{"changes", func(f *fixture) {
-			f.pipe.ListChangesFunc = func(_ context.Context, _ client.ListChangesParams) ([]changes.Change, error) {
-				return nil, domain.Error(domain.ErrUpstream, "down")
-			}
-		}},
-	}
-	for _, tc := range failures {
-		t.Run(tc.name+" error fails the build", func(t *testing.T) {
-			f := newFixture(t)
-			tc.sabotage(f)
-
-			_, err := f.service().Build(t.Context(), testNow)
-
-			assert.ErrorIs(t, err, domain.ErrUpstream)
-		})
-	}
-
-	t.Run("missing work dir is not found", func(t *testing.T) {
+	t.Run("proposals error fails the build", func(t *testing.T) {
 		f := newFixture(t)
+		f.pipe.ListFunc = func(_ context.Context, _ client.ListParams) ([]pipeline.Proposal, error) {
+			return nil, domain.Error(domain.ErrUpstream, "down")
+		}
+
+		assertUpstreamFailure(t, f)
+	})
+
+	t.Run("runs error fails the build", func(t *testing.T) {
+		f := newFixture(t)
+		f.pipe.ListRunsFunc = func(_ context.Context, _ client.ListRunsParams) ([]runs.Run, error) {
+			return nil, domain.Error(domain.ErrUpstream, "down")
+		}
+
+		assertUpstreamFailure(t, f)
+	})
+
+	t.Run("schedule error fails the build", func(t *testing.T) {
+		f := newFixture(t)
+		f.settings.ScheduleFunc = func(_ context.Context, _ flows.Name) (string, error) {
+			return "", domain.Error(domain.ErrUpstream, "down")
+		}
+
+		assertUpstreamFailure(t, f)
+	})
+
+	t.Run("params error fails the build", func(t *testing.T) {
+		f := newFixture(t)
+		f.settings.ParamsFunc = func(_ context.Context) ([]synthsettings.Param, error) {
+			return nil, domain.Error(domain.ErrUpstream, "down")
+		}
+
+		assertUpstreamFailure(t, f)
+	})
+
+	t.Run("sync status error fails the build", func(t *testing.T) {
+		f := newFixture(t)
+		f.sync.MachinesFunc = func(_ context.Context, _ synclist.Rules) ([]syncstatus.Machine, error) {
+			return nil, domain.Error(domain.ErrUpstream, "down")
+		}
+
+		assertUpstreamFailure(t, f)
+	})
+
+	t.Run("graph view error fails the build", func(t *testing.T) {
+		f := newFixture(t)
+		f.graph.ViewFunc = func(_ context.Context, _ knowgraph.Filter) (knowgraph.Graph, error) {
+			return knowgraph.Graph{}, domain.Error(domain.ErrUpstream, "down")
+		}
+
+		assertUpstreamFailure(t, f)
+	})
+
+	t.Run("changes error fails the build", func(t *testing.T) {
+		f := newFixture(t)
+		f.pipe.ListChangesFunc = func(_ context.Context, _ client.ListChangesParams) ([]changes.Change, error) {
+			return nil, domain.Error(domain.ErrUpstream, "down")
+		}
+
+		assertUpstreamFailure(t, f)
+	})
+
+	t.Run("graph not found gives an empty store with the rest intact", func(t *testing.T) {
+		f := emptyStoreFixture(t)
+		writeStoreFile(t, f.workDir, layout.Instructions(), instructionsText)
+		f.graph.ViewFunc = func(_ context.Context, _ knowgraph.Filter) (knowgraph.Graph, error) {
+			return knowgraph.Graph{}, domain.Error(domain.ErrNotFound, "work repo has no HEAD")
+		}
+
+		assertEmptyStore(t, buildWith(t, f))
+	})
+
+	t.Run("missing work dir gives an empty store with the rest intact", func(t *testing.T) {
+		f := emptyStoreFixture(t)
 		f.workDir = filepath.Join(f.workDir, "none")
+		f.graph.ViewFunc = func(_ context.Context, _ knowgraph.Filter) (knowgraph.Graph, error) {
+			return knowgraph.Graph{
+				Nodes:       []knowgraph.Node{{Kind: knowgraph.KindMemory, Bytes: 10}},
+				BrokenLinks: []knowgraph.BrokenLink{{Source: "a"}},
+			}, nil
+		}
 
-		_, err := f.service().Build(t.Context(), testNow)
-
-		assert.ErrorIs(t, err, domain.ErrNotFound)
+		assertEmptyStore(t, buildWith(t, f))
 	})
 
 	t.Run("broken held list fails the build", func(t *testing.T) {
