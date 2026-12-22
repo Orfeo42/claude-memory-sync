@@ -23,7 +23,10 @@ import (
 	"claude-memory-sync/internal/workrepo"
 )
 
-const intakeJudgePrompt = "intake-judge"
+const (
+	intakeJudgePrompt  = "intake-judge"
+	intakeHeldOpPrefix = "held op "
+)
 
 func (r *Runner) intake(ctx context.Context, x *run) error {
 	var rules synclist.Rules
@@ -160,6 +163,24 @@ func (r *Runner) intakeJudgeStep(ctx context.Context, x *run, key string, scan i
 }
 
 func intakeAddHeld(key string, scan intake.ScanResult, rejected ops.RejectedOp, held map[string][]intake.HeldFile) {
+	exact, project := intakeHeldByName(key, scan, rejected)
+	own, others := intakeHeldBySources(key, scan, rejected)
+	switch {
+	case len(own)+len(others) > 0:
+		exact, project = own, others
+	case len(exact) > 0:
+		project = nil
+	}
+
+	for id, files := range exact {
+		held[id] = append(held[id], files...)
+	}
+	for id, files := range project {
+		held[id] = append(files, held[id]...)
+	}
+}
+
+func intakeHeldByName(key string, scan intake.ScanResult, rejected ops.RejectedOp) (map[string][]intake.HeldFile, map[string][]intake.HeldFile) {
 	reason := "unmatched held op " + rejected.Name + ": " + rejected.Reason
 	exact := map[string][]intake.HeldFile{}
 	project := map[string][]intake.HeldFile{}
@@ -174,17 +195,34 @@ func intakeAddHeld(key string, scan intake.ScanResult, rejected ops.RejectedOp, 
 			}
 		}
 	}
+	return exact, project
+}
 
-	if len(exact) > 0 {
-		for id, files := range exact {
-			held[id] = append(held[id], files...)
+func intakeHeldBySources(key string, scan intake.ScanResult, rejected ops.RejectedOp) (map[string][]intake.HeldFile, map[string][]intake.HeldFile) {
+	own := map[string][]intake.HeldFile{}
+	others := map[string][]intake.HeldFile{}
+	matched := []string{}
+	for _, client := range scan.Clients {
+		for _, cand := range client.Memory {
+			name := path.Base(cand.StorePath)
+			if client.ID == "" || cand.Project != key || !slices.Contains(rejected.Sources, name) {
+				continue
+			}
+			matched = append(matched, name)
+			if name == rejected.Name {
+				own[client.ID] = append(own[client.ID], intake.HeldFile{Path: cand.Path, Reason: rejected.Reason})
+				continue
+			}
+			reason := intakeHeldOpPrefix + rejected.Name + ": " + rejected.Reason
+			others[client.ID] = append(others[client.ID], intake.HeldFile{Path: cand.Path, Reason: reason})
 		}
-		return
 	}
-
-	for id, files := range project {
-		held[id] = append(files, held[id]...)
+	for _, source := range rejected.Sources {
+		if !slices.Contains(matched, source) {
+			return nil, nil
+		}
 	}
+	return own, others
 }
 
 func (r *Runner) intakeDropArchived(ctx context.Context, scan *intake.ScanResult) (string, error) {

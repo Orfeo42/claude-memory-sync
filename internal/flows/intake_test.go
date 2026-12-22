@@ -18,6 +18,7 @@ import (
 	"claude-memory-sync/internal/layout"
 	"claude-memory-sync/internal/llm"
 	"claude-memory-sync/internal/machinestore"
+	"claude-memory-sync/internal/ops"
 	"claude-memory-sync/internal/runs"
 	"claude-memory-sync/internal/synclist"
 	"claude-memory-sync/internal/tooladapter/supported"
@@ -360,5 +361,109 @@ func TestRunnerIntakeHeld(t *testing.T) {
 		assert.True(t, strings.HasPrefix(heldList.Files[0].Reason, "unmatched held op renamed.md: "))
 		assert.Equal(t, "projects/proj1/memory/foo.md", heldList.Files[1].Path)
 		assert.False(t, strings.HasPrefix(heldList.Files[1].Reason, "unmatched held op"))
+	})
+}
+
+func TestIntakeAddHeld(t *testing.T) {
+	candidate := func(project, name string) intake.MemoryCandidate {
+		return intake.MemoryCandidate{
+			Project:   project,
+			Path:      "projects/" + project + "/memory/" + name,
+			StorePath: layout.NotesDir(project) + "/" + name,
+		}
+	}
+	const project = "alpha-project"
+	scan := intake.ScanResult{Clients: []intake.ClientScan{
+		{ID: "alpha-pc", Memory: []intake.MemoryCandidate{
+			candidate(project, "one.md"),
+			candidate(project, "two.md"),
+			candidate(project, "three.md"),
+			candidate("beta-project", "one.md"),
+		}},
+		{ID: "beta-pc", Memory: []intake.MemoryCandidate{
+			candidate(project, "one.md"),
+		}},
+	}}
+	const onePath = "projects/alpha-project/memory/one.md"
+	const twoPath = "projects/alpha-project/memory/two.md"
+	const threePath = "projects/alpha-project/memory/three.md"
+
+	t.Run("sources hold exactly the named candidates", func(t *testing.T) {
+		held := map[string][]intake.HeldFile{}
+
+		intakeAddHeld(project, scan, ops.RejectedOp{Name: "two.md", Reason: "bad", Sources: []string{"one.md", "two.md"}}, held)
+
+		assert.Equal(t, []intake.HeldFile{
+			{Path: onePath, Reason: "held op two.md: bad"},
+			{Path: twoPath, Reason: "bad"},
+		}, held["alpha-pc"])
+		assert.Equal(t, []intake.HeldFile{{Path: onePath, Reason: "held op two.md: bad"}}, held["beta-pc"])
+	})
+
+	t.Run("a later op naming a file as source keeps the file's own reason", func(t *testing.T) {
+		held := map[string][]intake.HeldFile{}
+
+		intakeAddHeld(project, scan, ops.RejectedOp{Name: "one.md", Reason: "own"}, held)
+		intakeAddHeld(project, scan, ops.RejectedOp{Name: "two.md", Reason: "other", Sources: []string{"one.md", "two.md"}}, held)
+
+		kept := map[string]string{}
+		for _, file := range held["alpha-pc"] {
+			kept[file.Path] = file.Reason
+		}
+		assert.Equal(t, map[string]string{onePath: "own", twoPath: "other"}, kept)
+	})
+
+	t.Run("a source name present in two clients is held for both", func(t *testing.T) {
+		held := map[string][]intake.HeldFile{}
+
+		intakeAddHeld(project, scan, ops.RejectedOp{Name: "merged.md", Reason: "bad", Sources: []string{"one.md"}}, held)
+
+		want := []intake.HeldFile{{Path: onePath, Reason: "held op merged.md: bad"}}
+		assert.Equal(t, map[string][]intake.HeldFile{"alpha-pc": want, "beta-pc": want}, held)
+	})
+
+	t.Run("sources matching no candidate hold the whole project", func(t *testing.T) {
+		held := map[string][]intake.HeldFile{}
+
+		intakeAddHeld(project, scan, ops.RejectedOp{Name: "merged.md", Reason: "bad", Sources: []string{"missing.md"}}, held)
+
+		reason := "unmatched held op merged.md: bad"
+		assert.Equal(t, map[string][]intake.HeldFile{
+			"alpha-pc": {{Path: onePath, Reason: reason}, {Path: twoPath, Reason: reason}, {Path: threePath, Reason: reason}},
+			"beta-pc":  {{Path: onePath, Reason: reason}},
+		}, held)
+	})
+
+	t.Run("one unmatched source among matched ones holds the whole project", func(t *testing.T) {
+		held := map[string][]intake.HeldFile{}
+		partial := intake.ScanResult{Clients: []intake.ClientScan{
+			{ID: "alpha-pc", Memory: []intake.MemoryCandidate{candidate(project, "a.md"), candidate(project, "b.md")}},
+		}}
+
+		intakeAddHeld(project, partial, ops.RejectedOp{Name: "merged.md", Reason: "bad", Sources: []string{"a.md", "missing.md"}}, held)
+
+		reason := "unmatched held op merged.md: bad"
+		assert.Equal(t, map[string][]intake.HeldFile{"alpha-pc": {
+			{Path: "projects/alpha-project/memory/a.md", Reason: reason},
+			{Path: "projects/alpha-project/memory/b.md", Reason: reason},
+		}}, held)
+	})
+
+	t.Run("no sources holds the exact name match", func(t *testing.T) {
+		held := map[string][]intake.HeldFile{}
+
+		intakeAddHeld(project, scan, ops.RejectedOp{Name: "two.md", Reason: "bad"}, held)
+
+		assert.Equal(t, map[string][]intake.HeldFile{"alpha-pc": {{Path: twoPath, Reason: "bad"}}}, held)
+	})
+
+	t.Run("a candidate of another project is never held", func(t *testing.T) {
+		held := map[string][]intake.HeldFile{}
+
+		intakeAddHeld("beta-project", scan, ops.RejectedOp{Name: "merged.md", Reason: "bad", Sources: []string{"one.md"}}, held)
+
+		assert.Equal(t, map[string][]intake.HeldFile{
+			"alpha-pc": {{Path: "projects/beta-project/memory/one.md", Reason: "held op merged.md: bad"}},
+		}, held)
 	})
 }
