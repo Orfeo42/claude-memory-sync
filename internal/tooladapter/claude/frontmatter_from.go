@@ -29,8 +29,7 @@ func frontmatterFromNeutral(content string, isRule bool) (string, error) {
 		case typeKey:
 			typeAt = len(items)
 			typeItem = it
-			parsed, _ := frontmatter.Parse([]byte(delimiterLine + strings.Join(it.lines, "") + delimiterLine))
-			value = parsed.Type
+			value = typeValue(it)
 		case extraKey:
 			extraAt = len(items)
 		}
@@ -52,9 +51,9 @@ func mergeNeutralType(items []item, original item, typeAt, extraAt int, value st
 		return items
 	}
 	merged, outcome := withMetadataType(items[extraAt], value)
+	items[extraAt] = merged
 	switch outcome {
 	case metadataConsumed:
-		items[extraAt] = merged
 		return slices.Delete(items, typeAt, typeAt+1)
 	case metadataRejected:
 		items[typeAt] = original
@@ -85,20 +84,20 @@ const (
 
 func withMetadataType(extra item, value string) (item, int) {
 	preamble, sections := splitItems(extra.lines)
-	at := indexOfKey(sections, metadataKey)
-	if at < 0 {
-		return extra, metadataAbsent
+	sections = slices.DeleteFunc(sections, func(it item) bool { return it.key == typeKey })
+	outcome := metadataAbsent
+	if at := indexOfKey(sections, metadataKey); at >= 0 {
+		outcome = metadataRejected
+		if updated, handled := setMetadataType(blockMetadata(sections[at]), value); handled {
+			sections[at] = updated
+			outcome = metadataConsumed
+		}
 	}
-	updated, handled := setMetadataType(blockMetadata(sections[at]), value)
-	if !handled {
-		return extra, metadataRejected
-	}
-	sections[at] = updated
 	lines := slices.Clone(preamble)
 	for _, section := range sections {
 		lines = append(lines, section.lines...)
 	}
-	return item{key: extra.key, lines: lines}, metadataConsumed
+	return item{key: extra.key, lines: lines}, outcome
 }
 
 func isBlockMapping(it item) bool {
