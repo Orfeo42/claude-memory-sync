@@ -48,6 +48,7 @@ type RejectedOp struct {
 
 type ApplyResult struct {
 	Applied     []string     `json:"applied"`
+	AppliedFrom []string     `json:"applied_from"`
 	Deleted     []string     `json:"deleted"`
 	Proposals   []string     `json:"proposals"`
 	ProposalIDs []string     `json:"proposal_ids"`
@@ -70,6 +71,7 @@ func Apply(ctx context.Context, opts ApplyOptions, in io.Reader) (ApplyResult, e
 
 	result := ApplyResult{
 		Applied:     make([]string, 0, len(parsed.Files)),
+		AppliedFrom: make([]string, 0),
 		Deleted:     make([]string, 0, len(parsed.Deletes)),
 		Proposals:   make([]string, 0, len(parsed.Proposals)),
 		ProposalIDs: make([]string, 0, len(parsed.Proposals)),
@@ -137,6 +139,14 @@ func hold(result *ApplyResult, name, reason string, sources []string) {
 	result.Held = append(result.Held, RejectedOp{Name: name, Reason: reason, Sources: slices.Clone(sources)})
 }
 
+func recordSources(result *ApplyResult, sources []string) {
+	for _, source := range sources {
+		if !slices.Contains(result.AppliedFrom, source) {
+			result.AppliedFrom = append(result.AppliedFrom, source)
+		}
+	}
+}
+
 func applyFileOps(memoryDir string, reserved func(file string) bool, files []FileOp, result *ApplyResult) error {
 	for _, f := range files {
 		name, err := guardrails.NormalizeFilename(f.Name, reserved)
@@ -157,6 +167,7 @@ func applyFileOps(memoryDir string, reserved func(file string) bool, files []Fil
 			return domain.Error(err, "write memory file failed", slog.String("file", name))
 		}
 		result.Applied = append(result.Applied, name)
+		recordSources(result, f.Sources)
 		if len(repaired.Fixes) > 0 {
 			result.Repaired = append(result.Repaired, RepairedOp{Name: name, Fixes: repaired.Fixes})
 		}

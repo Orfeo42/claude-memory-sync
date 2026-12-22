@@ -351,3 +351,35 @@ type submitTestError string
 func (e submitTestError) Error() string { return string(e) }
 
 const errSubmitFailed submitTestError = "submit failed"
+
+func TestApplyAppliedFrom(t *testing.T) {
+	apply := func(t *testing.T, input string) ApplyResult {
+		t.Helper()
+		result, err := Apply(context.Background(), ApplyOptions{ReservesNoteFile: reservesNothing, MemoryDir: t.TempDir()}, strings.NewReader(input))
+		require.NoError(t, err)
+		return result
+	}
+
+	t.Run("sources of applied ops are listed once in order", func(t *testing.T) {
+		input := "===FILE: foo.md FROM: b.md, a.md===\n" + validEntry + "===END===\n" +
+			"===FILE: bar.md FROM: a.md, c.md===\n" + validEntry + "===END===\n"
+
+		result := apply(t, input)
+
+		assert.Equal(t, []string{"b.md", "a.md", "c.md"}, result.AppliedFrom)
+	})
+
+	t.Run("sources of a held op are not listed", func(t *testing.T) {
+		result := apply(t, "===FILE: bad.md FROM: a.md===\n---\nname: [unclosed\n---\nbody\n===END===\n")
+
+		require.Len(t, result.Held, 1)
+		assert.Empty(t, result.AppliedFrom)
+	})
+
+	t.Run("no sources gives an empty list", func(t *testing.T) {
+		result := apply(t, "===FILE: foo.md===\n"+validEntry+"===END===\n")
+
+		assert.NotNil(t, result.AppliedFrom)
+		assert.Empty(t, result.AppliedFrom)
+	})
+}

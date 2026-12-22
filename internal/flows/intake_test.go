@@ -345,7 +345,7 @@ func TestRunnerIntakeHeld(t *testing.T) {
 
 	t.Run("an unmatched op never replaces the reason of an exact hold", func(t *testing.T) {
 		broken := "---\nname: x\ndescription: d\ntype: fact\nmetadata:\n  a: b\n---\nbody\n"
-		f := newIntakeFixture(t, "===FILE: foo.md===\n"+broken+"===END===\n===FILE: renamed.md===\n"+broken+"===END===\n", nil)
+		f := newIntakeFixture(t, "===FILE: renamed.md===\n"+broken+"===END===\n===FILE: foo.md===\n"+broken+"===END===\n", nil)
 		gittest.CommitFiles(t, f.client, map[string]string{
 			"projects/proj1/memory/foo.md": intakeEntry,
 			"projects/proj1/memory/bar.md": intakeEntry,
@@ -365,6 +365,7 @@ func TestRunnerIntakeHeld(t *testing.T) {
 }
 
 func TestIntakeAddHeld(t *testing.T) {
+	const project = "alpha-project"
 	candidate := func(project, name string) intake.MemoryCandidate {
 		return intake.MemoryCandidate{
 			Project:   project,
@@ -372,98 +373,119 @@ func TestIntakeAddHeld(t *testing.T) {
 			StorePath: layout.NotesDir(project) + "/" + name,
 		}
 	}
-	const project = "alpha-project"
-	scan := intake.ScanResult{Clients: []intake.ClientScan{
-		{ID: "alpha-pc", Memory: []intake.MemoryCandidate{
-			candidate(project, "one.md"),
-			candidate(project, "two.md"),
-			candidate(project, "three.md"),
-			candidate("beta-project", "one.md"),
-		}},
-		{ID: "beta-pc", Memory: []intake.MemoryCandidate{
-			candidate(project, "one.md"),
-		}},
-	}}
-	const onePath = "projects/alpha-project/memory/one.md"
-	const twoPath = "projects/alpha-project/memory/two.md"
-	const threePath = "projects/alpha-project/memory/three.md"
-
-	t.Run("sources hold exactly the named candidates", func(t *testing.T) {
-		held := map[string][]intake.HeldFile{}
-
-		intakeAddHeld(project, scan, ops.RejectedOp{Name: "two.md", Reason: "bad", Sources: []string{"one.md", "two.md"}}, held)
-
-		assert.Equal(t, []intake.HeldFile{
-			{Path: onePath, Reason: "held op two.md: bad"},
-			{Path: twoPath, Reason: "bad"},
-		}, held["alpha-pc"])
-		assert.Equal(t, []intake.HeldFile{{Path: onePath, Reason: "held op two.md: bad"}}, held["beta-pc"])
-	})
-
-	t.Run("a later op naming a file as source keeps the file's own reason", func(t *testing.T) {
-		held := map[string][]intake.HeldFile{}
-
-		intakeAddHeld(project, scan, ops.RejectedOp{Name: "one.md", Reason: "own"}, held)
-		intakeAddHeld(project, scan, ops.RejectedOp{Name: "two.md", Reason: "other", Sources: []string{"one.md", "two.md"}}, held)
-
-		kept := map[string]string{}
-		for _, file := range held["alpha-pc"] {
-			kept[file.Path] = file.Reason
+	client := func(id string, names ...string) intake.ClientScan {
+		scan := intake.ClientScan{ID: id}
+		for _, name := range names {
+			scan.Memory = append(scan.Memory, candidate(project, name))
 		}
-		assert.Equal(t, map[string]string{onePath: "own", twoPath: "other"}, kept)
-	})
-
-	t.Run("a source name present in two clients is held for both", func(t *testing.T) {
+		return scan
+	}
+	file := func(name, reason string) intake.HeldFile {
+		return intake.HeldFile{Path: candidate(project, name).Path, Reason: reason}
+	}
+	run := func(applied ops.ApplyResult, clients ...intake.ClientScan) map[string][]intake.HeldFile {
 		held := map[string][]intake.HeldFile{}
+		intakeAddHeld(project, intake.ScanResult{Clients: clients}, applied, held)
+		return held
+	}
 
-		intakeAddHeld(project, scan, ops.RejectedOp{Name: "merged.md", Reason: "bad", Sources: []string{"one.md"}}, held)
+	t.Run("a source matching no candidate releases nothing", func(t *testing.T) {
+		applied := ops.ApplyResult{Held: []ops.RejectedOp{{Name: "one.md", Reason: "bad", Sources: []string{"two.md", "typo.md"}}}}
 
-		want := []intake.HeldFile{{Path: onePath, Reason: "held op merged.md: bad"}}
-		assert.Equal(t, map[string][]intake.HeldFile{"alpha-pc": want, "beta-pc": want}, held)
-	})
+		held := run(applied, client("alpha-pc", "one.md", "two.md", "three.md"))
 
-	t.Run("sources matching no candidate hold the whole project", func(t *testing.T) {
-		held := map[string][]intake.HeldFile{}
-
-		intakeAddHeld(project, scan, ops.RejectedOp{Name: "merged.md", Reason: "bad", Sources: []string{"missing.md"}}, held)
-
-		reason := "unmatched held op merged.md: bad"
-		assert.Equal(t, map[string][]intake.HeldFile{
-			"alpha-pc": {{Path: onePath, Reason: reason}, {Path: twoPath, Reason: reason}, {Path: threePath, Reason: reason}},
-			"beta-pc":  {{Path: onePath, Reason: reason}},
-		}, held)
-	})
-
-	t.Run("one unmatched source among matched ones holds the whole project", func(t *testing.T) {
-		held := map[string][]intake.HeldFile{}
-		partial := intake.ScanResult{Clients: []intake.ClientScan{
-			{ID: "alpha-pc", Memory: []intake.MemoryCandidate{candidate(project, "a.md"), candidate(project, "b.md")}},
-		}}
-
-		intakeAddHeld(project, partial, ops.RejectedOp{Name: "merged.md", Reason: "bad", Sources: []string{"a.md", "missing.md"}}, held)
-
-		reason := "unmatched held op merged.md: bad"
 		assert.Equal(t, map[string][]intake.HeldFile{"alpha-pc": {
-			{Path: "projects/alpha-project/memory/a.md", Reason: reason},
-			{Path: "projects/alpha-project/memory/b.md", Reason: reason},
+			file("one.md", "bad"),
+			file("two.md", "held op one.md: bad"),
+			file("three.md", "unmatched held op one.md: bad"),
 		}}, held)
 	})
 
-	t.Run("no sources holds the exact name match", func(t *testing.T) {
-		held := map[string][]intake.HeldFile{}
+	t.Run("a source the judge omitted is held", func(t *testing.T) {
+		applied := ops.ApplyResult{Held: []ops.RejectedOp{{Name: "merged.md", Reason: "bad", Sources: []string{"one.md"}}}}
 
-		intakeAddHeld(project, scan, ops.RejectedOp{Name: "two.md", Reason: "bad"}, held)
+		held := run(applied, client("alpha-pc", "one.md", "two.md"))
 
-		assert.Equal(t, map[string][]intake.HeldFile{"alpha-pc": {{Path: twoPath, Reason: "bad"}}}, held)
+		assert.Equal(t, map[string][]intake.HeldFile{"alpha-pc": {
+			file("one.md", "held op merged.md: bad"),
+			file("two.md", "unmatched held op merged.md: bad"),
+		}}, held)
+	})
+
+	t.Run("applied names and applied sources are released", func(t *testing.T) {
+		applied := ops.ApplyResult{
+			Applied:     []string{"good.md"},
+			AppliedFrom: []string{"two.md"},
+			Held:        []ops.RejectedOp{{Name: "bad.md", Reason: "bad"}},
+		}
+
+		held := run(applied, client("alpha-pc", "bad.md", "good.md", "two.md", "four.md"))
+
+		assert.Equal(t, map[string][]intake.HeldFile{"alpha-pc": {
+			file("bad.md", "bad"),
+			file("four.md", "unmatched held op bad.md: bad"),
+		}}, held)
+	})
+
+	t.Run("a source shared by an applied op and a held op is held", func(t *testing.T) {
+		applied := ops.ApplyResult{
+			Applied:     []string{"good.md"},
+			AppliedFrom: []string{"split.md"},
+			Held:        []ops.RejectedOp{{Name: "bad.md", Reason: "bad", Sources: []string{"split.md"}}},
+		}
+
+		held := run(applied, client("alpha-pc", "split.md"))
+
+		assert.Equal(t, map[string][]intake.HeldFile{"alpha-pc": {file("split.md", "held op bad.md: bad")}}, held)
+	})
+
+	t.Run("an applied name listed by a held op is held", func(t *testing.T) {
+		applied := ops.ApplyResult{
+			Applied: []string{"one.md"},
+			Held:    []ops.RejectedOp{{Name: "bad.md", Reason: "bad", Sources: []string{"one.md"}}},
+		}
+
+		held := run(applied, client("alpha-pc", "one.md"))
+
+		assert.Equal(t, map[string][]intake.HeldFile{"alpha-pc": {file("one.md", "held op bad.md: bad")}}, held)
+	})
+
+	t.Run("names are compared in normalized form", func(t *testing.T) {
+		applied := ops.ApplyResult{Held: []ops.RejectedOp{{Name: "feedback-x.md", Reason: "bad"}}}
+
+		held := run(applied, client("alpha-pc", "feedback_x.md"))
+
+		assert.Equal(t, map[string][]intake.HeldFile{"alpha-pc": {file("feedback_x.md", "bad")}}, held)
+	})
+
+	t.Run("a name present in two clients is held for both", func(t *testing.T) {
+		applied := ops.ApplyResult{Held: []ops.RejectedOp{{Name: "one.md", Reason: "bad"}}}
+
+		held := run(applied, client("alpha-pc", "one.md"), client("beta-pc", "one.md"))
+
+		want := []intake.HeldFile{file("one.md", "bad")}
+		assert.Equal(t, map[string][]intake.HeldFile{"alpha-pc": want, "beta-pc": want}, held)
 	})
 
 	t.Run("a candidate of another project is never held", func(t *testing.T) {
-		held := map[string][]intake.HeldFile{}
+		applied := ops.ApplyResult{Held: []ops.RejectedOp{{Name: "merged.md", Reason: "bad", Sources: []string{"one.md"}}}}
+		other := intake.ClientScan{ID: "alpha-pc", Memory: []intake.MemoryCandidate{candidate("beta-project", "one.md")}}
 
-		intakeAddHeld("beta-project", scan, ops.RejectedOp{Name: "merged.md", Reason: "bad", Sources: []string{"one.md"}}, held)
+		assert.Empty(t, run(applied, other))
+	})
 
-		assert.Equal(t, map[string][]intake.HeldFile{
-			"alpha-pc": {{Path: "projects/beta-project/memory/one.md", Reason: "held op merged.md: bad"}},
-		}, held)
+	t.Run("no held op holds nothing", func(t *testing.T) {
+		assert.Empty(t, run(ops.ApplyResult{Applied: []string{"one.md"}}, client("alpha-pc", "one.md", "two.md")))
+	})
+
+	t.Run("a file keeps its own reason over a later op listing it as a source", func(t *testing.T) {
+		applied := ops.ApplyResult{Held: []ops.RejectedOp{
+			{Name: "one.md", Reason: "own"},
+			{Name: "two.md", Reason: "other", Sources: []string{"one.md", "two.md"}},
+		}}
+
+		held := run(applied, client("alpha-pc", "one.md", "two.md"))
+
+		assert.Equal(t, map[string][]intake.HeldFile{"alpha-pc": {file("one.md", "own"), file("two.md", "other")}}, held)
 	})
 }

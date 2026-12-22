@@ -2,6 +2,7 @@ package flows
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -15,6 +16,7 @@ import (
 	"claude-memory-sync/internal/corpus"
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/gitutil"
+	"claude-memory-sync/internal/guardrails"
 	"claude-memory-sync/internal/intake"
 	"claude-memory-sync/internal/layout"
 	"claude-memory-sync/internal/ops"
@@ -24,8 +26,9 @@ import (
 )
 
 const (
-	intakeJudgePrompt  = "intake-judge"
-	intakeHeldOpPrefix = "held op "
+	intakeJudgePrompt     = "intake-judge"
+	intakeHeldOpPrefix    = "held op "
+	intakeUnmatchedPrefix = "unmatched " + intakeHeldOpPrefix
 )
 
 func (r *Runner) intake(ctx context.Context, x *run) error {
@@ -152,9 +155,7 @@ func (r *Runner) intakeJudgeStep(ctx context.Context, x *run, key string, scan i
 			x.count("fix_"+fix, 1)
 		}
 	}
-	for _, rejected := range applied.Held {
-		intakeAddHeld(key, scan, rejected, held)
-	}
+	intakeAddHeld(key, scan, applied, held)
 	out, err := json.Marshal(applied)
 	if err != nil {
 		return "", domain.Error(err, "encode step result failed")
@@ -162,67 +163,44 @@ func (r *Runner) intakeJudgeStep(ctx context.Context, x *run, key string, scan i
 	return string(out), nil
 }
 
-func intakeAddHeld(key string, scan intake.ScanResult, rejected ops.RejectedOp, held map[string][]intake.HeldFile) {
-	exact, project := intakeHeldByName(key, scan, rejected)
-	own, others := intakeHeldBySources(key, scan, rejected)
-	switch {
-	case len(own)+len(others) > 0:
-		exact, project = own, others
-	case len(exact) > 0:
-		project = nil
+func intakeAddHeld(key string, scan intake.ScanResult, applied ops.ApplyResult, held map[string][]intake.HeldFile) {
+	if len(applied.Held) == 0 {
+		return
 	}
 
-	for id, files := range exact {
-		held[id] = append(held[id], files...)
+	accounted := map[string]bool{}
+	for _, name := range slices.Concat(applied.Applied, applied.AppliedFrom) {
+		accounted[guardrails.NormalizeFilenameCase(name)] = true
 	}
-	for id, files := range project {
-		held[id] = append(files, held[id]...)
+	reasons := intakeHeldReasons(applied.Held)
+	unmatched := intakeUnmatchedPrefix + applied.Held[0].Name + ": " + applied.Held[0].Reason
+
+	for _, client := range scan.Clients {
+		if client.ID == "" {
+			continue
+		}
+		for _, cand := range client.Memory {
+			name := guardrails.NormalizeFilenameCase(path.Base(cand.StorePath))
+			reason, named := reasons[name]
+			if cand.Project != key || (accounted[name] && !named) {
+				continue
+			}
+			held[client.ID] = append(held[client.ID], intake.HeldFile{Path: cand.Path, Reason: cmp.Or(reason, unmatched)})
+		}
 	}
 }
 
-func intakeHeldByName(key string, scan intake.ScanResult, rejected ops.RejectedOp) (map[string][]intake.HeldFile, map[string][]intake.HeldFile) {
-	reason := "unmatched held op " + rejected.Name + ": " + rejected.Reason
-	exact := map[string][]intake.HeldFile{}
-	project := map[string][]intake.HeldFile{}
-	for _, client := range scan.Clients {
-		for _, cand := range client.Memory {
-			if client.ID == "" || cand.Project != key {
-				continue
-			}
-			project[client.ID] = append(project[client.ID], intake.HeldFile{Path: cand.Path, Reason: reason})
-			if path.Base(cand.StorePath) == rejected.Name {
-				exact[client.ID] = append(exact[client.ID], intake.HeldFile{Path: cand.Path, Reason: rejected.Reason})
-			}
+func intakeHeldReasons(heldOps []ops.RejectedOp) map[string]string {
+	reasons := map[string]string{}
+	for _, op := range slices.Backward(heldOps) {
+		for _, source := range op.Sources {
+			reasons[guardrails.NormalizeFilenameCase(source)] = intakeHeldOpPrefix + op.Name + ": " + op.Reason
 		}
 	}
-	return exact, project
-}
-
-func intakeHeldBySources(key string, scan intake.ScanResult, rejected ops.RejectedOp) (map[string][]intake.HeldFile, map[string][]intake.HeldFile) {
-	own := map[string][]intake.HeldFile{}
-	others := map[string][]intake.HeldFile{}
-	matched := []string{}
-	for _, client := range scan.Clients {
-		for _, cand := range client.Memory {
-			name := path.Base(cand.StorePath)
-			if client.ID == "" || cand.Project != key || !slices.Contains(rejected.Sources, name) {
-				continue
-			}
-			matched = append(matched, name)
-			if name == rejected.Name {
-				own[client.ID] = append(own[client.ID], intake.HeldFile{Path: cand.Path, Reason: rejected.Reason})
-				continue
-			}
-			reason := intakeHeldOpPrefix + rejected.Name + ": " + rejected.Reason
-			others[client.ID] = append(others[client.ID], intake.HeldFile{Path: cand.Path, Reason: reason})
-		}
+	for _, op := range slices.Backward(heldOps) {
+		reasons[guardrails.NormalizeFilenameCase(op.Name)] = op.Reason
 	}
-	for _, source := range rejected.Sources {
-		if !slices.Contains(matched, source) {
-			return nil, nil
-		}
-	}
-	return own, others
+	return reasons
 }
 
 func (r *Runner) intakeDropArchived(ctx context.Context, scan *intake.ScanResult) (string, error) {

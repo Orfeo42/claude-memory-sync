@@ -66,3 +66,13 @@ func TestNormalizeFilename(t *testing.T) {
 		assert.ErrorIs(t, err, guardrails.ErrReservedFilename)
 	})
 }
+
+func TestNormalizeFilenameCase(t *testing.T) {
+	t.Run("lowercases and converts underscores to dashes", func(t *testing.T) {
+		assert.Equal(t, "feedback-x.md", guardrails.NormalizeFilenameCase("Feedback_X.md"))
+	})
+
+	t.Run("keeps a name the filename pattern would reject", func(t *testing.T) {
+		assert.Equal(t, "v1.2-note.md", guardrails.NormalizeFilenameCase("v1.2_note.md"))
+	})
+}

@@ -9,7 +9,7 @@ import (
 var filenamePattern = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*\.md$`)
 
 func NormalizeFilename(name string, reserved func(file string) bool) (string, error) {
-	normalized := normalizeFilenameCase(name)
+	normalized := NormalizeFilenameCase(name)
 
 	if reserved(normalized) {
 		return "", ErrReservedFilename
@@ -22,7 +22,7 @@ func NormalizeFilename(name string, reserved func(file string) bool) (string, er
 	return normalized, nil
 }
 
-func normalizeFilenameCase(name string) string {
+func NormalizeFilenameCase(name string) string {
 	lower := strings.ToLower(name)
 	return strings.ReplaceAll(lower, "_", "-")
 }
