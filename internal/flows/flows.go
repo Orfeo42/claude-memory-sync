@@ -4,15 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
-	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"claude-memory-sync/internal/changes"
 	"claude-memory-sync/internal/domain"
-	"claude-memory-sync/internal/gitutil"
 	"claude-memory-sync/internal/knowgraph"
 	"claude-memory-sync/internal/llm"
 	"claude-memory-sync/internal/machinestore"
@@ -21,6 +18,7 @@ import (
 	"claude-memory-sync/internal/pipeline/client"
 	"claude-memory-sync/internal/proposalapply"
 	"claude-memory-sync/internal/runs"
+	"claude-memory-sync/internal/workrepo"
 )
 
 type Name string
@@ -43,9 +41,6 @@ const (
 	ParamSyncExclude            = "sync_exclude"
 
 	maxOutputTail = 8000
-
-	storeRepoName = "canonical.git"
-	storeMainRef  = "refs/heads/main"
 )
 
 func Names() []Name {
@@ -152,46 +147,15 @@ func (r *Runner) Run(ctx context.Context, flow Name, trigger runs.Trigger) (stri
 	}
 
 	x := &run{runner: r, flow: flow, id: runID, summary: map[string]int{}}
-	measureCtx := context.WithoutCancel(ctx)
-	before, measureErr := r.storeHead(measureCtx)
-	flowErr := body(ctx, x)
-	if measureErr == nil {
-		measureErr = r.countStoreCommits(measureCtx, x, before)
-	}
-	if measureErr != nil {
-		domain.LogWarn(ctx, "count store commits failed", domain.WrapError(measureErr, slog.String("flow", string(flow)), slog.String("run_id", runID)))
+	counter := &workrepo.CommitCounter{}
+	flowErr := body(workrepo.WithCommitCounter(ctx, counter), x)
+	if commits := counter.Count(); commits > 0 {
+		x.count("commits", commits)
 	}
 	if err := r.finish(ctx, x, flowErr); err != nil {
 		return runID, err
 	}
 	return runID, domain.WrapError(flowErr, slog.String("flow", string(flow)), slog.String("run_id", runID))
-}
-
-func (r *Runner) storeHead(ctx context.Context) (string, error) {
-	return gitutil.RunOutput(ctx, filepath.Join(r.cfg.ReposDir, storeRepoName), "for-each-ref", "--format=%(objectname)", storeMainRef)
-}
-
-func (r *Runner) countStoreCommits(ctx context.Context, x *run, before string) error {
-	after, err := r.storeHead(ctx)
-	if err != nil || after == before {
-		return err
-	}
-	added := after
-	if before != "" {
-		added = before + ".." + after
-	}
-	counted, err := gitutil.RunOutput(ctx, filepath.Join(r.cfg.ReposDir, storeRepoName), "rev-list", "--count", added)
-	if err != nil {
-		return domain.Error(err, "count new store commits failed")
-	}
-	commits, err := strconv.Atoi(counted)
-	if err != nil {
-		return domain.Error(err, "parse new store commit count failed", slog.String("count", counted))
-	}
-	if commits > 0 {
-		x.count("commits", commits)
-	}
-	return nil
 }
 
 func (r *Runner) body(flow Name) (func(context.Context, *run) error, error) {

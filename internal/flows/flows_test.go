@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"maps"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -249,19 +248,18 @@ func TestRunnerRun(t *testing.T) {
 		assert.JSONEq(t, `{"applied":0,"failed":0,"expired":0}`, string(rec.summary))
 	})
 
-	t.Run("unreadable store still finishes the run without a commit count", func(t *testing.T) {
+	t.Run("commits made by others during the body are not counted", func(t *testing.T) {
 		recorder, rec := newRecorder()
 		cfg := newTestConfig(t, map[string]string{})
 		p := newIdlePipeline()
-		bare := filepath.Join(cfg.ReposDir, "canonical.git")
 		p.ExpireFunc = func(context.Context, string, int) (int, error) {
-			return 0, os.Rename(bare, bare+".gone")
+			gittest.CommitFiles(t, filepath.Join(cfg.ReposDir, "canonical.git"), map[string]string{"other.md": "other\n"}, "other writer", time.Now())
+			return 0, nil
 		}
 		r := New(cfg, Deps{Recorder: recorder, Pipeline: p})
 
 		_, err := r.Run(t.Context(), ProposalApply, runs.TriggerManual)
 		require.NoError(t, err)
-		assert.Equal(t, runs.StatusSucceeded, rec.status)
 		assert.JSONEq(t, `{"applied":0,"failed":0,"expired":0}`, string(rec.summary))
 	})
 

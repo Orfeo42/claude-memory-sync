@@ -25,6 +25,7 @@ func Revert(ctx context.Context, workDir, sha string) (string, error) {
 		}
 		return "", conflict
 	}
+	recordCommit(ctx)
 
 	return Head(ctx, workDir)
 }

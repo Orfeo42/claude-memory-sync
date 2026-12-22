@@ -89,6 +89,7 @@ func commitWithRetry(ctx context.Context, workDir, message string, paths []strin
 	for range commitRetryAttempts {
 		lastErr = gitutil.Run(ctx, workDir, args...)
 		if lastErr == nil {
+			recordCommit(ctx)
 			return nil
 		}
 		time.Sleep(commitRetryDelay)

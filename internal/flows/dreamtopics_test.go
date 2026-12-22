@@ -373,5 +373,6 @@ func TestRunnerDreamTopicsRebuild(t *testing.T) {
 		assert.Contains(t, f.read(t, layout.Topic("go")), "## Entries")
 		assert.False(t, f.exists(layout.TopicsIndex()))
 		assert.Contains(t, gittest.RunGit(t, f.cfg.WorkDir, nil, "log", "--format=%s", f.seedHead+"..HEAD"), "Revert")
+		assert.Equal(t, 2, f.counts(t)["commits"])
 	})
 }
