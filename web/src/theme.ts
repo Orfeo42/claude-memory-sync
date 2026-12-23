@@ -4,6 +4,7 @@ import {
   Input,
   InputWrapper,
   NavLink,
+  Tabs,
   createTheme,
 } from "@mantine/core";
 import type { CSSVariablesResolver, MantineThemeOverride } from "@mantine/core";
@@ -47,6 +48,7 @@ export const theme: MantineThemeOverride = createTheme({
     }),
     Input: Input.extend({ defaultProps: { size: FIELD_SIZE } }),
     InputWrapper: InputWrapper.extend({ defaultProps: { size: FIELD_SIZE } }),
+    Tabs: Tabs.extend({ defaultProps: { keepMountedMode: "display-none" } }),
   },
 });
 

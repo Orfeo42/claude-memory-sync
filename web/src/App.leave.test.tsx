@@ -263,6 +263,16 @@ describe("leaving an unsaved edit", () => {
     expect(await screen.findAllByRole("dialog")).toHaveLength(1);
   });
 
+  it("asks for a typed chat message after switching to another tab", async () => {
+    const user = await openFile();
+    await user.click(await screen.findByRole("tab", { name: "Improve with chat" }));
+    await user.type(screen.getByRole("textbox", { name: "Message" }), "shorter");
+    await user.click(screen.getByRole("tab", { name: "Content" }));
+    expect(reloadIsBlocked()).toBe(true);
+    await go(COST);
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+  });
+
   it("asks before leaving a file chat with messages", async () => {
     vi.mocked(api.chatLibraryFile).mockResolvedValue("sure");
     const user = await openFile();

@@ -27,6 +27,7 @@ paths:
 - `ui/names` is the one place that turns flow names, keys and project keys into words (`flowName`, `flowDescription`, `keyInWords`, `projectLabel`).
 - Destructive actions confirm in a modal (`ui/ConfirmButton`), never with `window.confirm`.
 - `src/theme.ts` owns colours, sizes and the dimmed, placeholder and error overrides that keep WCAG AA; no text below 14px; there is no global stylesheet besides Mantine's, component styles are CSS modules next to the component.
+- `src/theme.ts` also sets `keepMountedMode` `display-none` for all `Tabs`: Mantine's default pauses the effects of a hidden panel, which would switch off a `LeaveGuard` inside it.
 
 ## Binding rules
 
