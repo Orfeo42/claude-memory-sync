@@ -55,6 +55,7 @@ type runStartedOutput struct {
 func (s *server) registerFlows(api huma.API) {
 	huma.Register(api, huma.Operation{OperationID: "list-flows", Method: http.MethodGet, Path: "/api/flows"}, s.listFlows)
 	huma.Register(api, huma.Operation{OperationID: "run-flow", Method: http.MethodPost, Path: "/api/flows/{name}/run", DefaultStatus: 202}, s.runFlow)
+	huma.Register(api, huma.Operation{OperationID: "flow-chart", Method: http.MethodGet, Path: "/api/flows/{name}/chart"}, s.flowChart)
 	huma.Register(api, huma.Operation{OperationID: "put-schedule", Method: http.MethodPut, Path: schedulePath}, s.putSchedule)
 	huma.Register(api, huma.Operation{OperationID: "reset-schedule", Method: http.MethodDelete, Path: schedulePath}, s.resetSchedule)
 }

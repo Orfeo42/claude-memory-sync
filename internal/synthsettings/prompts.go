@@ -5,18 +5,31 @@ import (
 	"log/slog"
 
 	"claude-memory-sync/internal/domain"
+	"claude-memory-sync/internal/flows"
 	"claude-memory-sync/internal/flows/prompts"
 	"claude-memory-sync/internal/settings"
 )
 
 const maxPromptChars = 200000
 
-func buildPrompt(name, def string, override settings.Setting, overridden bool) Prompt {
-	if !overridden {
-		return Prompt{Name: name, Content: def, Default: def, Warnings: []string{}}
+func buildPrompt(name, def string, override settings.Setting, overridden bool) (Prompt, error) {
+	meta, err := prompts.Describe(name)
+	if err != nil {
+		return Prompt{}, err
 	}
-	updated := override.UpdatedAt
-	return Prompt{Name: name, Content: *override.Value, Default: def, Overridden: true, UpdatedAt: &updated, Warnings: prompts.LegacyTerms(*override.Value)}
+	p := Prompt{Name: name, Description: meta.Description, Content: def, Default: def, Warnings: []string{}}
+	if flow, ok := flows.PromptFlow(name); ok {
+		flowName := string(flow)
+		p.Flow = &flowName
+	}
+	if overridden {
+		updated := override.UpdatedAt
+		p.Content = *override.Value
+		p.Overridden = true
+		p.UpdatedAt = &updated
+		p.Warnings = prompts.LegacyTerms(*override.Value)
+	}
+	return p, nil
 }
 
 func PromptKey(name string) string {
@@ -49,6 +62,10 @@ func (s *Service) Prompts(ctx context.Context) ([]PromptInfo, error) {
 			info.Overridden = true
 			info.UpdatedAt = &updated
 		}
+		if flow, ok := flows.PromptFlow(name); ok {
+			flowName := string(flow)
+			info.Flow = &flowName
+		}
 		infos = append(infos, info)
 	}
 	return infos, nil
@@ -63,7 +80,7 @@ func (s *Service) GetPrompt(ctx context.Context, name string) (Prompt, error) {
 	if err != nil {
 		return Prompt{}, err
 	}
-	return buildPrompt(name, def, override, overridden), nil
+	return buildPrompt(name, def, override, overridden)
 }
 
 func (s *Service) SetPrompt(ctx context.Context, name, content string) (Prompt, error) {
@@ -79,7 +96,7 @@ func (s *Service) SetPrompt(ctx context.Context, name, content string) (Prompt, 
 		return Prompt{}, err
 	}
 	override.Value = &content
-	return buildPrompt(name, def, override, true), nil
+	return buildPrompt(name, def, override, true)
 }
 
 func (s *Service) ResetPrompt(ctx context.Context, name string) (Prompt, error) {
@@ -90,7 +107,7 @@ func (s *Service) ResetPrompt(ctx context.Context, name string) (Prompt, error) 
 	if err := s.remove(ctx, promptPrefix+name); err != nil {
 		return Prompt{}, err
 	}
-	return buildPrompt(name, def, settings.Setting{}, false), nil
+	return buildPrompt(name, def, settings.Setting{}, false)
 }
 
 func (s *Service) PromptHistory(ctx context.Context, name string, limit int) ([]PromptVersion, error) {

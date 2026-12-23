@@ -3,10 +3,10 @@ import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../../api";
-import { makeFlow, makeRun } from "../../testData";
+import { makeFlow, makePromptSummary, makeRun } from "../../testData";
 import type { Flow } from "../../types";
 import { testRender } from "../../ui/testRender";
-import { SchedulesPage } from "./SchedulesPage";
+import { FlowsPage } from "./FlowsPage";
 
 vi.mock("../../api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../api")>()),
@@ -15,6 +15,8 @@ vi.mock("../../api", async (importOriginal) => ({
   runFlow: vi.fn(),
   setSchedule: vi.fn(),
   resetSchedule: vi.fn(),
+  listPrompts: vi.fn(),
+  getFlowChart: vi.fn(),
 }));
 
 const intake = makeFlow({ schedule: "*/10 * * * *", default_schedule: "*/10 * * * *" });
@@ -31,11 +33,12 @@ const load = (flows: Flow[]): void => {
 
 const card = async (name: string): Promise<HTMLElement> => screen.findByRole("region", { name });
 
-describe("SchedulesPage", () => {
+describe("FlowsPage", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     vi.spyOn(notifications, "show").mockReturnValue("id");
     load([intake, dream]);
+    vi.mocked(api.listPrompts).mockResolvedValue([]);
     vi.mocked(api.getOverview).mockResolvedValue({
       generated_at: "2026-11-02T09:00:00Z",
       attention: {
@@ -58,7 +61,7 @@ describe("SchedulesPage", () => {
   });
 
   it("shows each flow with its schedule in words, next and last run", async () => {
-    testRender(<SchedulesPage />);
+    testRender(<FlowsPage flow={null} />);
     const first = await card("Intake");
     expect(within(first).getByText("Every 10 minutes")).toBeInTheDocument();
     expect(await within(first).findByText(/in \d+ years/)).toBeInTheDocument();
@@ -80,7 +83,7 @@ describe("SchedulesPage", () => {
   it("runs a flow and reloads", async () => {
     const user = userEvent.setup();
     vi.mocked(api.runFlow).mockResolvedValue();
-    testRender(<SchedulesPage />);
+    testRender(<FlowsPage flow={null} />);
     await user.click(await screen.findByRole("button", { name: "Run Intake now" }));
     expect(api.runFlow).toHaveBeenCalledWith("intake");
     expect(notifications.show).toHaveBeenCalledWith(
@@ -92,21 +95,21 @@ describe("SchedulesPage", () => {
   it("says a flow is already running on a conflict", async () => {
     const user = userEvent.setup();
     vi.mocked(api.runFlow).mockRejectedValue(new api.ApiError("conflict", 409));
-    testRender(<SchedulesPage />);
+    testRender(<FlowsPage flow={null} />);
     await user.click(await screen.findByRole("button", { name: "Run Intake now" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Intake is already running");
   });
 
   it("disables run while the flow runs", async () => {
     load([makeFlow({ running: true, last_run: makeRun({ status: "running" }) })]);
-    testRender(<SchedulesPage />);
+    testRender(<FlowsPage flow={null} />);
     expect(await screen.findByRole("button", { name: "Run Intake now" })).toBeDisabled();
   });
 
   it("saves a schedule picked from the common choices", async () => {
     const user = userEvent.setup();
     vi.mocked(api.setSchedule).mockResolvedValue(intake);
-    testRender(<SchedulesPage />);
+    testRender(<FlowsPage flow={null} />);
     await user.click(await screen.findByRole("button", { name: "Edit Intake schedule" }));
     await user.selectOptions(screen.getByLabelText("Common choices"), "0 1 * * *");
     expect(screen.getByLabelText(/Cron expression/)).toHaveValue("0 1 * * *");
@@ -118,7 +121,7 @@ describe("SchedulesPage", () => {
   it("shows the server validation error and keeps the draft", async () => {
     const user = userEvent.setup();
     vi.mocked(api.setSchedule).mockRejectedValue(new api.ApiError("invalid cron", 422));
-    testRender(<SchedulesPage />);
+    testRender(<FlowsPage flow={null} />);
     await user.click(await screen.findByRole("button", { name: "Edit Intake schedule" }));
     const input = screen.getByLabelText(/Cron expression/);
     await user.clear(input);
@@ -133,7 +136,7 @@ describe("SchedulesPage", () => {
   it("resets a changed schedule after a confirmation", async () => {
     const user = userEvent.setup();
     vi.mocked(api.resetSchedule).mockResolvedValue(dream);
-    testRender(<SchedulesPage />);
+    testRender(<FlowsPage flow={null} />);
     await user.click(await screen.findByRole("button", { name: "Reset to default" }));
     expect(api.resetSchedule).not.toHaveBeenCalled();
     const dialog = await screen.findByRole("dialog");
@@ -143,19 +146,19 @@ describe("SchedulesPage", () => {
 
   it("shows the empty state", async () => {
     load([]);
-    testRender(<SchedulesPage />);
+    testRender(<FlowsPage flow={null} />);
     expect(await screen.findByText("No flows")).toBeInTheDocument();
   });
 
   it("shows a load error", async () => {
     vi.mocked(api.listFlows).mockRejectedValue(new Error("down"));
-    testRender(<SchedulesPage />);
+    testRender(<FlowsPage flow={null} />);
     expect(await screen.findByRole("alert")).toHaveTextContent("down");
   });
 
   it("refreshes the flows every few seconds", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    testRender(<SchedulesPage />);
+    testRender(<FlowsPage flow={null} />);
     await card("Intake");
     await act(async () => {
       await vi.advanceTimersByTimeAsync(10_000);
@@ -166,7 +169,7 @@ describe("SchedulesPage", () => {
   it("keeps an open draft, shows the alert and goes on polling when a poll fails", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTimeAsync });
-    testRender(<SchedulesPage />);
+    testRender(<FlowsPage flow={null} />);
     await user.click(await screen.findByRole("button", { name: "Edit Intake schedule" }));
     const input = screen.getByLabelText(/Cron expression/);
     await user.clear(input);
@@ -184,5 +187,41 @@ describe("SchedulesPage", () => {
     expect(api.listFlows).toHaveBeenCalledTimes(polls + 1);
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.getByLabelText(/Cron expression/)).toHaveValue("5 4 * * *");
+  });
+
+  it("lists the prompts without a flow as chat prompts", async () => {
+    vi.mocked(api.listPrompts).mockResolvedValue([
+      makePromptSummary({ name: "library-chat", description: "Chats.", overridden: true }),
+      makePromptSummary({ name: "intake-judge", flow: "intake" }),
+    ]);
+    testRender(<FlowsPage flow={null} />);
+    const section = await screen.findByRole("region", { name: "Chat prompts" });
+    expect(await within(section).findByRole("link", { name: "Library chat" })).toHaveAttribute(
+      "href",
+      "#/settings/prompts/library-chat",
+    );
+    expect(within(section).getByText("Chats.")).toBeInTheDocument();
+    expect(within(section).getByText("Changed")).toBeInTheDocument();
+    expect(within(section).queryByRole("link", { name: "Intake judge" })).not.toBeInTheDocument();
+  });
+
+  it("keeps the flows when the prompts fail", async () => {
+    vi.mocked(api.listPrompts).mockRejectedValue(new Error("no prompts"));
+    testRender(<FlowsPage flow={null} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("no prompts");
+    expect(await card("Intake")).toBeInTheDocument();
+  });
+
+  it("links each flow to its page", async () => {
+    testRender(<FlowsPage flow={null} />);
+    const first = await card("Intake");
+    expect(within(first).getByRole("link", { name: "Intake" })).toHaveAttribute(
+      "href",
+      "#/settings/flows/intake",
+    );
+    expect(within(first).getByRole("link", { name: "Open flow Intake" })).toHaveAttribute(
+      "href",
+      "#/settings/flows/intake",
+    );
   });
 });

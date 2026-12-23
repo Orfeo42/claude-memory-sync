@@ -1,15 +1,15 @@
 import { notifications } from "@mantine/notifications";
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { UserEvent } from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../../api";
 import { makePrompt } from "../../testData";
 import { testRender } from "../../ui/testRender";
-import { PromptsPage } from "./PromptsPage";
+import { PromptEditor } from "./PromptEditor";
 
 vi.mock("../../api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../api")>()),
-  listPrompts: vi.fn(),
   getPrompt: vi.fn(),
   savePrompt: vi.fn(),
   resetPrompt: vi.fn(),
@@ -18,53 +18,16 @@ vi.mock("../../api", async (importOriginal) => ({
 
 const editor = async (): Promise<HTMLElement> => screen.findByLabelText("Prompt content");
 
-describe("PromptsPage", () => {
+const openEditor = async (user: UserEvent): Promise<HTMLElement> => {
+  await user.click(await screen.findByRole("button", { name: "Edit" }));
+  return editor();
+};
+
+describe("PromptEditor", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     vi.spyOn(notifications, "show").mockReturnValue("id");
     vi.mocked(api.getPromptHistory).mockResolvedValue([]);
-  });
-
-  it("lists prompts by section with words, description and a changed mark", async () => {
-    vi.mocked(api.listPrompts).mockResolvedValue([
-      {
-        name: "dream-plan",
-        description: "Plans the dream.",
-        section: "Dream",
-        overridden: true,
-        updated_at: "2026-11-03T10:00:00Z",
-      },
-      {
-        name: "intake-judge",
-        description: "Judges intake.",
-        section: "Intake",
-        overridden: false,
-        updated_at: null,
-      },
-    ]);
-    testRender(<PromptsPage name={null} />);
-    expect(await screen.findByRole("link", { name: /Dream plan/ })).toHaveAttribute(
-      "href",
-      "#/settings/prompts/dream-plan",
-    );
-    expect(screen.getAllByRole("heading", { level: 3 }).map((node) => node.textContent)).toEqual([
-      "Dream",
-      "Intake",
-    ]);
-    expect(screen.getByText("Judges intake.")).toBeInTheDocument();
-    expect(screen.getAllByText("Changed")).toHaveLength(1);
-  });
-
-  it("shows an empty list", async () => {
-    vi.mocked(api.listPrompts).mockResolvedValue([]);
-    testRender(<PromptsPage name={null} />);
-    expect(await screen.findByText("No prompts")).toBeInTheDocument();
-  });
-
-  it("shows a list error", async () => {
-    vi.mocked(api.listPrompts).mockRejectedValue(new Error("down"));
-    testRender(<PromptsPage name={null} />);
-    expect(await screen.findByRole("alert")).toHaveTextContent("down");
   });
 
   it("saves an edited prompt and reloads the history", async () => {
@@ -73,8 +36,8 @@ describe("PromptsPage", () => {
     vi.mocked(api.savePrompt).mockResolvedValue(
       makePrompt({ content: "new text", overridden: true }),
     );
-    testRender(<PromptsPage name="intake-judge" />);
-    const input = await editor();
+    testRender(<PromptEditor name="intake-judge" />);
+    const input = await openEditor(user);
     expect(screen.getByRole("heading", { name: "Intake judge" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Reset to default" })).toBeDisabled();
@@ -94,16 +57,17 @@ describe("PromptsPage", () => {
     vi.mocked(api.getPrompt).mockResolvedValue(
       makePrompt({ overridden: true, warnings: ["paths:", "/memory/"] }),
     );
-    testRender(<PromptsPage name="intake-judge" />);
+    testRender(<PromptEditor name="intake-judge" />);
     expect(await screen.findByRole("note")).toHaveTextContent(
       "This override was written for the old knowledge base layout. It mentions: paths:, /memory/. Review it or reset to the default.",
     );
   });
 
   it("shows no warning when there are none", async () => {
+    const user = userEvent.setup();
     vi.mocked(api.getPrompt).mockResolvedValue(makePrompt());
-    testRender(<PromptsPage name="intake-judge" />);
-    await editor();
+    testRender(<PromptEditor name="intake-judge" />);
+    await openEditor(user);
     expect(screen.queryByRole("note")).not.toBeInTheDocument();
   });
 
@@ -111,8 +75,8 @@ describe("PromptsPage", () => {
     const user = userEvent.setup();
     vi.mocked(api.getPrompt).mockResolvedValue(makePrompt());
     vi.mocked(api.savePrompt).mockRejectedValue(new api.ApiError("too long", 422));
-    testRender(<PromptsPage name="intake-judge" />);
-    await user.type(await editor(), "x");
+    testRender(<PromptEditor name="intake-judge" />);
+    await user.type(await openEditor(user), "x");
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("too long");
     expect(await editor()).toHaveValue("default textx");
@@ -120,11 +84,9 @@ describe("PromptsPage", () => {
 
   it("resets to default after a confirmation", async () => {
     const user = userEvent.setup();
-    vi.mocked(api.getPrompt).mockResolvedValue(
-      makePrompt({ content: "custom", overridden: true }),
-    );
+    vi.mocked(api.getPrompt).mockResolvedValue(makePrompt({ content: "custom", overridden: true }));
     vi.mocked(api.resetPrompt).mockResolvedValue(makePrompt());
-    testRender(<PromptsPage name="intake-judge" />);
+    testRender(<PromptEditor name="intake-judge" />);
     await user.click(await screen.findByRole("button", { name: "Reset to default" }));
     expect(api.resetPrompt).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "Cancel" }));
@@ -133,17 +95,23 @@ describe("PromptsPage", () => {
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "Reset to default" }));
     expect(api.resetPrompt).toHaveBeenCalledWith("intake-judge");
-    expect(await editor()).toHaveValue("default text");
+    expect(await openEditor(user)).toHaveValue("default text");
   });
 
   it("shows the difference to the default", async () => {
     const user = userEvent.setup();
     vi.mocked(api.getPrompt).mockResolvedValue(
-      makePrompt({ content: "custom body", default: "the default body", overridden: true }),
+      makePrompt({
+        content: "custom body",
+        default: "the default body",
+        overridden: true,
+      }),
     );
-    testRender(<PromptsPage name="intake-judge" />);
+    testRender(<PromptEditor name="intake-judge" />);
     await user.click(await screen.findByRole("tab", { name: "Changes from default" }));
-    const diff = screen.getByRole("region", { name: "Changes from the default" });
+    const diff = screen.getByRole("region", {
+      name: "Changes from the default",
+    });
     expect(diff).toHaveTextContent("-the default body");
     expect(diff).toHaveTextContent("+custom body");
   });
@@ -151,18 +119,21 @@ describe("PromptsPage", () => {
   it("says when the text is the default", async () => {
     const user = userEvent.setup();
     vi.mocked(api.getPrompt).mockResolvedValue(makePrompt());
-    testRender(<PromptsPage name="intake-judge" />);
+    testRender(<PromptEditor name="intake-judge" />);
     await user.click(await screen.findByRole("tab", { name: "Changes from default" }));
     expect(screen.getByText("Same as the default.")).toBeInTheDocument();
   });
 
   it("lists the history and restores a version into the editor", async () => {
     const user = userEvent.setup();
-    vi.mocked(api.getPrompt).mockResolvedValue(
-      makePrompt({ content: "custom", overridden: true }),
-    );
+    vi.mocked(api.getPrompt).mockResolvedValue(makePrompt({ content: "custom", overridden: true }));
     vi.mocked(api.getPromptHistory).mockResolvedValue([
-      { content: null, deleted: true, created_at: "2026-11-04T10:00:00Z", created_by: "ui" },
+      {
+        content: null,
+        deleted: true,
+        created_at: "2026-11-04T10:00:00Z",
+        created_by: "ui",
+      },
       {
         content: "older body",
         deleted: false,
@@ -170,7 +141,7 @@ describe("PromptsPage", () => {
         created_by: "ui",
       },
     ]);
-    testRender(<PromptsPage name="intake-judge" />);
+    testRender(<PromptEditor name="intake-judge" />);
     await user.click(await screen.findByRole("tab", { name: "History" }));
     const controls = screen.getAllByRole("button", { name: /by ui/ });
     expect(controls[0]).toHaveTextContent("Reset to default");
@@ -192,8 +163,8 @@ describe("PromptsPage", () => {
         created_by: "ui",
       },
     ]);
-    testRender(<PromptsPage name="intake-judge" />);
-    await user.type(await editor(), "!");
+    testRender(<PromptEditor name="intake-judge" />);
+    await user.type(await openEditor(user), "!");
     await user.click(screen.getByRole("tab", { name: "History" }));
     expect(screen.getByRole("tab", { name: "History" })).toHaveAttribute("aria-selected", "true");
     await user.click(screen.getByRole("button", { name: /^Saved/ }));
@@ -205,7 +176,98 @@ describe("PromptsPage", () => {
 
   it("shows a prompt load error", async () => {
     vi.mocked(api.getPrompt).mockRejectedValue(new Error("no prompt"));
-    testRender(<PromptsPage name="intake-judge" />);
+    testRender(<PromptEditor name="intake-judge" />);
     expect(await screen.findByRole("alert")).toHaveTextContent("no prompt");
+  });
+
+  it("opens in Read with rendered Markdown and no text field", async () => {
+    vi.mocked(api.getPrompt).mockResolvedValue(
+      makePrompt({ content: "# Judge\n\nRead **every** file." }),
+    );
+    testRender(<PromptEditor name="intake-judge" />);
+    expect(await screen.findByRole("heading", { name: "Judge" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Read" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText("every").tagName).toBe("STRONG");
+    expect(screen.getByText("Judges intake.")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Prompt content")).not.toBeInTheDocument();
+  });
+
+  it("opens the text field with the Edit button", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.getPrompt).mockResolvedValue(makePrompt());
+    testRender(<PromptEditor name="intake-judge" />);
+    expect(await openEditor(user)).toHaveValue("default text");
+    expect(screen.getByRole("tab", { name: "Edit" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
+  });
+
+  it("shows an unsaved draft in Read", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.getPrompt).mockResolvedValue(makePrompt());
+    testRender(<PromptEditor name="intake-judge" />);
+    await user.type(await openEditor(user), " changed");
+    await user.click(screen.getByRole("tab", { name: "Read" }));
+    expect(screen.getByText("default text changed")).toBeInTheDocument();
+    expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+  });
+
+  it("goes back to Read after a save", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.getPrompt).mockResolvedValue(makePrompt());
+    vi.mocked(api.savePrompt).mockResolvedValue(
+      makePrompt({ content: "new text", overridden: true }),
+    );
+    testRender(<PromptEditor name="intake-judge" />);
+    await user.type(await openEditor(user), "x");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("new text")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Read" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByLabelText("Prompt content")).not.toBeInTheDocument();
+  });
+
+  it("keeps placeholder and marker text visible in Read", async () => {
+    const content = [
+      "Write to <target-path> now.",
+      "",
+      "===FILE: <target-path>===",
+      "<full new file content>",
+      "===END===",
+      "",
+      "<evidence>",
+      "Keep this line.",
+      "</evidence>",
+      "",
+      "<!-- marker comment -->",
+    ].join("\n");
+    vi.mocked(api.getPrompt).mockResolvedValue(makePrompt({ content }));
+    testRender(<PromptEditor name="intake-judge" />);
+    const panel = await screen.findByRole("tabpanel");
+    for (const line of content.split("\n").filter((text) => text !== "")) {
+      expect(panel).toHaveTextContent(line);
+    }
+  });
+
+  it("links back to the flow of the prompt", async () => {
+    vi.mocked(api.getPrompt).mockResolvedValue(makePrompt({ flow: "dream" }));
+    testRender(<PromptEditor name="intake-judge" />);
+    expect(screen.getByRole("link", { name: "Back to flows" })).toHaveAttribute(
+      "href",
+      "#/settings/flows",
+    );
+    expect(await screen.findByRole("link", { name: "Back to Dream" })).toHaveAttribute(
+      "href",
+      "#/settings/flows/dream",
+    );
+  });
+
+  it("links back to all flows for a prompt without a flow", async () => {
+    vi.mocked(api.getPrompt).mockResolvedValue(makePrompt({ flow: null }));
+    testRender(<PromptEditor name="intake-judge" />);
+    await screen.findByRole("tab", { name: "Read" });
+    expect(screen.getByRole("link", { name: "Back to flows" })).toHaveAttribute(
+      "href",
+      "#/settings/flows",
+    );
   });
 });

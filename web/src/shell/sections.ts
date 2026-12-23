@@ -48,7 +48,6 @@ export const KNOWLEDGE_LINKS: readonly SubLink[] = [
 
 export const SETTINGS_LINKS: readonly SubLink[] = [
   { page: "general", label: "General", route: { section: "settings", page: "general" } },
-  { page: "schedules", label: "Schedules", route: { section: "settings", page: "schedules" } },
+  { page: "flows", label: "Flows", route: { section: "settings", page: "flows", flow: null } },
   { page: "machines", label: "Machines", route: { section: "settings", page: "machines" } },
-  { page: "prompts", label: "Prompts", route: { section: "settings", page: "prompts", name: null } },
 ];

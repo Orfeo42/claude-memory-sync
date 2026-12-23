@@ -124,6 +124,10 @@ describe("OverviewPage", () => {
     const intake = within(await screen.findByRole("article", { name: "Intake" }));
     expect(intake.getByText("Takes in what the machines send and keeps what is new.")).toBeInTheDocument();
     expect(intake.getByText("succeeded")).toBeInTheDocument();
+    expect(intake.getByRole("link", { name: "Intake" })).toHaveAttribute(
+      "href",
+      "#/settings/flows/intake",
+    );
     expect(intake.getByRole("link", { name: "Open the last Intake run" })).toHaveAttribute(
       "href",
       "#/activity/run-1",

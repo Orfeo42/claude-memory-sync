@@ -132,6 +132,20 @@ func TestServicePrompts(t *testing.T) {
 		assert.True(t, infos[1].Overridden)
 	})
 
+	t.Run("carries the flow of each prompt", func(t *testing.T) {
+		store := notFoundStore()
+		store.ListSettingsFunc = func(_ context.Context) ([]settings.Setting, error) { return nil, nil }
+		infos, err := New(store, "").Prompts(context.Background())
+		require.NoError(t, err)
+		byName := map[string]*string{}
+		for _, info := range infos {
+			byName[info.Name] = info.Flow
+		}
+		require.NotNil(t, byName["intake-judge"])
+		assert.Equal(t, "intake", *byName["intake-judge"])
+		assert.Nil(t, byName["library-chat"])
+	})
+
 	t.Run("overridden carries updated at", func(t *testing.T) {
 		store := notFoundStore()
 		store.ListSettingsFunc = func(_ context.Context) ([]settings.Setting, error) {
@@ -162,6 +176,9 @@ func TestServiceGetPrompt(t *testing.T) {
 		assert.True(t, got.Overridden)
 		require.NotNil(t, got.UpdatedAt)
 		assert.Equal(t, []string{}, got.Warnings)
+		require.NotNil(t, got.Flow)
+		assert.Equal(t, "intake", *got.Flow)
+		assert.NotEmpty(t, got.Description)
 	})
 
 	t.Run("overridden with legacy terms warns", func(t *testing.T) {
@@ -177,6 +194,18 @@ func TestServiceGetPrompt(t *testing.T) {
 		assert.False(t, got.Overridden)
 		assert.Nil(t, got.UpdatedAt)
 		assert.Equal(t, []string{}, got.Warnings)
+		meta, err := prompts.Describe("intake-judge")
+		require.NoError(t, err)
+		assert.Equal(t, meta.Description, got.Description)
+		require.NotNil(t, got.Flow)
+		assert.Equal(t, "intake", *got.Flow)
+	})
+
+	t.Run("prompt without a flow", func(t *testing.T) {
+		got, err := New(notFoundStore(), "").GetPrompt(context.Background(), "library-chat")
+		require.NoError(t, err)
+		assert.Nil(t, got.Flow)
+		assert.NotEmpty(t, got.Description)
 	})
 
 	t.Run("unknown name", func(t *testing.T) {
@@ -198,6 +227,9 @@ func TestServiceSetPrompt(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "new", got.Content)
 		assert.True(t, got.Overridden)
+		assert.NotEmpty(t, got.Description)
+		require.NotNil(t, got.Flow)
+		assert.Equal(t, "intake", *got.Flow)
 		require.Len(t, store.PutSettingCalls(), 1)
 		assert.Equal(t, "prompt.intake-judge", store.PutSettingCalls()[0].Key)
 		assert.Equal(t, Actor, store.PutSettingCalls()[0].Req.Actor)
@@ -237,6 +269,9 @@ func TestServiceResetPrompt(t *testing.T) {
 		assert.False(t, got.Overridden)
 		assert.Equal(t, got.Default, got.Content)
 		assert.Equal(t, []string{}, got.Warnings)
+		assert.NotEmpty(t, got.Description)
+		require.NotNil(t, got.Flow)
+		assert.Equal(t, "intake", *got.Flow)
 		require.Len(t, store.DeleteSettingCalls(), 1)
 		assert.Equal(t, "prompt.intake-judge", store.DeleteSettingCalls()[0].Key)
 		assert.Equal(t, Actor, store.DeleteSettingCalls()[0].Actor)

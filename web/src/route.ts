@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
-export type SettingsPageName = "general" | "schedules" | "machines";
+export type SettingsPageName = "general" | "machines";
 
 export type Route =
   | { section: "overview" }
@@ -11,7 +11,8 @@ export type Route =
   | { section: "knowledge"; page: "cost" }
   | { section: "activity"; id: string | null }
   | { section: "settings"; page: SettingsPageName }
-  | { section: "settings"; page: "prompts"; name: string | null };
+  | { section: "settings"; page: "flows"; flow: string | null }
+  | { section: "settings"; page: "prompts"; name: string };
 
 export type Section = Route["section"];
 
@@ -44,14 +45,24 @@ const parseKnowledge = (parts: readonly string[]): Route => {
   }
 };
 
+const parsePrompt = (parts: readonly string[]): Route => {
+  const name = decode(parts);
+  return name === null
+    ? { section: "settings", page: "flows", flow: null }
+    : { section: "settings", page: "prompts", name };
+};
+
 const parseSettings = (parts: readonly string[]): Route => {
   const [first = "", ...rest] = parts;
   switch (first) {
-    case "schedules":
     case "machines":
-      return { section: "settings", page: first };
+      return { section: "settings", page: "machines" };
+    case "flows":
+      return { section: "settings", page: "flows", flow: decode(rest) };
+    case "schedules":
+      return { section: "settings", page: "flows", flow: null };
     case "prompts":
-      return { section: "settings", page: "prompts", name: decode(rest) };
+      return parsePrompt(rest);
     default:
       return { section: "settings", page: "general" };
   }
@@ -80,7 +91,7 @@ export const parseRoute = (hash: string): Route => {
     case "settings":
       return parseSettings(rest);
     case "prompts":
-      return { section: "settings", page: "prompts", name: decode(rest) };
+      return parsePrompt(rest);
     default:
       return { section: "overview" };
   }
@@ -106,9 +117,13 @@ export const hrefFor = (route: Route): string => {
       }
       return `#/knowledge/${route.page}`;
     case "settings":
-      return route.page === "prompts"
-        ? withPart("#/settings/prompts", route.name)
-        : `#/settings/${route.page}`;
+      if (route.page === "flows") {
+        return withPart("#/settings/flows", route.flow);
+      }
+      if (route.page === "prompts") {
+        return withPart("#/settings/prompts", route.name);
+      }
+      return `#/settings/${route.page}`;
   }
 };
 

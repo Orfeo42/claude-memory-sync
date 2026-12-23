@@ -154,16 +154,26 @@ describe("App", () => {
     expect(await screen.findByRole("heading", { name: "General" })).toBeInTheDocument();
     expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
       "General",
-      "Schedules",
+      "Flows",
       "Machines",
-      "Prompts",
     ]);
-    go("#/settings/schedules");
+    go("#/settings/flows");
     expect(await screen.findByText("No flows")).toBeInTheDocument();
     go("#/settings/machines");
     expect(await screen.findByRole("button", { name: "Add machine" })).toBeInTheDocument();
-    go("#/settings/prompts");
-    expect(await screen.findByText("No prompts")).toBeInTheDocument();
+  });
+
+  it("keeps the Flows tab active on a prompt", async () => {
+    vi.mocked(api.getPrompt).mockRejectedValue(new api.ApiError("x", 404));
+    window.location.hash = "#/settings/prompts/dream-plan";
+    render(<App />);
+    expect(await screen.findByRole("tab", { name: "Flows" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await waitFor(() => {
+      expect(screen.queryByRole("status", { name: "Loading" })).not.toBeInTheDocument();
+    });
   });
 
   it.each([
@@ -176,6 +186,9 @@ describe("App", () => {
     ["#/changes", "#/activity", "Activity"],
     ["#/prompts/dream-plan", "#/settings/prompts/dream-plan", "Settings"],
     ["#/settings", "#/settings/general", "Settings"],
+    ["#/settings/schedules", "#/settings/flows", "Settings"],
+    ["#/settings/prompts", "#/settings/flows", "Settings"],
+    ["#/prompts", "#/settings/flows", "Settings"],
   ])("redirects the old link %s", async (old, current, section) => {
     vi.mocked(api.getLibraryFile).mockRejectedValue(new api.ApiError("x", 404));
     vi.mocked(api.getGraphNode).mockRejectedValue(new api.ApiError("x", 404));

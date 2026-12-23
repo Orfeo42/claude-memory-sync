@@ -1,9 +1,11 @@
 import type {
   Change,
   Flow,
+  FlowChart,
   LibraryFile,
   Param,
   Prompt,
+  PromptSummary,
   Proposal,
   ProposalDetail,
   Run,
@@ -107,11 +109,66 @@ export const makeFlow = (overrides: Partial<Flow> = {}): Flow => ({
 
 export const makePrompt = (overrides: Partial<Prompt> = {}): Prompt => ({
   name: "intake-judge",
+  flow: "intake",
+  description: "Judges intake.",
   content: "default text",
   default: "default text",
   overridden: false,
   updated_at: null,
   warnings: [],
+  ...overrides,
+});
+
+export const makePromptSummary = (overrides: Partial<PromptSummary> = {}): PromptSummary => ({
+  name: "library-chat",
+  flow: null,
+  description: "Chats about a file.",
+  section: "Chat",
+  overridden: false,
+  updated_at: null,
+  ...overrides,
+});
+
+export const makeFlowChart = (overrides: Partial<FlowChart> = {}): FlowChart => ({
+  flow: "dream",
+  stages: [
+    {
+      id: "review",
+      title: "Review notes",
+      note: "Reads every note.",
+      off: false,
+      steps: [
+        {
+          id: "collect",
+          title: "Collect notes",
+          description: "Gathers the notes.",
+          when: "",
+          prompt: null,
+          overridden: false,
+          back_to: null,
+        },
+        {
+          id: "plan",
+          title: "Plan changes",
+          description: "Plans what to do.",
+          when: "",
+          prompt: "dream-plan",
+          overridden: true,
+          back_to: null,
+        },
+        {
+          id: "check",
+          title: "Check the plan",
+          description: "Checks the plan.",
+          when: "when the plan is rejected",
+          prompt: null,
+          overridden: false,
+          back_to: "plan",
+        },
+      ],
+    },
+    { id: "rules", title: "Lift rules", note: "", off: true, steps: [] },
+  ],
   ...overrides,
 });
 

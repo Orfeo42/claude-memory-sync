@@ -20,7 +20,7 @@ func TestListPrompts(t *testing.T) {
 		rec := do(t, New(Deps{Settings: st}), http.MethodGet, "/api/prompts", "")
 
 		require.Equal(t, http.StatusOK, rec.Code)
-		assert.JSONEq(t, `{"prompts":[{"name":"a","description":"what","section":"Dream","overridden":true,"updated_at":null}]}`, rec.Body.String())
+		assert.JSONEq(t, `{"prompts":[{"name":"a","description":"what","section":"Dream","overridden":true,"updated_at":null,"flow":null}]}`, rec.Body.String())
 	})
 
 	t.Run("empty is an empty list", func(t *testing.T) {
@@ -46,7 +46,7 @@ func TestGetPrompt(t *testing.T) {
 		rec := do(t, New(Deps{Settings: st}), http.MethodGet, "/api/prompts/intake-judge", "")
 
 		require.Equal(t, http.StatusOK, rec.Code)
-		assert.JSONEq(t, `{"name":"intake-judge","content":"c","default":"d","overridden":false,"updated_at":null,"warnings":[]}`, rec.Body.String())
+		assert.JSONEq(t, `{"name":"intake-judge","description":"","content":"c","default":"d","overridden":false,"updated_at":null,"warnings":[],"flow":null}`, rec.Body.String())
 	})
 
 	t.Run("returns warnings", func(t *testing.T) {
@@ -56,7 +56,7 @@ func TestGetPrompt(t *testing.T) {
 		rec := do(t, New(Deps{Settings: st}), http.MethodGet, "/api/prompts/intake-judge", "")
 
 		require.Equal(t, http.StatusOK, rec.Code)
-		assert.JSONEq(t, `{"name":"intake-judge","content":"c","default":"d","overridden":true,"updated_at":null,"warnings":["first warning","second warning"]}`, rec.Body.String())
+		assert.JSONEq(t, `{"name":"intake-judge","description":"","content":"c","default":"d","overridden":true,"updated_at":null,"warnings":["first warning","second warning"],"flow":null}`, rec.Body.String())
 	})
 
 	t.Run("unknown prompt is 404", func(t *testing.T) {

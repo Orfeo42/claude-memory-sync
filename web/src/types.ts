@@ -171,8 +171,32 @@ export type Flow = {
   last_run?: Run | null;
 };
 
+export type FlowChartStep = {
+  id: string;
+  title: string;
+  description: string;
+  when: string;
+  prompt: string | null;
+  overridden: boolean;
+  back_to: string | null;
+};
+
+export type FlowChartStage = {
+  id: string;
+  title: string;
+  note: string;
+  off: boolean;
+  steps: FlowChartStep[];
+};
+
+export type FlowChart = {
+  flow: string;
+  stages: FlowChartStage[];
+};
+
 export type PromptSummary = {
   name: string;
+  flow: string | null;
   description: string;
   section: string;
   overridden: boolean;
@@ -181,6 +205,8 @@ export type PromptSummary = {
 
 export type Prompt = {
   name: string;
+  flow: string | null;
+  description: string;
   content: string;
   default: string;
   overridden: boolean;
@@ -696,8 +722,32 @@ export const isFlowList = (value: unknown): value is { flows: Flow[] } =>
 export const isFlowRunStarted = (value: unknown): value is { flow: string } =>
   isRecord(value) && typeof value.flow === "string";
 
+const isFlowChartStep = (value: unknown): value is FlowChartStep =>
+  isRecord(value) &&
+  typeof value.id === "string" &&
+  typeof value.title === "string" &&
+  typeof value.description === "string" &&
+  typeof value.when === "string" &&
+  isStringOrNull(value.prompt) &&
+  typeof value.overridden === "boolean" &&
+  isStringOrNull(value.back_to);
+
+const isFlowChartStage = (value: unknown): value is FlowChartStage =>
+  isRecord(value) &&
+  typeof value.id === "string" &&
+  typeof value.title === "string" &&
+  typeof value.note === "string" &&
+  typeof value.off === "boolean" &&
+  isArrayOf(value.steps, isFlowChartStep);
+
+export const isFlowChart = (value: unknown): value is FlowChart =>
+  isRecord(value) &&
+  typeof value.flow === "string" &&
+  isArrayOf(value.stages, isFlowChartStage);
+
 const isPromptSummary = (value: unknown): value is PromptSummary =>
   isRecord(value) &&
+  isStringOrNull(value.flow) &&
   typeof value.name === "string" &&
   typeof value.description === "string" &&
   typeof value.section === "string" &&
@@ -711,6 +761,8 @@ export const isPromptList = (
 
 export const isPrompt = (value: unknown): value is Prompt =>
   isRecord(value) &&
+  isStringOrNull(value.flow) &&
+  typeof value.description === "string" &&
   typeof value.name === "string" &&
   typeof value.content === "string" &&
   typeof value.default === "string" &&

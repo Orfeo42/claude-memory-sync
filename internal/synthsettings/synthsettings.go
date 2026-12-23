@@ -41,15 +41,18 @@ type PromptInfo struct {
 	Section     string     `json:"section"`
 	Overridden  bool       `json:"overridden"`
 	UpdatedAt   *time.Time `json:"updated_at"`
+	Flow        *string    `json:"flow"`
 }
 
 type Prompt struct {
-	Name       string     `json:"name"`
-	Content    string     `json:"content"`
-	Default    string     `json:"default"`
-	Overridden bool       `json:"overridden"`
-	UpdatedAt  *time.Time `json:"updated_at"`
-	Warnings   []string   `json:"warnings"`
+	Name        string     `json:"name"`
+	Description string     `json:"description"`
+	Content     string     `json:"content"`
+	Default     string     `json:"default"`
+	Overridden  bool       `json:"overridden"`
+	UpdatedAt   *time.Time `json:"updated_at"`
+	Warnings    []string   `json:"warnings"`
+	Flow        *string    `json:"flow"`
 }
 
 type PromptVersion struct {

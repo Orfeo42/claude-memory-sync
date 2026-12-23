@@ -54,14 +54,14 @@ const MachinesPage = lazy(async () => {
   return { default: module.MachinesPage };
 });
 
-const PromptsPage = lazy(async () => {
-  const module = await import("./settings/prompts/PromptsPage");
-  return { default: module.PromptsPage };
+const PromptEditor = lazy(async () => {
+  const module = await import("./settings/prompts/PromptEditor");
+  return { default: module.PromptEditor };
 });
 
-const SchedulesPage = lazy(async () => {
-  const module = await import("./settings/schedules/SchedulesPage");
-  return { default: module.SchedulesPage };
+const FlowsPage = lazy(async () => {
+  const module = await import("./settings/flows/FlowsPage");
+  return { default: module.FlowsPage };
 });
 
 const Page = ({ route }: { route: Route }): JSX.Element => {
@@ -87,12 +87,12 @@ const Page = ({ route }: { route: Route }): JSX.Element => {
       switch (route.page) {
         case "general":
           return <GeneralPage />;
-        case "schedules":
-          return <SchedulesPage />;
+        case "flows":
+          return <FlowsPage flow={route.flow} />;
         case "machines":
           return <MachinesPage />;
         case "prompts":
-          return <PromptsPage name={route.name} />;
+          return <PromptEditor key={route.name} name={route.name} />;
       }
   }
 };

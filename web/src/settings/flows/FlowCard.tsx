@@ -17,10 +17,11 @@ const ALREADY_RUNNING = 409;
 type Props = {
   flow: Flow;
   nextRun: string | null | undefined;
+  linked?: boolean;
   onChanged: () => void;
 };
 
-export const FlowCard = ({ flow, nextRun, onChanged }: Props): JSX.Element => {
+export const FlowCard = ({ flow, nextRun, linked = false, onChanged }: Props): JSX.Element => {
   const headingId = useId();
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -65,7 +66,13 @@ export const FlowCard = ({ flow, nextRun, onChanged }: Props): JSX.Element => {
         <Stack gap={4}>
           <Group justify="space-between" gap="sm">
             <Title order={3} id={headingId}>
-              {name}
+              {linked ? (
+                <Anchor inherit href={hrefFor({ section: "settings", page: "flows", flow: flow.name })}>
+                  {name}
+                </Anchor>
+              ) : (
+                name
+              )}
             </Title>
             {flow.running ? <StatusBadge status="running" /> : null}
           </Group>
@@ -164,6 +171,14 @@ export const FlowCard = ({ flow, nextRun, onChanged }: Props): JSX.Element => {
               }}
             />
           )}
+          {linked ? (
+            <Anchor
+              href={hrefFor({ section: "settings", page: "flows", flow: flow.name })}
+              aria-label={`Open flow ${name}`}
+            >
+              Open flow
+            </Anchor>
+          ) : null}
         </Group>
       </Stack>
     </Paper>

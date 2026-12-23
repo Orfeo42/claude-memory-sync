@@ -22,9 +22,9 @@ const ROUTES: [string, Route][] = [
   ["#/activity", { section: "activity", id: null }],
   ["#/activity/run-1", { section: "activity", id: "run-1" }],
   ["#/settings/general", { section: "settings", page: "general" }],
-  ["#/settings/schedules", { section: "settings", page: "schedules" }],
+  ["#/settings/flows", { section: "settings", page: "flows", flow: null }],
+  ["#/settings/flows/dream", { section: "settings", page: "flows", flow: "dream" }],
   ["#/settings/machines", { section: "settings", page: "machines" }],
-  ["#/settings/prompts", { section: "settings", page: "prompts", name: null }],
   ["#/settings/prompts/a%20b", { section: "settings", page: "prompts", name: "a b" }],
 ];
 
@@ -40,7 +40,9 @@ const LEGACY: [string, string][] = [
   ["#/runs", "#/activity"],
   ["#/runs/run-1", "#/activity/run-1"],
   ["#/changes", "#/activity"],
-  ["#/prompts", "#/settings/prompts"],
+  ["#/prompts", "#/settings/flows"],
+  ["#/settings/prompts", "#/settings/flows"],
+  ["#/settings/schedules", "#/settings/flows"],
   ["#/prompts/intake-judge", "#/settings/prompts/intake-judge"],
   ["#/settings", "#/settings/general"],
   ["#/nope", "#/overview"],
@@ -67,8 +69,8 @@ describe("route", () => {
   it("ignores an undecodable part", () => {
     expect(parseRoute("#/settings/prompts/%E0%A4%A")).toEqual({
       section: "settings",
-      page: "prompts",
-      name: null,
+      page: "flows",
+      flow: null,
     });
   });
 

@@ -5,6 +5,7 @@ import {
   isChatReply,
   isDecideResult,
   isFlow,
+  isFlowChart,
   isFlowList,
   isFlowRunStarted,
   isFootprint,
@@ -39,6 +40,7 @@ import type {
   DecideResult,
   EdgeKind,
   Flow,
+  FlowChart,
   Footprint,
   Graph,
   GraphReport,
@@ -218,6 +220,14 @@ export const listFlows = async (signal?: AbortSignal): Promise<Flow[]> => {
     throw malformed("flows");
   }
   return data.flows;
+};
+
+export const getFlowChart = async (name: string, signal?: AbortSignal): Promise<FlowChart> => {
+  const data = await request("GET", `/flows/${enc(name)}/chart`, undefined, signal);
+  if (!isFlowChart(data)) {
+    throw malformed("flow chart");
+  }
+  return data;
 };
 
 export const runFlow = async (name: string): Promise<void> => {

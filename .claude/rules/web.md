@@ -9,12 +9,12 @@ paths:
 
 ## Sections, routes, loading
 
-- Five sections in the left navbar: Overview, Inbox, Knowledge (tabs Files, Network, Insights, Cost), Activity, Settings (tabs General, Schedules, Machines, Prompts); the shell (`src/shell/`) renders the navbar, the colour scheme control and the tabs, pages never do.
-- One folder per page with one named entry component: `overview/`, `inbox/`, `knowledge/{files,network,insights,cost}/`, `activity/`, `settings/{general,schedules,machines,prompts}/`; only shared modules sit directly under `src/`.
+- Five sections in the left navbar: Overview, Inbox, Knowledge (tabs Files, Network, Insights, Cost), Activity, Settings (tabs General, Flows, Machines; a prompt page keeps the Flows tab active); the shell (`src/shell/`) renders the navbar, the colour scheme control and the tabs, pages never do.
+- One folder per page with one named entry component: `overview/`, `inbox/`, `knowledge/{files,network,insights,cost}/`, `activity/`, `settings/{general,flows,machines,prompts}/`; only shared modules sit directly under `src/`.
 - Every page is loaded with `React.lazy` in `App.tsx` behind one `Suspense` with `ui/Loading` as fallback; keep a new page lazy so the entry chunk stays under Vite's 500 kB warning, and do not raise the limit.
 - `ui/PageBoundary` wraps that `Suspense` inside the shell: a page that cannot load (a stale chunk after a deploy, which synth answers with `index.html`) or throws shows "This page could not be loaded" with Reload, the navbar stays usable and a route change resets it; it never reloads by itself.
-- Hash routes live in `src/route.ts`: `#/overview`, `#/inbox[/<id>]`, `#/knowledge/{files[/<path>],network[/<id>],insights,cost}`, `#/activity[/<run id>]`, `#/settings/{general,schedules,machines,prompts[/<name>]}`.
-- Every link is built with `hrefFor`, ids and paths are one encoded component, and `useRoute` replaces old or unknown hashes (`proposals`, `library`, `graph`, `footprint`, `runs`, `changes`, `prompts`, `knowledge/<topic id>`) with their current form.
+- Hash routes live in `src/route.ts`: `#/overview`, `#/inbox[/<id>]`, `#/knowledge/{files[/<path>],network[/<id>],insights,cost}`, `#/activity[/<run id>]`, `#/settings/{general,flows[/<flow>],machines,prompts/<name>}`.
+- Every link is built with `hrefFor`, ids and paths are one encoded component, and `useRoute` replaces old or unknown hashes (`proposals`, `library`, `graph`, `footprint`, `runs`, `changes`, `prompts`, `settings/schedules`, `settings/prompts` without a name, `knowledge/<topic id>`) with their current form.
 - `index.html` sets `data-mantine-color-scheme` before the app loads, so a dark user sees no white page; the inline script repeats Mantine's `ColorSchemeScript` with default `auto` and its localStorage key `mantine-color-scheme-value`, so change them together.
 
 ## Shared parts and styling
@@ -45,10 +45,11 @@ paths:
 - Insights shows the graph report as lists with links to Files and Network; Cost shows the footprint: what every session loads, the rules by when they load, and figures per project.
 - Activity switches between Runs and Changes; a run opens beside the list with its steps and changes, lists and a running run refresh by themselves, and a change is undone after a confirmation.
 - General shows the params grouped by the `section` the API sends (the sync include and exclude lists are one of them) with one Save and Discard per section and a per-param reset, plus the Claude token card; params of kind `lines` (one pattern per line) render as a monospace textarea and save their text as is.
-- Schedules shows one card per flow with its schedule in words, next and last run, run now, and a cron editor with common choices.
+- Flows (`settings/flows/`) shows one card per flow with its schedule in words, next and last run, run now, a cron editor with common choices and a link to the flow page (also on the Overview flow cards), then the chat prompts (the ones the API sends with no flow) with their own loading and error state.
+- A flow page shows the same flow card (same auto refresh) and the flow chart from `GET /api/flows/<name>/chart`: stages top to bottom (off stages dashed with an Off badge), steps left to right and stacked below `sm`, the condition and the way back as text, and a step with a prompt as one link to that prompt; a name the API does not know shows Unknown flow.
 - Machines reads `GET /api/sync/machines` and shows one card per machine (token state `No token`, `Active`, `Revoked`; last push or `never`; files sent and not used; conflict mode; send and receive lists per root or "No roots configured"), an "Add a machine" form and the server's own lists.
 - "New token" and "Revoke" (revoke only for an active token) confirm in a modal when the token is active, also when "Add machine" names such a machine.
 - An issued token is shown once in `IssuedTokenDialog`, which closes only by its Close button and gives the env file lines and the `systemctl` command (enable and restart for a machine that never pushed, restart otherwise); closing discards the token.
-- Prompts lists the prompts by section; one prompt has tabs Edit, Changes from default and History (restore goes into the editor, not to the server) and lists the warnings of an override that still uses old terms.
+- A prompt page (reached from a flow chart or the chat prompts, no prompt list page) has tabs Read (rendered Markdown, opened first), Edit (the plain text), Changes from default and History (restore goes into the editor, not to the server) and lists the warnings of an override that still uses old terms.
 - Network loads the whole graph without project nodes, or the neighbourhood of one item; search, filters (project, kinds, connection kinds, without links, broken) go to the API; a side panel shows the selected note or topic page.
 - Network layout settings live in `knowledge/network/layout.ts` (ForceAtlas2 in a worker, a spreading phase then an overlap-removal phase, each bounded by iterations and time) and the Sigma settings in `NetworkCanvas.tsx`; the canvas is mocked in page tests.

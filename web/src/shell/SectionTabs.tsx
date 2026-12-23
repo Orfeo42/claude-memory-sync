@@ -14,9 +14,10 @@ export const SectionTabs = ({ route, children }: Props): JSX.Element => {
     return <>{children}</>;
   }
   const links = route.section === "knowledge" ? KNOWLEDGE_LINKS : SETTINGS_LINKS;
+  const active = route.page === "prompts" ? "flows" : route.page;
 
   return (
-    <Tabs value={route.page} activateTabWithKeyboard={false}>
+    <Tabs value={active} activateTabWithKeyboard={false}>
       <Tabs.List mb="lg">
         {links.map((link) => (
           <Tabs.Tab
@@ -28,7 +29,7 @@ export const SectionTabs = ({ route, children }: Props): JSX.Element => {
           </Tabs.Tab>
         ))}
       </Tabs.List>
-      <Tabs.Panel value={route.page}>{children}</Tabs.Panel>
+      <Tabs.Panel value={active}>{children}</Tabs.Panel>
     </Tabs>
   );
 };

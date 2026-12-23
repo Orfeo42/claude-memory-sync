@@ -44,7 +44,11 @@ export const FlowCard = ({ flow, onRan }: Props): JSX.Element => {
     <Card withBorder component="article" aria-label={title}>
       <Stack gap="sm" h="100%" justify="space-between" align="flex-start">
         <Stack gap={4}>
-          <Title order={4}>{title}</Title>
+          <Title order={4}>
+            <Anchor inherit href={hrefFor({ section: "settings", page: "flows", flow: flow.name })}>
+              {title}
+            </Anchor>
+          </Title>
           <Text c="dimmed">{flowDescription(flow.name)}</Text>
         </Stack>
         <Stack gap="xs">
