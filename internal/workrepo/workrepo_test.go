@@ -28,6 +28,16 @@ func newEnsureWorkFixture(t *testing.T) (string, string, string) {
 	return reposDir, bare, workDir
 }
 
+func newEmptyStoreFixture(t *testing.T) (string, string, string) {
+	t.Helper()
+
+	reposDir := filepath.Join(t.TempDir(), "repos")
+	bare := filepath.Join(reposDir, "canonical.git")
+	gittest.InitBareRepo(t, bare)
+
+	return reposDir, bare, filepath.Join(t.TempDir(), "work")
+}
+
 func headOf(t *testing.T, dir string) string {
 	t.Helper()
 	return strings.TrimSpace(gittest.RunGit(t, dir, nil, "rev-parse", "HEAD"))
@@ -116,6 +126,82 @@ func TestEnsureWork(t *testing.T) {
 		require.ErrorIs(t, err, domain.ErrConflict)
 		assert.Equal(t, head, headOf(t, workDir))
 	})
+
+	t.Run("empty store succeeds again on an existing clone", func(t *testing.T) {
+		reposDir, _, workDir := newEmptyStoreFixture(t)
+		require.NoError(t, EnsureWork(ctx, reposDir, workDir))
+
+		require.NoError(t, EnsureWork(ctx, reposDir, workDir))
+
+		assert.Equal(t, "refs/heads/main", strings.TrimSpace(gittest.RunGit(t, workDir, nil, "symbolic-ref", "HEAD")))
+	})
+
+	t.Run("empty store removes leftovers of a failed run", func(t *testing.T) {
+		reposDir, _, workDir := newEmptyStoreFixture(t)
+		require.NoError(t, EnsureWork(ctx, reposDir, workDir))
+		require.NoError(t, os.WriteFile(filepath.Join(workDir, "staged.md"), []byte("staged"), 0o600))
+		gittest.RunGit(t, workDir, nil, "add", "-A")
+		require.NoError(t, os.WriteFile(filepath.Join(workDir, "junk.md"), []byte("junk"), 0o600))
+
+		require.NoError(t, EnsureWork(ctx, reposDir, workDir))
+
+		assert.NoFileExists(t, filepath.Join(workDir, "staged.md"))
+		assert.NoFileExists(t, filepath.Join(workDir, "junk.md"))
+		assert.Empty(t, gittest.RunGit(t, workDir, nil, "ls-files"))
+	})
+
+	t.Run("first commit made elsewhere is checked out on main", func(t *testing.T) {
+		reposDir, bare, workDir := newEmptyStoreFixture(t)
+		require.NoError(t, EnsureWork(ctx, reposDir, workDir))
+		require.NoError(t, os.WriteFile(filepath.Join(workDir, "junk.md"), []byte("junk"), 0o600))
+		head := gittest.CommitFiles(t, bare, map[string]string{"first.md": "first"}, "first", time.Now())
+
+		require.NoError(t, EnsureWork(ctx, reposDir, workDir))
+
+		assert.Equal(t, head, headOf(t, workDir))
+		assert.Equal(t, "refs/heads/main", strings.TrimSpace(gittest.RunGit(t, workDir, nil, "symbolic-ref", "HEAD")))
+		assert.FileExists(t, filepath.Join(workDir, "first.md"))
+		assert.NoFileExists(t, filepath.Join(workDir, "junk.md"))
+	})
+
+	t.Run("first commit not yet pushed is kept", func(t *testing.T) {
+		reposDir, _, workDir := newEmptyStoreFixture(t)
+		require.NoError(t, EnsureWork(ctx, reposDir, workDir))
+		localCommit(t, workDir, "unpushed.md")
+		head := headOf(t, workDir)
+		require.NoError(t, os.WriteFile(filepath.Join(workDir, "junk.md"), []byte("junk"), 0o600))
+
+		require.NoError(t, EnsureWork(ctx, reposDir, workDir))
+
+		assert.Equal(t, head, headOf(t, workDir))
+		assert.FileExists(t, filepath.Join(workDir, "unpushed.md"))
+		assert.NoFileExists(t, filepath.Join(workDir, "junk.md"))
+	})
+
+	t.Run("another default branch of the clone does not matter", func(t *testing.T) {
+		t.Setenv("GIT_CONFIG_COUNT", "2")
+		t.Setenv("GIT_CONFIG_KEY_0", "protocol.version")
+		t.Setenv("GIT_CONFIG_VALUE_0", "0")
+		t.Setenv("GIT_CONFIG_KEY_1", "init.defaultBranch")
+		t.Setenv("GIT_CONFIG_VALUE_1", "trunk")
+		reposDir, _, workDir := newEmptyStoreFixture(t)
+
+		require.NoError(t, EnsureWork(ctx, reposDir, workDir))
+
+		assert.Equal(t, "refs/heads/main", strings.TrimSpace(gittest.RunGit(t, workDir, nil, "symbolic-ref", "HEAD")))
+	})
+
+	t.Run("a damaged clone is an error and keeps its files", func(t *testing.T) {
+		reposDir, _, workDir := newEmptyStoreFixture(t)
+		require.NoError(t, EnsureWork(ctx, reposDir, workDir))
+		localCommit(t, workDir, "unpushed.md")
+		require.NoError(t, os.WriteFile(filepath.Join(workDir, ".git", "refs", "heads", "main"), nil, 0o600))
+
+		err := EnsureWork(ctx, reposDir, workDir)
+
+		require.Error(t, err)
+		assert.FileExists(t, filepath.Join(workDir, "unpushed.md"))
+	})
 }
 
 func TestDiscard(t *testing.T) {
@@ -137,6 +223,19 @@ func TestDiscard(t *testing.T) {
 
 	t.Run("fails outside a git repository", func(t *testing.T) {
 		require.Error(t, Discard(ctx, t.TempDir()))
+	})
+
+	t.Run("empties a clone without commits", func(t *testing.T) {
+		reposDir, _, workDir := newEmptyStoreFixture(t)
+		require.NoError(t, EnsureWork(ctx, reposDir, workDir))
+		require.NoError(t, os.WriteFile(filepath.Join(workDir, "staged.md"), []byte("staged"), 0o600))
+		gittest.RunGit(t, workDir, nil, "add", "-A")
+		require.NoError(t, os.WriteFile(filepath.Join(workDir, "extra.md"), []byte("extra"), 0o600))
+
+		require.NoError(t, Discard(ctx, workDir))
+
+		assert.NoFileExists(t, filepath.Join(workDir, "staged.md"))
+		assert.NoFileExists(t, filepath.Join(workDir, "extra.md"))
 	})
 }
 

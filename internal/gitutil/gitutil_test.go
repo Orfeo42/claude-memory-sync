@@ -7,9 +7,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"claude-memory-sync/internal/domain"
+	"claude-memory-sync/internal/gitutil/gittest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -181,5 +185,74 @@ func TestDiffDirs(t *testing.T) {
 	t.Run("a missing directory is an error", func(t *testing.T) {
 		_, err := DiffDirs(context.Background(), t.TempDir(), "old", "new")
 		require.Error(t, err)
+	})
+}
+
+func TestHasCommit(t *testing.T) {
+	ctx := context.Background()
+
+	newRepo := func(t *testing.T) string {
+		t.Helper()
+		dir := t.TempDir()
+		gittest.RunGit(t, dir, nil, "init", "--initial-branch=main")
+		return dir
+	}
+	commit := func(t *testing.T, dir string) string {
+		t.Helper()
+		gittest.RunGit(t, dir, nil, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "--allow-empty", "-m", "first")
+		return strings.TrimSpace(gittest.RunGit(t, dir, nil, "rev-parse", "HEAD"))
+	}
+
+	t.Run("a commit is found", func(t *testing.T) {
+		dir := newRepo(t)
+		commit(t, dir)
+
+		got, err := HasCommit(ctx, dir, "HEAD")
+
+		require.NoError(t, err)
+		assert.True(t, got)
+	})
+
+	t.Run("a repo without commits has none", func(t *testing.T) {
+		got, err := HasCommit(ctx, newRepo(t), "HEAD")
+
+		require.NoError(t, err)
+		assert.False(t, got)
+	})
+
+	t.Run("a missing remote branch has none", func(t *testing.T) {
+		dir := newRepo(t)
+		commit(t, dir)
+
+		got, err := HasCommit(ctx, dir, "origin/main")
+
+		require.NoError(t, err)
+		assert.False(t, got)
+	})
+
+	t.Run("outside a repo is an error", func(t *testing.T) {
+		_, err := HasCommit(ctx, t.TempDir(), "HEAD")
+
+		require.Error(t, err)
+	})
+
+	t.Run("a missing commit object is an error", func(t *testing.T) {
+		dir := newRepo(t)
+		sha := commit(t, dir)
+		require.NoError(t, os.Remove(filepath.Join(dir, ".git", "objects", sha[:2], sha[2:])))
+
+		_, err := HasCommit(ctx, dir, "HEAD")
+
+		require.Error(t, err)
+	})
+
+	t.Run("an empty ref file is an error", func(t *testing.T) {
+		dir := newRepo(t)
+		commit(t, dir)
+		require.NoError(t, os.WriteFile(filepath.Join(dir, ".git", "refs", "heads", "main"), nil, 0o600))
+
+		_, err := HasCommit(ctx, dir, "HEAD")
+
+		require.ErrorIs(t, err, domain.ErrInternal)
 	})
 }

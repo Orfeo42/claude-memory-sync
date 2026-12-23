@@ -45,6 +45,16 @@ func TestListHead(t *testing.T) {
 		require.NoError(t, err)
 		assert.Empty(t, got)
 	})
+
+	t.Run("a clone without commits has no paths", func(t *testing.T) {
+		reposDir, _, workDir := newEmptyStoreFixture(t)
+		require.NoError(t, EnsureWork(t.Context(), reposDir, workDir))
+
+		got, err := ListHead(t.Context(), workDir, ".")
+
+		require.NoError(t, err)
+		assert.Empty(t, got)
+	})
 }
 
 func TestReadHead(t *testing.T) {

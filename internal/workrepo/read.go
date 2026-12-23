@@ -17,6 +17,14 @@ const (
 )
 
 func ListHead(ctx context.Context, workDir, prefix string) ([]string, error) {
+	filled, err := gitutil.HasCommit(ctx, workDir, "HEAD")
+	if err != nil {
+		return nil, err
+	}
+	if !filled {
+		return nil, nil
+	}
+
 	out, err := gitutil.RunInput(ctx, workDir, nil, "ls-tree", "-r", "-z", "--name-only", "HEAD", "--", prefix)
 	if err != nil {
 		return nil, domain.WrapError(err, slog.String("prefix", prefix))

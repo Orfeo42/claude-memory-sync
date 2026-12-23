@@ -115,6 +115,15 @@ func TestPush(t *testing.T) {
 
 		require.Error(t, Push(context.Background(), workDir, lock))
 	})
+
+	t.Run("a clone without commits has nothing to push", func(t *testing.T) {
+		reposDir, bare, workDir := newEmptyStoreFixture(t)
+		require.NoError(t, EnsureWork(t.Context(), reposDir, workDir))
+
+		require.NoError(t, Push(t.Context(), workDir, filepath.Join(t.TempDir(), "canonical.lock")))
+
+		assert.Empty(t, gittest.RunGit(t, bare, nil, "for-each-ref"))
+	})
 }
 
 func TestHead(t *testing.T) {

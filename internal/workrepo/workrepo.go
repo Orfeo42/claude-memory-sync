@@ -51,7 +51,6 @@ func ensureWorkClone(ctx context.Context, reposDir, workDir string) error {
 		if err := gitutil.Run(ctx, "", "clone", canonicalRepo, workDir); err != nil {
 			return domain.Error(err, "clone canonical repo failed")
 		}
-		return nil
 	}
 
 	return syncWork(ctx, workDir)
@@ -62,6 +61,25 @@ func syncWork(ctx context.Context, workDir string) error {
 		return domain.Error(err, "fetch origin failed")
 	}
 
+	local, err := gitutil.HasCommit(ctx, workDir, "HEAD")
+	if err != nil {
+		return err
+	}
+	remote, err := gitutil.HasCommit(ctx, workDir, "origin/main")
+	if err != nil {
+		return err
+	}
+	switch {
+	case !local:
+		return startMain(ctx, workDir, remote)
+	case !remote:
+		return keepUnpushed(ctx, workDir, "HEAD")
+	default:
+		return followOrigin(ctx, workDir)
+	}
+}
+
+func followOrigin(ctx context.Context, workDir string) error {
 	behind, err := gitutil.IsAncestor(ctx, workDir, "HEAD", "origin/main")
 	if err != nil {
 		return domain.Error(err, "check work dir behind origin failed")
@@ -90,11 +108,24 @@ func syncWork(ctx context.Context, workDir string) error {
 			slog.String("head", head), slog.String("origin", origin))
 	}
 
-	return keepUnpushed(ctx, workDir)
+	return keepUnpushed(ctx, workDir, "origin/main..HEAD")
 }
 
-func keepUnpushed(ctx context.Context, workDir string) error {
-	count, err := gitutil.RunOutput(ctx, workDir, "rev-list", "--count", "origin/main..HEAD")
+func startMain(ctx context.Context, workDir string, remote bool) error {
+	if err := gitutil.Run(ctx, workDir, "symbolic-ref", "HEAD", "refs/heads/main"); err != nil {
+		return domain.Error(err, "switch to main failed")
+	}
+	if remote {
+		if err := gitutil.Run(ctx, workDir, "reset", "--hard", "origin/main"); err != nil {
+			return domain.Error(err, "reset to origin/main failed")
+		}
+	}
+
+	return Discard(ctx, workDir)
+}
+
+func keepUnpushed(ctx context.Context, workDir, unpushedRange string) error {
+	count, err := gitutil.RunOutput(ctx, workDir, "rev-list", "--count", unpushedRange)
 	if err != nil {
 		return domain.Error(err, "count unpushed commits failed")
 	}
@@ -108,7 +139,10 @@ func keepUnpushed(ctx context.Context, workDir string) error {
 }
 
 func Discard(ctx context.Context, workDir string) error {
-	if err := gitutil.Run(ctx, workDir, "reset", "--hard", "HEAD"); err != nil {
+	if _, err := gitutil.HasCommit(ctx, workDir, "HEAD"); err != nil {
+		return err
+	}
+	if err := gitutil.Run(ctx, workDir, "reset", "--hard"); err != nil {
 		return domain.Error(err, "reset to HEAD failed")
 	}
 	if err := gitutil.Run(ctx, workDir, "clean", "-fd"); err != nil {

@@ -100,6 +100,30 @@ func IsAncestor(ctx context.Context, dir, ancestor, descendant string) (bool, er
 	return false, fmt.Errorf("git merge-base --is-ancestor: %w", err)
 }
 
+func HasCommit(ctx context.Context, dir, rev string) (bool, error) {
+	_, err := RunOutput(ctx, dir, "rev-parse", "--verify", "--quiet", rev)
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 {
+		cmd := exec.CommandContext(ctx, "git", "-C", dir, "for-each-ref", "--format=%(refname)")
+		var stderr bytes.Buffer
+		cmd.Stderr = &stderr
+		if err := cmd.Run(); err != nil {
+			return false, domain.Error(err, "list refs failed", slog.String("stderr", stderr.String()))
+		}
+		if stderr.Len() > 0 {
+			return false, domain.Error(domain.ErrInternal, "repository has unreadable refs", slog.String("stderr", stderr.String()))
+		}
+		return false, nil
+	}
+	if err != nil {
+		return false, domain.Error(err, "resolve rev failed", slog.String("rev", rev))
+	}
+	if err := Run(ctx, dir, "rev-parse", "--verify", "--quiet", rev+"^{commit}"); err != nil {
+		return false, domain.Error(err, "rev does not name a readable commit", slog.String("rev", rev))
+	}
+	return true, nil
+}
+
 func WithFileLock(path string, fn func() error) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		return domain.Error(err, "create lock dir failed", slog.String("path", path))

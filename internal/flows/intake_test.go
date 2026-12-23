@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"claude-memory-sync/internal/workrepo"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -304,6 +306,27 @@ func TestRunnerIntake(t *testing.T) {
 
 		require.NoError(t, err)
 		assert.NoDirExists(t, filepath.Join(f.workDir, filepath.FromSlash(layout.PlainDir())))
+	})
+
+	t.Run("an empty store is synced until the first notes arrive", func(t *testing.T) {
+		f := newIntakeFixture(t, "===FILE: foo.md===\n"+intakeEntry+"===END===\n", nil)
+		require.NoError(t, os.RemoveAll(f.canon))
+		gittest.InitBareRepo(t, f.canon)
+		require.NoError(t, workrepo.EnsureWork(ctx, f.reposDir, f.workDir))
+
+		_, err := f.runner.Run(ctx, Intake, runs.TriggerManual)
+		require.NoError(t, err)
+		_, err = f.runner.Run(ctx, Intake, runs.TriggerManual)
+		require.NoError(t, err)
+		gittest.CommitFiles(t, f.client, map[string]string{"projects/proj1/memory/foo.md": intakeEntry}, "client change", time.Now())
+
+		_, err = f.runner.Run(ctx, Intake, runs.TriggerManual)
+
+		require.NoError(t, err)
+		assert.Equal(t, intakeEntry, gittest.RunGit(t, f.canon, nil, "show", "main:"+layout.Note("proj1", "foo.md")))
+		_, err = f.runner.Run(ctx, Intake, runs.TriggerManual)
+		require.NoError(t, err)
+		assert.Equal(t, runs.StatusSucceeded, f.finishStatus())
 	})
 }
 

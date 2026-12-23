@@ -410,6 +410,29 @@ func TestRunnerDream(t *testing.T) {
 		assert.Equal(t, runs.StatusSucceeded, f.rec.status)
 		assert.ElementsMatch(t, []string{dreamApp, dreamLib}, f.planCalls)
 	})
+
+	t.Run("an empty store is left alone until the first notes arrive", func(t *testing.T) {
+		f := newDreamFixture(t, dreamSeed())
+		require.NoError(t, os.RemoveAll(f.bare))
+		gittest.InitBareRepo(t, f.bare)
+
+		f.run(t)
+		f.run(t)
+
+		assert.Equal(t, runs.StatusSucceeded, f.rec.status)
+		assert.Empty(t, f.planCalls)
+		assert.Empty(t, f.marker(t))
+		assert.Empty(t, strings.TrimSpace(gittest.RunGit(t, f.bare, nil, "for-each-ref")))
+
+		f.pushToCanonical(t, dreamSeed())
+		f.plans[dreamApp] = dreamExpire
+		f.run(t)
+
+		assert.Equal(t, runs.StatusSucceeded, f.rec.status)
+		assert.Contains(t, gittest.RunGit(t, f.bare, nil, "log", "--format=%s", "main"), "dream: ")
+		f.run(t)
+		assert.Equal(t, runs.StatusSucceeded, f.rec.status)
+	})
 }
 
 func TestDreamDecodeVerdict(t *testing.T) {

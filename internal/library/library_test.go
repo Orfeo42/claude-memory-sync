@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"claude-memory-sync/internal/workrepo"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -276,6 +278,20 @@ func TestList(t *testing.T) {
 
 		require.ErrorIs(t, err, domain.ErrUpstream)
 	})
+
+	t.Run("an empty store lists no files after an earlier sync", func(t *testing.T) {
+		f := newFixture(t)
+		require.NoError(t, os.RemoveAll(f.origin))
+		gittest.InitBareRepo(t, f.origin)
+		f.opts.WorkDir = filepath.Join(t.TempDir(), "fresh")
+		require.NoError(t, workrepo.EnsureWork(t.Context(), f.opts.ReposDir, f.opts.WorkDir))
+
+		got, err := f.service(emptyPipeline()).List(t.Context())
+
+		require.NoError(t, err)
+		assert.NotNil(t, got.Files)
+		assert.Empty(t, got.Files)
+	})
 }
 
 func TestRead(t *testing.T) {
@@ -352,6 +368,18 @@ func TestRead(t *testing.T) {
 
 		_, err = svc.Read(context.Background(), layout.RulesDir()+"/../x.md")
 		require.ErrorIs(t, err, domain.ErrValidation)
+	})
+
+	t.Run("a file of an empty store is not found", func(t *testing.T) {
+		f := newFixture(t)
+		require.NoError(t, os.RemoveAll(f.origin))
+		gittest.InitBareRepo(t, f.origin)
+		f.opts.WorkDir = filepath.Join(t.TempDir(), "fresh")
+		require.NoError(t, workrepo.EnsureWork(t.Context(), f.opts.ReposDir, f.opts.WorkDir))
+
+		_, err := f.service(emptyPipeline()).Read(t.Context(), rulePath)
+
+		require.ErrorIs(t, err, domain.ErrNotFound)
 	})
 }
 

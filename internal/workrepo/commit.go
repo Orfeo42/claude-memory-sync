@@ -150,6 +150,13 @@ func Push(ctx context.Context, workDir, lock string) error {
 }
 
 func PushMain(ctx context.Context, workDir string) error {
+	filled, err := gitutil.HasCommit(ctx, workDir, "HEAD")
+	if err != nil {
+		return err
+	}
+	if !filled {
+		return nil
+	}
 	if err := gitutil.Run(ctx, workDir, "push", "origin", "main"); err != nil {
 		return domain.Error(err, "git push failed")
 	}

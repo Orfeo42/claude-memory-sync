@@ -84,16 +84,18 @@ type dreamCommitted struct {
 }
 
 func (r *Runner) dream(ctx context.Context, x *run) error {
+	filled := false
 	err := x.step(ctx, "ensure_work", func(ctx context.Context) (string, error) {
-		return "", gitutil.WithFileLock(r.cfg.Lock, func() error {
-			if err := workrepo.EnsureWork(ctx, r.cfg.ReposDir, r.cfg.WorkDir); err != nil {
-				return err
-			}
-			return workrepo.FetchRefs(ctx, r.cfg.WorkDir, dream.MarkerRefs())
-		})
+		var err error
+		filled, err = r.dreamEnsureWork(ctx)
+		return "", err
 	})
 	if err != nil {
 		return err
+	}
+
+	if !filled {
+		return x.mark(ctx, "replay", "the store is empty; there is nothing to dream about")
 	}
 
 	if err := r.dreamUnlinkArchived(ctx, x); err != nil {
@@ -134,6 +136,22 @@ func (r *Runner) dream(ctx context.Context, x *run) error {
 	}
 
 	return r.dreamAdvanceMarkers(ctx, x, scope.head, failed)
+}
+
+func (r *Runner) dreamEnsureWork(ctx context.Context) (bool, error) {
+	filled := false
+	err := gitutil.WithFileLock(r.cfg.Lock, func() error {
+		if err := workrepo.EnsureWork(ctx, r.cfg.ReposDir, r.cfg.WorkDir); err != nil {
+			return err
+		}
+		if err := workrepo.FetchRefs(ctx, r.cfg.WorkDir, dream.MarkerRefs()); err != nil {
+			return err
+		}
+		var err error
+		filled, err = gitutil.HasCommit(ctx, r.cfg.WorkDir, "HEAD")
+		return err
+	})
+	return filled, err
 }
 
 func (r *Runner) dreamAdvanceMarkers(ctx context.Context, x *run, head string, failed dreamTopicsFailed) error {

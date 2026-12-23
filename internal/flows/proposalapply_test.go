@@ -268,6 +268,35 @@ func TestRunnerProposalApply(t *testing.T) {
 		require.Len(t, p.MarkFailedCalls(), 1)
 		require.Len(t, p.MarkAppliedCalls(), 1)
 	})
+
+	t.Run("an empty store is synced until the first proposal is applied", func(t *testing.T) {
+		recorder, rec := newRecorder()
+		cfg := newTestConfig(t, map[string]string{})
+		bare := filepath.Join(cfg.ReposDir, "canonical.git")
+		require.NoError(t, os.RemoveAll(bare))
+		gittest.InitBareRepo(t, bare)
+		p := newIdlePipeline()
+		r := New(cfg, Deps{LLM: &MockLLM{}, Recorder: recorder, Settings: newApplySettings(), Pipeline: p})
+
+		_, err := r.Run(t.Context(), ProposalApply, runs.TriggerManual)
+		require.NoError(t, err)
+		_, err = r.Run(t.Context(), ProposalApply, runs.TriggerManual)
+		require.NoError(t, err)
+		claimQueue(p, pipeline.Proposal{
+			ID:    "p1",
+			Kind:  pipeline.KindRule,
+			Name:  "one.md",
+			Files: []pipeline.File{{TargetPath: layout.Rule("one.md"), Content: "one\n"}},
+		})
+
+		_, err = r.Run(t.Context(), ProposalApply, runs.TriggerManual)
+
+		require.NoError(t, err)
+		assert.Equal(t, "one\n", gittest.RunGit(t, bare, nil, "show", "main:"+layout.Rule("one.md")))
+		_, err = r.Run(t.Context(), ProposalApply, runs.TriggerManual)
+		require.NoError(t, err)
+		assert.Equal(t, runs.StatusSucceeded, rec.status)
+	})
 }
 
 const errCleanupLLM = testError("llm down")

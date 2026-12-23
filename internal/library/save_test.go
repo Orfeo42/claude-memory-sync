@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"claude-memory-sync/internal/workrepo"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -190,5 +192,18 @@ func TestSave(t *testing.T) {
 		require.NoError(t, readErr)
 		assert.Equal(t, gitRule, string(onDisk))
 		assert.Empty(t, p.CreateChangeCalls())
+	})
+
+	t.Run("saving into an empty store after an earlier sync is not found", func(t *testing.T) {
+		f := newFixture(t)
+		require.NoError(t, os.RemoveAll(f.origin))
+		gittest.InitBareRepo(t, f.origin)
+		f.opts.WorkDir = filepath.Join(t.TempDir(), "fresh")
+		require.NoError(t, workrepo.EnsureWork(t.Context(), f.opts.ReposDir, f.opts.WorkDir))
+		var rec client.CreateChangeRequest
+
+		_, err := f.service(recordingPipeline(&rec)).Save(context.Background(), request(newRuleText))
+
+		require.ErrorIs(t, err, domain.ErrNotFound)
 	})
 }
