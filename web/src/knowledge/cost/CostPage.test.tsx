@@ -36,8 +36,6 @@ const footprint: Footprint = {
     instructions_bytes: 2048,
     rules_unconditional_bytes: 512,
     rules_scoped_bytes: 100,
-    rules_unconditional: ["git.md"],
-    rules_scoped: ["helm.md", "ts.md"],
     skills: 7,
     unconditional_rules: [{ path: "knowledge/rules/git.md", name: "git", bytes: 512 }],
     scoped_rules: [

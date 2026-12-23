@@ -306,6 +306,17 @@ func TestStoreViewProjectFilter(t *testing.T) {
 		assert.Equal(t, []string{noteAlpha}, ids(got))
 	})
 
+	t.Run("topic kind alone keeps the topics of the project files", func(t *testing.T) {
+		got := view(t, Filter{Project: "alpha", Kinds: []NodeKind{KindTopic}})
+		assert.ElementsMatch(t, []string{leaf, mid, top}, ids(got))
+		assert.Len(t, got.Edges, 2)
+	})
+
+	t.Run("topic kind with a kind the project lacks still keeps the topics", func(t *testing.T) {
+		got := view(t, Filter{Project: "alpha", Kinds: []NodeKind{KindTopic, KindRule}})
+		assert.ElementsMatch(t, []string{leaf, mid, top}, ids(got))
+	})
+
 	t.Run("several kinds with topic keep the topics", func(t *testing.T) {
 		got := view(t, Filter{Project: "alpha", Kinds: []NodeKind{KindMemory, KindTopic}})
 		assert.Len(t, got.Nodes, 4)

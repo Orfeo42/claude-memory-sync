@@ -26,12 +26,10 @@ type RuleEntry struct {
 }
 
 type Global struct {
-	InstructionsBytes       int      `json:"instructions_bytes"`
-	RulesUnconditionalBytes int      `json:"rules_unconditional_bytes"`
-	RulesScopedBytes        int      `json:"rules_scoped_bytes"`
-	RulesUnconditional      []string `json:"rules_unconditional"`
-	RulesScoped             []string `json:"rules_scoped"`
-	Skills                  int      `json:"skills"`
+	InstructionsBytes       int `json:"instructions_bytes"`
+	RulesUnconditionalBytes int `json:"rules_unconditional_bytes"`
+	RulesScopedBytes        int `json:"rules_scoped_bytes"`
+	Skills                  int `json:"skills"`
 
 	UnconditionalRules []RuleEntry `json:"unconditional_rules"`
 	ScopedRules        []RuleEntry `json:"scoped_rules"`

@@ -35,8 +35,8 @@ func TestBuild(t *testing.T) {
 		assert.Equal(t, now, got.GeneratedAt)
 		assert.NotNil(t, got.Projects)
 		assert.Empty(t, got.Projects)
-		assert.NotNil(t, got.Global.RulesScoped)
-		assert.NotNil(t, got.Global.RulesUnconditional)
+		assert.NotNil(t, got.Global.ScopedRules)
+		assert.NotNil(t, got.Global.UnconditionalRules)
 		assert.Equal(t, 0, got.Global.Skills)
 		assert.Equal(t, 0, got.Global.InstructionsBytes)
 	})
@@ -101,9 +101,17 @@ func TestBuild(t *testing.T) {
 		got, err := footprint.Build(root, now)
 		require.NoError(t, err)
 		assert.Equal(t, 5, got.Global.InstructionsBytes)
-		assert.Equal(t, []string{"a-scoped.md", "z-scoped.md"}, got.Global.RulesScoped)
+		scopedPaths := make([]string, 0, len(got.Global.ScopedRules))
+		for _, entry := range got.Global.ScopedRules {
+			scopedPaths = append(scopedPaths, entry.Path)
+		}
+		assert.ElementsMatch(t, []string{layout.Rule("a-scoped.md"), layout.Rule("z-scoped.md")}, scopedPaths)
 		assert.Equal(t, 2*len(scoped), got.Global.RulesScopedBytes)
-		assert.Equal(t, []string{"body-only.md", "no-paths.md", "plain.md", "unclosed.md"}, got.Global.RulesUnconditional)
+		unconditionalPaths := make([]string, 0, len(got.Global.UnconditionalRules))
+		for _, entry := range got.Global.UnconditionalRules {
+			unconditionalPaths = append(unconditionalPaths, entry.Path)
+		}
+		assert.ElementsMatch(t, []string{layout.Rule("body-only.md"), layout.Rule("no-paths.md"), layout.Rule("plain.md"), layout.Rule("unclosed.md")}, unconditionalPaths)
 		assert.Equal(t, len("---\nname: x\n---\napplies_to: in body\n")+len("---\ndescription: d\n---\nbody\n")+len("plain")+len("---\napplies_to: x\n"), got.Global.RulesUnconditionalBytes)
 	})
 
@@ -163,8 +171,8 @@ func TestBuild(t *testing.T) {
 		require.NoError(t, os.Symlink(outside, filepath.Join(root, layout.ProjectDir("alpha-linked"))))
 		got, err := footprint.Build(root, now)
 		require.NoError(t, err)
-		assert.Empty(t, got.Global.RulesUnconditional)
-		assert.Empty(t, got.Global.RulesScoped)
+		assert.Empty(t, got.Global.UnconditionalRules)
+		assert.Empty(t, got.Global.ScopedRules)
 		assert.Equal(t, 0, got.Global.InstructionsBytes)
 		assert.Equal(t, 0, got.Global.Skills)
 		require.Len(t, got.Projects, 1)

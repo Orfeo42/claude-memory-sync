@@ -66,8 +66,6 @@ describe("App", () => {
         instructions_bytes: 0,
         rules_unconditional_bytes: 0,
         rules_scoped_bytes: 0,
-        rules_unconditional: [],
-        rules_scoped: [],
         unconditional_rules: [],
         scoped_rules: [],
         skills: 0,

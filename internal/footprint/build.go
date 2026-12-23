@@ -155,8 +155,6 @@ func compareRules(a, b RuleEntry) int {
 
 func buildRules(rulesDir string) (Global, error) {
 	global := Global{
-		RulesUnconditional: []string{},
-		RulesScoped:        []string{},
 		UnconditionalRules: []RuleEntry{},
 		ScopedRules:        []RuleEntry{},
 	}
@@ -181,16 +179,12 @@ func buildRules(rulesDir string) (Global, error) {
 		if len(doc.AppliesTo) > 0 {
 			entry.AppliesTo = doc.AppliesTo
 			global.ScopedRules = append(global.ScopedRules, entry)
-			global.RulesScoped = append(global.RulesScoped, r.Name())
 			global.RulesScopedBytes += len(data)
 			continue
 		}
 		global.UnconditionalRules = append(global.UnconditionalRules, entry)
-		global.RulesUnconditional = append(global.RulesUnconditional, r.Name())
 		global.RulesUnconditionalBytes += len(data)
 	}
-	sort.Strings(global.RulesScoped)
-	sort.Strings(global.RulesUnconditional)
 	slices.SortFunc(global.ScopedRules, compareRules)
 	slices.SortFunc(global.UnconditionalRules, compareRules)
 	return global, nil

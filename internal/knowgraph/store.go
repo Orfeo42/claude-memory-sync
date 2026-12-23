@@ -86,7 +86,7 @@ func (s *Store) View(ctx context.Context, filter Filter) (Graph, error) {
 		}
 	}
 	if filter.Project != "" && (len(filter.Kinds) == 0 || slices.Contains(filter.Kinds, KindTopic)) {
-		keepTopics(kept, b.nodes)
+		keepTopics(kept, b.nodes, filter)
 	}
 	graph := subgraph(b, kept)
 	if filter.Projects {
@@ -100,10 +100,11 @@ func (s *Store) View(ctx context.Context, filter Filter) (Graph, error) {
 	return graph, nil
 }
 
-func keepTopics(kept map[string]bool, nodes []Node) {
+func keepTopics(kept map[string]bool, nodes []Node, filter Filter) {
 	byID := nodesByID(nodes)
+	filter.Kinds = nil
 	for _, node := range nodes {
-		if !kept[node.ID] {
+		if !matches(filter, node) {
 			continue
 		}
 		for _, topicID := range node.TopicIDs {

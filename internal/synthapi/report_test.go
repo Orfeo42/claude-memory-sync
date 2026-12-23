@@ -27,8 +27,6 @@ func TestGetFootprint(t *testing.T) {
 		require.Equal(t, http.StatusOK, rec.Code)
 		assert.Equal(t, "/work", gotDir)
 		assert.Contains(t, rec.Body.String(), `"projects":[]`)
-		assert.Contains(t, rec.Body.String(), `"rules_scoped":[]`)
-		assert.Contains(t, rec.Body.String(), `"rules_unconditional":[]`)
 		assert.Contains(t, rec.Body.String(), `"instructions_bytes":321`)
 	})
 

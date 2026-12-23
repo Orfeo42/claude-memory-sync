@@ -28,12 +28,6 @@ func (s *server) getFootprint(ctx context.Context, _ *emptyInput) (*footprintOut
 	if report.Projects == nil {
 		report.Projects = []footprint.Project{}
 	}
-	if report.Global.RulesUnconditional == nil {
-		report.Global.RulesUnconditional = []string{}
-	}
-	if report.Global.RulesScoped == nil {
-		report.Global.RulesScoped = []string{}
-	}
 	if report.Global.UnconditionalRules == nil {
 		report.Global.UnconditionalRules = []footprint.RuleEntry{}
 	}

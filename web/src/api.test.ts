@@ -216,8 +216,6 @@ describe("api", () => {
           instructions_bytes: 1,
           rules_unconditional_bytes: 3,
           rules_scoped_bytes: 3,
-          rules_unconditional: ["a.md"],
-          rules_scoped: ["a.md"],
           skills: 0,
           unconditional_rules: [rule],
           scoped_rules: [scoped],

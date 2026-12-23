@@ -301,8 +301,6 @@ export type FootprintGlobal = {
   instructions_bytes: number;
   rules_unconditional_bytes: number;
   rules_scoped_bytes: number;
-  rules_unconditional: string[];
-  rules_scoped: string[];
   skills: number;
   unconditional_rules: FootprintRule[];
   scoped_rules: FootprintRule[];
@@ -850,8 +848,6 @@ const isFootprintGlobal = (value: unknown): value is FootprintGlobal =>
   typeof value.instructions_bytes === "number" &&
   typeof value.rules_unconditional_bytes === "number" &&
   typeof value.rules_scoped_bytes === "number" &&
-  isStringArray(value.rules_unconditional) &&
-  isStringArray(value.rules_scoped) &&
   typeof value.skills === "number" &&
   isArrayOf(value.unconditional_rules, isFootprintRule) &&
   isArrayOf(value.scoped_rules, isFootprintRule);
