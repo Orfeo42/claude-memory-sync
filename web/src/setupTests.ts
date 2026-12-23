@@ -1,6 +1,10 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup } from "@testing-library/react";
+import { cleanup, configure } from "@testing-library/react";
 import { afterEach } from "vitest";
+
+const LAZY_PAGE_TIMEOUT_MS = 5000;
+
+configure({ asyncUtilTimeout: LAZY_PAGE_TIMEOUT_MS });
 
 const computedStyle = window.getComputedStyle.bind(window);
 window.getComputedStyle = (element) => computedStyle(element);

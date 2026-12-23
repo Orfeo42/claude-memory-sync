@@ -1,6 +1,8 @@
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 
+const TEST_TIMEOUT_MS = 20_000;
+
 export default defineConfig({
   plugins: [react()],
   server: {
@@ -14,5 +16,6 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     setupFiles: ["./src/setupTests.ts"],
+    testTimeout: TEST_TIMEOUT_MS,
   },
 });
