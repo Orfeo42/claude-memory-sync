@@ -2,25 +2,65 @@ import { MantineProvider } from "@mantine/core";
 import { Notifications } from "@mantine/notifications";
 import { lazy, Suspense } from "react";
 import type { JSX } from "react";
-import { ActivityPage } from "./activity/ActivityPage";
-import { InboxPage } from "./inbox/InboxPage";
-import { CostPage } from "./knowledge/cost/CostPage";
-import { FilesPage } from "./knowledge/files/FilesPage";
-import { InsightsPage } from "./knowledge/insights/InsightsPage";
-import { OverviewPage } from "./overview/OverviewPage";
 import { useRoute } from "./route";
 import type { Route } from "./route";
-import { GeneralPage } from "./settings/general/GeneralPage";
-import { MachinesPage } from "./settings/machines/MachinesPage";
-import { PromptsPage } from "./settings/prompts/PromptsPage";
-import { SchedulesPage } from "./settings/schedules/SchedulesPage";
 import { Shell } from "./shell/Shell";
 import { cssVariablesResolver, theme } from "./theme";
 import { Loading } from "./ui/Loading";
 
+const ActivityPage = lazy(async () => {
+  const module = await import("./activity/ActivityPage");
+  return { default: module.ActivityPage };
+});
+
+const InboxPage = lazy(async () => {
+  const module = await import("./inbox/InboxPage");
+  return { default: module.InboxPage };
+});
+
+const CostPage = lazy(async () => {
+  const module = await import("./knowledge/cost/CostPage");
+  return { default: module.CostPage };
+});
+
+const FilesPage = lazy(async () => {
+  const module = await import("./knowledge/files/FilesPage");
+  return { default: module.FilesPage };
+});
+
+const InsightsPage = lazy(async () => {
+  const module = await import("./knowledge/insights/InsightsPage");
+  return { default: module.InsightsPage };
+});
+
 const NetworkPage = lazy(async () => {
   const module = await import("./knowledge/network/NetworkPage");
   return { default: module.NetworkPage };
+});
+
+const OverviewPage = lazy(async () => {
+  const module = await import("./overview/OverviewPage");
+  return { default: module.OverviewPage };
+});
+
+const GeneralPage = lazy(async () => {
+  const module = await import("./settings/general/GeneralPage");
+  return { default: module.GeneralPage };
+});
+
+const MachinesPage = lazy(async () => {
+  const module = await import("./settings/machines/MachinesPage");
+  return { default: module.MachinesPage };
+});
+
+const PromptsPage = lazy(async () => {
+  const module = await import("./settings/prompts/PromptsPage");
+  return { default: module.PromptsPage };
+});
+
+const SchedulesPage = lazy(async () => {
+  const module = await import("./settings/schedules/SchedulesPage");
+  return { default: module.SchedulesPage };
 });
 
 const Page = ({ route }: { route: Route }): JSX.Element => {
@@ -36,11 +76,7 @@ const Page = ({ route }: { route: Route }): JSX.Element => {
         return <FilesPage path={route.path} />;
       }
       if (route.page === "network") {
-        return (
-          <Suspense fallback={<Loading />}>
-            <NetworkPage id={route.id} />
-          </Suspense>
-        );
+        return <NetworkPage id={route.id} />;
       }
       if (route.page === "insights") {
         return <InsightsPage />;
@@ -71,7 +107,9 @@ export const App = (): JSX.Element => {
     >
       <Notifications />
       <Shell route={route}>
-        <Page route={route} />
+        <Suspense fallback={<Loading />}>
+          <Page route={route} />
+        </Suspense>
       </Shell>
     </MantineProvider>
   );

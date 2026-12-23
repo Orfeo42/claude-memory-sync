@@ -2,7 +2,6 @@ import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../../api";
-import { makeLibraryFile } from "../../testData";
 import type { Footprint } from "../../types";
 import { testRender } from "../../ui/testRender";
 import { CostPage } from "./CostPage";
@@ -40,18 +39,17 @@ const footprint: Footprint = {
     rules_unconditional: ["git.md"],
     rules_scoped: ["helm.md", "ts.md"],
     skills: 7,
+    unconditional_rules: [{ path: "knowledge/rules/git.md", name: "git", bytes: 512 }],
+    scoped_rules: [
+      { path: "knowledge/rules/ts.md", name: "ts", bytes: 90, applies_to: ["**/*.ts", "**/*.tsx"] },
+      { path: "knowledge/rules/helm.md", name: "helm", bytes: 10, applies_to: ["charts/**"] },
+    ],
   },
   usage_window_days: 30,
   usage_since: "2026-11-08",
 };
 
-const library = {
-  always_loaded_bytes: 2560,
-  files: [
-    makeLibraryFile({ path: "knowledge/rules/git.md", name: "git", scope: "always" }),
-    makeLibraryFile({ path: "knowledge/rules/ts.md", name: "ts", scope: "paths", paths: ["**/*.ts"] }),
-  ],
-};
+const library = { always_loaded_bytes: 2560, files: [] };
 
 const rowOf = (name: string): HTMLElement => {
   const row = screen.getByRole("rowheader", { name }).closest("tr");
@@ -99,6 +97,10 @@ describe("CostPage", () => {
     const scoped = screen.getByRole("region", { name: "Loaded for matching files" });
     expect(within(scoped).getByRole("link", { name: "ts" })).toBeInTheDocument();
     expect(within(scoped).queryByRole("link", { name: "git" })).toBeNull();
+    expect(within(scoped).getAllByRole("link").map((link) => link.textContent)).toEqual(["ts", "helm"]);
+    expect(scoped).toHaveTextContent("90 B");
+    expect(within(scoped).getByText("**/*.tsx")).toBeInTheDocument();
+    expect(always).toHaveTextContent("512 B");
   });
 
   it("shows no usage data yet and an empty project state", async () => {
@@ -117,11 +119,11 @@ describe("CostPage", () => {
     expect(await screen.findByRole("rowheader", { name: "alpha" })).toBeInTheDocument();
   });
 
-  it("keeps the page when only the rule list fails", async () => {
+  it("keeps the page when only the every-session total fails", async () => {
     vi.mocked(api.getLibrary).mockRejectedValue(new Error("pipeline down"));
     testRender(<CostPage />);
-    expect(await screen.findByText("The rule list could not be loaded.")).toBeInTheDocument();
-    expect(screen.getByRole("alert")).toHaveTextContent("pipeline down");
+    expect(await screen.findByRole("alert")).toHaveTextContent("pipeline down");
+    expect(screen.getByRole("link", { name: "git" })).toBeInTheDocument();
     expect(screen.getByRole("rowheader", { name: "alpha" })).toBeInTheDocument();
   });
 });

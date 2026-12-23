@@ -8,8 +8,8 @@ describe("library file siblings", () => {
     expect(isLibraryContent({ ...base, siblings: ["a"] })).toBe(true);
   });
 
-  it("accepts an absent list from a server that does not send it yet", () => {
-    expect(isLibraryContent(base)).toBe(true);
+  it("rejects an absent list", () => {
+    expect(isLibraryContent(base)).toBe(false);
   });
 
   it("rejects a null list", () => {

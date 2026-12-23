@@ -11,7 +11,7 @@ type Handler = (payload: { node: string }) => void;
 
 const renderer = vi.hoisted(() => ({
   handlers: new Map<string, Handler>(),
-  camera: { animate: vi.fn(), zoomIn: vi.fn(), zoomOut: vi.fn(), reset: vi.fn() },
+  camera: { on: vi.fn(), animate: vi.fn(), zoomIn: vi.fn(), zoomOut: vi.fn(), reset: vi.fn() },
   refresh: vi.fn(),
   kill: vi.fn(),
   made: vi.fn(),
@@ -35,8 +35,21 @@ vi.mock("sigma", () => ({
       return renderer.camera;
     }
 
-    getGraph(): { neighbors: () => string[] } {
-      return { neighbors: () => [] };
+    getGraph(): object {
+      const node = { kind: "memory", name: "a long label", connections: 1, uses: 0 };
+      return {
+        hasNode: () => true,
+        neighbors: () => ["b", "c"],
+        getNodeAttributes: () => ({ x: 0, y: 0, node }),
+      };
+    }
+
+    graphToViewport(): { x: number; y: number } {
+      return { x: 0, y: 0 };
+    }
+
+    scaleSize(size: number): number {
+      return size;
     }
 
     getNodeDisplayData(id: string): { x: number; y: number } | undefined {

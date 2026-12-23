@@ -5,17 +5,47 @@ paths:
 
 # Web SPA
 
-`web/` is a Vite + React + TypeScript SPA with Mantine (`npm run lint|typecheck|test|build`); sigma.js + graphology draw the network and load lazily.
+`web/` is a Vite + React + TypeScript SPA with Mantine (`npm run lint|typecheck|test|build`); sigma.js + graphology draw the network. Synth serves the built files, and `npm run dev` proxies `/api` to `SYNTH_URL`.
 
-- Five sections in the left navbar: Overview, Inbox, Knowledge (tabs Files, Network, Insights, Cost), Activity, Settings (tabs General, Schedules, Machines, Prompts); the shell (`src/shell/`) renders the navbar and the tabs, pages never do.
-- One folder per page with one named entry component: `overview/`, `inbox/`, `knowledge/{files,network,insights,cost}/`, `activity/`, `settings/{general,schedules,machines,prompts}/`.
-- Shared presentational components and the `useLoad` data hook live in `src/ui/`, one module per component, no barrel file; tests of components that use Mantine render through `ui/testRender.tsx`.
-- Hash routes live in `src/route.ts`: every link is built with `hrefFor`, ids and paths are one encoded component, and `useRoute` replaces old or unknown hashes with their current form.
-- `src/theme.ts` owns colours, sizes and the dimmed, placeholder and error overrides that keep WCAG AA; no text below 14px.
-- Old components keep their class rules under `.legacy` in `index.css`; only a page that still shows an old component wraps it in that class.
+## Sections, routes, loading
+
+- Five sections in the left navbar: Overview, Inbox, Knowledge (tabs Files, Network, Insights, Cost), Activity, Settings (tabs General, Schedules, Machines, Prompts); the shell (`src/shell/`) renders the navbar, the colour scheme control and the tabs, pages never do.
+- One folder per page with one named entry component: `overview/`, `inbox/`, `knowledge/{files,network,insights,cost}/`, `activity/`, `settings/{general,schedules,machines,prompts}/`; only shared modules sit directly under `src/`.
+- Every page is loaded with `React.lazy` in `App.tsx` behind one `Suspense` with `ui/Loading` as fallback; keep a new page lazy so the entry chunk stays under Vite's 500 kB warning, and do not raise the limit.
+- Hash routes live in `src/route.ts`: `#/overview`, `#/inbox[/<id>]`, `#/knowledge/{files[/<path>],network[/<id>],insights,cost}`, `#/activity[/<run id>]`, `#/settings/{general,schedules,machines,prompts[/<name>]}`.
+- Every link is built with `hrefFor`, ids and paths are one encoded component, and `useRoute` replaces old or unknown hashes (`proposals`, `library`, `graph`, `footprint`, `runs`, `changes`, `prompts`, `knowledge/<topic id>`) with their current form.
+- `index.html` sets `data-mantine-color-scheme` before the app loads, so a dark user sees no white page; the inline script repeats Mantine's `ColorSchemeScript` with default `auto` and its localStorage key `mantine-color-scheme-value`, so change them together.
+
+## Shared parts and styling
+
+- Shared presentational components and hooks live in `src/ui/`, one module per component, no barrel file; tests of components that use Mantine render through `ui/testRender.tsx`.
+- `useLoad` returns `loading`, `error` with `retry`, or `ready` with `data`, `reloading`, `reloadError` and `reload`; a failed reload keeps the old data and sets `reloadError`, which the page shows with `ReloadAlert`, and changed deps drop the old data.
+- `useAutoReload(reload, interval)` polls only while the tab is visible and reloads at once when an overdue tab becomes visible; passing `null` stops it.
+- `ui/textDiff` builds a unified diff of two texts for `ui/Diff`; diffs the API already sends go to `ui/Diff` as they are.
+- `ui/names` is the one place that turns flow names, keys and project keys into words (`flowName`, `flowDescription`, `keyInWords`, `projectLabel`).
+- Destructive actions confirm in a modal (`ui/ConfirmButton`), never with `window.confirm`.
+- `src/theme.ts` owns colours, sizes and the dimmed, placeholder and error overrides that keep WCAG AA; no text below 14px; there is no global stylesheet besides Mantine's, component styles are CSS modules next to the component.
+
+## Binding rules
+
 - The frontend only renders: no status derivation, filtering, sorting, counting or merging of business data; the user's choices go to the API.
-- The SPA shows store paths as the API returns them and never builds one. Library and graph kind is `instructions`; the footprint page shows notes bytes per project and `instructions_bytes`; the graph has no index nodes and no `index` option; the Prompts page lists the warnings of a prompt override that still uses old terms.
-- Settings params of kind `lines` (one pattern per line) render as a monospace textarea and save their text as is.
-- The `sync_*` params sit in their own "Sync" section of the settings page, followed by the Machines table from `GET /api/sync/machines` (`SyncMachines.tsx`): per machine last push, whether its agent has lists, conflict mode, files sent, files received but not used, and, read-only per machine, one block per sync root (name, kind, path, send and receive lists) or "No roots configured"; saving or resetting a `sync_*` param reloads the table.
-- The Machines table also shows per machine "Never" when `last_push` is `null`, an Access column (`No token`, `Active since <date>` using the rotation date when present, `Revoked <date>`), and the buttons "New token" and "Revoke" (revoke only for an active token); replacing or revoking an active token asks for confirmation first (inline `confirm` panel, never `window.confirm`), and an "Add machine" form issues a token for a new name.
-- An issued token is shown once in `IssuedTokenPanel` (copy button, set as `MEMORY_TOKEN` on the machine) and lives only in component state: closing the panel discards it; never write it to `localStorage`, the URL or the console.
+- Presentation-only shaping is allowed on what the API sent: grouping settings and prompts by their `section`, collapsing a long step list to the failed and lossy steps, ranking projects for legend colours, ordering neighbour labels to hide overlaps.
+- The SPA shows store paths as the API returns them and never builds one.
+- Library and graph kind is `instructions`; the Cost page shows notes bytes per project and `instructions_bytes`; the graph has no index nodes and no `index` option.
+- Secrets (the Claude token, an issued machine token) live only in component state: never write them to `localStorage`, the URL or the console.
+
+## Pages
+
+- Overview reads `GET /api/overview`: what needs attention, flows, machines, store figures and latest changes, with run now per flow.
+- Inbox lists proposals by the status chosen (sent to the API) beside the open one, as two steps on a narrow screen; a proposal is approved, rejected with an optional reason, retried, discussed in a chat and given the chat's revision; a running one is polled.
+- Files searches through `POST /api/graph/search` (text, filters, sort, pages); a file view shows content, facts and links, edits with a diff preview and a reason, or drafts a revision in a chat, and saves with the base hash; files the library answers 422 for, such as topics, are read only.
+- Insights shows the graph report as lists with links to Files and Network; Cost shows the footprint: what every session loads, the rules by when they load, and figures per project.
+- Activity switches between Runs and Changes; a run opens beside the list with its steps and changes, lists and a running run refresh by themselves, and a change is undone after a confirmation.
+- General shows the params grouped by the `section` the API sends (the sync include and exclude lists are one of them) with one Save and Discard per section and a per-param reset, plus the Claude token card; params of kind `lines` (one pattern per line) render as a monospace textarea and save their text as is.
+- Schedules shows one card per flow with its schedule in words, next and last run, run now, and a cron editor with common choices.
+- Machines reads `GET /api/sync/machines` and shows one card per machine (token state `No token`, `Active`, `Revoked`; last push or `never`; files sent and not used; conflict mode; send and receive lists per root or "No roots configured"), an "Add a machine" form and the server's own lists.
+- "New token" and "Revoke" (revoke only for an active token) confirm in a modal when the token is active, also when "Add machine" names such a machine.
+- An issued token is shown once in `IssuedTokenDialog`, which closes only by its Close button and gives the env file lines and the `systemctl` command (enable for a machine that never pushed, restart otherwise); closing discards the token.
+- Prompts lists the prompts by section; one prompt has tabs Edit, Changes from default and History (restore goes into the editor, not to the server) and lists the warnings of an override that still uses old terms.
+- Network loads the whole graph without project nodes, or the neighbourhood of one item; search, filters (project, kinds, connection kinds, without links, broken) go to the API; a side panel shows the selected note or topic page.
+- Network layout settings live in `knowledge/network/layout.ts` (ForceAtlas2 in a worker, a spreading phase then an overlap-removal phase, each bounded by iterations and time) and the Sigma settings in `NetworkCanvas.tsx`; the canvas is mocked in page tests.

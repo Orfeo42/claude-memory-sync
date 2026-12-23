@@ -22,7 +22,7 @@ vi.mock("./NetworkCanvas", () => ({
   ),
 }));
 
-const unfiltered = { project: "", kind: "", type: "", orphans: false, broken: false, projects: false, edgeKinds: [] };
+const unfiltered = { project: "", kinds: [], type: "", orphans: false, broken: false, projects: false, edgeKinds: [] };
 
 describe("NetworkPage", () => {
   beforeEach(() => {
@@ -51,15 +51,16 @@ describe("NetworkPage", () => {
     await screen.findByTestId("canvas");
     await user.click(screen.getByRole("switch", { name: "Only without links" }));
     await user.click(screen.getByRole("switch", { name: "Only broken" }));
-    await user.click(screen.getByRole("combobox", { name: "Kind" }));
+    await user.click(screen.getByPlaceholderText("All kinds"));
     await user.click(await screen.findByRole("option", { name: "Rule" }));
+    await user.click(await screen.findByRole("option", { name: "Skill" }));
     await user.click(screen.getByRole("combobox", { name: "Project" }));
     await user.click(await screen.findByRole("option", { name: "alpha" }));
     await user.click(screen.getByPlaceholderText("All connections"));
     await user.click(await screen.findByRole("option", { name: "Related" }));
     await waitFor(() => {
       expect(api.getGraph).toHaveBeenLastCalledWith(
-        { ...unfiltered, project: "HOME-alpha", kind: "rule", orphans: true, broken: true, edgeKinds: ["related"] },
+        { ...unfiltered, project: "HOME-alpha", kinds: ["rule", "skill"], orphans: true, broken: true, edgeKinds: ["related"] },
         expect.anything(),
       );
     });
@@ -190,6 +191,24 @@ describe("NetworkPage", () => {
     await user.click(screen.getByRole("button", { name: "Show everything" }));
     await waitFor(() => {
       expect(screen.getByTestId("canvas")).toHaveTextContent("4 drawn");
+    });
+  });
+
+  it("moves the focus to an item outside the neighbourhood", async () => {
+    const user = userEvent.setup();
+    const { rerender } = testRender(<NetworkPage id="a" />);
+    await screen.findByRole("heading", { name: "note-a" });
+    await user.click(screen.getByRole("button", { name: "Focus on neighbourhood" }));
+    await user.click(screen.getByRole("radio", { name: "2" }));
+    await waitFor(() => {
+      expect(screen.getByTestId("canvas")).toHaveTextContent("2 drawn");
+    });
+    vi.mocked(api.getNeighbourhood).mockClear();
+    rerender(<NetworkPage id="b" />);
+    expect(api.getNeighbourhood).not.toHaveBeenCalled();
+    rerender(<NetworkPage id="elsewhere" />);
+    await waitFor(() => {
+      expect(api.getNeighbourhood).toHaveBeenLastCalledWith("elsewhere", 2, expect.anything());
     });
   });
 

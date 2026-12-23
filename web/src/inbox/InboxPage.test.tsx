@@ -86,6 +86,28 @@ describe("InboxPage", () => {
     expect(await screen.findByText("All caught up")).toBeInTheDocument();
   });
 
+  it("opens the first failed proposal when nothing is pending", async () => {
+    serve([applying, failed]);
+    testRender(<Harness />);
+    expect(await detailOf("broken")).toBeInTheDocument();
+    expect(window.location.hash).toBe("#/inbox/p2");
+    expect(screen.queryByText("All caught up")).toBeNull();
+  });
+
+  it("is caught up when only running proposals are left", async () => {
+    serve([applying]);
+    testRender(<Harness />);
+    expect(await screen.findByText("All caught up")).toBeInTheDocument();
+    expect(window.location.hash).toBe("#/inbox");
+  });
+
+  it("shows the file counts the server sends", async () => {
+    serve([makeProposal({ file_count: 7, deleted_count: 3 })]);
+    testRender(<Harness />);
+    const list = await screen.findByRole("list", { name: "Proposals" });
+    expect(list).toHaveTextContent("7 files, 3 deleted");
+  });
+
   it("shows a load error with retry", async () => {
     vi.mocked(api.listProposals).mockRejectedValue(new Error("boom"));
     testRender(<Harness />);
@@ -204,6 +226,7 @@ describe("InboxPage", () => {
       path: "global/skills/beta/SKILL.md",
       content: "# Beta steps",
       sha256: "abc",
+      siblings: [],
     });
     const user = userEvent.setup();
     testRender(<Harness />);

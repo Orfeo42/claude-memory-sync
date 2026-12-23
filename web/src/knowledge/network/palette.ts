@@ -1,5 +1,6 @@
 import type { GraphNode, NodeKind } from "../../types";
-import { KIND_LABELS, projectLabel } from "./labels";
+import { projectLabel } from "../../ui/names";
+import { KIND_LABELS } from "./labels";
 
 export type ColorBy = "project" | "kind";
 

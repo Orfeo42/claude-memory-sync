@@ -178,6 +178,88 @@ describe("FilesPage file view", () => {
     expect(screen.queryByRole("textbox", { name: "Content" })).toBeNull();
   });
 
+  it("asks before Cancel drops an unsaved edit", async () => {
+    const user = userEvent.setup();
+    open();
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    await user.type(screen.getByRole("textbox", { name: "Content" }), "x");
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await user.click(screen.getByRole("button", { name: "Keep editing" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByRole("textbox", { name: "Content" })).toHaveValue(`${CONTENT}x`);
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await user.click(screen.getByRole("button", { name: "Discard edit" }));
+    expect(screen.queryByRole("textbox", { name: "Content" })).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("closes an untouched editor without asking", async () => {
+    const user = userEvent.setup();
+    open();
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("textbox", { name: "Content" })).toBeNull();
+  });
+
+  it.each(["Back to files", "sql", "golang", "Show in network"])(
+    "asks before the link %s drops an unsaved edit",
+    async (name) => {
+      const user = userEvent.setup();
+      window.location.hash = "#/knowledge/files/start";
+      open();
+      await user.click(await screen.findByRole("button", { name: "Edit" }));
+      await user.type(screen.getByRole("textbox", { name: "Content" }), "x");
+      const link = screen.getByRole("link", { name });
+      await user.click(link);
+      expect(window.location.hash).toBe("#/knowledge/files/start");
+      await user.click(screen.getByRole("button", { name: "Discard edit" }));
+      expect(window.location.hash).toBe(link.getAttribute("href"));
+    },
+  );
+
+  it("offers to show more of a long description", async () => {
+    const original = window.ResizeObserver;
+    window.ResizeObserver = class {
+      private readonly callback: ResizeObserverCallback;
+
+      constructor(callback: ResizeObserverCallback) {
+        this.callback = callback;
+      }
+
+      observe(target: Element): void {
+        const contentRect = { x: 0, y: 0, width: 600, height: 200, top: 0, left: 0, right: 600, bottom: 200 };
+        const size = [{ inlineSize: 600, blockSize: 200 }];
+        this.callback(
+          [
+            {
+              target,
+              contentRect: { ...contentRect, toJSON: () => contentRect },
+              borderBoxSize: size,
+              contentBoxSize: size,
+              devicePixelContentBoxSize: size,
+            },
+          ],
+          this,
+        );
+      }
+
+      unobserve(): void {
+        return;
+      }
+
+      disconnect(): void {
+        return;
+      }
+    };
+    const user = userEvent.setup();
+    open();
+    const more = await screen.findByRole("button", { name: "Show more" });
+    await user.click(more);
+    expect(screen.getByRole("button", { name: "Show less" })).toHaveAttribute("aria-expanded", "true");
+    window.ResizeObserver = original;
+  });
+
   it("keeps the edit on a conflict and offers to reload", async () => {
     const user = userEvent.setup();
     vi.mocked(api.saveLibraryFile).mockRejectedValue(new api.ApiError("file changed since it was loaded", 409));
@@ -204,6 +286,7 @@ describe("FilesPage file view", () => {
     expect(screen.queryByRole("button", { name: "Discard my edit and reload" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Back to editing" }));
     await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await user.click(screen.getByRole("button", { name: "Discard edit" }));
     expect(screen.queryByRole("textbox", { name: "Content" })).toBeNull();
   });
 

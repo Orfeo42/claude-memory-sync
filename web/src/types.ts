@@ -20,7 +20,7 @@ export type ProposalFile = {
   diff?: string;
 };
 
-export type Proposal = {
+export type ProposalRecord = {
   id: string;
   source_flow: string;
   source_run: string;
@@ -39,6 +39,11 @@ export type Proposal = {
   files?: ProposalFile[] | null;
 };
 
+export type Proposal = ProposalRecord & {
+  file_count: number;
+  deleted_count: number;
+};
+
 export type ProposalEvent = {
   id: number;
   proposal_id: string;
@@ -50,18 +55,18 @@ export type ProposalEvent = {
 };
 
 export type ProposalDetail = {
-  proposal: Proposal;
+  proposal: ProposalRecord;
   events: ProposalEvent[];
 };
 
 export type DecideResult = {
-  proposal: Proposal;
+  proposal: ProposalRecord;
   apply_started: boolean;
 };
 
 export type RevisionResult = {
   applied: string[];
-  proposal: Proposal;
+  proposal: ProposalRecord;
 };
 
 export type ChatRole = "user" | "assistant";
@@ -109,7 +114,7 @@ export type LibraryContent = {
   path: string;
   content: string;
   sha256: string;
-  siblings?: string[];
+  siblings: string[];
 };
 
 export type LibraryRevision = {
@@ -285,6 +290,13 @@ export type FootprintProject = {
   tokens_per_session: number;
 };
 
+export type FootprintRule = {
+  path: string;
+  name: string;
+  bytes: number;
+  applies_to?: string[];
+};
+
 export type FootprintGlobal = {
   instructions_bytes: number;
   rules_unconditional_bytes: number;
@@ -292,6 +304,8 @@ export type FootprintGlobal = {
   rules_unconditional: string[];
   rules_scoped: string[];
   skills: number;
+  unconditional_rules: FootprintRule[];
+  scoped_rules: FootprintRule[];
 };
 
 export type Footprint = {
@@ -416,6 +430,7 @@ export type GraphReport = {
   generated_at: string;
   counts: GraphCounts;
   hubs: Hub[];
+  promotion_candidates: Hub[];
   orphans: NodeRef[];
   forget_candidates: NodeRef[];
   usage_since?: string;
@@ -563,7 +578,7 @@ export const isProposalFile = (value: unknown): value is ProposalFile =>
   (value.change === undefined || FILE_CHANGES.some((change) => change === value.change)) &&
   (value.diff === undefined || typeof value.diff === "string");
 
-export const isProposal = (value: unknown): value is Proposal =>
+export const isProposalRecord = (value: unknown): value is ProposalRecord =>
   isRecord(value) &&
   typeof value.id === "string" &&
   typeof value.source_flow === "string" &&
@@ -584,6 +599,12 @@ export const isProposal = (value: unknown): value is Proposal =>
     value.files === undefined ||
     isArrayOf(value.files, isProposalFile));
 
+export const isProposal = (value: unknown): value is Proposal =>
+  isRecord(value) &&
+  typeof value.file_count === "number" &&
+  typeof value.deleted_count === "number" &&
+  isProposalRecord(value);
+
 export const isProposalEvent = (value: unknown): value is ProposalEvent =>
   isRecord(value) &&
   typeof value.id === "number" &&
@@ -601,19 +622,19 @@ export const isProposalList = (
 
 export const isProposalDetail = (value: unknown): value is ProposalDetail =>
   isRecord(value) &&
-  isProposal(value.proposal) &&
+  isProposalRecord(value.proposal) &&
   isArrayOf(value.events, isProposalEvent);
 
 export const isDecideResult = (value: unknown): value is DecideResult =>
   isRecord(value) &&
-  isProposal(value.proposal) &&
+  isProposalRecord(value.proposal) &&
   typeof value.apply_started === "boolean";
 
 export const isChatReply = (value: unknown): value is { reply: string } =>
   isRecord(value) && typeof value.reply === "string";
 
 export const isRevisionResult = (value: unknown): value is RevisionResult =>
-  isRecord(value) && isProposal(value.proposal) && isStringArray(value.applied);
+  isRecord(value) && isProposalRecord(value.proposal) && isStringArray(value.applied);
 
 const isRunStatus = (value: unknown): value is RunStatus =>
   value === "running" ||
@@ -817,6 +838,13 @@ const isFootprintProject = (value: unknown): value is FootprintProject =>
   typeof value.start_context_avg === "number" &&
   typeof value.tokens_per_session === "number";
 
+const isFootprintRule = (value: unknown): value is FootprintRule =>
+  isRecord(value) &&
+  typeof value.path === "string" &&
+  typeof value.name === "string" &&
+  typeof value.bytes === "number" &&
+  (value.applies_to === undefined || isStringArray(value.applies_to));
+
 const isFootprintGlobal = (value: unknown): value is FootprintGlobal =>
   isRecord(value) &&
   typeof value.instructions_bytes === "number" &&
@@ -824,7 +852,9 @@ const isFootprintGlobal = (value: unknown): value is FootprintGlobal =>
   typeof value.rules_scoped_bytes === "number" &&
   isStringArray(value.rules_unconditional) &&
   isStringArray(value.rules_scoped) &&
-  typeof value.skills === "number";
+  typeof value.skills === "number" &&
+  isArrayOf(value.unconditional_rules, isFootprintRule) &&
+  isArrayOf(value.scoped_rules, isFootprintRule);
 
 export const isFootprint = (value: unknown): value is Footprint =>
   isRecord(value) &&
@@ -954,6 +984,7 @@ export const isGraphReport = (value: unknown): value is GraphReport =>
   typeof value.generated_at === "string" &&
   isGraphCounts(value.counts) &&
   isArrayOf(value.hubs, isHub) &&
+  isArrayOf(value.promotion_candidates, isHub) &&
   isArrayOf(value.orphans, isNodeRef) &&
   isArrayOf(value.forget_candidates, isNodeRef) &&
   (value.usage_since === undefined || typeof value.usage_since === "string") &&
@@ -1034,7 +1065,7 @@ export const isLibraryContent = (value: unknown): value is LibraryContent =>
   typeof value.path === "string" &&
   typeof value.content === "string" &&
   typeof value.sha256 === "string" &&
-  (value.siblings === undefined || isStringArray(value.siblings));
+  isStringArray(value.siblings);
 
 export const isLibraryRevision = (value: unknown): value is LibraryRevision =>
   isRecord(value) &&

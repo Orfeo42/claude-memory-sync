@@ -2,7 +2,8 @@ import { Anchor, Stack, Text, Title } from "@mantine/core";
 import type { JSX } from "react";
 import { hrefFor } from "../../route";
 import type { Neighbour } from "../../types";
-import { EDGE_LABELS, KIND_LABELS, projectLabel } from "./labels";
+import { projectLabel } from "../../ui/names";
+import { EDGE_LABELS, KIND_LABELS } from "./labels";
 
 type Props = {
   title: string;

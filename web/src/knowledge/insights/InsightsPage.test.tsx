@@ -30,6 +30,9 @@ const report = (overrides: Partial<GraphReport> = {}): GraphReport => ({
     { id: "global/rules/go.md", name: "go rules", project: "", kind: "rule", in_degree: 5, linking_projects: 3, promotion_candidate: true },
     { id: "global/rules/py.md", name: "py rules", project: "", kind: "rule", in_degree: 4, linking_projects: 1, promotion_candidate: false },
   ],
+  promotion_candidates: [
+    { id: "global/rules/go.md", name: "go rules", project: "", kind: "rule", in_degree: 5, linking_projects: 3, promotion_candidate: true },
+  ],
   orphans: Array.from({ length: 12 }, (_, index) => ({
     id: `o${String(index)}.md`,
     name: `orphan ${String(index)}`,
@@ -67,6 +70,7 @@ describe("InsightsPage", () => {
     expect(within(section("Most linked files")).getAllByText("Global rule candidate")).toHaveLength(1);
     expect(section("Candidates for a global rule")).toHaveTextContent("go rules");
     expect(section("Candidates for a global rule")).not.toHaveTextContent("py rules");
+    expect(within(section("Most linked files")).queryByText("2")).toBeNull();
   });
 
   it("links rows to Files and Network", async () => {
@@ -90,6 +94,24 @@ describe("InsightsPage", () => {
     expect(screen.getByText("orphan 11")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Show fewer" }));
     expect(screen.queryByText("orphan 11")).toBeNull();
+  });
+
+  it("says when the server sent only the first rows", async () => {
+    const full = report();
+    vi.mocked(api.getGraphReport).mockResolvedValue({ ...full, counts: { ...full.counts, forget_candidates: 200 } });
+    testRender(<InsightsPage />);
+    expect(await screen.findByText("First 1 of 200")).toBeInTheDocument();
+    expect(section("Files without a topic")).not.toHaveTextContent("First");
+  });
+
+  it("keeps the report and says so when a refresh fails", async () => {
+    const user = userEvent.setup();
+    testRender(<InsightsPage />);
+    await screen.findByText("orphan 9");
+    vi.mocked(api.getGraphReport).mockRejectedValueOnce(new Error("offline"));
+    await user.click(screen.getByRole("button", { name: "Refresh" }));
+    expect(await screen.findByText(/offline/)).toBeInTheDocument();
+    expect(screen.getByText("orphan 9")).toBeInTheDocument();
   });
 
   it("explains empty sections and missing usage data", async () => {

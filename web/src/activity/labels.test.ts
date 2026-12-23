@@ -17,6 +17,11 @@ describe("labels", () => {
     expect(summaryParts(run)).toEqual(["1 proposal applied", "2 fix bad name"]);
   });
 
+  it("says topics_linked counts links", () => {
+    expect(summaryParts(makeRun({ summary: { topics_linked: 1 } }))).toEqual(["1 topic link added"]);
+    expect(summaryParts(makeRun({ summary: { topics_linked: 2 } }))).toEqual(["2 topic links added"]);
+  });
+
   it("handles a missing summary", () => {
     expect(summaryParts(makeRun({ summary: null }))).toEqual([]);
   });

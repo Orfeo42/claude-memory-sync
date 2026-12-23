@@ -34,8 +34,6 @@ export const ProposalList = ({ proposals, selectedId, onSelect }: Props): JSX.El
   return (
     <Stack component="ul" gap="xs" className={classes.items} aria-label="Proposals" onKeyDown={move}>
       {proposals.map((proposal) => {
-        const files = proposal.files ?? [];
-        const deleted = files.filter((file) => file.delete === true).length;
         const selected = proposal.id === selectedId;
         return (
           <Paper
@@ -63,8 +61,8 @@ export const ProposalList = ({ proposals, selectedId, onSelect }: Props): JSX.El
                 <span className={classes.raised}>
                   <RelativeTime value={proposal.created_at} />
                 </span>
-                {` · ${String(files.length)} ${files.length === 1 ? "file" : "files"}`}
-                {deleted > 0 ? `, ${String(deleted)} deleted` : ""}
+                {` · ${String(proposal.file_count)} ${proposal.file_count === 1 ? "file" : "files"}`}
+                {proposal.deleted_count > 0 ? `, ${String(proposal.deleted_count)} deleted` : ""}
               </Text>
               {proposal.reason !== undefined && proposal.reason !== "" && (
                 <Text size="sm" lineClamp={2} title={proposal.reason}>

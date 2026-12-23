@@ -5,8 +5,10 @@ import type { GraphReport, NodeRef } from "../../types";
 import { ErrorState } from "../../ui/ErrorState";
 import { Loading } from "../../ui/Loading";
 import { PageHeader } from "../../ui/PageHeader";
+import { ReloadAlert } from "../../ui/ReloadAlert";
 import { useLoad } from "../../ui/useLoad";
-import { KIND_LABELS, projectLabel } from "../network/labels";
+import { projectLabel } from "../../ui/names";
+import { KIND_LABELS } from "../network/labels";
 import { InsightRow } from "./InsightRow";
 import { InsightSection } from "./InsightSection";
 import classes from "./Insights.module.css";
@@ -43,10 +45,10 @@ const Sections = ({ report }: SectionsProps): JSX.Element => {
         ))}
       />
       <InsightSection
-        title="Files without any link"
+        title="Notes without any link"
         count={counts.orphans}
-        why="Nothing leads to these files and they lead nowhere. Link them from a related file, or delete them."
-        emptyText="Every file is linked."
+        why="These notes link to no file and no file links to them. Topics do not count here. Link them from a related note, or delete them."
+        emptyText="Every note has a link."
         rows={report.orphans.map((ref) => (
           <InsightRow key={ref.id} id={ref.id} name={ref.name} detail={refDetail(ref)} />
         ))}
@@ -65,20 +67,17 @@ const Sections = ({ report }: SectionsProps): JSX.Element => {
         count={counts.promotion}
         why="Several projects rely on these. Consider turning them into a rule that applies everywhere."
         emptyText="Nothing to promote."
-        rows={report.hubs
-          .filter((hub) => hub.promotion_candidate)
-          .map((hub) => (
-            <InsightRow
-              key={hub.id}
-              id={hub.id}
-              name={hub.name}
-              detail={`${refDetail(hub)} · linked from ${String(hub.linking_projects)} projects`}
-            />
-          ))}
+        rows={report.promotion_candidates.map((hub) => (
+          <InsightRow
+            key={hub.id}
+            id={hub.id}
+            name={hub.name}
+            detail={`${refDetail(hub)} · linked from ${String(hub.linking_projects)} projects`}
+          />
+        ))}
       />
       <InsightSection
         title="Most linked files"
-        count={report.hubs.length}
         why="Much depends on these, so keep them accurate and short."
         emptyText="No links yet."
         rows={report.hubs.map((hub) => (
@@ -95,6 +94,7 @@ const Sections = ({ report }: SectionsProps): JSX.Element => {
       <InsightSection
         title="Files without a topic"
         count={counts.untopiced}
+        grouped
         why="Notes outside every topic are harder to find. The next dream run can place them."
         emptyText="Every note has a topic."
         rows={report.untopiced.map((row) => (
@@ -149,7 +149,12 @@ export const InsightsPage = (): JSX.Element => {
       />
       {report.status === "loading" && <Loading lines={8} />}
       {report.status === "error" && <ErrorState message={report.message} onRetry={report.retry} />}
-      {report.status === "ready" && <Sections report={report.data} />}
+      {report.status === "ready" && (
+        <>
+          <ReloadAlert error={report.reloadError} onRetry={report.reload} />
+          <Sections report={report.data} />
+        </>
+      )}
     </Stack>
   );
 };

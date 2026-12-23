@@ -19,6 +19,7 @@ describe("names", () => {
 
   it("shortens project keys", () => {
     expect(projectLabel("")).toBe("Global");
+    expect(projectLabel("/global")).toBe("Global");
     expect(projectLabel("HOME")).toBe("Home");
     expect(projectLabel("HOME-alpha-project")).toBe("alpha-project");
     expect(projectLabel("x-HOME-y")).toBe("x-HOME-y");

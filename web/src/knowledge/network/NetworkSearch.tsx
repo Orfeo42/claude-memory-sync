@@ -5,7 +5,8 @@ import { useState } from "react";
 import type { JSX } from "react";
 import { searchGraph } from "../../api";
 import { useLoad } from "../../ui/useLoad";
-import { KIND_LABELS, projectLabel } from "./labels";
+import { projectLabel } from "../../ui/names";
+import { KIND_LABELS } from "./labels";
 
 const DEBOUNCE_MS = 250;
 const RESULT_LIMIT = 10;

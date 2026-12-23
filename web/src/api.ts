@@ -421,7 +421,7 @@ export const getFootprint = async (signal?: AbortSignal): Promise<Footprint> => 
 
 export type GraphFilter = {
   project: string;
-  kind: NodeKind | "";
+  kinds: NodeKind[];
   type: string;
   orphans: boolean;
   broken: boolean;
@@ -437,8 +437,8 @@ export const getGraph = async (
   if (filter.project !== "") {
     params.set("project", filter.project);
   }
-  if (filter.kind !== "") {
-    params.set("kind", filter.kind);
+  if (filter.kinds.length > 0) {
+    params.set("kind", filter.kinds.join(","));
   }
   if (filter.type !== "") {
     params.set("type", filter.type);

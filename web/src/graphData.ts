@@ -67,6 +67,9 @@ export const makeReport = (): GraphReport => ({
     { id: "global/rules/go.md", name: "go.md", project: "", kind: "rule", in_degree: 5, linking_projects: 3, promotion_candidate: true },
     { id: "global/rules/py.md", name: "py.md", project: "", kind: "rule", in_degree: 4, linking_projects: 1, promotion_candidate: false },
   ],
+  promotion_candidates: [
+    { id: "global/rules/go.md", name: "go.md", project: "", kind: "rule", in_degree: 5, linking_projects: 3, promotion_candidate: true },
+  ],
   orphans: [{ id: "projects/beta/memory/o.md", name: "o.md", project: "beta", kind: "memory" }],
   forget_candidates: [{ id: "projects/beta/memory/f.md", name: "f.md", project: "beta", kind: "memory" }],
   usage_since: "2026-09-07",
@@ -98,57 +101,7 @@ export const makeNodeDetail = (): NodeDetail => ({
   broken: ["missing.md"],
 });
 
-export const makeTopicDetail = (): NodeDetail => ({
-  node: makeGraphNode({
-    id: "topics/unit-tests.md",
-    kind: "topic",
-    name: "unit-tests",
-    description: "Unit test style",
-    parent: "testing",
-    parent_id: "topics/testing.md",
-    members: 2,
-    depth: 1,
-    total: 3,
-    children: 1,
-  }),
-  content: "",
-  links_out: [
-    { id: "projects/alpha/memory/a.md", name: "a.md", project: "alpha", kind: "memory", edge_kind: "topic", provenance: "extracted" },
-    { id: "topics/testing.md", name: "testing", project: "", kind: "topic", edge_kind: "parent", provenance: "extracted" },
-  ],
-  links_in: [
-    { id: "topics/mocks.md", name: "mocks", project: "", kind: "topic", edge_kind: "parent", provenance: "extracted" },
-  ],
-  broken: [],
-});
-
-export const makeProjectDetail = (): NodeDetail => ({
-  node: makeGraphNode({
-    id: "projects/alpha",
-    kind: "project",
-    project: "alpha",
-    name: "alpha",
-    members: 1,
-  }),
-  content: "",
-  links_out: [
-    { id: "projects/alpha/memory/a.md", name: "a.md", project: "alpha", kind: "memory", edge_kind: "project", provenance: "extracted" },
-  ],
-  links_in: [],
-  broken: [],
-});
-
-export const makeKnowledgeReport = (): GraphReport => ({
-  ...makeReport(),
-  topics: [
-    { id: "topics/testing.md", slug: "testing", description: "How we test", parent: "", members: 5, depth: 0, total: 7, children: 1 },
-    { id: "topics/unit-tests.md", slug: "unit-tests", description: "Unit test style", parent: "testing", members: 2, depth: 1, total: 3, children: 1 },
-    { id: "topics/mocks.md", slug: "mocks", description: "Mock generation", parent: "unit-tests", members: 1, depth: 2, total: 1, children: 0 },
-    { id: "topics/deploy.md", slug: "deploy", description: "Shipping to the cluster", parent: "", members: 2, depth: 0, total: 2, children: 0 },
-  ],
-});
-
-export const makePageRef = (overrides: Partial<PageRef> = {}): PageRef => ({
+const makePageRef = (overrides: Partial<PageRef> = {}): PageRef => ({
   id: "projects/HOME-alpha/memory/a.md",
   name: "a.md",
   project: "HOME-alpha",
@@ -180,20 +133,4 @@ export const makeTopicPageDetail = (): NodeDetail => ({
     children: [makePageRef({ id: "topics/mocks.md", name: "mocks", project: "", description: "Mock generation" })],
     notes: [makePageRef({ id: "projects/HOME-alpha/memory/b.md", name: "b.md", description: "About b" })],
   },
-});
-
-export const makeNoteDetail = (): NodeDetail => ({
-  node: makeGraphNode({
-    id: "projects/HOME-alpha/memory/a.md",
-    kind: "memory",
-    project: "HOME-alpha",
-    name: "a.md",
-    description: "About a",
-    topics: ["testing", "unit-tests"],
-    topic_ids: ["topics/testing.md", "topics/unit-tests.md"],
-  }),
-  content: "---\nname: a\ndescription: About a\n---\n# Heading\n\nbody text",
-  links_out: [],
-  links_in: [],
-  broken: [],
 });

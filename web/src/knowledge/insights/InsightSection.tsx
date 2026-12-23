@@ -7,14 +7,23 @@ const COLLAPSED_ROWS = 10;
 
 type Props = {
   title: string;
-  count: number;
+  count?: number;
+  grouped?: boolean;
   why: string;
   emptyText: string;
   rows: readonly ReactElement[];
 };
 
-export const InsightSection = ({ title, count, why, emptyText, rows }: Props): JSX.Element => {
+export const InsightSection = ({
+  title,
+  count,
+  grouped = false,
+  why,
+  emptyText,
+  rows,
+}: Props): JSX.Element => {
   const [expanded, setExpanded] = useState(false);
+  const capped = !grouped && count !== undefined && rows.length > 0 && count > rows.length;
   const visible = expanded ? rows : rows.slice(0, COLLAPSED_ROWS);
 
   return (
@@ -22,11 +31,18 @@ export const InsightSection = ({ title, count, why, emptyText, rows }: Props): J
       <Stack gap="sm">
         <Group gap="sm">
           <Title order={3}>{title}</Title>
-          <Badge variant="light" size="lg">
-            {count}
-          </Badge>
+          {count !== undefined && (
+            <Badge variant="light" size="lg">
+              {count}
+            </Badge>
+          )}
         </Group>
         <Text c="dimmed">{why}</Text>
+        {capped && (
+          <Text>
+            First {rows.length} of {count}
+          </Text>
+        )}
         {rows.length === 0 ? (
           <Text>{emptyText}</Text>
         ) : (
@@ -40,7 +56,7 @@ export const InsightSection = ({ title, count, why, emptyText, rows }: Props): J
               setExpanded(!expanded);
             }}
           >
-            {expanded ? "Show fewer" : `Show all ${String(rows.length)}`}
+            {expanded ? "Show fewer" : `Show ${capped ? "first" : "all"} ${String(rows.length)}`}
           </Button>
         )}
       </Stack>

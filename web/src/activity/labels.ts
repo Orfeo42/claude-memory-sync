@@ -55,7 +55,7 @@ const COUNTERS: Partial<Record<string, Forms>> = {
   stopped: ["project stopped: too much to archive", "projects stopped: too much to archive"],
   topics: ["topic update", "topic updates"],
   topics_created: ["topic created", "topics created"],
-  topics_linked: ["note linked to a topic", "notes linked to topics"],
+  topics_linked: ["topic link added", "topic links added"],
   topics_merged: ["topic merged", "topics merged"],
   topics_rejected: ["topic change rejected", "topic changes rejected"],
 };

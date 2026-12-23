@@ -34,7 +34,7 @@ paths:
 - The graph is topic-centred: node kind `topic`, edge kinds `topic` and `parent`.
 - Project reference nodes (kind `project`, a view-time overlay) appear only with `projects=true`.
 - The graph has `related` edges, and `/api/graph/node` returns a structured `page` for a topic.
-- The SPA opens on the Knowledge reader (topic tree and page).
+- The SPA shows a topic in the side panel of Knowledge, Network: its page, facts with sources, sub-topics, related topics and notes.
 
 ## Facts (between curate and rebuild)
 

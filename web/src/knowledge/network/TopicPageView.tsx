@@ -2,7 +2,7 @@ import { Anchor, List, Stack, Text, Title } from "@mantine/core";
 import type { JSX } from "react";
 import { hrefFor } from "../../route";
 import type { PageRef, TopicPage } from "../../types";
-import { projectLabel } from "./labels";
+import { projectLabel } from "../../ui/names";
 
 type RefLinkProps = {
   item: PageRef;

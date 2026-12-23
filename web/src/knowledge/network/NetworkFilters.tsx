@@ -1,9 +1,9 @@
 import { Group, MultiSelect, Select, Switch } from "@mantine/core";
 import type { JSX } from "react";
-import { isNodeKind } from "../../types";
 import type { EdgeKind, NodeKind } from "../../types";
 import type { Filter } from "./filters";
-import { EDGE_LABELS, KIND_LABELS, projectLabel } from "./labels";
+import { projectLabel } from "../../ui/names";
+import { EDGE_LABELS, KIND_LABELS } from "./labels";
 
 const KINDS: readonly NodeKind[] = ["memory", "rule", "skill", "agent", "instructions", "topic"];
 const EDGES: readonly EdgeKind[] = ["link", "related", "parent", "topic"];
@@ -31,17 +31,17 @@ export const NetworkFilters = ({ filter, projects, disabled, onChange }: Props):
       disabled={disabled}
       w={{ base: HALF, xs: 260 }}
     />
-    <Select
+    <MultiSelect
       aria-label="Kind"
-      placeholder="All kinds"
+      placeholder={filter.kinds.length === 0 ? "All kinds" : ""}
       data={KINDS.map((kind) => ({ value: kind, label: KIND_LABELS[kind] }))}
-      value={filter.kind === "" ? null : filter.kind}
-      onChange={(value) => {
-        onChange({ ...filter, kind: isNodeKind(value) ? value : "" });
+      value={filter.kinds}
+      onChange={(values) => {
+        onChange({ ...filter, kinds: KINDS.filter((kind) => values.includes(kind)) });
       }}
       clearable
       disabled={disabled}
-      w={{ base: HALF, xs: 170 }}
+      w={{ base: HALF, xs: 220 }}
     />
     <MultiSelect
       aria-label="Connections"

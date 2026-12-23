@@ -1,9 +1,21 @@
-import { Anchor, Button, Grid, Group, Stack, Tabs, Text } from "@mantine/core";
+import {
+  Anchor,
+  Box,
+  Button,
+  Grid,
+  Group,
+  Modal,
+  Spoiler,
+  Stack,
+  Tabs,
+  Text,
+} from "@mantine/core";
 import { IconArrowLeft } from "@tabler/icons-react";
 import { useEffect, useState } from "react";
-import type { JSX } from "react";
+import type { JSX, MouseEvent } from "react";
 import { getLibrary } from "../../api";
 import { hrefFor } from "../../route";
+import type { LibraryContent } from "../../types";
 import { ErrorState } from "../../ui/ErrorState";
 import { Loading } from "../../ui/Loading";
 import { PageHeader } from "../../ui/PageHeader";
@@ -18,6 +30,14 @@ import { fileName } from "./labels";
 import { loadFile } from "./loadFile";
 
 const ICON_SIZE = 18;
+const THREE_LINES_HEIGHT = 75;
+
+type Draft = {
+  base: LibraryContent;
+  text: string;
+};
+
+type Leave = { to: "editor-closed" } | { to: "link"; hash: string };
 
 type Props = {
   path: string;
@@ -25,7 +45,8 @@ type Props = {
 };
 
 export const FileView = ({ path, onSaved }: Props): JSX.Element => {
-  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [leaving, setLeaving] = useState<Leave | null>(null);
   const [tab, setTab] = useState<string | null>("content");
   const loaded = useLoad((signal) => loadFile(path, signal), [path]);
   const library = useLoad(getLibrary, [path]);
@@ -57,6 +78,26 @@ export const FileView = ({ path, onSaved }: Props): JSX.Element => {
   }
 
   const { content, file, detail } = loaded.data;
+  const unsaved = draft !== null && draft.text !== draft.base.content;
+  const closeEditor = (): void => {
+    setDraft(null);
+  };
+  const guardLinks = (event: MouseEvent<HTMLElement>): void => {
+    const newTab = event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey;
+    const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
+    const hash = link?.getAttribute("href") ?? null;
+    if (unsaved && !newTab && hash?.startsWith("#") === true) {
+      event.preventDefault();
+      setLeaving({ to: "link", hash });
+    }
+  };
+  const discard = (): void => {
+    closeEditor();
+    setLeaving(null);
+    if (leaving?.to === "link") {
+      window.location.hash = leaving.hash;
+    }
+  };
   const entry =
     library.status === "ready" ? library.data.files.find((item) => item.path === path) : undefined;
   const reload = (): void => {
@@ -72,7 +113,7 @@ export const FileView = ({ path, onSaved }: Props): JSX.Element => {
   };
 
   return (
-    <article>
+    <article onClickCapture={guardLinks}>
       {back}
       <ReloadAlert error={loaded.reloadError ?? libraryError} onRetry={reload} />
       <PageHeader
@@ -88,11 +129,11 @@ export const FileView = ({ path, onSaved }: Props): JSX.Element => {
                 Show in network
               </Button>
             )}
-            {file === null || editing ? null : (
+            {file === null || draft !== null ? null : (
               <Button
                 onClick={() => {
                   setTab("content");
-                  setEditing(true);
+                  setDraft({ base: file, text: file.content });
                 }}
               >
                 Edit
@@ -102,9 +143,11 @@ export const FileView = ({ path, onSaved }: Props): JSX.Element => {
         }
       />
       {detail === null || detail.node.description === "" ? null : (
-        <Text c="dimmed" maw="90ch" mb="md">
-          {detail.node.description}
-        </Text>
+        <Box maw="90ch" mb="xl">
+          <Spoiler maxHeight={THREE_LINES_HEIGHT} showLabel="Show more" hideLabel="Show less">
+            <Text c="dimmed">{detail.node.description}</Text>
+          </Spoiler>
+        </Box>
       )}
       <FileDetails path={path} node={detail?.node} entry={entry} />
       {library.status === "error" ? (
@@ -122,12 +165,21 @@ export const FileView = ({ path, onSaved }: Props): JSX.Element => {
               </Tabs.List>
             )}
             <Tabs.Panel value="content">
-              {editing && file !== null ? (
+              {draft !== null ? (
                 <FileEditor
-                  file={file}
-                  onClose={() => {
-                    setEditing(false);
+                  base={draft.base}
+                  text={draft.text}
+                  onTextChange={(text) => {
+                    setDraft({ base: draft.base, text });
                   }}
+                  onCancel={() => {
+                    if (unsaved) {
+                      setLeaving({ to: "editor-closed" });
+                    } else {
+                      closeEditor();
+                    }
+                  }}
+                  onClose={closeEditor}
                   onSaved={saved}
                   onReload={reload}
                 />
@@ -146,6 +198,33 @@ export const FileView = ({ path, onSaved }: Props): JSX.Element => {
           <FileLinks detail={detail} siblings={file?.siblings ?? []} />
         </Grid.Col>
       </Grid>
+      {leaving === null ? null : (
+        <Modal
+          opened
+          onClose={() => {
+            setLeaving(null);
+          }}
+          title="Discard your edit?"
+          closeButtonProps={{ "aria-label": "Close" }}
+        >
+          <Stack>
+            <Text>Your changes to this file are not saved.</Text>
+            <Group justify="flex-end">
+              <Button
+                variant="default"
+                onClick={() => {
+                  setLeaving(null);
+                }}
+              >
+                Keep editing
+              </Button>
+              <Button color="red.9" onClick={discard}>
+                Discard edit
+              </Button>
+            </Group>
+          </Stack>
+        </Modal>
+      )}
     </article>
   );
 };

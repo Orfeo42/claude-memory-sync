@@ -46,7 +46,8 @@ export const InboxPage = ({ id }: Props): JSX.Element => {
   const settled = list.status === "ready" && !list.reloading;
   const showsWaiting = filter === "open" || filter === "pending";
   const first = showsWaiting
-    ? proposals.find((proposal) => proposal.status === "pending")
+    ? (proposals.find((proposal) => proposal.status === "pending") ??
+      proposals.find((proposal) => proposal.status === "failed"))
     : proposals[0];
   const preselected = !narrow && id === null && settled ? (first?.id ?? null) : null;
 

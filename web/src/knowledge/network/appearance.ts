@@ -14,10 +14,10 @@ export type View = {
   selected: string | null;
   hovered: string | null;
   scale: number;
+  crowded: ReadonlySet<string>;
 };
 
 const SELECTED_GROWTH = 3;
-export const MAX_FORCED_LABELS = 16;
 const EDGE_SIZE = { link: 1.2, related: 1.2, parent: 1, topic: 0.6, project: 0.6 } as const;
 const ACTIVE_EDGE_SIZE = 1.8;
 const Z_FADED = 0;
@@ -48,11 +48,10 @@ export const nodeAppearance = (
   if (faded) {
     return { ...base, color: view.colors.faded, labelVisibility: "hidden", zIndex: Z_FADED };
   }
-  const forced = inNeighbourhood && (isFocus || graph.neighbors(active).length <= MAX_FORCED_LABELS);
   return {
     ...base,
     color: view.colors.nodes[colorName(node, view.colorBy, view.ranked)],
-    labelVisibility: forced ? "visible" : "auto",
+    labelVisibility: view.crowded.has(id) ? "hidden" : inNeighbourhood ? "visible" : "auto",
     backdropVisibility: isFocus ? "visible" : "hidden",
     zIndex: inNeighbourhood ? Z_ACTIVE : Z_NORMAL,
   };

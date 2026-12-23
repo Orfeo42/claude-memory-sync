@@ -16,15 +16,24 @@ const MAX_ROWS = 32;
 const REASON_LENGTH = 200;
 
 type Props = {
-  file: LibraryContent;
+  base: LibraryContent;
+  text: string;
+  onTextChange: (text: string) => void;
+  onCancel: () => void;
   onClose: () => void;
   onSaved: () => void;
   onReload: () => void;
 };
 
-export const FileEditor = ({ file, onClose, onSaved, onReload }: Props): JSX.Element => {
-  const [base] = useState(file);
-  const [text, setText] = useState(file.content);
+export const FileEditor = ({
+  base,
+  text,
+  onTextChange,
+  onCancel,
+  onClose,
+  onSaved,
+  onReload,
+}: Props): JSX.Element => {
   const [reason, setReason] = useState("");
   const [preview, setPreview] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -63,7 +72,7 @@ export const FileEditor = ({ file, onClose, onSaved, onReload }: Props): JSX.Ele
           spellCheck={false}
           value={text}
           onChange={(event) => {
-            setText(event.currentTarget.value);
+            onTextChange(event.currentTarget.value);
           }}
         />
       )}
@@ -117,7 +126,7 @@ export const FileEditor = ({ file, onClose, onSaved, onReload }: Props): JSX.Ele
             Back to editing
           </Button>
         ) : null}
-        <Button variant="subtle" disabled={busy} onClick={onClose}>
+        <Button variant="subtle" disabled={busy} onClick={onCancel}>
           Cancel
         </Button>
       </Group>

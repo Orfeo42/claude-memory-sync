@@ -27,6 +27,8 @@ export const makeProposal = (overrides: Partial<Proposal> = {}): Proposal => ({
   applied_sha: null,
   error: null,
   files: [{ target_path: "global/skills/deploy.md", content: "# Deploy steps" }],
+  file_count: 1,
+  deleted_count: 0,
   ...overrides,
 });
 
@@ -35,6 +37,8 @@ export const makeMixedProposal = (): Proposal =>
     id: "p9",
     name: "Swap skills",
     reason: "Merge `beta` into `alpha`: both cover the same release procedure.",
+    file_count: 2,
+    deleted_count: 1,
     files: [
       {
         target_path: "global/skills/alpha/SKILL.md",

@@ -39,7 +39,7 @@ Releases are cut by publishing a GitHub release `vX.Y.Z`. This publishes the thr
 ## Ground rules (apply to every phase)
 
 - Hub-based: sync goes through the home-box server (HTTP JSON API,
-  one access token per machine issued in the server's Settings page
+  one access token per machine issued on the server's Settings, Machines page
   or with `memoryctl machine-token`; the agent needs no git). GitHub is never the sync path — backup pushes happen
   server-side only. (Replaced the original "local-first P2P" rule,
   2026-07-19 — see .docs/01.)

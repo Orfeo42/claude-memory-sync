@@ -7,15 +7,17 @@ import { layerFill, sdfCircle, sdfDiamond } from "sigma/rendering";
 import { frameAround } from "./camera";
 import { edgeAppearance, nodeAppearance } from "./appearance";
 import type { View } from "./appearance";
-import { addIsolated, buildNetwork } from "./buildGraph";
+import { addIsolated, buildNetwork, nodeSize } from "./buildGraph";
 import type { NetworkEdge, NetworkNode, SizeBy } from "./buildGraph";
 import { readCanvasColors } from "./canvasColors";
+import { crowdedLabels } from "./labelOverlap";
 import { runLayout, stretchToAspect } from "./layout";
 import type { ColorBy } from "./palette";
 import type { Graph } from "../../types";
 import classes from "./Network.module.css";
 
 const LABEL_SIZE = 14;
+const CHARACTER_WIDTH = LABEL_SIZE * 0.55;
 const CAMERA_MS = 400;
 const REFERENCE_WIDTH = 900;
 const MIN_SIZE_SCALE = 0.6;
@@ -32,6 +34,31 @@ export type CanvasHandle = {
 };
 
 type Renderer = Sigma<NetworkNode, NetworkEdge>;
+
+const declutter = (renderer: Renderer, view: View): ReadonlySet<string> => {
+  const graph = renderer.getGraph();
+  const active = view.hovered ?? view.selected;
+  if (active === null || !graph.hasNode(active)) {
+    return new Set();
+  }
+  const weight = (id: string): number => graph.getNodeAttributes(id).node.connections;
+  const ordered = [active, ...graph.neighbors(active).sort((a, b) => weight(b) - weight(a))];
+  return crowdedLabels(
+    ordered.map((id, index) => {
+      const attributes = graph.getNodeAttributes(id);
+      const point = renderer.graphToViewport(attributes);
+      const radius = renderer.scaleSize(nodeSize(attributes.node, view.sizeBy) * view.scale);
+      const covered = index === 0 ? 2 * radius : 0;
+      return {
+        id,
+        left: point.x + radius - covered - covered / 2,
+        middle: point.y,
+        width: attributes.node.name.length * CHARACTER_WIDTH + covered,
+        height: LABEL_SIZE,
+      };
+    }),
+  );
+};
 
 type Props = {
   data: Graph;
@@ -71,6 +98,7 @@ export const NetworkCanvas = ({
     selected: selectedId,
     hovered: null,
     scale: 1,
+    crowded: new Set(),
   });
   const selectRef = useRef(onSelect);
   const [settled, setSettled] = useState<Graph | null>(null);
@@ -89,12 +117,16 @@ export const NetworkCanvas = ({
       highlight,
       selected: selectedId,
     };
-    rendererRef.current?.refresh();
+    const renderer = rendererRef.current;
+    if (renderer !== null) {
+      viewRef.current = { ...viewRef.current, crowded: declutter(renderer, viewRef.current) };
+      renderer.refresh();
+    }
   }, [scheme, colorBy, sizeBy, ranked, highlight, selectedId]);
 
   useEffect(() => {
     const { graph, isolated } = buildNetwork(data);
-    viewRef.current = { ...viewRef.current, hovered: null };
+    viewRef.current = { ...viewRef.current, hovered: null, crowded: new Set() };
     let renderer: Renderer | null = null;
     const stop = runLayout(graph, () => {
       const container = containerRef.current;
@@ -132,8 +164,17 @@ export const NetworkCanvas = ({
       });
       const hover = (id: string | null): void => {
         viewRef.current = { ...viewRef.current, hovered: id };
+        viewRef.current = { ...viewRef.current, crowded: declutter(created, viewRef.current) };
         created.refresh();
       };
+      created.getCamera().on("updated", () => {
+        const crowded = declutter(created, viewRef.current);
+        const before = viewRef.current.crowded;
+        if (crowded.size !== before.size || [...crowded].some((id) => !before.has(id))) {
+          viewRef.current = { ...viewRef.current, crowded };
+          created.refresh();
+        }
+      });
       created.on("enterNode", ({ node }) => {
         hover(node);
       });
@@ -148,6 +189,8 @@ export const NetworkCanvas = ({
       });
       renderer = created;
       rendererRef.current = created;
+      viewRef.current = { ...viewRef.current, crowded: declutter(created, viewRef.current) };
+      created.refresh();
       setSettled(data);
     });
     return () => {

@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { edgeAppearance, MAX_FORCED_LABELS, nodeAppearance } from "./appearance";
+import { edgeAppearance, nodeAppearance } from "./appearance";
 import type { View } from "./appearance";
 import { addIsolated, buildNetwork } from "./buildGraph";
 import type { NetworkGraph } from "./buildGraph";
 import { readCanvasColors } from "./canvasColors";
-import { edge, graph, node, sampleGraph } from "./fixtures";
+import { sampleGraph } from "./fixtures";
 
 const view = (overrides: Partial<View> = {}): View => ({
   colors: { ...readCanvasColors("light"), faded: "faded", activeEdge: "active" },
@@ -15,6 +15,7 @@ const view = (overrides: Partial<View> = {}): View => ({
   selected: null,
   hovered: null,
   scale: 1,
+  crowded: new Set(),
   ...overrides,
 });
 
@@ -44,14 +45,9 @@ describe("nodeAppearance", () => {
     expect(nodeAppearance(built, "b", view({ selected: "gone" })).labelVisibility).toBe("auto");
   });
 
-  it("does not force every label around a very large hub", () => {
-    const spokes = Array.from({ length: MAX_FORCED_LABELS + 1 }, (_, index) => `n${String(index)}`);
-    const { graph: built } = buildNetwork(
-      graph([node("hub"), ...spokes.map((id) => node(id))], spokes.map((id) => edge("hub", id))),
-    );
-    const state = view({ selected: "hub" });
-    expect(nodeAppearance(built, "hub", state).labelVisibility).toBe("visible");
-    expect(nodeAppearance(built, "n0", state).labelVisibility).toBe("auto");
+  it("drops a neighbour label that would cover a stronger one", () => {
+    const state = view({ hovered: "a", crowded: new Set(["b"]) });
+    expect(nodeAppearance(sample(), "b", state).labelVisibility).toBe("hidden");
   });
 
   it("fades everything outside the highlighted legend entry", () => {

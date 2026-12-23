@@ -3,7 +3,7 @@ import type { EdgeKind, NodeKind } from "../../types";
 
 export type Filter = {
   project: string;
-  kind: NodeKind | "";
+  kinds: NodeKind[];
   edgeKinds: EdgeKind[];
   orphans: boolean;
   broken: boolean;
@@ -11,7 +11,7 @@ export type Filter = {
 
 export const EMPTY_FILTER: Filter = {
   project: "",
-  kind: "",
+  kinds: [],
   edgeKinds: [],
   orphans: false,
   broken: false,
@@ -19,14 +19,14 @@ export const EMPTY_FILTER: Filter = {
 
 export const isFiltered = (filter: Filter): boolean =>
   filter.project !== "" ||
-  filter.kind !== "" ||
+  filter.kinds.length > 0 ||
   filter.edgeKinds.length > 0 ||
   filter.orphans ||
   filter.broken;
 
 export const toGraphFilter = (filter: Filter): GraphFilter => ({
   project: filter.project,
-  kind: filter.kind,
+  kinds: filter.kinds,
   type: "",
   orphans: filter.orphans,
   broken: filter.broken,

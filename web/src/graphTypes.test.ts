@@ -50,6 +50,7 @@ describe("graph guards", () => {
 
   it("rejects a report without topics or untopiced", () => {
     expect(isGraphReport({ ...makeReport(), topics: undefined })).toBe(false);
+    expect(isGraphReport({ ...makeReport(), promotion_candidates: undefined })).toBe(false);
     expect(isGraphReport({ ...makeReport(), untopiced: undefined })).toBe(false);
     const report = makeReport();
     expect(isGraphReport({ ...report, counts: { ...report.counts, topics: undefined } })).toBe(false);

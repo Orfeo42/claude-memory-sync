@@ -114,6 +114,15 @@ export const NetworkPage = ({ id }: Props): JSX.Element => {
   };
 
   const data = graph.status === "ready" ? graph.data : null;
+  const [seenId, setSeenId] = useState(id);
+  if (id !== seenId) {
+    setSeenId(id);
+    const outside =
+      graph.status !== "ready" || graph.reloading || !graph.data.nodes.some((node) => node.id === id);
+    if (focus !== null && id !== null && id !== focus.id && outside) {
+      setFocus({ ...focus, id });
+    }
+  }
   const counts =
     data === null
       ? ""

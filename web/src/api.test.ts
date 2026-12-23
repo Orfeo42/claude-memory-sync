@@ -130,6 +130,20 @@ describe("api", () => {
       await expect(listProposals()).rejects.toBeInstanceOf(ApiError);
     });
 
+    it("rejects a listed proposal without its file counts", async () => {
+      const { file_count: fileCount, ...uncounted } = makeProposal();
+      fetchMock.mockResolvedValue(json({ proposals: [uncounted] }));
+      expect(fileCount).toBe(1);
+      await expect(listProposals()).rejects.toThrow("Malformed proposals");
+    });
+
+    it("accepts a decision result whose proposal has no file counts", async () => {
+      const { file_count: fileCount, deleted_count: deletedCount, ...record } = makeProposal();
+      fetchMock.mockResolvedValue(json({ proposal: record, apply_started: false }));
+      await expect(decideProposal("p1", "approve", "")).resolves.toMatchObject({ apply_started: false });
+      expect([fileCount, deletedCount]).toEqual([1, 0]);
+    });
+
     it("rejects a decision result without apply_started", async () => {
       fetchMock.mockResolvedValue(json({ proposal: makeProposal() }));
       await expect(decideProposal("p1", "approve", "")).rejects.toThrow(
@@ -190,6 +204,30 @@ describe("api", () => {
           projects: [],
         }),
       );
+      await expect(getFootprint()).rejects.toThrow("Malformed footprint");
+    });
+
+    it("accepts a footprint with rule lists and rejects a rule without a path", async () => {
+      const rule = { path: "knowledge/rules/a.md", name: "a", bytes: 3 };
+      const footprint = (scoped: object): object => ({
+        generated_at: "2026-11-06T10:00:00Z",
+        projects: [],
+        global: {
+          instructions_bytes: 1,
+          rules_unconditional_bytes: 3,
+          rules_scoped_bytes: 3,
+          rules_unconditional: ["a.md"],
+          rules_scoped: ["a.md"],
+          skills: 0,
+          unconditional_rules: [rule],
+          scoped_rules: [scoped],
+        },
+        usage_window_days: 30,
+        usage_since: "",
+      });
+      fetchMock.mockResolvedValue(json(footprint({ ...rule, applies_to: ["**/*.ts"] })));
+      await expect(getFootprint()).resolves.toBeDefined();
+      fetchMock.mockResolvedValue(json(footprint({ name: "a", bytes: 3 })));
       await expect(getFootprint()).rejects.toThrow("Malformed footprint");
     });
 
@@ -331,12 +369,12 @@ describe("graph api", () => {
 
   const empty = {
     project: "",
-    kind: "",
+    kinds: [],
     type: "",
     orphans: false,
     broken: false,
     projects: false,
-  } as const;
+  };
 
   it("omits empty filters", async () => {
     fetchMock.mockResolvedValue(json(makeGraph()));
@@ -348,14 +386,14 @@ describe("graph api", () => {
     fetchMock.mockResolvedValue(json(makeGraph()));
     await getGraph({
       project: "alpha",
-      kind: "rule",
+      kinds: ["rule", "skill"],
       type: "",
       orphans: true,
       broken: false,
       projects: false,
     });
     expect(lastCall().url).toBe(
-      "/api/graph?project=alpha&kind=rule&orphans=true",
+      "/api/graph?project=alpha&kind=rule%2Cskill&orphans=true",
     );
   });
 
@@ -516,7 +554,7 @@ describe("redesign endpoints", () => {
     fetchMock.mockResolvedValue(json(makeGraph()));
     await getGraph({
       project: "",
-      kind: "",
+      kinds: [],
       type: "",
       orphans: false,
       broken: false,

@@ -7,6 +7,7 @@ export const LIBRARY_FLOW = "library";
 
 const HOME_KEY = "HOME";
 const HOME_PREFIX = "HOME-";
+const GLOBAL_KEY = "/global";
 
 const FLOWS: Partial<Record<string, FlowText>> = {
   intake: { name: "Intake", description: "Takes in what the machines send and keeps what is new." },
@@ -33,7 +34,7 @@ export const flowName = (flow: string): string => FLOWS[flow]?.name ?? keyInWord
 export const flowDescription = (flow: string): string => FLOWS[flow]?.description ?? "";
 
 export const projectLabel = (project: string): string => {
-  if (project === "") {
+  if (project === "" || project === GLOBAL_KEY) {
     return "Global";
   }
   if (project === HOME_KEY) {

@@ -70,11 +70,7 @@ export const CostPage = (): JSX.Element => {
       </Stack>
       <Stack gap="sm">
         <Title order={3}>Rules</Title>
-        {library.status === "ready" ? <RuleLinks files={library.data.files} /> : null}
-        {library.status === "loading" ? <Loading /> : null}
-        {library.status === "error" ? (
-          <Text c="dimmed">The rule list could not be loaded.</Text>
-        ) : null}
+        <RuleLinks unconditional={global.unconditional_rules} scoped={global.scoped_rules} />
       </Stack>
     </Stack>
   );
