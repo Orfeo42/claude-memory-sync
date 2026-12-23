@@ -2,11 +2,12 @@ import { MantineProvider } from "@mantine/core";
 import { Notifications } from "@mantine/notifications";
 import { lazy, Suspense } from "react";
 import type { JSX } from "react";
-import { useRoute } from "./route";
+import { hrefFor, useRoute } from "./route";
 import type { Route } from "./route";
 import { Shell } from "./shell/Shell";
 import { cssVariablesResolver, theme } from "./theme";
 import { Loading } from "./ui/Loading";
+import { PageBoundary } from "./ui/PageBoundary";
 
 const ActivityPage = lazy(async () => {
   const module = await import("./activity/ActivityPage");
@@ -107,9 +108,11 @@ export const App = (): JSX.Element => {
     >
       <Notifications />
       <Shell route={route}>
-        <Suspense fallback={<Loading />}>
-          <Page route={route} />
-        </Suspense>
+        <PageBoundary resetKey={hrefFor(route)}>
+          <Suspense fallback={<Loading />}>
+            <Page route={route} />
+          </Suspense>
+        </PageBoundary>
       </Shell>
     </MantineProvider>
   );
