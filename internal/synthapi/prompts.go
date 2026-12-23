@@ -12,13 +12,10 @@ import (
 
 const promptPath = "/api/prompts/{name}"
 
-const (
-	usedByFlow = "flow"
-	usedByChat = "chat"
-)
+const usedByChat = "chat"
 
 type listPromptsInput struct {
-	UsedBy string `query:"used_by" enum:"flow,chat"`
+	UsedBy string `query:"used_by" enum:"chat"`
 }
 
 type promptNameInput struct {
@@ -69,9 +66,9 @@ func (s *server) listPrompts(ctx context.Context, in *listPromptsInput) (*prompt
 	if prompts == nil {
 		prompts = []synthsettings.PromptInfo{}
 	}
-	prompts = slices.DeleteFunc(prompts, func(p synthsettings.PromptInfo) bool {
-		return (in.UsedBy == usedByChat && p.Flow != nil) || (in.UsedBy == usedByFlow && p.Flow == nil)
-	})
+	if in.UsedBy == usedByChat {
+		prompts = slices.DeleteFunc(prompts, func(p synthsettings.PromptInfo) bool { return p.Flow != nil })
+	}
 
 	out := &promptsOutput{}
 	out.Body.Prompts = prompts

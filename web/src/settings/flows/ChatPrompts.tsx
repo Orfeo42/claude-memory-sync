@@ -1,7 +1,7 @@
 import { Anchor, Badge, Group, Paper, SimpleGrid, Stack, Text, Title } from "@mantine/core";
 import { useId } from "react";
 import type { JSX } from "react";
-import { listPrompts } from "../../api";
+import { listChatPrompts } from "../../api";
 import { hrefFor } from "../../route";
 import { ErrorState } from "../../ui/ErrorState";
 import { Loading } from "../../ui/Loading";
@@ -10,7 +10,7 @@ import { useLoad } from "../../ui/useLoad";
 
 export const ChatPrompts = (): JSX.Element => {
   const headingId = useId();
-  const prompts = useLoad((signal) => listPrompts("chat", signal), []);
+  const prompts = useLoad(listChatPrompts, []);
 
   return (
     <Stack component="section" gap="sm" mt="xl" aria-labelledby={headingId}>

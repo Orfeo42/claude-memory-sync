@@ -138,9 +138,9 @@ func dreamKnowledgeChart() []ChartStage {
 			{ID: "write", Title: "Write changes", Description: "Turns lasting lessons from the notes into changes to rules and skills.", Prompt: dreamRulesPrompt, Runs: []string{stepRulesPrefix}},
 			{ID: "review", Title: "Review changes", Description: "Blocks weak or unsupported changes before they are written.", Prompt: dreamRulesJudgePrompt, Runs: []string{stepRulesPrefix}},
 			{ID: "fix", Title: "Fix changes", Description: "Tries once to correct a blocked change and reviews it again, and drops it if it is still blocked.", When: "Only when blocked", Prompt: dreamRulesFixPrompt, BackTo: "review", Runs: []string{stepRulesPrefix}},
-			{ID: "settle", Title: "Apply or propose", Description: "Writes the changes that passed, but asks for your approval when a rule would load in every session.", Runs: []string{stepRulesPrefix}},
+			{ID: "settle", Title: "Apply or propose", Description: "Writes the changes that passed, but asks for your approval when a new rule, or one limited to some files until now, would load in every session.", Runs: []string{stepRulesPrefix}},
 		}},
-		{ID: "skills", Title: "Skills", Note: "Once, every few days (setting " + ParamSkillReviewDays + ")", Steps: []ChartStep{
+		{ID: "skills", Title: "Skills", Note: "Once, every few days (setting \"" + SkillReviewDaysTitle + "\")", Steps: []ChartStep{
 			{ID: "choose", Title: "Choose skills", Description: "Looks across all skills for ones to merge, split, generalise or retire.", When: "Only with " + strconv.Itoa(dreamSkillsMinSkills) + " or more skills", Prompt: dreamSkillsReviewPrompt, Runs: []string{dreamSkillsReviewStep}},
 		}},
 		{ID: "skill_changes", Title: "Skill changes", Note: "For each chosen skill change", Steps: []ChartStep{

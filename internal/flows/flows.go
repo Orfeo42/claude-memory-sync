@@ -40,6 +40,8 @@ const (
 	ParamSyncInclude            = "sync_include"
 	ParamSyncExclude            = "sync_exclude"
 
+	SkillReviewDaysTitle = "Days between skill reviews"
+
 	maxOutputTail = 8000
 )
 

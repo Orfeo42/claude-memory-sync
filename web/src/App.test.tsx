@@ -19,7 +19,7 @@ vi.mock("./api", async (importOriginal) => ({
   listFlows: vi.fn(),
   listRuns: vi.fn(),
   listChanges: vi.fn(),
-  listPrompts: vi.fn(),
+  listChatPrompts: vi.fn(),
   getPrompt: vi.fn(),
   getPromptHistory: vi.fn(),
   getLibraryFile: vi.fn(),
@@ -89,7 +89,7 @@ describe("App", () => {
     vi.mocked(api.listFlows).mockResolvedValue([]);
     vi.mocked(api.listRuns).mockResolvedValue([]);
     vi.mocked(api.listChanges).mockResolvedValue([]);
-    vi.mocked(api.listPrompts).mockResolvedValue([]);
+    vi.mocked(api.listChatPrompts).mockResolvedValue([]);
     window.location.hash = "";
   });
 

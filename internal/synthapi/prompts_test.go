@@ -53,10 +53,6 @@ func TestListPrompts(t *testing.T) {
 		assert.Equal(t, []string{"b"}, names(t, "?used_by=chat"))
 	})
 
-	t.Run("used by flow returns prompts of a flow", func(t *testing.T) {
-		assert.Equal(t, []string{"a"}, names(t, "?used_by=flow"))
-	})
-
 	t.Run("no filter returns all", func(t *testing.T) {
 		assert.Equal(t, []string{"a", "b"}, names(t, ""))
 	})

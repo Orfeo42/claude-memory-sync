@@ -15,7 +15,7 @@ vi.mock("../../api", async (importOriginal) => ({
   runFlow: vi.fn(),
   setSchedule: vi.fn(),
   resetSchedule: vi.fn(),
-  listPrompts: vi.fn(),
+  listChatPrompts: vi.fn(),
   getFlowChart: vi.fn(),
 }));
 
@@ -38,7 +38,7 @@ describe("FlowsPage", () => {
     vi.resetAllMocks();
     vi.spyOn(notifications, "show").mockReturnValue("id");
     load([intake, dream]);
-    vi.mocked(api.listPrompts).mockResolvedValue([]);
+    vi.mocked(api.listChatPrompts).mockResolvedValue([]);
     vi.mocked(api.getOverview).mockResolvedValue({
       generated_at: "2026-11-02T09:00:00Z",
       attention: {
@@ -190,7 +190,7 @@ describe("FlowsPage", () => {
   });
 
   it("lists the chat prompts the API sends, without filtering them", async () => {
-    vi.mocked(api.listPrompts).mockResolvedValue([
+    vi.mocked(api.listChatPrompts).mockResolvedValue([
       makePromptSummary({ name: "library-chat", description: "Chats.", overridden: true }),
       makePromptSummary({ name: "intake-judge", flow: "intake" }),
     ]);
@@ -203,11 +203,10 @@ describe("FlowsPage", () => {
     expect(within(section).getByText("Chats.")).toBeInTheDocument();
     expect(within(section).getByText("Changed")).toBeInTheDocument();
     expect(within(section).getByRole("link", { name: "Intake judge" })).toBeInTheDocument();
-    expect(api.listPrompts).toHaveBeenCalledWith("chat", expect.any(AbortSignal));
   });
 
   it("keeps the flows when the prompts fail", async () => {
-    vi.mocked(api.listPrompts).mockRejectedValue(new Error("no prompts"));
+    vi.mocked(api.listChatPrompts).mockRejectedValue(new Error("no prompts"));
     testRender(<FlowsPage flow={null} />);
     expect(await screen.findByRole("alert")).toHaveTextContent("no prompts");
     expect(await card("Intake")).toBeInTheDocument();

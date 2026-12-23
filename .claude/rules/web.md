@@ -33,7 +33,7 @@ paths:
 ## Binding rules
 
 - The frontend only renders: no status derivation, filtering, sorting, counting or merging of business data; the user's choices go to the API.
-- Presentation-only shaping is allowed on what the API sent: grouping settings and prompts by their `section`, collapsing a long step list to the failed and lossy steps, ranking projects for legend colours, ordering neighbour labels to hide overlaps.
+- Presentation-only shaping is allowed on what the API sent: grouping settings by their `section`, collapsing a long step list to the failed and lossy steps, ranking projects for legend colours, ordering neighbour labels to hide overlaps.
 - The SPA shows store paths as the API returns them and never builds one.
 - Library and graph kind is `instructions`; the Cost page shows notes bytes per project and `instructions_bytes`; the graph has no index nodes and no `index` option.
 - Secrets (the Claude token, an issued machine token) live only in component state: never write them to `localStorage`, the URL or the console.

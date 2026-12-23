@@ -14,7 +14,7 @@ import {
   issueMachineToken,
   listChanges,
   listFlows,
-  listPrompts,
+  listChatPrompts,
   listProposals,
   listRuns,
   revokeMachineAccess,
@@ -268,14 +268,10 @@ describe("api", () => {
   });
 
   describe("requests", () => {
-    it.each([
-      [null, "/api/prompts"],
-      ["chat", "/api/prompts?used_by=chat"],
-      ["flow", "/api/prompts?used_by=flow"],
-    ] as const)("lists the prompts used by %s", async (usedBy, url) => {
+    it("lists the chat prompts", async () => {
       fetchMock.mockResolvedValue(json({ prompts: [] }));
-      await listPrompts(usedBy);
-      expect(lastCall().url).toBe(url);
+      await listChatPrompts();
+      expect(lastCall().url).toBe("/api/prompts?used_by=chat");
     });
 
     it("posts the decision body", async () => {
