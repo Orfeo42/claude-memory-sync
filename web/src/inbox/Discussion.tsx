@@ -5,6 +5,7 @@ import type { Dispatch, JSX, SetStateAction } from "react";
 import { applyRevision, chatProposal, errorMessage } from "../api";
 import { MODELS } from "../types";
 import type { ChatMessage, Model } from "../types";
+import { LeaveGuard } from "../ui/LeaveGuard";
 import { Markdown } from "../ui/Markdown";
 import classes from "./Inbox.module.css";
 
@@ -91,6 +92,7 @@ export const Discussion = ({
 
   return (
     <Stack gap="sm" component="section">
+      <LeaveGuard unsaved={draft.trim() !== ""} />
       <Title order={4}>Discuss</Title>
       {messages.length === 0 && (
         <Text c="dimmed">

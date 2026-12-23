@@ -4,10 +4,11 @@ import { IconArrowLeft, IconCircleCheck, IconInbox } from "@tabler/icons-react";
 import { useEffect, useState } from "react";
 import type { JSX } from "react";
 import { listProposals } from "../api";
-import { hrefFor, replaceRoute } from "../route";
+import { hrefFor } from "../route";
 import { EmptyState } from "../ui/EmptyState";
 import { ErrorState } from "../ui/ErrorState";
 import { Loading } from "../ui/Loading";
+import { LeaveGuard } from "../ui/LeaveGuard";
 import { PageHeader } from "../ui/PageHeader";
 import { ReloadAlert } from "../ui/ReloadAlert";
 import { useAutoReload } from "../ui/useAutoReload";
@@ -53,7 +54,7 @@ export const InboxPage = ({ id }: Props): JSX.Element => {
 
   useEffect(() => {
     if (preselected !== null) {
-      replaceRoute(hrefFor({ section: "inbox", id: preselected }));
+      window.location.replace(hrefFor({ section: "inbox", id: preselected }));
     }
   }, [preselected]);
 
@@ -64,6 +65,9 @@ export const InboxPage = ({ id }: Props): JSX.Element => {
   useAutoReload(running && !reloading ? reload : null, POLL_MS);
 
   const decided = (decidedId: string): void => {
+    setChats((current) =>
+      Object.fromEntries(Object.entries(current).filter(([chatId]) => chatId !== decidedId)),
+    );
     reload?.();
     const here = [null, decidedId].map((target) => hrefFor({ section: "inbox", id: target }));
     if (!here.includes(window.location.hash)) {
@@ -85,8 +89,11 @@ export const InboxPage = ({ id }: Props): JSX.Element => {
     }
   };
 
+  const guard = <LeaveGuard unsaved={Object.keys(chats).length > 0} within="inbox" />;
+
   const header = (
     <>
+      {guard}
       <PageHeader
         title="Inbox"
         description="Changes to your rules, skills, agents and instructions that need your decision."
@@ -144,6 +151,7 @@ export const InboxPage = ({ id }: Props): JSX.Element => {
   if (narrow && view !== null) {
     return (
       <Stack gap="sm" align="stretch">
+        {guard}
         <Anchor href={hrefFor({ section: "inbox", id: null })} className={classes.back}>
           <IconArrowLeft size="1rem" aria-hidden /> Back to the list
         </Anchor>

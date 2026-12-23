@@ -5,7 +5,7 @@ import type { UserEvent } from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "./api";
 import { App } from "./App";
-import { makeChange } from "./testData";
+import { makeChange, makeProposal } from "./testData";
 
 vi.mock("./api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./api")>()),
@@ -16,6 +16,11 @@ vi.mock("./api", async (importOriginal) => ({
   saveLibraryFile: vi.fn(),
   getFootprint: vi.fn(),
   getOverview: vi.fn(),
+  chatLibraryFile: vi.fn(),
+  chatProposal: vi.fn(),
+  listProposals: vi.fn(),
+  getProposal: vi.fn(),
+  decideProposal: vi.fn(),
 }));
 
 const PATH = "knowledge/rules/go.md";
@@ -23,27 +28,38 @@ const FILE = `#/knowledge/files/${encodeURIComponent(PATH)}`;
 const COST = "#/knowledge/cost";
 const OVERVIEW = "#/overview";
 
-const settle = async (): Promise<void> => {
+const moved = async (step: () => void): Promise<void> => {
   await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    const changed = new Promise((resolve) => {
+      window.addEventListener("hashchange", resolve, { once: true });
+    });
+    step();
+    await changed;
   });
 };
 
 const go = async (hash: string): Promise<void> => {
-  window.location.hash = hash;
-  await settle();
+  await moved(() => {
+    window.location.hash = hash;
+  });
 };
 
-const travel = async (step: () => void): Promise<void> => {
-  step();
-  await settle();
+const back = async (): Promise<void> => {
+  await moved(() => {
+    window.history.back();
+  });
+};
+
+const forward = async (): Promise<void> => {
+  await moved(() => {
+    window.history.forward();
+  });
 };
 
 const arrives = async (hash: string): Promise<void> => {
   await waitFor(() => {
     expect(window.location.hash).toBe(hash);
   });
-  await settle();
 };
 
 const edit = async (user: UserEvent): Promise<void> => {
@@ -55,7 +71,7 @@ const openFile = async (): Promise<UserEvent> => {
   const user = userEvent.setup();
   window.location.hash = OVERVIEW;
   render(<App />);
-  await settle();
+  await screen.findByRole("navigation", { name: "Sections" });
   await go(FILE);
   return user;
 };
@@ -68,9 +84,26 @@ const reloadIsBlocked = (): boolean => {
   return event.defaultPrevented;
 };
 
-const click = async (user: UserEvent, element: HTMLElement): Promise<void> => {
-  await user.click(element);
-  await settle();
+const shows = async (title: string): Promise<void> => {
+  expect(await screen.findByRole("heading", { level: 2, name: title })).toBeInTheDocument();
+};
+
+const press = async (user: UserEvent, name: string): Promise<void> => {
+  await user.click(await screen.findByRole("button", { name }));
+};
+
+const tab = async (name: string): Promise<void> => {
+  await moved(() => {
+    screen.getByRole("tab", { name }).click();
+  });
+};
+
+const openProposal = async (): Promise<UserEvent> => {
+  const user = userEvent.setup();
+  window.location.hash = "#/inbox/p1";
+  render(<App />);
+  await screen.findByRole("textbox", { name: "Message" });
+  return user;
 };
 
 describe("leaving an unsaved edit", () => {
@@ -82,14 +115,22 @@ describe("leaving an unsaved edit", () => {
     vi.mocked(api.saveLibraryFile).mockResolvedValue(makeChange());
     vi.mocked(api.getFootprint).mockRejectedValue(new Error("no cost"));
     vi.mocked(api.getOverview).mockRejectedValue(new Error("no overview"));
+    vi.mocked(api.chatProposal).mockResolvedValue("because");
+    vi.mocked(api.listProposals).mockResolvedValue([makeProposal({ id: "p1" }), makeProposal({ id: "p2" })]);
+    vi.mocked(api.getProposal).mockImplementation((id) =>
+      Promise.resolve({ proposal: makeProposal({ id }), events: [] }),
+    );
+    vi.mocked(api.decideProposal).mockResolvedValue({ proposal: makeProposal({ id: "p1" }), apply_started: true });
   });
 
   it("asks on a navbar link and keeps the page and the draft", async () => {
     const user = await openFile();
     await edit(user);
     const navbar = screen.getByRole("navigation", { name: "Sections" });
-    await click(user, within(navbar).getByRole("link", { name: "Overview" }));
-    await click(user, screen.getByRole("button", { name: "Keep editing" }));
+    await moved(() => {
+      within(navbar).getByRole("link", { name: "Overview" }).click();
+    });
+    await press(user, "Keep editing");
     await arrives(FILE);
     expect(editor()).toHaveValue("# Go\nx");
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -98,68 +139,114 @@ describe("leaving an unsaved edit", () => {
   it("goes to the wanted page on discard from a tab", async () => {
     const user = await openFile();
     await edit(user);
-    await click(user, screen.getByRole("tab", { name: "Cost" }));
-    await click(user, screen.getByRole("button", { name: "Discard edit" }));
-    await arrives(COST);
+    await tab("Cost");
+    await press(user, "Discard edit");
+    await shows("Cost");
+    expect(window.location.hash).toBe(COST);
     expect(screen.queryByRole("textbox", { name: "Content" })).toBeNull();
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("asks on browser back, and back and forward still work after discard", async () => {
+  it("asks on browser back, and forward works after discard", async () => {
     const user = await openFile();
     await edit(user);
-    await travel(() => {
-      window.history.back();
-    });
-    expect(await screen.findByRole("dialog")).toBeInTheDocument();
-    await arrives(FILE);
-    await click(user, screen.getByRole("button", { name: "Discard edit" }));
-    await arrives(OVERVIEW);
-    await travel(() => {
-      window.history.forward();
-    });
-    await arrives(FILE);
+    await back();
+    await press(user, "Discard edit");
+    await shows("Overview");
+    expect(window.location.hash).toBe(OVERVIEW);
+    await forward();
+    expect(await screen.findByRole("button", { name: "Edit" })).toBeInTheDocument();
+    expect(window.location.hash).toBe(FILE);
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("asks on browser forward and goes there on discard", async () => {
     const user = await openFile();
     await go(COST);
-    await travel(() => {
-      window.history.back();
-    });
+    await back();
     await edit(user);
-    await travel(() => {
-      window.history.forward();
-    });
-    expect(await screen.findByRole("dialog")).toBeInTheDocument();
-    await arrives(FILE);
+    await forward();
     expect(editor()).toHaveValue("# Go\nx");
-    await click(user, screen.getByRole("button", { name: "Discard edit" }));
-    await arrives(COST);
+    await press(user, "Discard edit");
+    await shows("Cost");
+    expect(window.location.hash).toBe(COST);
   });
 
-  it("keeps history intact after refusing a back and does not loop", async () => {
+  it("goes back from two adjacent entries with the same address", async () => {
+    const user = await openFile();
+    window.history.pushState("copy", "", FILE);
+    await edit(user);
+    window.history.back();
+    await waitFor(() => {
+      expect(window.history.state).not.toBe("copy");
+    });
+    await back();
+    await press(user, "Discard edit");
+    await shows("Overview");
+    expect(window.location.hash).toBe(OVERVIEW);
+  });
+
+  it("opens the last of two moves made while the question is open", async () => {
     const user = await openFile();
     await edit(user);
-    const length = window.history.length;
-    await travel(() => {
-      window.history.back();
+    await go(COST);
+    await go("#/knowledge/insights");
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    await press(user, "Discard edit");
+    await shows("Insights");
+    expect(window.location.hash).toBe("#/knowledge/insights");
+  });
+
+  it("withdraws the question when the edited page comes back by itself", async () => {
+    const user = await openFile();
+    await edit(user);
+    await go(COST);
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    await back();
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
     });
-    await click(user, screen.getByRole("button", { name: "Keep editing" }));
-    await settle();
+    expect(editor()).toHaveValue("# Go\nx");
+  });
+
+  it("asks again for the same link after keep", async () => {
+    const user = await openFile();
+    await edit(user);
+    await tab("Cost");
+    await press(user, "Keep editing");
+    await arrives(FILE);
+    await tab("Cost");
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("treats Escape as keep", async () => {
+    const user = await openFile();
+    await edit(user);
+    await go(COST);
+    await screen.findByRole("dialog");
+    await user.keyboard("{Escape}");
+    await arrives(FILE);
+    expect(editor()).toHaveValue("# Go\nx");
+  });
+
+  it("does not ask after keep and save", async () => {
+    const user = await openFile();
+    await edit(user);
+    await tab("Cost");
+    await press(user, "Keep editing");
+    await press(user, "Preview changes");
+    await press(user, "Save");
+    await waitFor(() => {
+      expect(reloadIsBlocked()).toBe(false);
+    });
+    await tab("Cost");
+    await shows("Cost");
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(window.history.length).toBe(length);
-    await travel(() => {
-      window.history.back();
-    });
-    await click(user, screen.getByRole("button", { name: "Discard edit" }));
-    await arrives(OVERVIEW);
   });
 
   it("blocks closing or reloading only while the draft is unsaved", async () => {
     const user = await openFile();
-    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    await press(user, "Edit");
     expect(reloadIsBlocked()).toBe(false);
     await user.type(editor(), "x");
     expect(reloadIsBlocked()).toBe(true);
@@ -167,14 +254,52 @@ describe("leaving an unsaved edit", () => {
     expect(reloadIsBlocked()).toBe(false);
   });
 
-  it("does not ask after the edit is saved", async () => {
+  it("asks once when the editor and the chat are both unsaved", async () => {
     const user = await openFile();
     await edit(user);
-    await user.click(screen.getByRole("button", { name: "Preview changes" }));
-    await click(user, screen.getByRole("button", { name: "Save" }));
-    expect(reloadIsBlocked()).toBe(false);
-    await click(user, screen.getByRole("tab", { name: "Cost" }));
-    await arrives(COST);
+    await user.click(screen.getByRole("tab", { name: "Improve with chat" }));
+    await user.type(screen.getByRole("textbox", { name: "Message" }), "shorter");
+    await go(COST);
+    expect(await screen.findAllByRole("dialog")).toHaveLength(1);
+  });
+
+  it("asks before leaving a file chat with messages", async () => {
+    vi.mocked(api.chatLibraryFile).mockResolvedValue("sure");
+    const user = await openFile();
+    await user.click(await screen.findByRole("tab", { name: "Improve with chat" }));
+    await user.type(screen.getByRole("textbox", { name: "Message" }), "shorter{Enter}");
+    await screen.findByText("sure");
+    await go(COST);
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("asks before another proposal drops typed discussion text", async () => {
+    const user = await openProposal();
+    await user.type(screen.getByRole("textbox", { name: "Message" }), "why");
+    await go("#/inbox/p2");
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("keeps discussion messages between proposals and asks on leaving the inbox", async () => {
+    const user = await openProposal();
+    await user.type(screen.getByRole("textbox", { name: "Message" }), "why{Enter}");
+    await screen.findByText("because");
+    await go("#/inbox/p2");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await go(COST);
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("does not ask for the discussion of a decided proposal", async () => {
+    const user = await openProposal();
+    await user.type(screen.getByRole("textbox", { name: "Message" }), "why{Enter}");
+    await screen.findByText("because");
+    await press(user, "Approve");
+    await waitFor(() => {
+      expect(reloadIsBlocked()).toBe(false);
+    });
+    await go(COST);
+    await shows("Cost");
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

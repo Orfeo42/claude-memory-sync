@@ -1,14 +1,16 @@
 import { useEffect, useState } from "react";
 import type { JSX } from "react";
 import { blockRoute } from "../route";
+import type { Question, Section } from "../route";
 import { DiscardModal } from "./DiscardModal";
 
 type Props = {
   unsaved: boolean;
+  within?: Section;
 };
 
-export const LeaveGuard = ({ unsaved }: Props): JSX.Element | null => {
-  const [pending, setPending] = useState<{ leave: () => void } | null>(null);
+export const LeaveGuard = ({ unsaved, within }: Props): JSX.Element | null => {
+  const [question, setQuestion] = useState<Question | null>(null);
 
   useEffect(() => {
     if (!unsaved) {
@@ -18,27 +20,32 @@ export const LeaveGuard = ({ unsaved }: Props): JSX.Element | null => {
       event.preventDefault();
     };
     window.addEventListener("beforeunload", warn);
-    const release = blockRoute((leave) => {
-      setPending({ leave });
+    const release = blockRoute({
+      within: within ?? null,
+      ask: setQuestion,
+      withdraw: () => {
+        setQuestion(null);
+      },
     });
     return () => {
       window.removeEventListener("beforeunload", warn);
+      setQuestion(null);
       release();
-      setPending(null);
     };
-  }, [unsaved]);
+  }, [unsaved, within]);
 
-  if (pending === null) {
+  if (question === null) {
     return null;
   }
   return (
     <DiscardModal
       onKeep={() => {
-        setPending(null);
+        setQuestion(null);
+        question.keep();
       }}
       onDiscard={() => {
-        setPending(null);
-        pending.leave();
+        setQuestion(null);
+        question.discard();
       }}
     />
   );

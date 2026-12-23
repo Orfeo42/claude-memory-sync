@@ -112,58 +112,55 @@ export const hrefFor = (route: Route): string => {
   }
 };
 
-type Blocker = (leave: () => void) => void;
+export type Question = {
+  keep: () => void;
+  discard: () => void;
+};
+
+export type Blocker = {
+  within: Section | null;
+  ask: (question: Question) => void;
+  withdraw: () => void;
+};
 
 const blockers = new Set<Blocker>();
-let passing = false;
 
 export const blockRoute = (blocker: Blocker): (() => void) => {
   blockers.add(blocker);
   return () => {
     blockers.delete(blocker);
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
   };
-};
-
-export const replaceRoute = (hash: string): void => {
-  window.history.replaceState(window.history.state, "", hash);
-  window.dispatchEvent(new HashChangeEvent("hashchange"));
-};
-
-const entryIndex = (): number | null => {
-  const state: unknown = window.history.state;
-  return typeof state === "object" &&
-    state !== null &&
-    "routeIndex" in state &&
-    typeof state.routeIndex === "number"
-    ? state.routeIndex
-    : null;
 };
 
 export const useRoute = (): Route => {
   const [hash, setHash] = useState(window.location.hash);
-  const position = useRef(0);
+  const shown = useRef(hash);
 
   useEffect(() => {
-    position.current = entryIndex() ?? 0;
-    window.history.replaceState({ routeIndex: position.current }, "");
+    const show = (): void => {
+      shown.current = window.location.hash;
+      setHash(shown.current);
+    };
     const onChange = (): void => {
-      const index = entryIndex() ?? position.current + 1;
-      window.history.replaceState({ routeIndex: index }, "");
-      const offset = index - position.current;
-      const [ask] = blockers;
-      if (offset !== 0 && ask !== undefined && !passing) {
-        window.history.go(-offset);
-        ask(() => {
-          passing = true;
-          window.history.go(offset);
-        });
+      blockers.forEach((blocker) => {
+        blocker.withdraw();
+      });
+      if (window.location.hash === shown.current) {
         return;
       }
-      if (offset !== 0) {
-        passing = false;
+      const { section } = parseRoute(window.location.hash);
+      const blocker = [...blockers].find((candidate) => candidate.within !== section);
+      if (blocker === undefined) {
+        show();
+        return;
       }
-      position.current = index;
-      setHash(window.location.hash);
+      blocker.ask({
+        keep: () => {
+          window.history.pushState(null, "", shown.current);
+        },
+        discard: show,
+      });
     };
     window.addEventListener("hashchange", onChange);
     return () => {
@@ -175,7 +172,7 @@ export const useRoute = (): Route => {
     const current = window.location.hash;
     const canonical = hrefFor(parseRoute(current));
     if (current !== "" && current !== canonical) {
-      replaceRoute(canonical);
+      window.location.replace(canonical);
     }
   }, [hash]);
 

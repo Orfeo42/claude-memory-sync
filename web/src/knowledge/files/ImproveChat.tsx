@@ -5,6 +5,7 @@ import { chatLibraryFile, reviseLibraryFile, saveLibraryFile } from "../../api";
 import { MODELS } from "../../types";
 import type { ChatMessage, LibraryRevision, Model } from "../../types";
 import { Diff } from "../../ui/Diff";
+import { LeaveGuard } from "../../ui/LeaveGuard";
 import { Markdown } from "../../ui/Markdown";
 import classes from "./files.module.css";
 import { notifySaved } from "./notifySaved";
@@ -79,6 +80,7 @@ export const ImproveChat = ({ path, onSaved, onReload }: Props): JSX.Element => 
 
   return (
     <Stack gap="md" maw="75ch">
+      <LeaveGuard unsaved={chat.length > 0 || draft.trim() !== ""} />
       {chat.length === 0 ? (
         <Text c="dimmed">Describe what to change in this file, then draft a revision.</Text>
       ) : null}
