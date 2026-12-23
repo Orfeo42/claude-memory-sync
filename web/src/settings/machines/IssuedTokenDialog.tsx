@@ -10,8 +10,11 @@ const NEW_ENV_LINES = [
   TOKEN_LINE,
   "MEMORY_SLUG_PREFIX=<slug of the home folder, for example -home-alice>",
 ].join("\n");
-const ENABLE_COMMAND = "sudo systemctl enable --now claude-memory-agent@<user>.service";
 const RESTART_COMMAND = "sudo systemctl restart claude-memory-agent@<user>.service";
+const START_COMMANDS = [
+  "sudo systemctl enable claude-memory-agent@<user>.service",
+  RESTART_COMMAND,
+].join("\n");
 
 const CopyBlock = ({ text, label }: { text: string; label: string }): JSX.Element => (
   <Stack gap={4} align="flex-end">
@@ -78,8 +81,11 @@ export const IssuedTokenDialog = ({
           text={added ? NEW_ENV_LINES : TOKEN_LINE}
           label={added ? "Copy the env file lines" : "Copy the token line"}
         />
-        <Text>{added ? "Then start the agent:" : "Then restart the agent:"}</Text>
-        <CopyBlock text={added ? ENABLE_COMMAND : RESTART_COMMAND} label="Copy the command" />
+        <Text>{added ? "Then enable and restart the agent:" : "Then restart the agent:"}</Text>
+        <CopyBlock
+          text={added ? START_COMMANDS : RESTART_COMMAND}
+          label={added ? "Copy the commands" : "Copy the command"}
+        />
         {error !== null ? (
           <Text c="var(--mantine-color-error)" role="alert">
             {error}

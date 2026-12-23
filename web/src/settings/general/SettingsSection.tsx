@@ -4,6 +4,7 @@ import { useId, useState } from "react";
 import type { JSX } from "react";
 import { errorMessage, resetParam, saveParam } from "../../api";
 import type { Param } from "../../types";
+import { LeaveGuard } from "../../ui/LeaveGuard";
 import { ParamField } from "./ParamField";
 
 type Props = {
@@ -72,6 +73,7 @@ export const SettingsSection = ({ title, params, onSaved }: Props): JSX.Element 
 
   return (
     <Paper component="section" withBorder p="lg" aria-labelledby={headingId}>
+      <LeaveGuard unsaved={drafts.size > 0} />
       <Title order={3} id={headingId} mb="md">
         {title}
       </Title>

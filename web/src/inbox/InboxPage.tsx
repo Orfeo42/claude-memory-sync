@@ -4,7 +4,7 @@ import { IconArrowLeft, IconCircleCheck, IconInbox } from "@tabler/icons-react";
 import { useEffect, useState } from "react";
 import type { JSX } from "react";
 import { listProposals } from "../api";
-import { hrefFor } from "../route";
+import { hrefFor, replaceRoute } from "../route";
 import { EmptyState } from "../ui/EmptyState";
 import { ErrorState } from "../ui/ErrorState";
 import { Loading } from "../ui/Loading";
@@ -53,7 +53,7 @@ export const InboxPage = ({ id }: Props): JSX.Element => {
 
   useEffect(() => {
     if (preselected !== null) {
-      window.location.replace(hrefFor({ section: "inbox", id: preselected }));
+      replaceRoute(hrefFor({ section: "inbox", id: preselected }));
     }
   }, [preselected]);
 

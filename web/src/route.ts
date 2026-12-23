@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 export type SettingsPageName = "general" | "schedules" | "machines";
 
@@ -112,11 +112,57 @@ export const hrefFor = (route: Route): string => {
   }
 };
 
+type Blocker = (leave: () => void) => void;
+
+const blockers = new Set<Blocker>();
+let passing = false;
+
+export const blockRoute = (blocker: Blocker): (() => void) => {
+  blockers.add(blocker);
+  return () => {
+    blockers.delete(blocker);
+  };
+};
+
+export const replaceRoute = (hash: string): void => {
+  window.history.replaceState(window.history.state, "", hash);
+  window.dispatchEvent(new HashChangeEvent("hashchange"));
+};
+
+const entryIndex = (): number | null => {
+  const state: unknown = window.history.state;
+  return typeof state === "object" &&
+    state !== null &&
+    "routeIndex" in state &&
+    typeof state.routeIndex === "number"
+    ? state.routeIndex
+    : null;
+};
+
 export const useRoute = (): Route => {
   const [hash, setHash] = useState(window.location.hash);
+  const position = useRef(0);
 
   useEffect(() => {
+    position.current = entryIndex() ?? 0;
+    window.history.replaceState({ routeIndex: position.current }, "");
     const onChange = (): void => {
+      const index = entryIndex() ?? position.current + 1;
+      window.history.replaceState({ routeIndex: index }, "");
+      const offset = index - position.current;
+      const [ask] = blockers;
+      if (offset !== 0 && ask !== undefined && !passing) {
+        window.history.go(-offset);
+        ask(() => {
+          passing = true;
+          window.history.go(offset);
+        });
+        return;
+      }
+      if (offset !== 0) {
+        passing = false;
+      }
+      position.current = index;
       setHash(window.location.hash);
     };
     window.addEventListener("hashchange", onChange);
@@ -129,7 +175,7 @@ export const useRoute = (): Route => {
     const current = window.location.hash;
     const canonical = hrefFor(parseRoute(current));
     if (current !== "" && current !== canonical) {
-      window.location.replace(canonical);
+      replaceRoute(canonical);
     }
   }, [hash]);
 

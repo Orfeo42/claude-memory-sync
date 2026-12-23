@@ -112,6 +112,26 @@ describe("NetworkPage", () => {
     expect(api.getGraph).toHaveBeenCalledTimes(1);
   });
 
+  it("drops a highlight whose legend entry is gone after a focus change", async () => {
+    const user = userEvent.setup();
+    testRender(<NetworkPage id="a" />);
+    await screen.findByTestId("canvas");
+    const legend = screen.getByRole("button", { name: "Legend" });
+    if (legend.getAttribute("aria-expanded") === "false") {
+      await user.click(legend);
+    }
+    await user.click(screen.getByRole("button", { name: "Topic" }));
+    expect(screen.getByTestId("canvas")).toHaveTextContent("highlight topic");
+    vi.mocked(api.getNeighbourhood).mockResolvedValue(
+      graph(sampleGraph().nodes.filter((node) => node.kind !== "topic")),
+    );
+    await user.click(await screen.findByRole("button", { name: /Show only what is near|Focus/ }));
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: "Topic" })).toBeNull();
+    });
+    expect(screen.getByTestId("canvas")).toHaveTextContent("highlight none");
+  });
+
   it("opens a search result", async () => {
     const user = userEvent.setup();
     testRender(<NetworkPage id={null} />);

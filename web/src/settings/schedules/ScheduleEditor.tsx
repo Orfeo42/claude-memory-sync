@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { JSX } from "react";
 import { errorMessage, setSchedule } from "../../api";
 import type { Flow } from "../../types";
+import { LeaveGuard } from "../../ui/LeaveGuard";
 import { flowName } from "../../ui/names";
 import { describeCron } from "./cron";
 
@@ -56,6 +57,7 @@ export const ScheduleEditor = ({ flow, onClose, onSaved }: Props): JSX.Element =
       }}
     >
       <Stack gap="sm">
+        <LeaveGuard unsaved={draft !== flow.schedule} />
         <NativeSelect
           label="Common choices"
           data={OPTIONS}

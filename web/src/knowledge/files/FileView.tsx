@@ -4,7 +4,6 @@ import {
   Button,
   Grid,
   Group,
-  Modal,
   Spoiler,
   Stack,
   Tabs,
@@ -12,11 +11,13 @@ import {
 } from "@mantine/core";
 import { IconArrowLeft } from "@tabler/icons-react";
 import { useEffect, useState } from "react";
-import type { JSX, MouseEvent } from "react";
+import type { JSX } from "react";
 import { getLibrary } from "../../api";
 import { hrefFor } from "../../route";
 import type { LibraryContent } from "../../types";
+import { DiscardModal } from "../../ui/DiscardModal";
 import { ErrorState } from "../../ui/ErrorState";
+import { LeaveGuard } from "../../ui/LeaveGuard";
 import { Loading } from "../../ui/Loading";
 import { PageHeader } from "../../ui/PageHeader";
 import { ReloadAlert } from "../../ui/ReloadAlert";
@@ -37,8 +38,6 @@ type Draft = {
   text: string;
 };
 
-type Leave = { to: "editor-closed" } | { to: "link"; hash: string };
-
 type Props = {
   path: string;
   onSaved: () => void;
@@ -46,7 +45,7 @@ type Props = {
 
 export const FileView = ({ path, onSaved }: Props): JSX.Element => {
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [leaving, setLeaving] = useState<Leave | null>(null);
+  const [confirming, setConfirming] = useState(false);
   const [tab, setTab] = useState<string | null>("content");
   const loaded = useLoad((signal) => loadFile(path, signal), [path]);
   const library = useLoad(getLibrary, [path]);
@@ -82,22 +81,6 @@ export const FileView = ({ path, onSaved }: Props): JSX.Element => {
   const closeEditor = (): void => {
     setDraft(null);
   };
-  const guardLinks = (event: MouseEvent<HTMLElement>): void => {
-    const newTab = event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey;
-    const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
-    const hash = link?.getAttribute("href") ?? null;
-    if (unsaved && !newTab && hash?.startsWith("#") === true) {
-      event.preventDefault();
-      setLeaving({ to: "link", hash });
-    }
-  };
-  const discard = (): void => {
-    closeEditor();
-    setLeaving(null);
-    if (leaving?.to === "link") {
-      window.location.hash = leaving.hash;
-    }
-  };
   const entry =
     library.status === "ready" ? library.data.files.find((item) => item.path === path) : undefined;
   const reload = (): void => {
@@ -113,7 +96,8 @@ export const FileView = ({ path, onSaved }: Props): JSX.Element => {
   };
 
   return (
-    <article onClickCapture={guardLinks}>
+    <article>
+      <LeaveGuard unsaved={unsaved} />
       {back}
       <ReloadAlert error={loaded.reloadError ?? libraryError} onRetry={reload} />
       <PageHeader
@@ -174,7 +158,7 @@ export const FileView = ({ path, onSaved }: Props): JSX.Element => {
                   }}
                   onCancel={() => {
                     if (unsaved) {
-                      setLeaving({ to: "editor-closed" });
+                      setConfirming(true);
                     } else {
                       closeEditor();
                     }
@@ -198,33 +182,17 @@ export const FileView = ({ path, onSaved }: Props): JSX.Element => {
           <FileLinks detail={detail} siblings={file?.siblings ?? []} />
         </Grid.Col>
       </Grid>
-      {leaving === null ? null : (
-        <Modal
-          opened
-          onClose={() => {
-            setLeaving(null);
+      {confirming ? (
+        <DiscardModal
+          onKeep={() => {
+            setConfirming(false);
           }}
-          title="Discard your edit?"
-          closeButtonProps={{ "aria-label": "Close" }}
-        >
-          <Stack>
-            <Text>Your changes to this file are not saved.</Text>
-            <Group justify="flex-end">
-              <Button
-                variant="default"
-                onClick={() => {
-                  setLeaving(null);
-                }}
-              >
-                Keep editing
-              </Button>
-              <Button color="red.9" onClick={discard}>
-                Discard edit
-              </Button>
-            </Group>
-          </Stack>
-        </Modal>
-      )}
+          onDiscard={() => {
+            setConfirming(false);
+            closeEditor();
+          }}
+        />
+      ) : null}
     </article>
   );
 };

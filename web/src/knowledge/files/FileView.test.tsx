@@ -1,8 +1,10 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { JSX } from "react";
 import { notifications } from "@mantine/notifications";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../../api";
+import { useRoute } from "../../route";
 import { makeChange, makeLibraryFile } from "../../testData";
 import type { GraphNode, NodeDetail } from "../../types";
 import { testRender } from "../../ui/testRender";
@@ -61,6 +63,15 @@ const detail = (overrides: Partial<NodeDetail> = {}): NodeDetail => ({
 
 const open = (): void => {
   testRender(<FilesPage path={PATH} />);
+};
+
+const Routed = (): JSX.Element => {
+  const route = useRoute();
+  return route.section === "knowledge" && route.page === "files" ? (
+    <FilesPage path={route.path} />
+  ) : (
+    <p>elsewhere</p>
+  );
 };
 
 const draftRevision = async (): Promise<ReturnType<typeof userEvent.setup>> => {
@@ -206,15 +217,18 @@ describe("FilesPage file view", () => {
     "asks before the link %s drops an unsaved edit",
     async (name) => {
       const user = userEvent.setup();
-      window.location.hash = "#/knowledge/files/start";
-      open();
+      const start = `#/knowledge/files/${encodeURIComponent(PATH)}`;
+      window.location.hash = start;
+      testRender(<Routed />);
       await user.click(await screen.findByRole("button", { name: "Edit" }));
       await user.type(screen.getByRole("textbox", { name: "Content" }), "x");
       const link = screen.getByRole("link", { name });
+      const target = link.getAttribute("href");
       await user.click(link);
-      expect(window.location.hash).toBe("#/knowledge/files/start");
-      await user.click(screen.getByRole("button", { name: "Discard edit" }));
-      expect(window.location.hash).toBe(link.getAttribute("href"));
+      await user.click(await screen.findByRole("button", { name: "Discard edit" }));
+      await waitFor(() => {
+        expect(window.location.hash).toBe(target);
+      });
     },
   );
 

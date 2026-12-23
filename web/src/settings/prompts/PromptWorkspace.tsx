@@ -7,6 +7,7 @@ import { errorMessage, getPromptHistory, resetPrompt, savePrompt } from "../../a
 import type { Prompt } from "../../types";
 import { ConfirmButton } from "../../ui/ConfirmButton";
 import { Diff } from "../../ui/Diff";
+import { LeaveGuard } from "../../ui/LeaveGuard";
 import { PageHeader } from "../../ui/PageHeader";
 import { ReloadAlert } from "../../ui/ReloadAlert";
 import { textDiff } from "../../ui/textDiff";
@@ -64,6 +65,7 @@ export const PromptWorkspace = ({ initial }: { initial: Prompt }): JSX.Element =
 
   return (
     <Stack gap="md">
+      <LeaveGuard unsaved={dirty} />
       <PageHeader
         title={keyInWords(name)}
         actions={

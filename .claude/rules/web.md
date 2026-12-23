@@ -20,7 +20,8 @@ paths:
 ## Shared parts and styling
 
 - Shared presentational components and hooks live in `src/ui/`, one module per component, no barrel file; tests of components that use Mantine render through `ui/testRender.tsx`.
-- `useLoad` returns `loading`, `error` with `retry`, or `ready` with `data`, `reloading`, `reloadError` and `reload`; a failed reload keeps the old data and sets `reloadError`, which the page shows with `ReloadAlert`, and changed deps drop the old data.
+- `useLoad` returns `loading`, `error` with `retry`, or `ready` with `data`, `reloading`, `reloadError` and `reload`; a failed reload keeps the old data and sets `reloadError`, which the page shows with `ReloadAlert`; after a deps change the old data stays with `reloading` until the new load settles, and a failure then drops it.
+- A page with an unsaved draft renders `ui/LeaveGuard`: `useRoute` undoes a hash change (link, navbar, tab, back, forward) with `history.go`, asks with `ui/DiscardModal` and repeats the move on Discard, and `beforeunload` is set only while unsaved. Change the hash without a history entry only with `replaceRoute`, never `location.replace`, which loses the entry's index in `history.state`.
 - `useAutoReload(reload, interval)` polls only while the tab is visible and reloads at once when an overdue tab becomes visible; passing `null` stops it.
 - `ui/textDiff` builds a unified diff of two texts for `ui/Diff`; diffs the API already sends go to `ui/Diff` as they are.
 - `ui/names` is the one place that turns flow names, keys and project keys into words (`flowName`, `flowDescription`, `keyInWords`, `projectLabel`).
@@ -46,7 +47,7 @@ paths:
 - Schedules shows one card per flow with its schedule in words, next and last run, run now, and a cron editor with common choices.
 - Machines reads `GET /api/sync/machines` and shows one card per machine (token state `No token`, `Active`, `Revoked`; last push or `never`; files sent and not used; conflict mode; send and receive lists per root or "No roots configured"), an "Add a machine" form and the server's own lists.
 - "New token" and "Revoke" (revoke only for an active token) confirm in a modal when the token is active, also when "Add machine" names such a machine.
-- An issued token is shown once in `IssuedTokenDialog`, which closes only by its Close button and gives the env file lines and the `systemctl` command (enable for a machine that never pushed, restart otherwise); closing discards the token.
+- An issued token is shown once in `IssuedTokenDialog`, which closes only by its Close button and gives the env file lines and the `systemctl` command (enable and restart for a machine that never pushed, restart otherwise); closing discards the token.
 - Prompts lists the prompts by section; one prompt has tabs Edit, Changes from default and History (restore goes into the editor, not to the server) and lists the warnings of an override that still uses old terms.
 - Network loads the whole graph without project nodes, or the neighbourhood of one item; search, filters (project, kinds, connection kinds, without links, broken) go to the API; a side panel shows the selected note or topic page.
 - Network layout settings live in `knowledge/network/layout.ts` (ForceAtlas2 in a worker, a spreading phase then an overlap-removal phase, each bounded by iterations and time) and the Sigma settings in `NetworkCanvas.tsx`; the canvas is mocked in page tests.

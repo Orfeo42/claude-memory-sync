@@ -123,6 +123,8 @@ export const NetworkPage = ({ id }: Props): JSX.Element => {
       setFocus({ ...focus, id });
     }
   }
+  const entries = data === null ? [] : legendEntries(data.nodes, colorBy, ranked);
+  const activeHighlight = entries.some((entry) => entry.key === highlight) ? highlight : null;
   const counts =
     data === null
       ? ""
@@ -196,8 +198,8 @@ export const NetworkPage = ({ id }: Props): JSX.Element => {
             ) : (
               <>
                 <NetworkLegend
-                  entries={legendEntries(data.nodes, colorBy, ranked)}
-                  highlight={highlight}
+                  entries={entries}
+                  highlight={activeHighlight}
                   colorBy={colorBy}
                   sizeBy={sizeBy}
                   onHighlight={setHighlight}
@@ -215,7 +217,7 @@ export const NetworkPage = ({ id }: Props): JSX.Element => {
                     colorBy={colorBy}
                     sizeBy={sizeBy}
                     ranked={ranked}
-                    highlight={highlight}
+                    highlight={activeHighlight}
                     focused={focus !== null}
                     label={`Network of ${counts}. Use the search box to open an item.`}
                     onSelect={select}
