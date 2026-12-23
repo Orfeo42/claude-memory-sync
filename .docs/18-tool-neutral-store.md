@@ -160,7 +160,7 @@ The store has no notes index. The Claude `MEMORY.md` is not stored: the adapter 
 
 ## Prompts
 
-The prompts name no store path. A prompt override that still contains an old term (`global/`, `MEMORY.md`, `CLAUDE.md`, `SKILL.md`, `metadata:`, `metadata.type`, `paths:`, `/memory/`) is listed with a warning on the Prompts page (`prompts.LegacyTerms`); the override is not changed.
+The prompts name no store path. A prompt override that still contains an old term (`global/`, `MEMORY.md`, `CLAUDE.md`, `SKILL.md`, `metadata:`, `metadata.type`, `paths:`, `/memory/`) gets a warning on its own prompt page (`prompts.LegacyTerms`); the override is not changed.
 
 ## Proposals and commits
 

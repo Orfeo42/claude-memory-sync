@@ -21,14 +21,14 @@ func TestChart(t *testing.T) {
 			return out
 		}
 		assert.Equal(t, []string{"collect", "judge", "publish"}, ids(Intake))
-		assert.Equal(t, []string{"prepare", "notes", "topics", "facts", "rules", "skills", "publish"}, ids(Dream))
+		assert.Equal(t, []string{"prepare", "notes", "topics", "arrange", "facts", "shared_facts", "rules", "skills", "skill_changes", "publish"}, ids(Dream))
 		assert.Equal(t, []string{"prepare", "apply", "cleanup"}, ids(ProposalApply))
 	})
 
-	t.Run("only the facts stage has a switch", func(t *testing.T) {
+	t.Run("only the facts stages have a switch", func(t *testing.T) {
 		for _, flow := range Names() {
 			for _, stage := range Chart(flow) {
-				if flow == Dream && stage.ID == "facts" {
+				if flow == Dream && (stage.ID == "facts" || stage.ID == "shared_facts") {
 					assert.Equal(t, ParamKnowledgePages, stage.Param)
 					continue
 				}
@@ -82,8 +82,8 @@ func TestChart(t *testing.T) {
 		}
 	})
 
-	t.Run("every prompt exists and occurs once", func(t *testing.T) {
-		seen := map[string]bool{}
+	t.Run("every prompt exists and belongs to one flow", func(t *testing.T) {
+		owners := map[string]Name{}
 		for _, flow := range Names() {
 			for _, stage := range Chart(flow) {
 				for _, step := range stage.Steps {
@@ -91,8 +91,24 @@ func TestChart(t *testing.T) {
 						continue
 					}
 					assert.Contains(t, prompts.Names(), step.Prompt)
-					assert.False(t, seen[step.Prompt], step.Prompt)
-					seen[step.Prompt] = true
+					if owner, ok := owners[step.Prompt]; ok {
+						assert.Equal(t, owner, flow, step.Prompt)
+					}
+					owners[step.Prompt] = flow
+				}
+			}
+		}
+	})
+
+	t.Run("a step with back to directly follows its target", func(t *testing.T) {
+		for _, flow := range Names() {
+			for _, stage := range Chart(flow) {
+				previous := ""
+				for _, step := range stage.Steps {
+					if step.BackTo != "" {
+						assert.Equal(t, step.BackTo, previous, "%s step %s", flow, step.ID)
+					}
+					previous = step.ID
 				}
 			}
 		}

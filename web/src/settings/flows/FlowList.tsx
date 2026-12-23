@@ -38,7 +38,7 @@ export const FlowList = (): JSX.Element => {
               key={flow.name}
               flow={flow}
               nextRun={nextRuns[flow.name]}
-              linked
+              variant="list"
               onChanged={refresh}
             />
           ))}

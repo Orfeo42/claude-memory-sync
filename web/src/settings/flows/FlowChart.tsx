@@ -1,8 +1,8 @@
-import { Badge, Group, Stack, Text, Title } from "@mantine/core";
+import { Badge, Group, Stack, Text, Title, VisuallyHidden } from "@mantine/core";
 import {
-  IconArrowBackUp,
   IconArrowDown,
   IconArrowRight,
+  IconArrowUp,
   IconMessage,
 } from "@tabler/icons-react";
 import { useId } from "react";
@@ -15,21 +15,15 @@ const ICON_SIZE = 20;
 
 type StepBoxProps = {
   step: FlowChartStep;
-  backTitle: string | null;
+  when: string;
 };
 
-const StepBox = ({ step, backTitle }: StepBoxProps): JSX.Element => {
+const StepBox = ({ step, when }: StepBoxProps): JSX.Element => {
   const content = (
     <Stack gap="xs" align="flex-start">
-      {step.when === "" ? null : <Text className={styles.when}>{step.when}</Text>}
+      {when === "" ? null : <Text className={styles.when}>{when}</Text>}
       <Text fw={700}>{step.title}</Text>
       {step.description === "" ? null : <Text>{step.description}</Text>}
-      {backTitle === null ? null : (
-        <Group gap="xs" wrap="nowrap">
-          <IconArrowBackUp size={ICON_SIZE} aria-hidden />
-          <Text>{`back to ${backTitle}`}</Text>
-        </Group>
-      )}
       {step.prompt === null ? null : (
         <Group gap="xs">
           <IconMessage size={ICON_SIZE} aria-hidden />
@@ -54,13 +48,22 @@ const StepBox = ({ step, backTitle }: StepBoxProps): JSX.Element => {
   );
 };
 
-type LaneProps = {
-  stage: FlowChartStage;
-  titles: ReadonlyMap<string, string>;
+type Node = {
+  step: FlowChartStep;
+  branches: FlowChartStep[];
 };
 
-const Lane = ({ stage, titles }: LaneProps): JSX.Element => {
+const Lane = ({ stage }: { stage: FlowChartStage }): JSX.Element => {
   const headingId = useId();
+  const nodes: Node[] = [];
+  for (const step of stage.steps) {
+    const previous = nodes.at(-1);
+    if (previous !== undefined && previous.step.id === step.back_to) {
+      previous.branches.push(step);
+    } else {
+      nodes.push({ step, branches: [] });
+    }
+  }
 
   return (
     <section
@@ -83,19 +86,38 @@ const Lane = ({ stage, titles }: LaneProps): JSX.Element => {
           {stage.note === "" ? null : <Text c="dimmed">{stage.note}</Text>}
         </Stack>
         <ol className={styles.steps}>
-          {stage.steps.map((step, index) => (
+          {nodes.map(({ step, branches }, index) => (
             <li key={step.id} className={styles.step}>
-              <span className={styles.connector} aria-hidden>
+              <div className={styles.main}>
                 {index === 0 ? null : (
-                  <IconArrowRight className={styles.arrow} size={ICON_SIZE} />
+                  <span className={styles.connector} aria-hidden>
+                    <IconArrowRight className={styles.arrow} size={ICON_SIZE} />
+                  </span>
                 )}
-              </span>
-              <StepBox
-                step={step}
-                backTitle={
-                  step.back_to === null ? null : (titles.get(step.back_to) ?? step.back_to)
-                }
-              />
+                <StepBox step={step} when={step.when} />
+              </div>
+              {branches.length === 0 ? null : (
+                <ol className={styles.branches}>
+                  {branches.map((branch) => (
+                    <li key={branch.id}>
+                      <div className={styles.loop}>
+                        <span className={styles.way}>
+                          <IconArrowDown size={ICON_SIZE} aria-hidden />
+                          {branch.when === "" ? null : (
+                            <Text component="span">{branch.when}</Text>
+                          )}
+                        </span>
+                        <span className={styles.way} aria-hidden>
+                          <IconArrowUp size={ICON_SIZE} />
+                          <Text component="span">back</Text>
+                        </span>
+                      </div>
+                      <StepBox step={branch} when="" />
+                      <VisuallyHidden>{`Goes back to ${step.title}`}</VisuallyHidden>
+                    </li>
+                  ))}
+                </ol>
+              )}
             </li>
           ))}
         </ol>
@@ -109,10 +131,6 @@ type Props = {
 };
 
 export const FlowChart = ({ chart }: Props): JSX.Element => {
-  const titles = new Map(
-    chart.stages.flatMap((stage) => stage.steps.map((step) => [step.id, step.title])),
-  );
-
   return (
     <Stack gap="md">
       <Group gap="lg">
@@ -135,7 +153,7 @@ export const FlowChart = ({ chart }: Props): JSX.Element => {
                 <IconArrowDown size={ICON_SIZE} />
               </div>
             )}
-            <Lane stage={stage} titles={titles} />
+            <Lane stage={stage} />
           </li>
         ))}
       </ol>

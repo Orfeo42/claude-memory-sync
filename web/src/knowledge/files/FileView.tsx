@@ -1,19 +1,17 @@
 import {
-  Anchor,
   Box,
   Button,
   Grid,
-  Group,
   Spoiler,
   Stack,
   Tabs,
   Text,
 } from "@mantine/core";
-import { IconArrowLeft } from "@tabler/icons-react";
 import { useEffect, useState } from "react";
 import type { JSX } from "react";
 import { getLibrary } from "../../api";
 import { hrefFor } from "../../route";
+import { BackLink } from "../../ui/BackLink";
 import type { LibraryContent } from "../../types";
 import { DiscardModal } from "../../ui/DiscardModal";
 import { ErrorState } from "../../ui/ErrorState";
@@ -30,7 +28,6 @@ import { ImproveChat } from "./ImproveChat";
 import { fileName } from "./labels";
 import { loadFile } from "./loadFile";
 
-const ICON_SIZE = 18;
 const THREE_LINES_HEIGHT = 75;
 
 type Draft = {
@@ -55,12 +52,12 @@ export const FileView = ({ path, onSaved }: Props): JSX.Element => {
   }, []);
 
   const back = (
-    <Anchor href={hrefFor({ section: "knowledge", page: "files", path: null })}>
-      <Group gap={4} mb="sm">
-        <IconArrowLeft size={ICON_SIZE} aria-hidden />
-        Back to files
-      </Group>
-    </Anchor>
+    <Box mb="sm">
+      <BackLink
+        href={hrefFor({ section: "knowledge", page: "files", path: null })}
+        label="Back to files"
+      />
+    </Box>
   );
 
   if (loaded.status !== "ready") {

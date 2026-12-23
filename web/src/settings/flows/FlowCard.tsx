@@ -17,17 +17,18 @@ const ALREADY_RUNNING = 409;
 type Props = {
   flow: Flow;
   nextRun: string | null | undefined;
-  linked?: boolean;
+  variant: "list" | "page";
   onChanged: () => void;
 };
 
-export const FlowCard = ({ flow, nextRun, linked = false, onChanged }: Props): JSX.Element => {
+export const FlowCard = ({ flow, nextRun, variant, onChanged }: Props): JSX.Element => {
   const headingId = useId();
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const name = flowName(flow.name);
   const lastRun = flow.last_run ?? null;
+  const flowHref = hrefFor({ section: "settings", page: "flows", flow: flow.name });
 
   const run = async (): Promise<void> => {
     setBusy(true);
@@ -61,23 +62,32 @@ export const FlowCard = ({ flow, nextRun, linked = false, onChanged }: Props): J
   };
 
   return (
-    <Paper component="section" withBorder p="lg" aria-labelledby={headingId}>
+    <Paper
+      component="section"
+      withBorder
+      p="lg"
+      aria-label={variant === "page" ? name : undefined}
+      aria-labelledby={variant === "list" ? headingId : undefined}
+    >
       <Stack gap="md" h="100%">
-        <Stack gap={4}>
-          <Group justify="space-between" gap="sm">
-            <Title order={3} id={headingId}>
-              {linked ? (
-                <Anchor inherit href={hrefFor({ section: "settings", page: "flows", flow: flow.name })}>
+        {variant === "list" ? (
+          <Stack gap={4}>
+            <Group justify="space-between" gap="sm">
+              <Title order={3} id={headingId}>
+                <Anchor inherit href={flowHref}>
                   {name}
                 </Anchor>
-              ) : (
-                name
-              )}
-            </Title>
-            {flow.running ? <StatusBadge status="running" /> : null}
+              </Title>
+              {flow.running ? <StatusBadge status="running" /> : null}
+            </Group>
+            <Text c="dimmed">{flowDescription(flow.name)}</Text>
+          </Stack>
+        ) : null}
+        {variant === "page" && flow.running ? (
+          <Group>
+            <StatusBadge status="running" />
           </Group>
-          <Text c="dimmed">{flowDescription(flow.name)}</Text>
-        </Stack>
+        ) : null}
         <Stack gap={4} align="flex-start">
           <Text size="xl" fw={700}>
             {describeCron(flow.schedule)}
@@ -171,11 +181,8 @@ export const FlowCard = ({ flow, nextRun, linked = false, onChanged }: Props): J
               }}
             />
           )}
-          {linked ? (
-            <Anchor
-              href={hrefFor({ section: "settings", page: "flows", flow: flow.name })}
-              aria-label={`Open flow ${name}`}
-            >
+          {variant === "list" ? (
+            <Anchor href={flowHref} aria-label={`Open flow ${name}`}>
               Open flow
             </Anchor>
           ) : null}

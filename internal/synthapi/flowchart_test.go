@@ -62,19 +62,23 @@ func TestFlowChart(t *testing.T) {
 		assert.Contains(t, rec.Body.String(), `"prompt":"dream-rules-fix","overridden":false,"back_to":"review"`)
 	})
 
-	t.Run("facts stage is off without knowledge pages", func(t *testing.T) {
+	t.Run("facts stages are off without knowledge pages", func(t *testing.T) {
 		out := get(t, chartSettings("false"))
 
-		assert.Equal(t, "facts", out.Body.Stages[3].ID)
-		assert.True(t, out.Body.Stages[3].Off)
-		assert.False(t, out.Body.Stages[4].Off)
+		assert.Equal(t, "facts", out.Body.Stages[4].ID)
+		assert.True(t, out.Body.Stages[4].Off)
+		assert.Equal(t, "shared_facts", out.Body.Stages[5].ID)
+		assert.True(t, out.Body.Stages[5].Off)
+		assert.False(t, out.Body.Stages[6].Off)
 	})
 
-	t.Run("facts stage is on with knowledge pages", func(t *testing.T) {
+	t.Run("facts stages are on with knowledge pages", func(t *testing.T) {
 		out := get(t, chartSettings("true"))
 
-		assert.Equal(t, "facts", out.Body.Stages[3].ID)
-		assert.False(t, out.Body.Stages[3].Off)
+		assert.Equal(t, "facts", out.Body.Stages[4].ID)
+		assert.False(t, out.Body.Stages[4].Off)
+		assert.Equal(t, "shared_facts", out.Body.Stages[5].ID)
+		assert.False(t, out.Body.Stages[5].Off)
 	})
 
 	t.Run("unknown flow is 404", func(t *testing.T) {

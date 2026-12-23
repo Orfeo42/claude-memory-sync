@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../../api";
 import { makeFlow, makeFlowChart } from "../../testData";
+import { flowDescription } from "../../ui/names";
 import { testRender } from "../../ui/testRender";
 import { FlowsPage } from "./FlowsPage";
 
@@ -33,18 +34,41 @@ describe("FlowView", () => {
     expect(api.getFlowChart).toHaveBeenCalledWith("dream", expect.any(AbortSignal));
   });
 
-  it("shows stages and steps in the order of the API", async () => {
+  it("shows the name and the description once", async () => {
+    testRender(<FlowsPage flow="dream" />);
+    const card = await screen.findByRole("region", { name: "Dream" });
+    expect(screen.getAllByRole("heading", { name: "Dream" })).toHaveLength(1);
+    expect(screen.getAllByText(flowDescription("dream"))).toHaveLength(1);
+    expect(within(card).queryByRole("heading")).not.toBeInTheDocument();
+  });
+
+  it("says on the card that the flow runs", async () => {
+    vi.mocked(api.listFlows).mockResolvedValue([makeFlow({ name: "dream", running: true })]);
+    testRender(<FlowsPage flow="dream" />);
+    const card = await screen.findByRole("region", { name: "Dream" });
+    expect(within(card).getByText("running")).toBeInTheDocument();
+  });
+
+  it("shows stages and the main line in the order of the API", async () => {
     testRender(<FlowsPage flow="dream" />);
     await lane("Review notes");
     expect(
       screen.getAllByRole("heading", { level: 4 }).map((heading) => heading.textContent),
     ).toEqual(["Review notes", "Lift rules"]);
-    const steps = within(await lane("Review notes")).getAllByRole("listitem");
-    expect(steps.map((step) => step.textContent)).toEqual([
+    const [line] = within(await lane("Review notes")).getAllByRole("list");
+    expect(Array.from(line?.children ?? [], (item) => item.textContent)).toEqual([
       expect.stringContaining("Collect notes"),
       expect.stringContaining("Plan changes"),
-      expect.stringContaining("Check the plan"),
     ]);
+  });
+
+  it("nests a step that goes back inside its target", async () => {
+    testRender(<FlowsPage flow="dream" />);
+    const [line, branches] = within(await lane("Review notes")).getAllByRole("list");
+    const target = line?.children[1];
+    expect(target).toContainElement(branches ?? null);
+    expect(branches).toHaveTextContent("Check the plan");
+    expect(branches).not.toHaveTextContent("Plan changesPlans");
   });
 
   it("links a step with a prompt and no other step", async () => {
@@ -66,11 +90,12 @@ describe("FlowView", () => {
     expect(within(await lane("Review notes")).queryByText("Off")).not.toBeInTheDocument();
   });
 
-  it("shows the condition and the way back", async () => {
+  it("shows the condition once and the way back", async () => {
     testRender(<FlowsPage flow="dream" />);
     const stage = await lane("Review notes");
-    expect(within(stage).getByText("when the plan is rejected")).toBeInTheDocument();
-    expect(within(stage).getByText("back to Plan changes")).toBeInTheDocument();
+    expect(within(stage).getAllByText("when the plan is rejected")).toHaveLength(1);
+    expect(within(stage).getByText("Goes back to Plan changes")).toBeInTheDocument();
+    expect(within(stage).getByText("back")).toBeInTheDocument();
   });
 
   it("shows a chart error and retries", async () => {
