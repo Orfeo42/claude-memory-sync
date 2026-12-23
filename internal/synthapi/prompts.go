@@ -3,6 +3,7 @@ package synthapi
 import (
 	"context"
 	"net/http"
+	"slices"
 
 	"claude-memory-sync/internal/synthsettings"
 
@@ -10,6 +11,15 @@ import (
 )
 
 const promptPath = "/api/prompts/{name}"
+
+const (
+	usedByFlow = "flow"
+	usedByChat = "chat"
+)
+
+type listPromptsInput struct {
+	UsedBy string `query:"used_by" enum:"flow,chat"`
+}
 
 type promptNameInput struct {
 	Name string `path:"name" minLength:"1" maxLength:"100"`
@@ -51,7 +61,7 @@ func (s *server) registerPrompts(api huma.API) {
 	huma.Register(api, huma.Operation{OperationID: "prompt-history", Method: http.MethodGet, Path: "/api/prompts/{name}/history"}, s.promptHistory)
 }
 
-func (s *server) listPrompts(ctx context.Context, _ *emptyInput) (*promptsOutput, error) {
+func (s *server) listPrompts(ctx context.Context, in *listPromptsInput) (*promptsOutput, error) {
 	prompts, err := s.Settings.Prompts(ctx)
 	if err != nil {
 		return nil, toHumaError(ctx, err)
@@ -59,6 +69,9 @@ func (s *server) listPrompts(ctx context.Context, _ *emptyInput) (*promptsOutput
 	if prompts == nil {
 		prompts = []synthsettings.PromptInfo{}
 	}
+	prompts = slices.DeleteFunc(prompts, func(p synthsettings.PromptInfo) bool {
+		return (in.UsedBy == usedByChat && p.Flow != nil) || (in.UsedBy == usedByFlow && p.Flow == nil)
+	})
 
 	out := &promptsOutput{}
 	out.Body.Prompts = prompts

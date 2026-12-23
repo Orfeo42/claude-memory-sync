@@ -43,7 +43,7 @@ type intakeReasons struct {
 
 func (r *Runner) intake(ctx context.Context, x *run) error {
 	var rules synclist.Rules
-	err := x.step(ctx, "sync_rules", func(ctx context.Context) (string, error) {
+	err := x.step(ctx, stepSyncRules, func(ctx context.Context) (string, error) {
 		var err error
 		rules, err = r.intakeSyncRules(ctx)
 		return "", err
@@ -52,34 +52,34 @@ func (r *Runner) intake(ctx context.Context, x *run) error {
 		return err
 	}
 
-	err = x.step(ctx, "ensure_work", r.intakeEnsureWork)
+	err = x.step(ctx, stepEnsureWork, r.intakeEnsureWork)
 	if err != nil {
 		return err
 	}
 
 	var scan intake.ScanResult
-	err = x.step(ctx, "scan", func(ctx context.Context) (string, error) {
+	err = x.step(ctx, stepScan, func(ctx context.Context) (string, error) {
 		return r.intakeScan(ctx, x, rules, &scan)
 	})
 	if err != nil {
 		return err
 	}
 
-	err = x.step(ctx, "drop_archived", func(ctx context.Context) (string, error) {
+	err = x.step(ctx, stepDropArchived, func(ctx context.Context) (string, error) {
 		return r.intakeDropArchived(ctx, &scan)
 	})
 	if err != nil {
 		return err
 	}
 
-	err = x.step(ctx, "config_merge", func(ctx context.Context) (string, error) {
+	err = x.step(ctx, stepConfigMerge, func(ctx context.Context) (string, error) {
 		return r.intakeConfigMerge(ctx, scan)
 	})
 	if err != nil {
 		return err
 	}
 
-	err = x.step(ctx, "sync_lists", func(ctx context.Context) (string, error) {
+	err = x.step(ctx, stepSyncLists, func(ctx context.Context) (string, error) {
 		return r.intakeSyncLists(ctx, x, rules, scan)
 	})
 	if err != nil {
@@ -87,7 +87,7 @@ func (r *Runner) intake(ctx context.Context, x *run) error {
 	}
 
 	keys := intakeProjectKeys(scan)
-	err = x.step(ctx, "project_keys", func(_ context.Context) (string, error) {
+	err = x.step(ctx, stepProjectKeys, func(_ context.Context) (string, error) {
 		out, err := json.Marshal(keys)
 		if err != nil {
 			return "", domain.Error(err, "encode step result failed")
@@ -107,14 +107,14 @@ func (r *Runner) intakeFinish(ctx context.Context, x *run, keys []string, scan i
 		return err
 	}
 
-	err := x.step(ctx, "push", func(ctx context.Context) (string, error) {
+	err := x.step(ctx, stepPush, func(ctx context.Context) (string, error) {
 		return "", workrepo.Push(ctx, r.cfg.WorkDir, r.cfg.Lock)
 	})
 	if err != nil {
 		return err
 	}
 
-	err = x.step(ctx, "advance_markers", func(ctx context.Context) (string, error) {
+	err = x.step(ctx, stepAdvanceMarkers, func(ctx context.Context) (string, error) {
 		return "", r.intakeAdvanceMarkers(ctx, scan, held)
 	})
 	if err != nil {
@@ -125,7 +125,7 @@ func (r *Runner) intakeFinish(ctx context.Context, x *run, keys []string, scan i
 		return nil
 	}
 
-	err = x.step(ctx, "held", func(_ context.Context) (string, error) {
+	err = x.step(ctx, stepHeld, func(_ context.Context) (string, error) {
 		out, err := json.Marshal(held)
 		if err != nil {
 			return "", domain.Error(err, "encode step result failed")
@@ -141,7 +141,7 @@ func (r *Runner) intakeFinish(ctx context.Context, x *run, keys []string, scan i
 func (r *Runner) intakeJudgeAll(ctx context.Context, x *run, keys []string, scan intake.ScanResult, held map[string][]intake.HeldFile) error {
 	x.count("projects", len(keys))
 	for _, key := range keys {
-		err := x.step(ctx, "judge:"+key, func(ctx context.Context) (string, error) {
+		err := x.step(ctx, stepJudgePrefix+key, func(ctx context.Context) (string, error) {
 			return r.intakeJudgeStep(ctx, x, key, scan, held)
 		})
 		if err != nil {

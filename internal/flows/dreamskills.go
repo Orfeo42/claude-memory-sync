@@ -26,6 +26,7 @@ const (
 	dreamSkillsRewritePrompt  = "dream-skills-rewrite"
 	dreamSkillsJudgePrompt    = "dream-skills-judge"
 	dreamSkillsMaxCandidates  = 5
+	dreamSkillsMinSkills      = 2
 	dreamSkillsUsageDays      = 90
 	dreamSkillsHoursPerDay    = 24
 	dreamSkillsBlockPrefix    = "BLOCK:"
@@ -63,7 +64,7 @@ func (r *Runner) dreamSkills(ctx context.Context, x *run) error {
 	}
 
 	for _, c := range accepted {
-		err := x.step(ctx, "skills:"+string(c.Action)+":"+c.Skills[0], func(ctx context.Context) (string, error) {
+		err := x.step(ctx, stepSkillsPrefix+string(c.Action)+":"+c.Skills[0], func(ctx context.Context) (string, error) {
 			return r.dreamSkillsCandidate(ctx, x, c, facts)
 		})
 		if err != nil {
@@ -107,7 +108,7 @@ func (r *Runner) dreamSkillsPlan(ctx context.Context, x *run, now time.Time) (sk
 	if err != nil {
 		return skillreview.Facts{}, nil, "", err
 	}
-	if len(facts.Skills) < 2 {
+	if len(facts.Skills) < dreamSkillsMinSkills {
 		return facts, nil, dreamSkillsNothingToCheck, nil
 	}
 

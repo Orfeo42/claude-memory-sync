@@ -91,7 +91,7 @@ func (r *Runner) dreamFactsStage(ctx context.Context, x *run, head string) (bool
 		return false, 0, domain.WrapError(err, slog.String("param", ParamKnowledgePages))
 	}
 	if pages != "true" {
-		return true, 0, x.mark(ctx, "facts", "knowledge pages are off (setting knowledge_pages)")
+		return true, 0, x.mark(ctx, stepFacts, "knowledge pages are off (setting knowledge_pages)")
 	}
 	failed, err := r.dreamFacts(ctx, x, head)
 	return false, failed, err
@@ -100,7 +100,7 @@ func (r *Runner) dreamFactsStage(ctx context.Context, x *run, head string) (bool
 func (r *Runner) dreamTopicsProject(ctx context.Context, x *run, key string, forced bool) (bool, error) {
 	entries, err := dream.ReadEntries(r.cfg.WorkDir, key)
 	if err != nil {
-		return false, x.step(ctx, "topics:"+key, func(context.Context) (string, error) { return "", err })
+		return false, x.step(ctx, stepTopicsPrefix+key, func(context.Context) (string, error) { return "", err })
 	}
 	if len(entries) == 0 {
 		return false, nil
@@ -108,7 +108,7 @@ func (r *Runner) dreamTopicsProject(ctx context.Context, x *run, key string, for
 	if !forced {
 		unsorted, err := r.dreamTopicsUnsorted(key, slices.Sorted(maps.Keys(entries)))
 		if err != nil {
-			return false, x.step(ctx, "topics:"+key, func(context.Context) (string, error) { return "", err })
+			return false, x.step(ctx, stepTopicsPrefix+key, func(context.Context) (string, error) { return "", err })
 		}
 		if !unsorted {
 			return false, nil
@@ -116,7 +116,7 @@ func (r *Runner) dreamTopicsProject(ctx context.Context, x *run, key string, for
 	}
 
 	committed := false
-	err = x.step(ctx, "topics:"+key, func(ctx context.Context) (string, error) {
+	err = x.step(ctx, stepTopicsPrefix+key, func(ctx context.Context) (string, error) {
 		applied, err := r.dreamTopicsSort(ctx, x, key, slices.Sorted(maps.Keys(entries)))
 		if err != nil {
 			return "", err

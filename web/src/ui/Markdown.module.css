@@ -12,4 +12,8 @@
     font-family: var(--mantine-font-family-monospace);
     font-size: var(--mantine-font-size-sm);
   }
+
+  & pre code {
+    padding: 0;
+  }
 }

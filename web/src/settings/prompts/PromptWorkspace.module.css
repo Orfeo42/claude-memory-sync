@@ -8,8 +8,3 @@
 .read > div {
   max-width: 90ch;
 }
-
-.read p,
-.read li:not(:has(> :is(p, ul, ol, pre, blockquote))) {
-  white-space: pre-line;
-}

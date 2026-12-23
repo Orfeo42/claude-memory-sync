@@ -272,7 +272,7 @@ func (x *run) notifyFinished(ctx context.Context, status runs.Status, errText *s
 		})
 	}
 
-	result := StepResult{Step: "notify", Status: runs.StepSucceeded, StartedAt: started, FinishedAt: time.Now()}
+	result := StepResult{Step: stepNotify, Status: runs.StepSucceeded, StartedAt: started, FinishedAt: time.Now()}
 	if err != nil {
 		x.count("notify_failed", 1)
 		result.Status = runs.StepFailed

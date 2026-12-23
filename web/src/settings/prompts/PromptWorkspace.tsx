@@ -130,7 +130,7 @@ export const PromptWorkspace = ({ initial }: { initial: Prompt }): JSX.Element =
         </Tabs.List>
         <Tabs.Panel value="read">
           <div className={classes.read}>
-            <Markdown content={draft} />
+            <Markdown content={draft} keepLineBreaks />
           </div>
         </Tabs.Panel>
         <Tabs.Panel value="edit">

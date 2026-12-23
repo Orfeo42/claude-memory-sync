@@ -31,6 +31,7 @@ const (
 	dreamFactsScanStep      = "facts:scan"
 	dreamFactsLiftStep      = "facts:lift:"
 	dreamFactsChunkSize     = 20
+	dreamFactsLiftMinTopics = 2
 	dreamJudgeOK            = "OK"
 	dreamFactsMissingNote   = "(not found)"
 	dreamFactsMissingFact   = "(no such fact)"
@@ -197,7 +198,7 @@ func (r *Runner) dreamFactsTopics(ctx context.Context, x *run, work dreamFactsWo
 
 func (r *Runner) dreamFactsTopic(ctx context.Context, x *run, slug string, notes []string) ([]string, error) {
 	var paths []string
-	err := x.step(ctx, "facts:"+slug, func(ctx context.Context) (string, error) {
+	err := x.step(ctx, stepFactsPrefix+slug, func(ctx context.Context) (string, error) {
 		out, err := r.dreamFactsTopicRun(ctx, x, slug, notes)
 		if err != nil {
 			return "", err
@@ -371,7 +372,7 @@ func dreamFactsLiftChildren(known map[string]topics.Topic, slug string, first bo
 		holders = append(holders, child)
 		touched = touched || changed[topics.Path(child)]
 	}
-	if len(holders) < 2 || !touched {
+	if len(holders) < dreamFactsLiftMinTopics || !touched {
 		return nil
 	}
 	return holders

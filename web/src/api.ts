@@ -303,10 +303,14 @@ export const getRun = async (
   return data;
 };
 
+export type PromptUse = "flow" | "chat";
+
 export const listPrompts = async (
+  usedBy: PromptUse | null,
   signal?: AbortSignal,
 ): Promise<PromptSummary[]> => {
-  const data = await request("GET", "/prompts", undefined, signal);
+  const suffix = usedBy === null ? "" : `?used_by=${usedBy}`;
+  const data = await request("GET", `/prompts${suffix}`, undefined, signal);
   if (!isPromptList(data)) {
     throw malformed("prompts");
   }

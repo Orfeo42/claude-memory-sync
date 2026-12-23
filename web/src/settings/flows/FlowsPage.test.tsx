@@ -189,7 +189,7 @@ describe("FlowsPage", () => {
     expect(screen.getByLabelText(/Cron expression/)).toHaveValue("5 4 * * *");
   });
 
-  it("lists the prompts without a flow as chat prompts", async () => {
+  it("lists the chat prompts the API sends, without filtering them", async () => {
     vi.mocked(api.listPrompts).mockResolvedValue([
       makePromptSummary({ name: "library-chat", description: "Chats.", overridden: true }),
       makePromptSummary({ name: "intake-judge", flow: "intake" }),
@@ -202,7 +202,8 @@ describe("FlowsPage", () => {
     );
     expect(within(section).getByText("Chats.")).toBeInTheDocument();
     expect(within(section).getByText("Changed")).toBeInTheDocument();
-    expect(within(section).queryByRole("link", { name: "Intake judge" })).not.toBeInTheDocument();
+    expect(within(section).getByRole("link", { name: "Intake judge" })).toBeInTheDocument();
+    expect(api.listPrompts).toHaveBeenCalledWith("chat", expect.any(AbortSignal));
   });
 
   it("keeps the flows when the prompts fail", async () => {

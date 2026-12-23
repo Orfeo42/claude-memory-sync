@@ -54,7 +54,7 @@ func (r *Runner) proposalApply(ctx context.Context, x *run) error {
 	}
 
 	var applied applyOutput
-	err := x.step(ctx, "apply", func(ctx context.Context) (string, error) {
+	err := x.step(ctx, stepApply, func(ctx context.Context) (string, error) {
 		result, applyErr := proposalapply.ApplyApproved(ctx, r.deps.Pipeline, proposalapply.ApplyApprovedOptions{
 			WorkDir: r.cfg.WorkDir,
 			Lock:    r.cfg.Lock,
@@ -76,14 +76,14 @@ func (r *Runner) proposalApply(ctx context.Context, x *run) error {
 		return err
 	}
 
-	err = x.step(ctx, "cleanup", func(ctx context.Context) (string, error) {
+	err = x.step(ctx, stepCleanup, func(ctx context.Context) (string, error) {
 		return r.applyCleanup(ctx, x, applied.AppliedProposals)
 	})
 	if err != nil {
 		return err
 	}
 
-	err = x.step(ctx, "report", func(context.Context) (string, error) {
+	err = x.step(ctx, stepReport, func(context.Context) (string, error) {
 		x.count("applied", len(applied.Applied))
 		x.count("failed", len(applied.Failed))
 		report := "applied=" + strconv.Itoa(len(applied.Applied)) + " failed=" + strconv.Itoa(len(applied.Failed))
@@ -100,7 +100,7 @@ func (r *Runner) proposalApply(ctx context.Context, x *run) error {
 }
 
 func (r *Runner) applyPrepare(ctx context.Context, x *run) error {
-	err := x.step(ctx, "ensure_work", func(ctx context.Context) (string, error) {
+	err := x.step(ctx, stepEnsureWork, func(ctx context.Context) (string, error) {
 		return "", gitutil.WithFileLock(r.cfg.Lock, func() error {
 			return workrepo.EnsureWork(ctx, r.cfg.ReposDir, r.cfg.WorkDir)
 		})
@@ -109,7 +109,7 @@ func (r *Runner) applyPrepare(ctx context.Context, x *run) error {
 		return err
 	}
 
-	return x.step(ctx, "expire", func(ctx context.Context) (string, error) {
+	return x.step(ctx, stepExpire, func(ctx context.Context) (string, error) {
 		expired, err := proposalapply.Expire(ctx, r.deps.Pipeline, applyActor, applyExpireAfter)
 		if err != nil {
 			return "", err

@@ -85,7 +85,7 @@ type dreamCommitted struct {
 
 func (r *Runner) dream(ctx context.Context, x *run) error {
 	filled := false
-	err := x.step(ctx, "ensure_work", func(ctx context.Context) (string, error) {
+	err := x.step(ctx, stepEnsureWork, func(ctx context.Context) (string, error) {
 		var err error
 		filled, err = r.dreamEnsureWork(ctx)
 		return "", err
@@ -95,7 +95,7 @@ func (r *Runner) dream(ctx context.Context, x *run) error {
 	}
 
 	if !filled {
-		return x.mark(ctx, "replay", "the store is empty; there is nothing to dream about")
+		return x.mark(ctx, stepReplay, "the store is empty; there is nothing to dream about")
 	}
 
 	if err := r.dreamUnlinkArchived(ctx, x); err != nil {
@@ -103,7 +103,7 @@ func (r *Runner) dream(ctx context.Context, x *run) error {
 	}
 
 	var scope dreamScope
-	err = x.step(ctx, "replay", func(ctx context.Context) (string, error) {
+	err = x.step(ctx, stepReplay, func(ctx context.Context) (string, error) {
 		computed, err := r.dreamReplay(ctx)
 		if err != nil {
 			return "", err
@@ -128,7 +128,7 @@ func (r *Runner) dream(ctx context.Context, x *run) error {
 		return err
 	}
 
-	err = x.step(ctx, "push", func(ctx context.Context) (string, error) {
+	err = x.step(ctx, stepPush, func(ctx context.Context) (string, error) {
 		return "", workrepo.Push(ctx, r.cfg.WorkDir, r.cfg.Lock)
 	})
 	if err != nil {
@@ -156,12 +156,12 @@ func (r *Runner) dreamEnsureWork(ctx context.Context) (bool, error) {
 
 func (r *Runner) dreamAdvanceMarkers(ctx context.Context, x *run, head string, failed dreamTopicsFailed) error {
 	if x.failed > failed.facts+failed.rules {
-		err := x.mark(ctx, "advance_marker", "a project failed; the same changes are looked at again next run")
+		err := x.mark(ctx, stepAdvanceMarker, "a project failed; the same changes are looked at again next run")
 		if err != nil {
 			return err
 		}
 	} else {
-		err := x.step(ctx, "advance_marker", func(ctx context.Context) (string, error) {
+		err := x.step(ctx, stepAdvanceMarker, func(ctx context.Context) (string, error) {
 			return "", dream.AdvanceMarker(ctx, r.cfg.ReposDir, head)
 		})
 		if err != nil {
@@ -174,9 +174,9 @@ func (r *Runner) dreamAdvanceMarkers(ctx context.Context, x *run, head string, f
 	}
 
 	if failed.rulesHold {
-		return x.mark(ctx, "advance_rules_marker", "the rules scan or the retry list failed; the same notes are looked at again next run")
+		return x.mark(ctx, stepAdvanceRulesMarker, "the rules scan or the retry list failed; the same notes are looked at again next run")
 	}
-	return x.step(ctx, "advance_rules_marker", func(ctx context.Context) (string, error) {
+	return x.step(ctx, stepAdvanceRulesMarker, func(ctx context.Context) (string, error) {
 		return "", dream.AdvanceRulesMarker(ctx, r.cfg.ReposDir, head)
 	})
 }
@@ -184,11 +184,11 @@ func (r *Runner) dreamAdvanceMarkers(ctx context.Context, x *run, head string, f
 func (r *Runner) dreamAdvanceFactsMarker(ctx context.Context, x *run, head string, failed dreamTopicsFailed) error {
 	switch {
 	case failed.factsOff:
-		return x.mark(ctx, "advance_facts_marker", "knowledge pages are off; the notes are read when they are turned on again")
+		return x.mark(ctx, stepAdvanceFactsMarker, "knowledge pages are off; the notes are read when they are turned on again")
 	case failed.facts > 0:
-		return x.mark(ctx, "advance_facts_marker", "a facts step failed; the same notes are looked at again next run")
+		return x.mark(ctx, stepAdvanceFactsMarker, "a facts step failed; the same notes are looked at again next run")
 	}
-	return x.step(ctx, "advance_facts_marker", func(ctx context.Context) (string, error) {
+	return x.step(ctx, stepAdvanceFactsMarker, func(ctx context.Context) (string, error) {
 		return "", dream.AdvanceFactsMarker(ctx, r.cfg.ReposDir, head)
 	})
 }
@@ -288,12 +288,12 @@ func (r *Runner) dreamPlanned(ctx context.Context, marker, head string, projects
 func (r *Runner) dreamProject(ctx context.Context, x *run, scope dreamScope, key string) error {
 	entries, err := dream.ReadEntries(r.cfg.WorkDir, key)
 	if err != nil {
-		return x.step(ctx, "dream:"+key, func(context.Context) (string, error) { return "", err })
+		return x.step(ctx, stepDreamPrefix+key, func(context.Context) (string, error) { return "", err })
 	}
 	if len(entries) == 0 {
 		return nil
 	}
-	return x.step(ctx, "dream:"+key, func(ctx context.Context) (string, error) {
+	return x.step(ctx, stepDreamPrefix+key, func(ctx context.Context) (string, error) {
 		return r.dreamProjectRun(ctx, x, scope, key, entries)
 	})
 }

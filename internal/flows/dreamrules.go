@@ -97,7 +97,7 @@ func (r *Runner) dreamRules(ctx context.Context, x *run, head string) (int, bool
 	retry := []string{}
 	for _, slug := range work.order {
 		var waiting bool
-		err := x.step(ctx, "rules:"+slug, func(ctx context.Context) (string, error) {
+		err := x.step(ctx, stepRulesPrefix+slug, func(ctx context.Context) (string, error) {
 			out, topicWaiting, err := r.dreamRulesTopic(ctx, x, slug, work.notes[slug])
 			waiting = topicWaiting
 			return out, err

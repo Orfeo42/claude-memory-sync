@@ -2,6 +2,7 @@ package synthapi
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"testing"
 
@@ -27,6 +28,42 @@ func TestListPrompts(t *testing.T) {
 		st := &MockSettings{PromptsFunc: func(_ context.Context) ([]synthsettings.PromptInfo, error) { return nil, nil }}
 		rec := do(t, New(Deps{Settings: st}), http.MethodGet, "/api/prompts", "")
 		assert.JSONEq(t, `{"prompts":[]}`, rec.Body.String())
+	})
+
+	flow := "dream"
+	mixed := &MockSettings{PromptsFunc: func(_ context.Context) ([]synthsettings.PromptInfo, error) {
+		return []synthsettings.PromptInfo{{Name: "a", Flow: &flow}, {Name: "b"}}, nil
+	}}
+	names := func(t *testing.T, query string) []string {
+		t.Helper()
+		rec := do(t, New(Deps{Settings: mixed}), http.MethodGet, "/api/prompts"+query, "")
+		require.Equal(t, http.StatusOK, rec.Code)
+		var body struct {
+			Prompts []synthsettings.PromptInfo `json:"prompts"`
+		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+		out := make([]string, 0, len(body.Prompts))
+		for _, p := range body.Prompts {
+			out = append(out, p.Name)
+		}
+		return out
+	}
+
+	t.Run("used by chat returns prompts without a flow", func(t *testing.T) {
+		assert.Equal(t, []string{"b"}, names(t, "?used_by=chat"))
+	})
+
+	t.Run("used by flow returns prompts of a flow", func(t *testing.T) {
+		assert.Equal(t, []string{"a"}, names(t, "?used_by=flow"))
+	})
+
+	t.Run("no filter returns all", func(t *testing.T) {
+		assert.Equal(t, []string{"a", "b"}, names(t, ""))
+	})
+
+	t.Run("unknown used by is rejected", func(t *testing.T) {
+		rec := do(t, New(Deps{Settings: &MockSettings{}}), http.MethodGet, "/api/prompts?used_by=nope", "")
+		assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
 	})
 
 	t.Run("upstream error is 502", func(t *testing.T) {
