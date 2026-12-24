@@ -53,7 +53,7 @@ Each file under `.claude/rules/` loads by itself when a file matching its paths 
 | `.claude/rules/pipeline-api.md` | `cmd/pipeline/**`, `internal/pipeline/**`, `internal/settings/**` … | pipeline-api state service and its domains |
 | `.claude/rules/synth-service.md` | `cmd/synth/**`, `internal/synthsched/**`, `internal/synthapi/**` … | synth service, API, settings, library, notify |
 | `.claude/rules/knowledge-graph.md` | `internal/knowgraph/**`, `internal/usage/**` | knowledge graph and usage overlay |
-| `.claude/rules/dream.md` | `internal/dream/**`, `internal/archive/**`, `internal/changeundo/**` … | dream flow, archive, change undo |
+| `.claude/rules/dream.md` | `internal/dream/**`, `internal/archive/**`, `internal/storelinks/**`, `internal/changeundo/**` … | dream flow, archive, links following a removed file, change undo |
 | `.claude/rules/topics.md` | `internal/topics/**`, `internal/flows/dreamtopics.go` | topic layer and pages |
 | `.claude/rules/rules-lift.md` | `internal/lift/**`, `internal/flows/dreamrules.go`, `internal/dream/rulesretry.go` | rules stage: notes to skills and rules |
 | `.claude/rules/skill-review.md` | `internal/skillreview/**`, `internal/flows/dreamskills.go`, `internal/dream/skillsreview.go`, `internal/flows/prompts/dream-skills-*.md` | skills review stage: merge, split, generalise, retire as proposals |

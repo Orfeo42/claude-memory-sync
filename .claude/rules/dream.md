@@ -2,6 +2,8 @@
 paths:
   - "internal/dream/**"
   - "internal/archive/**"
+  - "internal/storelinks/**"
+  - "internal/notelinks/**"
   - "internal/changeundo/**"
   - "internal/changes/**"
   - "internal/flows/dream.go"
