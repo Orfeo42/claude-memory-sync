@@ -35,7 +35,7 @@ paths:
 
 ## The flow (`internal/flows/dream.go`)
 
-- On a store that is not empty it first runs `refresh_topics` (`dreamTopicsRebuild` in `internal/flows/dreamtopics.go`), which re-renders the topic pages and their index in a commit and change record of its own, so later changes hold only their own edits.
+- On a store that is not empty it first runs `refresh_topics` (`dreamTopicsRebuild` in `internal/flows/dreamtopics.go`), which re-renders the topic pages and their index in a commit and change record of its own, so page updates left over from before the run do not end up in later changes. A failed refresh does not stop the run; the next topic write then carries those updates.
 - It then runs `unlink_archived` (`internal/flows/dreamunlink.go`) under the lock, which removes links to already archived notes.
 - It asks the `dream-plan` prompt per project.
 - The two markers (`refs/dream/last-processed`, `rules-processed`, listed by `dream.MarkerRefs`) are refs of `canonical.git`; `internal/storemigrate` repoints them when it moves the store; a marker is not always an ancestor of `main`, so the `ensure_work` step fetches the marker refs into the work clone (`workrepo.FetchRefs`) before any diff against them.

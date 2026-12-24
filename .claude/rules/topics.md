@@ -17,7 +17,7 @@ paths:
 - Each step is one commit limited to `layout.TopicsDir()` with one change record of kind `topics`, and no fidelity judge.
 - `dream.Apply` repaths topic members when an entry is merged, moved or archived.
 - The curate step can write `===RELATE: a <=> b===` and `===UNRELATE:` ops.
-- The dream re-renders every page and the index twice, each time as one commit and one change record and only when something differs: first as step `refresh_topics`, before any other change, so later commits hold only their own edits, and last as step `topics:rebuild`.
+- The dream re-renders every page and the index twice, each time as one commit and one change record and only when something differs: first as step `refresh_topics`, before any other change, so page updates left over from before the run do not end up in later commits, and last as step `topics:rebuild`.
 
 ## Topic pages (phase 17)
 
