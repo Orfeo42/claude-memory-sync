@@ -3,6 +3,7 @@ package workrepo
 import (
 	"bytes"
 	"context"
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -36,6 +37,29 @@ func Commit(ctx context.Context, opts CommitOptions) (bool, error) {
 	return committed, err
 }
 
+type WriteOptions struct {
+	WorkDir   string
+	Lock      string
+	Message   string
+	Pathspecs []string
+}
+
+func WriteAndCommit(ctx context.Context, opts WriteOptions, write func() error) error {
+	return gitutil.WithFileLock(opts.Lock, func() error {
+		err := write()
+		if err == nil {
+			_, err = CommitPathspecs(ctx, opts.WorkDir, opts.Message, opts.Pathspecs)
+		}
+		if err == nil {
+			return nil
+		}
+		if discardErr := Discard(ctx, opts.WorkDir); discardErr != nil {
+			return errors.Join(err, discardErr)
+		}
+		return err
+	})
+}
+
 func CommitPathspecs(ctx context.Context, workDir, message string, pathspecs []string) (bool, error) {
 	existing, err := existingPathspecs(ctx, workDir, pathspecs)
 	if err != nil {
@@ -66,17 +90,19 @@ func CommitPathspecs(ctx context.Context, workDir, message string, pathspecs []s
 func existingPathspecs(ctx context.Context, workDir string, pathspecs []string) ([]string, error) {
 	existing := make([]string, 0, len(pathspecs))
 	for _, pathspec := range pathspecs {
-		if _, err := os.Stat(filepath.Join(workDir, pathspec)); err == nil {
-			existing = append(existing, pathspec)
-			continue
-		} else if !os.IsNotExist(err) {
+		info, err := os.Stat(filepath.Join(workDir, pathspec))
+		if err != nil && !os.IsNotExist(err) {
 			return nil, domain.Error(err, "stat pathspec failed", slog.String("pathspec", pathspec))
 		}
-		tracked, err := gitutil.RunOutput(ctx, workDir, "ls-files", "--", pathspec)
-		if err != nil {
-			return nil, domain.Error(err, "list tracked pathspec files failed", slog.String("pathspec", pathspec))
+		if err == nil && !info.IsDir() {
+			existing = append(existing, pathspec)
+			continue
 		}
-		if tracked != "" {
+		known, err := gitutil.RunOutput(ctx, workDir, "ls-files", "--cached", "--others", "--exclude-standard", "--", pathspec)
+		if err != nil {
+			return nil, domain.Error(err, "list pathspec files failed", slog.String("pathspec", pathspec))
+		}
+		if known != "" {
 			existing = append(existing, pathspec)
 		}
 	}

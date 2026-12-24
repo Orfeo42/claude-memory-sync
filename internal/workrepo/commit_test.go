@@ -2,11 +2,14 @@ package workrepo
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"claude-memory-sync/internal/gitutil"
 	"claude-memory-sync/internal/layout"
 
 	"github.com/stretchr/testify/assert"
@@ -211,5 +214,94 @@ func TestChangedPaths(t *testing.T) {
 		paths, err := ChangedPaths(context.Background(), workDir, from, to)
 		require.NoError(t, err)
 		assert.ElementsMatch(t, []string{"added.md", "README.md", "gone.md"}, paths)
+	})
+}
+
+func TestWriteAndCommit(t *testing.T) {
+	options := func(t *testing.T, workDir string) WriteOptions {
+		t.Helper()
+		return WriteOptions{WorkDir: workDir, Lock: filepath.Join(t.TempDir(), "canonical.lock"), Message: "write notes", Pathspecs: []string{"notes"}}
+	}
+	writeNote := func(workDir string) error {
+		if err := os.MkdirAll(filepath.Join(workDir, "notes"), 0o750); err != nil {
+			return err
+		}
+		return os.WriteFile(filepath.Join(workDir, "notes", "a.md"), []byte("body"), 0o600)
+	}
+
+	t.Run("writes and commits", func(t *testing.T) {
+		workDir := newTestWorkDir(t)
+
+		err := WriteAndCommit(t.Context(), options(t, workDir), func() error { return writeNote(workDir) })
+
+		require.NoError(t, err)
+		assert.Equal(t, "body", gittest.RunGit(t, workDir, nil, "show", "HEAD:notes/a.md"))
+	})
+
+	t.Run("nothing to commit is not an error", func(t *testing.T) {
+		workDir := newTestWorkDir(t)
+		head := gittest.RunGit(t, workDir, nil, "rev-parse", "HEAD")
+
+		err := WriteAndCommit(t.Context(), options(t, workDir), func() error { return nil })
+
+		require.NoError(t, err)
+		assert.Equal(t, head, gittest.RunGit(t, workDir, nil, "rev-parse", "HEAD"))
+	})
+
+	t.Run("an empty directory among the pathspecs is left out", func(t *testing.T) {
+		workDir := newTestWorkDir(t)
+		require.NoError(t, os.MkdirAll(filepath.Join(workDir, "empty"), 0o750))
+		opts := options(t, workDir)
+		opts.Pathspecs = []string{"notes", "empty"}
+
+		err := WriteAndCommit(t.Context(), opts, func() error { return writeNote(workDir) })
+
+		require.NoError(t, err)
+		assert.Equal(t, "body", gittest.RunGit(t, workDir, nil, "show", "HEAD:notes/a.md"))
+	})
+
+	t.Run("a failed write leaves a clean tree", func(t *testing.T) {
+		workDir := newTestWorkDir(t)
+		failure := errors.New("write failed")
+
+		err := WriteAndCommit(t.Context(), options(t, workDir), func() error {
+			return errors.Join(writeNote(workDir), failure)
+		})
+
+		require.ErrorIs(t, err, failure)
+		assert.Empty(t, gittest.RunGit(t, workDir, nil, "status", "--porcelain"))
+		assert.NoFileExists(t, filepath.Join(workDir, "notes", "a.md"))
+	})
+
+	t.Run("a failed commit leaves a clean tree", func(t *testing.T) {
+		workDir := newTestWorkDir(t)
+		require.NoError(t, os.WriteFile(filepath.Join(workDir, ".git", "hooks", "pre-commit"), []byte("#!/bin/sh\nexit 1\n"), 0o700))
+
+		err := WriteAndCommit(t.Context(), options(t, workDir), func() error { return writeNote(workDir) })
+
+		require.Error(t, err)
+		assert.Empty(t, gittest.RunGit(t, workDir, nil, "status", "--porcelain"))
+		assert.NoFileExists(t, filepath.Join(workDir, "notes", "a.md"))
+	})
+
+	t.Run("a discard by another lock holder waits for the commit", func(t *testing.T) {
+		workDir := newTestWorkDir(t)
+		opts := options(t, workDir)
+		discarded := make(chan error, 1)
+
+		err := WriteAndCommit(t.Context(), opts, func() error {
+			if err := writeNote(workDir); err != nil {
+				return err
+			}
+			go func() {
+				discarded <- gitutil.WithFileLock(opts.Lock, func() error { return Discard(t.Context(), workDir) })
+			}()
+			time.Sleep(200 * time.Millisecond)
+			return nil
+		})
+
+		require.NoError(t, err)
+		require.NoError(t, <-discarded)
+		assert.Equal(t, "body", gittest.RunGit(t, workDir, nil, "show", "HEAD:notes/a.md"))
 	})
 }

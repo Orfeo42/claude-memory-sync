@@ -313,20 +313,19 @@ func (r *Runner) intakeDropArchived(ctx context.Context, scan *intake.ScanResult
 }
 
 func (r *Runner) intakeConfigMerge(ctx context.Context, scan intake.ScanResult) (string, error) {
-	merged, err := intake.MergeConfig(ctx, r.cfg.ReposDir, r.cfg.WorkDir, scan, r.cfg.Converter)
+	var merged intake.MergeResult
+	err := workrepo.WriteAndCommit(ctx, workrepo.WriteOptions{
+		WorkDir:   r.cfg.WorkDir,
+		Lock:      r.cfg.Lock,
+		Message:   "intake: config",
+		Pathspecs: layout.ConfigAreas(),
+	}, func() error {
+		var err error
+		merged, err = intake.MergeConfig(ctx, r.cfg.ReposDir, r.cfg.WorkDir, scan, r.cfg.Converter)
+		return err
+	})
 	if err != nil {
 		return "", err
-	}
-	for _, area := range layout.ConfigAreas() {
-		_, err = workrepo.Commit(ctx, workrepo.CommitOptions{
-			WorkDir:  r.cfg.WorkDir,
-			Lock:     r.cfg.Lock,
-			Message:  "intake: config",
-			Pathspec: area,
-		})
-		if err != nil {
-			return "", err
-		}
 	}
 	out, err := json.Marshal(merged)
 	if err != nil {
@@ -373,7 +372,12 @@ func (r *Runner) intakeSyncRules(ctx context.Context) (synclist.Rules, error) {
 
 func (r *Runner) intakeSyncLists(ctx context.Context, x *run, rules synclist.Rules, scan intake.ScanResult) (string, error) {
 	var applied intake.ListsResult
-	err := gitutil.WithFileLock(r.cfg.Lock, func() error {
+	err := workrepo.WriteAndCommit(ctx, workrepo.WriteOptions{
+		WorkDir:   r.cfg.WorkDir,
+		Lock:      r.cfg.Lock,
+		Message:   "intake: sync lists",
+		Pathspecs: append(layout.ConfigAreas(), synclist.FileName),
+	}, func() error {
 		var err error
 		applied, err = intake.ApplyLists(ctx, r.cfg.ReposDir, r.cfg.WorkDir, rules, scan, time.Now(), r.cfg.Converter)
 		return err
@@ -384,17 +388,6 @@ func (r *Runner) intakeSyncLists(ctx context.Context, x *run, rules synclist.Rul
 	x.count("lists_removed", len(applied.Removed))
 	x.count("lists_restored", len(applied.Restored))
 	x.count("lists_waiting", len(applied.Waiting))
-	for _, pathspec := range append(layout.ConfigAreas(), synclist.FileName) {
-		_, err = workrepo.Commit(ctx, workrepo.CommitOptions{
-			WorkDir:  r.cfg.WorkDir,
-			Lock:     r.cfg.Lock,
-			Message:  "intake: sync lists",
-			Pathspec: pathspec,
-		})
-		if err != nil {
-			return "", err
-		}
-	}
 	out, err := json.Marshal(applied)
 	if err != nil {
 		return "", domain.Error(err, "encode step result failed")
@@ -429,16 +422,16 @@ func (r *Runner) intakeJudge(ctx context.Context, x *run, key string, scan intak
 	}
 
 	opts := ops.ApplyOptions{MemoryDir: filepath.Join(r.cfg.WorkDir, filepath.FromSlash(layout.NotesDir(key))), ReservesNoteFile: supported.Registry().ReservesNoteFile}
-	applied, err := ops.Apply(ctx, opts, strings.NewReader(output))
-	if err != nil {
-		return ops.ApplyResult{}, domain.WrapError(err, slog.String("project", key))
-	}
-
-	_, err = workrepo.Commit(ctx, workrepo.CommitOptions{
-		WorkDir:  r.cfg.WorkDir,
-		Lock:     r.cfg.Lock,
-		Message:  "intake: " + key,
-		Pathspec: layout.NotesDir(key),
+	var applied ops.ApplyResult
+	err = workrepo.WriteAndCommit(ctx, workrepo.WriteOptions{
+		WorkDir:   r.cfg.WorkDir,
+		Lock:      r.cfg.Lock,
+		Message:   "intake: " + key,
+		Pathspecs: []string{layout.NotesDir(key)},
+	}, func() error {
+		var err error
+		applied, err = ops.Apply(ctx, opts, strings.NewReader(output))
+		return err
 	})
 	if err != nil {
 		return ops.ApplyResult{}, domain.WrapError(err, slog.String("project", key))

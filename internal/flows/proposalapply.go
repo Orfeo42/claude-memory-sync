@@ -210,14 +210,14 @@ func (r *Runner) applyCleanupProject(ctx context.Context, x *run, group, skill, 
 	if err != nil {
 		return false, err
 	}
-	if _, err := ops.Apply(ctx, ops.ApplyOptions{MemoryDir: memoryDir, AllowDelete: true, ReservesNoteFile: supported.Registry().ReservesNoteFile}, strings.NewReader(out)); err != nil {
-		return false, err
-	}
-	_, err = workrepo.Commit(ctx, workrepo.CommitOptions{
-		WorkDir:  r.cfg.WorkDir,
-		Lock:     r.cfg.Lock,
-		Message:  "taskmine: cleanup " + key + " after " + group,
-		Pathspec: layout.ProjectDir(key),
+	err = workrepo.WriteAndCommit(ctx, workrepo.WriteOptions{
+		WorkDir:   r.cfg.WorkDir,
+		Lock:      r.cfg.Lock,
+		Message:   "taskmine: cleanup " + key + " after " + group,
+		Pathspecs: []string{layout.ProjectDir(key)},
+	}, func() error {
+		_, err := ops.Apply(ctx, ops.ApplyOptions{MemoryDir: memoryDir, AllowDelete: true, ReservesNoteFile: supported.Registry().ReservesNoteFile}, strings.NewReader(out))
+		return err
 	})
 	if err != nil {
 		return false, err
