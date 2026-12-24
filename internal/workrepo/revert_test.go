@@ -184,6 +184,21 @@ func TestRevertIgnoring(t *testing.T) {
 		assertRefused(t, workDir, change)
 	})
 
+	t.Run("merge failure is an error but not a conflict", func(t *testing.T) {
+		workDir := newTestWorkDir(t)
+		writeAndCommit(t, workDir, revertPage, "\x00"+original, "add page")
+		change := writeAndCommit(t, workDir, revertPage, "\x00"+changed, "change page")
+		head := writeAndCommit(t, workDir, revertPage, "\x00"+dropped, "drop the part")
+
+		_, err := RevertIgnoring(context.Background(), workDir, change, dropMarked)
+
+		require.Error(t, err)
+		require.NotErrorIs(t, err, domain.ErrConflict)
+		assert.Equal(t, head, headOf(t, workDir))
+		assert.Empty(t, strings.TrimSpace(gittest.RunGit(t, workDir, nil, "status", "--porcelain")))
+		assert.NoFileExists(t, filepath.Join(workDir, ".git", "REVERT_HEAD"))
+	})
+
 	t.Run("clean revert behaves like Revert", func(t *testing.T) {
 		workDir := newTestWorkDir(t)
 		writeAndCommit(t, workDir, revertPage, original, "add page")
