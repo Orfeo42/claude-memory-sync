@@ -16,6 +16,8 @@ import (
 	"claude-memory-sync/internal/domain"
 )
 
+const maxMergeConflicts = 127
+
 func Run(ctx context.Context, dir string, args ...string) error {
 	_, err := RunOutput(ctx, dir, args...)
 	return err
@@ -83,6 +85,15 @@ func DiffDirs(ctx context.Context, dir, oldDir, newDir string) (string, error) {
 	}
 
 	return "", fmt.Errorf("git diff --no-index: %w: %s", err, stderr.String())
+}
+
+func MergeFile(ctx context.Context, dir, ours, base, theirs string) ([]byte, error) {
+	merged, err := RunInput(ctx, dir, nil, "merge-file", "-p", ours, base, theirs)
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) && exitErr.ExitCode() > 0 && exitErr.ExitCode() <= maxMergeConflicts {
+		return nil, domain.Error(domain.ErrConflict, "file merge has conflicts", slog.String("file", ours))
+	}
+	return merged, err
 }
 
 func IsAncestor(ctx context.Context, dir, ancestor, descendant string) (bool, error) {

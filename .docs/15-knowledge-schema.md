@@ -68,7 +68,7 @@ The server holds only the knowledge files, not the code or the systems they desc
 
 - **Archive, never delete.** A forgotten entry moves to `archive/projects/<key>/memory/<file>.md` in the canonical repo with a header recording the reason, the date and the dream run. The agents map only `global/**` and `projects/**` to local files, so archived entries disappear from every machine and from what Claude loads, and stay in the canonical repo.
 - **Archive list.** The archive is also the list of things not to bring back: intake compares incoming client entries with the archive and treats an archived name with unchanged content as already known, so a machine that has not synced yet cannot resurrect it. Changed content under an archived name is new knowledge and goes through intake as usual.
-- **Undo.** Every dream change is one git commit with a change record in pipeline-api. Undo is a `git revert` of that commit under the lock (restoring the files and removing the archive copy in one step), pushed, and marked on the record. A revert that conflicts with later edits is refused and reported. Offered per change in the report and in the UI.
+- **Undo.** Every dream change is one git commit with a change record in pipeline-api. Undo is a `git revert` of that commit under the lock (restoring the files and removing the archive copy in one step), pushed, and marked on the record. A revert that conflicts with later edits is refused and reported; the only exception is a topic page that conflicts in its old Facts section, see "Facts removed" in `.docs/17-knowledge-pages.md`. Offered per change in the report and in the UI.
 
 ## Usage signal
 

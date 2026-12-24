@@ -76,6 +76,47 @@ func TestWithFileLock(t *testing.T) {
 	})
 }
 
+func TestMergeFile(t *testing.T) {
+	write := func(t *testing.T, dir, name, content string) {
+		t.Helper()
+		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600))
+	}
+
+	t.Run("merges changes of both sides", func(t *testing.T) {
+		dir := t.TempDir()
+		write(t, dir, "base", "one\ntwo\nthree\nfour\nfive\n")
+		write(t, dir, "ours", "ONE\ntwo\nthree\nfour\nfive\n")
+		write(t, dir, "theirs", "one\ntwo\nthree\nfour\nFIVE\n")
+
+		merged, err := MergeFile(context.Background(), dir, "ours", "base", "theirs")
+
+		require.NoError(t, err)
+		assert.Equal(t, "ONE\ntwo\nthree\nfour\nFIVE\n", string(merged))
+	})
+
+	t.Run("overlapping changes are a conflict", func(t *testing.T) {
+		dir := t.TempDir()
+		write(t, dir, "base", "one\n")
+		write(t, dir, "ours", "ours\n")
+		write(t, dir, "theirs", "theirs\n")
+
+		_, err := MergeFile(context.Background(), dir, "ours", "base", "theirs")
+
+		require.ErrorIs(t, err, domain.ErrConflict)
+	})
+
+	t.Run("missing file is an error but not a conflict", func(t *testing.T) {
+		dir := t.TempDir()
+		write(t, dir, "ours", "ours\n")
+		write(t, dir, "theirs", "theirs\n")
+
+		_, err := MergeFile(context.Background(), dir, "ours", "base", "theirs")
+
+		require.Error(t, err)
+		require.NotErrorIs(t, err, domain.ErrConflict)
+	})
+}
+
 func TestIsAncestor(t *testing.T) {
 	ctx := context.Background()
 

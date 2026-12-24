@@ -2,6 +2,7 @@ package workrepo
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -121,11 +122,17 @@ func mergeIgnoring(ctx context.Context, workDir, path string, conflict error, ig
 			return domain.Error(err, "write merge input failed", slog.String("path", path))
 		}
 	}
-	merged, err := gitutil.RunInput(ctx, scratch, nil, "merge-file", "-p", stageOurs, stageBase, stageTheirs)
-	if err != nil {
+	merged, err := gitutil.MergeFile(ctx, scratch, stageOurs, stageBase, stageTheirs)
+	if errors.Is(err, domain.ErrConflict) {
 		return conflict
 	}
+	if err != nil {
+		return domain.WrapError(err, slog.String("path", path))
+	}
+	return stageMerged(ctx, workDir, path, merged)
+}
 
+func stageMerged(ctx context.Context, workDir, path string, merged []byte) error {
 	root, err := os.OpenRoot(workDir)
 	if err != nil {
 		return domain.Error(err, "open work tree failed")

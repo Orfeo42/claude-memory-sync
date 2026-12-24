@@ -84,7 +84,7 @@ Slug format; a link, unlink or relink names an existing entry and an existing to
 
 ### Commits, records, undo
 
-Each stage step is one commit limited to `topics/`, with one change record of kind `topics` (summary: counts of topics created, merged, deleted and of entries linked and unlinked). Undo is the revert of that commit; when a topic page conflicts, the revert merges that page without the old `## Facts` section (`topics.WithoutFacts`).
+Each stage step is one commit limited to `topics/`, with one change record of kind `topics` (summary: counts of topics created, merged, deleted and of entries linked and unlinked). Undo is the revert of that commit; when a topic page conflicts, the revert merges that page without the old `## Facts` section (`topics.WithoutFacts`), see "Facts removed" in `.docs/17-knowledge-pages.md` for the limits.
 
 ### Entries that change path
 
