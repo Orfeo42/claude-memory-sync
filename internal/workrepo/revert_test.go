@@ -80,3 +80,122 @@ func TestRevert(t *testing.T) {
 		assert.Empty(t, strings.TrimSpace(gittest.RunGit(t, workDir, nil, "status", "--porcelain")))
 	})
 }
+
+const (
+	revertPage    = "page.md"
+	droppedPrefix = "drop:"
+)
+
+func dropMarked(path string, content []byte) ([]byte, bool) {
+	if path != revertPage {
+		return nil, false
+	}
+	var kept []string
+	for line := range strings.Lines(string(content)) {
+		if !strings.HasPrefix(line, droppedPrefix) {
+			kept = append(kept, line)
+		}
+	}
+	return []byte(strings.Join(kept, "")), true
+}
+
+func writeAndCommit(t *testing.T, workDir, name, content, message string) string {
+	t.Helper()
+	require.NoError(t, os.WriteFile(filepath.Join(workDir, name), []byte(content), 0o600))
+	return commitAll(t, workDir, message)
+}
+
+func assertRefused(t *testing.T, workDir, sha string) {
+	t.Helper()
+	before := headOf(t, workDir)
+
+	_, err := RevertIgnoring(context.Background(), workDir, sha, dropMarked)
+
+	require.ErrorIs(t, err, domain.ErrConflict)
+	assert.Equal(t, before, headOf(t, workDir))
+	assert.Empty(t, strings.TrimSpace(gittest.RunGit(t, workDir, nil, "status", "--porcelain")))
+	assert.NoFileExists(t, filepath.Join(workDir, ".git", "REVERT_HEAD"))
+}
+
+func TestRevertIgnoring(t *testing.T) {
+	const (
+		original = "title\n\none\n\nmiddle\n\ndrop: a\n"
+		changed  = "title\n\ntwo\n\nmiddle\n\ndrop: b\n"
+		dropped  = "title\n\ntwo\n\nmiddle\n\n"
+		restored = "title\n\none\n\nmiddle\n\n"
+	)
+
+	t.Run("conflict only in the ignored part succeeds with the default message", func(t *testing.T) {
+		workDir := newTestWorkDir(t)
+		writeAndCommit(t, workDir, revertPage, original, "add page")
+		change := writeAndCommit(t, workDir, revertPage, changed, "change page")
+		writeAndCommit(t, workDir, revertPage, dropped, "drop the part")
+		counter := &CommitCounter{}
+
+		got, err := RevertIgnoring(WithCommitCounter(context.Background(), counter), workDir, change, dropMarked)
+
+		require.NoError(t, err)
+		assert.Equal(t, headOf(t, workDir), got)
+		content, err := os.ReadFile(filepath.Join(workDir, revertPage))
+		require.NoError(t, err)
+		assert.Equal(t, restored, string(content))
+		assert.Equal(t, "Revert \"change page\"\n\nThis reverts commit "+change+".\n\n", gittest.RunGit(t, workDir, nil, "log", "-1", "--format=%B"))
+		assert.Empty(t, strings.TrimSpace(gittest.RunGit(t, workDir, nil, "status", "--porcelain")))
+		assert.NoFileExists(t, filepath.Join(workDir, ".git", "REVERT_HEAD"))
+		assert.Equal(t, 1, counter.Count())
+	})
+
+	t.Run("conflict in the remaining part is refused", func(t *testing.T) {
+		workDir := newTestWorkDir(t)
+		writeAndCommit(t, workDir, revertPage, original, "add page")
+		change := writeAndCommit(t, workDir, revertPage, changed, "change page")
+		writeAndCommit(t, workDir, revertPage, "title\n\nthree\n\nmiddle\n\n", "edit again")
+
+		assertRefused(t, workDir, change)
+	})
+
+	t.Run("conflict in a file that is not covered is refused", func(t *testing.T) {
+		workDir := newTestWorkDir(t)
+		writeAndCommit(t, workDir, revertPage, original, "add page")
+		require.NoError(t, os.WriteFile(filepath.Join(workDir, revertPage), []byte(changed), 0o600))
+		change := writeAndCommit(t, workDir, "README.md", "first", "change both")
+		require.NoError(t, os.WriteFile(filepath.Join(workDir, revertPage), []byte(dropped), 0o600))
+		writeAndCommit(t, workDir, "README.md", "second", "edit both")
+
+		assertRefused(t, workDir, change)
+	})
+
+	t.Run("file deleted later is refused", func(t *testing.T) {
+		workDir := newTestWorkDir(t)
+		writeAndCommit(t, workDir, revertPage, original, "add page")
+		change := writeAndCommit(t, workDir, revertPage, changed, "change page")
+		require.NoError(t, os.Remove(filepath.Join(workDir, revertPage)))
+		commitAll(t, workDir, "delete page")
+
+		assertRefused(t, workDir, change)
+	})
+
+	t.Run("nothing left to take back is refused", func(t *testing.T) {
+		workDir := newTestWorkDir(t)
+		writeAndCommit(t, workDir, revertPage, original, "add page")
+		change := writeAndCommit(t, workDir, revertPage, "title\n\none\n\nmiddle\n\ndrop: b\n", "change the part")
+		writeAndCommit(t, workDir, revertPage, restored, "drop the part")
+
+		assertRefused(t, workDir, change)
+	})
+
+	t.Run("clean revert behaves like Revert", func(t *testing.T) {
+		workDir := newTestWorkDir(t)
+		writeAndCommit(t, workDir, revertPage, original, "add page")
+		change := writeAndCommit(t, workDir, revertPage, changed, "change page")
+
+		got, err := RevertIgnoring(context.Background(), workDir, change, dropMarked)
+
+		require.NoError(t, err)
+		assert.Equal(t, headOf(t, workDir), got)
+		content, err := os.ReadFile(filepath.Join(workDir, revertPage))
+		require.NoError(t, err)
+		assert.Equal(t, original, string(content))
+		assert.Empty(t, strings.TrimSpace(gittest.RunGit(t, workDir, nil, "status", "--porcelain")))
+	})
+}

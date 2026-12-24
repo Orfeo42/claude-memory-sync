@@ -14,6 +14,8 @@ import (
 	"claude-memory-sync/internal/changes"
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/gitutil/gittest"
+	"claude-memory-sync/internal/layout"
+	"claude-memory-sync/internal/topics"
 )
 
 type fixture struct {
@@ -57,7 +59,103 @@ func (f fixture) originHead(t *testing.T) string {
 	return strings.TrimSpace(gittest.RunGit(t, f.origin, nil, "rev-parse", "main"))
 }
 
+var (
+	undoNote = layout.Note("demo", "note.md")
+	linkA    = layout.Note("demo", "a.md")
+	linkB    = layout.Note("demo", "b.md")
+	linkC    = layout.Note("demo", "c.md")
+	undoPage = layout.Topic("demo")
+)
+
+func barePage(links ...string) string {
+	view := topics.View{}
+	for _, target := range links {
+		view.Notes = append(view.Notes, topics.Ref{Target: target})
+	}
+	return string(topics.Topic{Slug: "demo", Description: "Demo"}.Render(view))
+}
+
+func factsPage(fact string, links ...string) string {
+	return strings.Replace(barePage(links...), "## Notes", "## Facts\n\n- "+fact+" (sources: [["+linkA+"]])\n\n## Notes", 1)
+}
+
+func (f fixture) commitFiles(t *testing.T, files map[string]string, message string) string {
+	t.Helper()
+	for name, content := range files {
+		full := filepath.Join(f.opts.WorkDir, filepath.FromSlash(name))
+		require.NoError(t, os.MkdirAll(filepath.Dir(full), 0o750))
+		require.NoError(t, os.WriteFile(full, []byte(content), 0o600))
+	}
+	gittest.RunGit(t, f.opts.WorkDir, nil, "add", "-A")
+	gittest.RunGit(t, f.opts.WorkDir, nil, "commit", "-m", message)
+	gittest.RunGit(t, f.opts.WorkDir, nil, "push", "origin", "main")
+	return f.originHead(t)
+}
+
+func (f fixture) originFile(t *testing.T, name string) string {
+	t.Helper()
+	return gittest.RunGit(t, f.origin, nil, "show", "main:"+name)
+}
+
+func pipelineFor(commits map[string]string) *MockPipeline {
+	return &MockPipeline{
+		GetChangeFunc: func(_ context.Context, id string) (changes.Change, error) {
+			return changes.Change{ID: id, CommitSHA: commits[id]}, nil
+		},
+		MarkChangeUndoneFunc: func(_ context.Context, id, undoSHA string) (changes.Change, error) {
+			return changes.Change{ID: id, UndoSHA: &undoSHA}, nil
+		},
+	}
+}
+
 func TestUndo(t *testing.T) {
+	t.Run("undoes a note and its link after the facts sections were removed", func(t *testing.T) {
+		f := newFixture(t)
+		f.commitFiles(t, map[string]string{undoNote: "old\n", undoPage: factsPage("Old fact.", linkA)}, "before")
+		change := f.commitFiles(t, map[string]string{undoNote: "new\n", undoPage: factsPage("New fact.", linkB)}, "dream change")
+		f.commitFiles(t, map[string]string{undoPage: barePage(linkB)}, "remove facts")
+		p := pipelineFor(map[string]string{"c1": change})
+
+		_, err := Undo(context.Background(), p, f.opts, "c1")
+
+		require.NoError(t, err)
+		assert.Equal(t, "old\n", f.originFile(t, undoNote))
+		assert.Equal(t, barePage(linkA), f.originFile(t, undoPage))
+		require.Len(t, p.MarkChangeUndoneCalls(), 1)
+		assert.Equal(t, f.originHead(t), p.MarkChangeUndoneCalls()[0].UndoSHA)
+	})
+
+	t.Run("refuses a change that only edited facts after their removal", func(t *testing.T) {
+		f := newFixture(t)
+		f.commitFiles(t, map[string]string{undoPage: factsPage("Old fact.", linkA)}, "before")
+		change := f.commitFiles(t, map[string]string{undoPage: factsPage("New fact.", linkA)}, "facts change")
+		removed := f.commitFiles(t, map[string]string{undoPage: barePage(linkA)}, "remove facts")
+		p := pipelineFor(map[string]string{"c1": change})
+
+		_, err := Undo(context.Background(), p, f.opts, "c1")
+
+		require.ErrorIs(t, err, domain.ErrConflict)
+		assert.Equal(t, removed, f.originHead(t))
+		assert.Empty(t, p.MarkChangeUndoneCalls())
+		assert.Empty(t, strings.TrimSpace(gittest.RunGit(t, f.opts.WorkDir, nil, "status", "--porcelain")))
+	})
+
+	t.Run("undoes two changes newest first back to the page without facts", func(t *testing.T) {
+		f := newFixture(t)
+		f.commitFiles(t, map[string]string{undoPage: factsPage("First fact.", linkA)}, "before")
+		older := f.commitFiles(t, map[string]string{undoPage: factsPage("Second fact.", linkA, linkB)}, "older change")
+		newer := f.commitFiles(t, map[string]string{undoPage: factsPage("Third fact.", linkA, linkB, linkC)}, "newer change")
+		f.commitFiles(t, map[string]string{undoPage: barePage(linkA, linkB, linkC)}, "remove facts")
+		p := pipelineFor(map[string]string{"older": older, "newer": newer})
+
+		_, err := Undo(context.Background(), p, f.opts, "newer")
+		require.NoError(t, err)
+		_, err = Undo(context.Background(), p, f.opts, "older")
+		require.NoError(t, err)
+
+		assert.Equal(t, barePage(linkA), f.originFile(t, undoPage))
+	})
+
 	t.Run("reverts, pushes and marks the change undone", func(t *testing.T) {
 		f := newFixture(t)
 		commit := f.commitPush(t, "changed", "dream change")

@@ -7,6 +7,8 @@ import (
 	"claude-memory-sync/internal/changes"
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/gitutil"
+	"claude-memory-sync/internal/layout"
+	"claude-memory-sync/internal/topics"
 	"claude-memory-sync/internal/workrepo"
 )
 
@@ -44,7 +46,7 @@ func Undo(ctx context.Context, p Pipeline, opts Options, id string) (changes.Cha
 			return domain.Error(err, "resolve HEAD before revert failed")
 		}
 
-		undoSHA, err := workrepo.Revert(ctx, opts.WorkDir, change.CommitSHA)
+		undoSHA, err := workrepo.RevertIgnoring(ctx, opts.WorkDir, change.CommitSHA, withoutTopicFacts)
 		if err != nil {
 			return domain.WrapError(err, slog.String("change_id", id))
 		}
@@ -63,6 +65,13 @@ func Undo(ctx context.Context, p Pipeline, opts Options, id string) (changes.Cha
 		return changes.Change{}, err
 	}
 	return result, nil
+}
+
+func withoutTopicFacts(path string, content []byte) ([]byte, bool) {
+	if layout.Classify(path).Kind != layout.KindTopic {
+		return nil, false
+	}
+	return topics.WithoutFacts(content), true
 }
 
 func pushOrDrop(ctx context.Context, workDir, before, undoSHA string) error {
