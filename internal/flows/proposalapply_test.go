@@ -6,15 +6,18 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"claude-memory-sync/internal/gitutil"
 	"claude-memory-sync/internal/gitutil/gittest"
 	"claude-memory-sync/internal/layout"
 	"claude-memory-sync/internal/llm"
 	"claude-memory-sync/internal/pipeline"
 	"claude-memory-sync/internal/runs"
+	"claude-memory-sync/internal/workrepo"
 )
 
 func secretRuleProposal(id string) pipeline.Proposal {
@@ -186,6 +189,44 @@ func TestRunnerProposalApply(t *testing.T) {
 		tree := gittest.RunGit(t, bare, nil, "ls-tree", "-r", "--name-only", "main")
 		assert.NotContains(t, tree, layout.Note("proj", "entry.md"))
 		assert.Contains(t, tree, layout.Note("proj", "keep.md"))
+	})
+
+	t.Run("a discard during the cleanup call does not lose the written note", func(t *testing.T) {
+		const discardHold = 300 * time.Millisecond
+		recorder, rec := newRecorder()
+		cfg := newTestConfig(t, map[string]string{
+			layout.Note("proj", "entry.md"): "---\nname: entry\ndescription: d\ntype: feedback\n---\nbody\n",
+		})
+		p := newIdlePipeline()
+		claimQueue(p, pipeline.Proposal{
+			ID:    "s1",
+			Kind:  pipeline.KindSkill,
+			Name:  "foo",
+			Files: []pipeline.File{{TargetPath: layout.Skill("foo"), Content: "# foo\n\n## Evidence\n- proj/entry.md\n"}},
+		})
+		trimmed := "---\nname: entry\ndescription: d\ntype: feedback\n---\ntrimmed\n"
+		discarded := make(chan error, 1)
+		llmMock := &MockLLM{RunFunc: func(ctx context.Context, _ llm.Request) (string, error) {
+			locked := make(chan struct{})
+			go func() {
+				discarded <- gitutil.WithFileLock(cfg.Lock, func() error {
+					close(locked)
+					time.Sleep(discardHold)
+					return workrepo.Discard(context.WithoutCancel(ctx), cfg.WorkDir)
+				})
+			}()
+			<-locked
+			return "===FILE: entry.md===\n" + trimmed + "===END===\n", nil
+		}}
+		r := New(cfg, Deps{LLM: llmMock, Recorder: recorder, Settings: newApplySettings(), Pipeline: p})
+
+		_, err := r.Run(t.Context(), ProposalApply, runs.TriggerManual)
+
+		require.NoError(t, err)
+		require.NoError(t, <-discarded)
+		assert.Equal(t, runs.StatusSucceeded, rec.status)
+		bare := filepath.Join(cfg.ReposDir, "canonical.git")
+		assert.Equal(t, trimmed, gittest.RunGit(t, bare, nil, "show", "main:"+layout.Note("proj", "entry.md")))
 	})
 
 	t.Run("a deleted skill gets no cleanup llm call", func(t *testing.T) {

@@ -145,7 +145,7 @@ func Discard(ctx context.Context, workDir string) error {
 	if err := gitutil.Run(ctx, workDir, "reset", "--hard"); err != nil {
 		return domain.Error(err, "reset to HEAD failed")
 	}
-	if err := gitutil.Run(ctx, workDir, "clean", "-fd"); err != nil {
+	if err := gitutil.Run(ctx, workDir, "clean", "-fdx"); err != nil {
 		return domain.Error(err, "clean work dir failed")
 	}
 

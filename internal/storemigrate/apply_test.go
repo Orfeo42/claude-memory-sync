@@ -122,6 +122,18 @@ func TestApply(t *testing.T) {
 		require.Equal(t, store.head, gitOutput(t, store.canonical, "rev-parse", "refs/heads/main"))
 	})
 
+	t.Run("work tree with an ignored leftover file is refused", func(t *testing.T) {
+		store := seedLegacyStore(t)
+		require.NoError(t, workrepo.EnsureWork(ctx, store.opts.ReposDir, store.opts.WorkDir))
+		require.NoError(t, os.WriteFile(filepath.Join(store.opts.WorkDir, ".git", "info", "exclude"), []byte("stray.txt\n"), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(store.opts.WorkDir, "stray.txt"), []byte("x"), 0o600))
+
+		_, err := storemigrate.Apply(ctx, store.opts)
+
+		require.ErrorIs(t, err, storemigrate.ErrDirtyWorkTree)
+		require.Equal(t, store.head, gitOutput(t, store.canonical, "rev-parse", "refs/heads/main"))
+	})
+
 	t.Run("round trip mismatch leaves everything untouched", func(t *testing.T) {
 		store := seedLegacyStore(t)
 		store.opts.Converter = shiftedConverter()

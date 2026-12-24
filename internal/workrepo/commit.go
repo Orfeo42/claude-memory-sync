@@ -69,7 +69,7 @@ func CommitPathspecs(ctx context.Context, workDir, message string, pathspecs []s
 		return false, nil
 	}
 
-	if err := gitutil.Run(ctx, workDir, append([]string{"add", "-A", "--"}, existing...)...); err != nil {
+	if err := gitutil.Run(ctx, workDir, append([]string{"add", "-A", "-f", "--"}, existing...)...); err != nil {
 		return false, domain.Error(err, "git add failed")
 	}
 
@@ -98,7 +98,7 @@ func existingPathspecs(ctx context.Context, workDir string, pathspecs []string) 
 			existing = append(existing, pathspec)
 			continue
 		}
-		known, err := gitutil.RunOutput(ctx, workDir, "ls-files", "--cached", "--others", "--exclude-standard", "--", pathspec)
+		known, err := gitutil.RunOutput(ctx, workDir, "ls-files", "--cached", "--others", "--", pathspec)
 		if err != nil {
 			return nil, domain.Error(err, "list pathspec files failed", slog.String("pathspec", pathspec))
 		}
@@ -128,7 +128,7 @@ func CommitPaths(ctx context.Context, workDir, message string, paths []string) (
 		return "", nil
 	}
 
-	addArgs := append([]string{"add", "-A", "--"}, paths...)
+	addArgs := append([]string{"add", "-A", "-f", "--"}, paths...)
 	if err := gitutil.Run(ctx, workDir, addArgs...); err != nil {
 		return "", domain.Error(err, "git add failed")
 	}

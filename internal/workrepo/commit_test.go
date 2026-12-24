@@ -305,3 +305,67 @@ func TestWriteAndCommit(t *testing.T) {
 		assert.Equal(t, "body", gittest.RunGit(t, workDir, nil, "show", "HEAD:notes/a.md"))
 	})
 }
+
+func TestIgnoredContent(t *testing.T) {
+	write := func(t *testing.T, workDir, name, content string) {
+		t.Helper()
+		full := filepath.Join(workDir, filepath.FromSlash(name))
+		require.NoError(t, os.MkdirAll(filepath.Dir(full), 0o750))
+		require.NoError(t, os.WriteFile(full, []byte(content), 0o600))
+	}
+	ignoring := func(t *testing.T) string {
+		t.Helper()
+		workDir := newTestWorkDir(t)
+		write(t, workDir, "skill/.gitignore", "data.txt\n")
+		write(t, workDir, "skill/data.txt", "data")
+		return workDir
+	}
+	options := func(t *testing.T, workDir, pathspec string) WriteOptions {
+		t.Helper()
+		return WriteOptions{WorkDir: workDir, Lock: filepath.Join(t.TempDir(), "canonical.lock"), Message: "add skill", Pathspecs: []string{pathspec}}
+	}
+
+	t.Run("WriteAndCommit commits a matched file", func(t *testing.T) {
+		workDir := ignoring(t)
+
+		err := WriteAndCommit(t.Context(), options(t, workDir, "skill"), func() error { return nil })
+
+		require.NoError(t, err)
+		assert.Equal(t, "data.txt\n", gittest.RunGit(t, workDir, nil, "show", "HEAD:skill/.gitignore"))
+		assert.Equal(t, "data", gittest.RunGit(t, workDir, nil, "show", "HEAD:skill/data.txt"))
+	})
+
+	t.Run("CommitPaths commits a matched file", func(t *testing.T) {
+		workDir := ignoring(t)
+
+		_, err := CommitPaths(t.Context(), workDir, "add skill", []string{"skill/.gitignore", "skill/data.txt"})
+
+		require.NoError(t, err)
+		assert.Equal(t, "data.txt\n", gittest.RunGit(t, workDir, nil, "show", "HEAD:skill/.gitignore"))
+		assert.Equal(t, "data", gittest.RunGit(t, workDir, nil, "show", "HEAD:skill/data.txt"))
+	})
+
+	t.Run("a directory holding only a matched file is committed", func(t *testing.T) {
+		workDir := newTestWorkDir(t)
+		write(t, workDir, ".gitignore", "data.txt\n")
+		gittest.RunGit(t, workDir, nil, "add", "-A")
+		gittest.RunGit(t, workDir, nil, "commit", "-m", "ignore data")
+
+		err := WriteAndCommit(t.Context(), options(t, workDir, "skill"), func() error {
+			write(t, workDir, "skill/data.txt", "data")
+			return nil
+		})
+
+		require.NoError(t, err)
+		assert.Equal(t, "data", gittest.RunGit(t, workDir, nil, "show", "HEAD:skill/data.txt"))
+	})
+
+	t.Run("Discard removes a matched untracked file", func(t *testing.T) {
+		workDir := ignoring(t)
+
+		err := Discard(t.Context(), workDir)
+
+		require.NoError(t, err)
+		assert.NoFileExists(t, filepath.Join(workDir, "skill", "data.txt"))
+	})
+}

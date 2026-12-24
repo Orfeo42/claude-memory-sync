@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"claude-memory-sync/internal/archive"
+	"claude-memory-sync/internal/gitutil"
 	"claude-memory-sync/internal/gitutil/gittest"
 	"claude-memory-sync/internal/intake"
 	"claude-memory-sync/internal/layout"
@@ -553,6 +554,51 @@ func TestRunnerIntake(t *testing.T) {
 		assert.Contains(t, f.stepNames(), "links:succeeded")
 		assert.Contains(t, linksOutput(f), "no links to update")
 		assert.NotContains(t, gittest.RunGit(t, f.canon, nil, "log", "--format=%s", "main"), "intake: links")
+	})
+}
+
+func TestRunnerIntakeStore(t *testing.T) {
+	const discardHold = 300 * time.Millisecond
+
+	t.Run("a gitignore in a skill folder does not keep files out of the store", func(t *testing.T) {
+		f := newIntakeFixture(t, "", nil)
+		gittest.CommitFiles(t, f.client, map[string]string{"global/skills/demo/data.txt": "data\n"}, "data", time.Now())
+		gittest.CommitFiles(t, f.client, map[string]string{
+			"global/skills/demo/.gitignore": "data.txt\n",
+			"global/skills/demo/SKILL.md":   "---\nname: demo\ndescription: d\n---\nbody\n",
+		}, "skill", time.Now())
+
+		_, err := f.runner.Run(t.Context(), Intake, runs.TriggerManual)
+
+		require.NoError(t, err)
+		tree := gittest.RunGit(t, f.canon, nil, "ls-tree", "-r", "--name-only", "main")
+		assert.Contains(t, tree, layout.SkillFile("demo", ".gitignore"))
+		assert.Contains(t, tree, layout.Skill("demo"))
+		assert.Contains(t, tree, layout.SkillFile("demo", "data.txt"))
+	})
+
+	t.Run("a discard during the judge does not lose the written note", func(t *testing.T) {
+		f := newIntakeFixture(t, "", nil)
+		gittest.CommitFiles(t, f.client, map[string]string{"projects/proj1/memory/foo.md": intakeEntry}, "client change", time.Now())
+		discarded := make(chan error, 1)
+		f.llm.RunFunc = func(ctx context.Context, _ llm.Request) (string, error) {
+			locked := make(chan struct{})
+			go func() {
+				discarded <- gitutil.WithFileLock(f.runner.cfg.Lock, func() error {
+					close(locked)
+					time.Sleep(discardHold)
+					return workrepo.Discard(context.WithoutCancel(ctx), f.workDir)
+				})
+			}()
+			<-locked
+			return "===FILE: foo.md===\n" + intakeEntry + "===END===\n", nil
+		}
+
+		_, err := f.runner.Run(t.Context(), Intake, runs.TriggerManual)
+
+		require.NoError(t, err)
+		require.NoError(t, <-discarded)
+		assert.Equal(t, intakeEntry, gittest.RunGit(t, f.canon, nil, "show", "main:"+layout.Note("proj1", "foo.md")))
 	})
 }
 

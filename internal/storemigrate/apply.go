@@ -162,7 +162,7 @@ func ensureCleanWork(ctx context.Context, opts Options) error {
 		return err
 	}
 	if cloned {
-		status, err := gitutil.RunOutput(ctx, opts.WorkDir, "status", "--porcelain")
+		status, err := gitutil.RunOutput(ctx, opts.WorkDir, "status", "--porcelain", "--ignored")
 		if err != nil {
 			return domain.Error(err, "read work tree status failed")
 		}

@@ -142,7 +142,7 @@ func stageMerged(ctx context.Context, workDir, path string, merged []byte) error
 	if err := root.WriteFile(path, merged, 0o600); err != nil {
 		return domain.Error(err, "write merged file failed", slog.String("path", path))
 	}
-	if err := gitutil.Run(ctx, workDir, "add", "--", path); err != nil {
+	if err := gitutil.Run(ctx, workDir, "add", "-f", "--", path); err != nil {
 		return domain.Error(err, "git add failed", slog.String("path", path))
 	}
 	return nil
