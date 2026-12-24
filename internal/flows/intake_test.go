@@ -557,6 +557,21 @@ func TestRunnerIntake(t *testing.T) {
 	})
 }
 
+func discardWhileHoldingLock(ctx context.Context, lock, workDir string) <-chan error {
+	const discardHold = 300 * time.Millisecond
+	locked := make(chan struct{})
+	discarded := make(chan error, 1)
+	go func() {
+		discarded <- gitutil.WithFileLock(lock, func() error {
+			close(locked)
+			time.Sleep(discardHold)
+			return workrepo.Discard(context.WithoutCancel(ctx), workDir)
+		})
+	}()
+	<-locked
+	return discarded
+}
+
 func TestRunnerIntakeStore(t *testing.T) {
 	const discardHold = 300 * time.Millisecond
 
@@ -599,6 +614,44 @@ func TestRunnerIntakeStore(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, <-discarded)
 		assert.Equal(t, intakeEntry, gittest.RunGit(t, f.canon, nil, "show", "main:"+layout.Note("proj1", "foo.md")))
+	})
+
+	t.Run("a discard before the config merge does not lose the merged skill", func(t *testing.T) {
+		f := newIntakeFixture(t, "", nil)
+		skill := "---\nname: demo\ndescription: d\n---\nbody\n"
+		gittest.CommitFiles(t, f.client, map[string]string{"global/skills/demo/SKILL.md": skill}, "skill", time.Now())
+		var discarded <-chan error
+		f.recorder.StepFunc = func(ctx context.Context, _ string, step StepResult) error {
+			if step.Step == stepDropArchived {
+				discarded = discardWhileHoldingLock(ctx, f.runner.cfg.Lock, f.workDir)
+			}
+			return nil
+		}
+
+		_, err := f.runner.Run(t.Context(), Intake, runs.TriggerManual)
+
+		require.NoError(t, err)
+		require.NotNil(t, discarded)
+		require.NoError(t, <-discarded)
+		assert.Equal(t, skill, gittest.RunGit(t, f.canon, nil, "show", "main:"+layout.Skill("demo")))
+	})
+
+	t.Run("a discard before the sync lists write does not lose the lists", func(t *testing.T) {
+		f := newIntakeFixture(t, "", nil)
+		var discarded <-chan error
+		f.recorder.StepFunc = func(ctx context.Context, _ string, step StepResult) error {
+			if step.Step == stepConfigMerge {
+				discarded = discardWhileHoldingLock(ctx, f.runner.cfg.Lock, f.workDir)
+			}
+			return nil
+		}
+
+		_, err := f.runner.Run(t.Context(), Intake, runs.TriggerManual)
+
+		require.NoError(t, err)
+		require.NotNil(t, discarded)
+		require.NoError(t, <-discarded)
+		assert.Contains(t, gittest.RunGit(t, f.canon, nil, "ls-tree", "-r", "--name-only", "main"), synclist.FileName)
 	})
 }
 
