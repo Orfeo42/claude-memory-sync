@@ -49,6 +49,7 @@ type RejectedOp struct {
 type ApplyResult struct {
 	Applied        []string            `json:"applied"`
 	AppliedSources map[string][]string `json:"applied_sources"`
+	Covered        map[string]string   `json:"covered"`
 	Deleted        []string            `json:"deleted"`
 	Proposals      []string            `json:"proposals"`
 	ProposalIDs    []string            `json:"proposal_ids"`
@@ -72,6 +73,7 @@ func Apply(ctx context.Context, opts ApplyOptions, in io.Reader) (ApplyResult, e
 	result := ApplyResult{
 		Applied:        make([]string, 0, len(parsed.Files)),
 		AppliedSources: make(map[string][]string, len(parsed.Files)),
+		Covered:        make(map[string]string, len(parsed.Covered)),
 		Deleted:        make([]string, 0, len(parsed.Deletes)),
 		Proposals:      make([]string, 0, len(parsed.Proposals)),
 		ProposalIDs:    make([]string, 0, len(parsed.Proposals)),
@@ -95,6 +97,7 @@ func Apply(ctx context.Context, opts ApplyOptions, in io.Reader) (ApplyResult, e
 		return ApplyResult{}, err
 	}
 	applyDeleteOps(opts.MemoryDir, opts.ReservesNoteFile, opts.AllowDelete, parsed.Deletes, &result)
+	applyCoveredOps(opts.MemoryDir, opts.ReservesNoteFile, parsed.Covered, &result)
 
 	if opts.Submitter != nil {
 		if err := submitProposalOps(ctx, opts.Submitter, parsed.Proposals, &result); err != nil {
@@ -189,6 +192,21 @@ func applyDeleteOps(memoryDir string, reserved func(file string) bool, allowDele
 			continue
 		}
 		result.Deleted = append(result.Deleted, name)
+	}
+}
+
+func applyCoveredOps(memoryDir string, reserved func(file string) bool, covered []CoveredOp, result *ApplyResult) {
+	for _, op := range covered {
+		by, err := guardrails.NormalizeFilename(op.By, reserved)
+		if err != nil {
+			reject(result, op.Name, reasonNoSuchEntry)
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(memoryDir, by)); err != nil {
+			reject(result, op.Name, reasonNoSuchEntry)
+			continue
+		}
+		result.Covered[op.Name] = by
 	}
 }
 

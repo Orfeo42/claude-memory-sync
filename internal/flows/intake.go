@@ -7,9 +7,11 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"maps"
 	"path"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -20,6 +22,7 @@ import (
 	"claude-memory-sync/internal/intake"
 	"claude-memory-sync/internal/layout"
 	"claude-memory-sync/internal/ops"
+	"claude-memory-sync/internal/storelinks"
 	"claude-memory-sync/internal/synclist"
 	"claude-memory-sync/internal/tooladapter/supported"
 	"claude-memory-sync/internal/workrepo"
@@ -29,6 +32,7 @@ const (
 	intakeJudgePrompt     = "intake-judge"
 	intakeHeldOpPrefix    = "held op "
 	intakeUnmatchedPrefix = "unmatched " + intakeHeldOpPrefix
+	intakeLinksMessage    = "intake: links"
 )
 
 type intakeReleasedNames struct {
@@ -103,11 +107,19 @@ func (r *Runner) intake(ctx context.Context, x *run) error {
 
 func (r *Runner) intakeFinish(ctx context.Context, x *run, keys []string, scan intake.ScanResult) error {
 	held := map[string][]intake.HeldFile{}
-	if err := r.intakeJudgeAll(ctx, x, keys, scan, held); err != nil {
+	var replacements []storelinks.Replacement
+	if err := r.intakeJudgeAll(ctx, x, keys, scan, held, &replacements); err != nil {
 		return err
 	}
 
-	err := x.step(ctx, stepPush, func(ctx context.Context) (string, error) {
+	err := x.step(ctx, stepLinks, func(ctx context.Context) (string, error) {
+		return r.intakeLinks(ctx, replacements)
+	})
+	if err != nil {
+		return err
+	}
+
+	err = x.step(ctx, stepPush, func(ctx context.Context) (string, error) {
 		return "", workrepo.Push(ctx, r.cfg.WorkDir, r.cfg.Lock)
 	})
 	if err != nil {
@@ -138,11 +150,11 @@ func (r *Runner) intakeFinish(ctx context.Context, x *run, keys []string, scan i
 	return err
 }
 
-func (r *Runner) intakeJudgeAll(ctx context.Context, x *run, keys []string, scan intake.ScanResult, held map[string][]intake.HeldFile) error {
+func (r *Runner) intakeJudgeAll(ctx context.Context, x *run, keys []string, scan intake.ScanResult, held map[string][]intake.HeldFile, replacements *[]storelinks.Replacement) error {
 	x.count("projects", len(keys))
 	for _, key := range keys {
 		err := x.step(ctx, stepJudgePrefix+key, func(ctx context.Context) (string, error) {
-			return r.intakeJudgeStep(ctx, x, key, scan, held)
+			return r.intakeJudgeStep(ctx, x, key, scan, held, replacements)
 		})
 		if err != nil {
 			return err
@@ -151,7 +163,7 @@ func (r *Runner) intakeJudgeAll(ctx context.Context, x *run, keys []string, scan
 	return nil
 }
 
-func (r *Runner) intakeJudgeStep(ctx context.Context, x *run, key string, scan intake.ScanResult, held map[string][]intake.HeldFile) (string, error) {
+func (r *Runner) intakeJudgeStep(ctx context.Context, x *run, key string, scan intake.ScanResult, held map[string][]intake.HeldFile, replacements *[]storelinks.Replacement) (string, error) {
 	applied, err := r.intakeJudge(ctx, x, key, scan)
 	if err != nil {
 		return "", err
@@ -166,11 +178,74 @@ func (r *Runner) intakeJudgeStep(ctx context.Context, x *run, key string, scan i
 		}
 	}
 	intakeAddHeld(key, scan, applied, held)
+
+	targets := map[string][]string{}
+	for _, name := range slices.Sorted(maps.Keys(applied.AppliedSources)) {
+		for _, source := range applied.AppliedSources[name] {
+			if source != name {
+				targets[source] = append(targets[source], layout.Note(key, name))
+			}
+		}
+	}
+	for name, by := range applied.Covered {
+		targets[name] = append(targets[name], layout.Note(key, by))
+	}
+
+	found, err := r.intakeReplacements(ctx, key, scan, targets)
+	if err != nil {
+		return "", err
+	}
+	*replacements = append(*replacements, found...)
+
 	out, err := json.Marshal(applied)
 	if err != nil {
 		return "", domain.Error(err, "encode step result failed")
 	}
 	return string(out), nil
+}
+
+func (r *Runner) intakeReplacements(ctx context.Context, key string, scan intake.ScanResult, targets map[string][]string) ([]storelinks.Replacement, error) {
+	var replacements []storelinks.Replacement
+	reader := intake.CandidateReader{ReposDir: r.cfg.ReposDir, Converter: r.cfg.Converter}
+	for _, client := range scan.Clients {
+		for _, cand := range client.Memory {
+			base := path.Base(cand.StorePath)
+			if cand.Project != key || len(targets[base]) == 0 {
+				continue
+			}
+			content, err := reader.StoreContent(ctx, client, cand)
+			if err != nil {
+				return nil, err
+			}
+			names := storelinks.Names(base, content)
+			for _, target := range targets[base] {
+				replacements = append(replacements, storelinks.Replacement{Project: key, Names: names, Target: target})
+			}
+		}
+	}
+	return replacements, nil
+}
+
+func (r *Runner) intakeLinks(ctx context.Context, replacements []storelinks.Replacement) (string, error) {
+	var paths []string
+	err := gitutil.WithFileLock(r.cfg.Lock, func() error {
+		var err error
+		paths, err = storelinks.Follow(r.cfg.WorkDir, replacements)
+		if err == nil && len(paths) > 0 {
+			_, err = workrepo.CommitPaths(ctx, r.cfg.WorkDir, intakeLinksMessage, paths)
+		}
+		if err == nil {
+			return nil
+		}
+		return r.dreamAbort(ctx, err)
+	})
+	if err != nil {
+		return "", err
+	}
+	if len(paths) == 0 {
+		return "no links to update", nil
+	}
+	return "updated links in " + strconv.Itoa(len(paths)) + " files", nil
 }
 
 func intakeAddHeld(key string, scan intake.ScanResult, applied ops.ApplyResult, held map[string][]intake.HeldFile) {

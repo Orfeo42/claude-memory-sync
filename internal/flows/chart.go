@@ -17,6 +17,7 @@ const (
 	stepSyncLists          = "sync_lists"
 	stepProjectKeys        = "project_keys"
 	stepJudgePrefix        = "judge:"
+	stepLinks              = "links"
 	stepPush               = "push"
 	stepAdvanceMarkers     = "advance_markers"
 	stepHeld               = "held"
@@ -92,6 +93,7 @@ func intakeChart() []ChartStage {
 			{ID: "judge", Title: "Keep what's new", Description: "Keeps only what is new or updates an existing note.", Prompt: intakeJudgePrompt, Runs: []string{stepJudgePrefix}},
 		}},
 		{ID: "publish", Title: "Publish", Steps: []ChartStep{
+			{ID: "links", Title: "Update links", Description: "Points links to notes that were renamed, merged or already known at the note that holds the content now.", Runs: []string{stepLinks}},
 			{ID: "push", Title: "Publish changes", Description: "Saves the new version of the knowledge base so your machines can receive it.", Runs: []string{stepPush}},
 			{ID: "advance_markers", Title: "Mark as read", Description: "Marks the files as read so they are not read twice, while files that could not be imported are tried again.", Runs: []string{stepAdvanceMarkers}},
 		}},

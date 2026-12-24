@@ -6,9 +6,11 @@ Output ONLY genuinely NEW knowledge or entries that materially UPDATE an existin
 
 Reuse an existing filename when updating that entry; use a new kebab-case filename when adding new knowledge.
 
+For every candidate whose knowledge the existing entries already contain, output one `===COVERED: <candidate filename> BY: <existing filename>===` line, naming the entry that contains it.
+
 Never output `===DELETE:` ops: removing an entry belongs to the nightly dream pass only.
 
-If nothing qualifies as new or updated, output exactly `NOTHING` and nothing else.
+If there is neither a `===FILE:` block nor a `===COVERED:` line to output, output exactly `NOTHING` and nothing else.
 
 Never invent knowledge not present in the candidates. Never include secrets.
 
@@ -18,11 +20,12 @@ Output contract (exact):
 ===FILE: <kebab-case-name>.md FROM: <candidate filename>, ...===
 <full file content, including frontmatter>
 ===END===
+===COVERED: <candidate filename> BY: <existing filename>===
 ```
 
 After `FROM:` list every candidate filename (exactly as written in its `--- <filename> ---` header under `CANDIDATES`) whose content the block is based on, comma-separated, at least one.
 
-Repeat the block per file. Emit nothing else around the blocks — no preamble, no explanation, no markdown fences wrapping the blocks themselves.
+Repeat the block per file and the `===COVERED:` line per covered candidate. Emit nothing else around the blocks and lines — no preamble, no explanation, no markdown fences wrapping the blocks themselves.
 
 Input below is produced by `memoryctl context --project <key>` and has two sections:
 

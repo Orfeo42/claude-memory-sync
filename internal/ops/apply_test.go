@@ -280,6 +280,55 @@ func TestApply(t *testing.T) {
 
 		assert.Equal(t, map[string][]string{"foo.md": {}}, result.AppliedSources)
 	})
+
+	covered := func(t *testing.T, input string) (ApplyResult, string) {
+		t.Helper()
+		memoryDir := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(memoryDir, "keeper.md"), []byte(validEntry), 0o600))
+		result, err := Apply(context.Background(), ApplyOptions{ReservesNoteFile: reservesNothing, MemoryDir: memoryDir}, strings.NewReader(input))
+		require.NoError(t, err)
+		return result, memoryDir
+	}
+
+	t.Run("a covered candidate names the existing file and writes nothing", func(t *testing.T) {
+		result, memoryDir := covered(t, "===COVERED: dup.md BY: Keeper.md===\n")
+
+		assert.Equal(t, map[string]string{"dup.md": "keeper.md"}, result.Covered)
+		assert.Empty(t, result.Applied)
+		assert.Empty(t, result.Rejected)
+		assert.False(t, result.Nothing)
+		assert.NoFileExists(t, filepath.Join(memoryDir, "dup.md"))
+	})
+
+	t.Run("a candidate covered by an unknown entry is rejected", func(t *testing.T) {
+		result, _ := covered(t, "===COVERED: dup.md BY: ghost.md===\n")
+
+		assert.Empty(t, result.Covered)
+		assert.Equal(t, []RejectedOp{{Name: "dup.md", Reason: reasonNoSuchEntry}}, result.Rejected)
+	})
+
+	t.Run("a malformed covered line is ignored", func(t *testing.T) {
+		result, _ := covered(t, "===COVERED: dup.md===\nNOTHING\n")
+
+		assert.NotNil(t, result.Covered)
+		assert.Empty(t, result.Covered)
+		assert.Empty(t, result.Rejected)
+		assert.True(t, result.Nothing)
+	})
+
+	t.Run("NOTHING together with a covered line keeps the covered entry", func(t *testing.T) {
+		result, _ := covered(t, "NOTHING\n===COVERED: dup.md BY: keeper.md===\n")
+
+		assert.Equal(t, map[string]string{"dup.md": "keeper.md"}, result.Covered)
+		assert.False(t, result.Nothing)
+	})
+
+	t.Run("a candidate can be covered by a file written in the same answer", func(t *testing.T) {
+		result, _ := covered(t, "===COVERED: dup.md BY: fresh.md===\n===FILE: fresh.md===\n"+validEntry+"===END===\n")
+
+		assert.Equal(t, []string{"fresh.md"}, result.Applied)
+		assert.Equal(t, map[string]string{"dup.md": "fresh.md"}, result.Covered)
+	})
 }
 
 func TestApplyWithSubmitter(t *testing.T) {

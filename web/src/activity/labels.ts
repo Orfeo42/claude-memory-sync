@@ -82,6 +82,7 @@ const STEPS: Partial<Record<string, string>> = {
   expire: "Expire old proposals",
   facts: "Collect facts",
   held: "Held files",
+  links: "Update links",
   notify: "Send notification",
   project_keys: "Match project names",
   push: "Save to the store",

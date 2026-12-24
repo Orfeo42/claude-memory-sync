@@ -193,4 +193,49 @@ func TestParse(t *testing.T) {
 
 		require.ErrorIs(t, err, ErrEmptyOpName)
 	})
+
+	t.Run("COVERED", func(t *testing.T) {
+		result, err := Parse(strings.NewReader("===COVERED: dup.md BY: keeper.md===\n"))
+
+		require.NoError(t, err)
+		assert.Equal(t, []CoveredOp{{Name: "dup.md", By: "keeper.md"}}, result.Covered)
+		assert.False(t, result.Nothing)
+	})
+
+	t.Run("COVERED without BY is ignored", func(t *testing.T) {
+		result, err := Parse(strings.NewReader("===COVERED: dup.md===\n"))
+
+		require.NoError(t, err)
+		assert.Empty(t, result.Covered)
+	})
+
+	t.Run("COVERED with empty BY is ignored", func(t *testing.T) {
+		result, err := Parse(strings.NewReader("===COVERED: dup.md BY: ===\n"))
+
+		require.NoError(t, err)
+		assert.Empty(t, result.Covered)
+	})
+
+	t.Run("COVERED with empty name is ignored", func(t *testing.T) {
+		result, err := Parse(strings.NewReader("===COVERED:  BY: keeper.md===\n"))
+
+		require.NoError(t, err)
+		assert.Empty(t, result.Covered)
+	})
+
+	t.Run("NOTHING alongside COVERED", func(t *testing.T) {
+		result, err := Parse(strings.NewReader("NOTHING\n===COVERED: dup.md BY: keeper.md===\n"))
+
+		require.NoError(t, err)
+		assert.False(t, result.Nothing)
+		assert.Len(t, result.Covered, 1)
+	})
+
+	t.Run("COVERED alongside file blocks", func(t *testing.T) {
+		result, err := Parse(strings.NewReader("===FILE: a.md===\ncontent\n===END===\n===COVERED: dup.md BY: a.md===\n"))
+
+		require.NoError(t, err)
+		assert.Len(t, result.Files, 1)
+		assert.Equal(t, []CoveredOp{{Name: "dup.md", By: "a.md"}}, result.Covered)
+	})
 }

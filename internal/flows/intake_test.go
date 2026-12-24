@@ -112,7 +112,7 @@ func TestRunnerIntake(t *testing.T) {
 		assert.Equal(t, runs.StatusSucceeded, f.finishStatus())
 		assert.Equal(t, []string{
 			"sync_rules:succeeded", "ensure_work:succeeded", "scan:succeeded", "drop_archived:succeeded", "config_merge:succeeded",
-			"sync_lists:succeeded", "project_keys:succeeded", "push:succeeded", "advance_markers:succeeded",
+			"sync_lists:succeeded", "project_keys:succeeded", "links:succeeded", "push:succeeded", "advance_markers:succeeded",
 		}, f.stepNames())
 	})
 
@@ -327,6 +327,153 @@ func TestRunnerIntake(t *testing.T) {
 		_, err = f.runner.Run(ctx, Intake, runs.TriggerManual)
 		require.NoError(t, err)
 		assert.Equal(t, runs.StatusSucceeded, f.finishStatus())
+	})
+
+	links := func(t *testing.T, seed, pushed map[string]string, answers map[string]string) *intakeFixture {
+		t.Helper()
+		f := newIntakeFixture(t, "", nil)
+		if len(seed) > 0 {
+			gittest.CommitFiles(t, f.canon, seed, "seed notes", time.Now())
+		}
+		gittest.CommitFiles(t, f.client, pushed, "client change", time.Now())
+		f.llm.RunFunc = func(_ context.Context, req llm.Request) (string, error) {
+			for candidate, answer := range answers {
+				if strings.Contains(req.Prompt, "--- "+candidate+" ---") {
+					return answer, nil
+				}
+			}
+			return "NOTHING", nil
+		}
+		_, err := f.runner.Run(ctx, Intake, runs.TriggerManual)
+		require.NoError(t, err)
+		return f
+	}
+	note := func(name, body string) string {
+		return "---\nname: " + name + "\ndescription: a test entry\ntype: fact\n---\n" + body + "\n"
+	}
+	block := func(file, source, body string) string {
+		return "===FILE: " + file + ".md FROM: " + source + "===\n" + note(file, body) + "===END===\n"
+	}
+	published := func(t *testing.T, f *intakeFixture, project, file string) string {
+		t.Helper()
+		return gittest.RunGit(t, f.canon, nil, "show", "main:"+layout.Note(project, file))
+	}
+	linksOutput := func(f *intakeFixture) string {
+		for _, call := range f.recorder.StepCalls() {
+			if call.Step.Step == stepLinks && call.Step.OutputTail != nil {
+				return *call.Step.OutputTail
+			}
+		}
+		return ""
+	}
+
+	t.Run("a candidate saved under another name updates links in another project", func(t *testing.T) {
+		f := links(t,
+			map[string]string{layout.Note("beta-project", "linker.md"): note("linker", "see [[old-name]]")},
+			map[string]string{"projects/alpha-project/memory/old-name.md": note("old-name", "body")},
+			map[string]string{"old-name.md": block("new-name", "old-name.md", "body")},
+		)
+
+		assert.Equal(t, note("linker", "see [[new-name]]"), published(t, f, "beta-project", "linker.md"))
+		assert.Contains(t, gittest.RunGit(t, f.canon, nil, "log", "--format=%s", "main"), "intake: links")
+		assert.Contains(t, f.stepNames(), "links:succeeded")
+		assert.Contains(t, linksOutput(f), "updated links in 1 files")
+	})
+
+	t.Run("links of two candidates merged into one point to the merged note", func(t *testing.T) {
+		f := links(t,
+			map[string]string{layout.Note("alpha-project", "linker.md"): note("linker", "see [[one]] and [[two]]")},
+			map[string]string{
+				"projects/alpha-project/memory/one.md": note("one", "first"),
+				"projects/alpha-project/memory/two.md": note("two", "second"),
+			},
+			map[string]string{"one.md": block("merged", "one.md, two.md", "both")},
+		)
+
+		assert.Equal(t, note("linker", "see [[merged]] and [[merged]]"), published(t, f, "alpha-project", "linker.md"))
+	})
+
+	t.Run("links of a covered candidate point to the covering note", func(t *testing.T) {
+		f := links(t,
+			map[string]string{
+				layout.Note("alpha-project", "keeper.md"): note("keeper", "body"),
+				layout.Note("alpha-project", "linker.md"): note("linker", "see [[dup]]"),
+			},
+			map[string]string{"projects/alpha-project/memory/dup.md": note("dup", "body")},
+			map[string]string{"dup.md": "===COVERED: dup.md BY: keeper.md===\n"},
+		)
+
+		assert.Equal(t, note("linker", "see [[keeper]]"), published(t, f, "alpha-project", "linker.md"))
+		assert.Equal(t, runs.StatusSucceeded, f.finishStatus())
+	})
+
+	t.Run("a linking note judged before its target project is updated", func(t *testing.T) {
+		f := links(t,
+			map[string]string{},
+			map[string]string{
+				"projects/alpha-project/memory/linker.md":  note("linker", "see [[old-name]]"),
+				"projects/beta-project/memory/old-name.md": note("old-name", "body"),
+			},
+			map[string]string{
+				"linker.md":   block("linker", "linker.md", "see [[old-name]]"),
+				"old-name.md": block("new-name", "old-name.md", "body"),
+			},
+		)
+
+		assert.Equal(t, note("linker", "see [[new-name]]"), published(t, f, "alpha-project", "linker.md"))
+	})
+
+	t.Run("a linking note judged after its target project is updated", func(t *testing.T) {
+		f := links(t,
+			map[string]string{},
+			map[string]string{
+				"projects/alpha-project/memory/old-name.md": note("old-name", "body"),
+				"projects/beta-project/memory/linker.md":    note("linker", "see [[old-name]]"),
+			},
+			map[string]string{
+				"linker.md":   block("linker", "linker.md", "see [[old-name]]"),
+				"old-name.md": block("new-name", "old-name.md", "body"),
+			},
+		)
+
+		assert.Equal(t, note("linker", "see [[new-name]]"), published(t, f, "beta-project", "linker.md"))
+	})
+
+	t.Run("a source that is also a live note keeps its links", func(t *testing.T) {
+		f := links(t,
+			map[string]string{
+				layout.Note("alpha-project", "old-name.md"): note("old-name", "body"),
+				layout.Note("alpha-project", "linker.md"):   note("linker", "see [[old-name]]"),
+			},
+			map[string]string{"projects/alpha-project/memory/old-name.md": note("old-name", "more")},
+			map[string]string{"old-name.md": block("new-name", "old-name.md", "more")},
+		)
+
+		assert.Equal(t, note("linker", "see [[old-name]]"), published(t, f, "alpha-project", "linker.md"))
+		assert.Contains(t, linksOutput(f), "no links to update")
+	})
+
+	t.Run("a held op leaves links alone", func(t *testing.T) {
+		f := links(t,
+			map[string]string{layout.Note("alpha-project", "linker.md"): note("linker", "see [[old-name]]")},
+			map[string]string{"projects/alpha-project/memory/old-name.md": note("old-name", "body")},
+			map[string]string{"old-name.md": "===FILE: new-name.md FROM: old-name.md===\n---\nname: new-name\ndescription: d\ntype: fact\nmetadata:\n  a: b\n---\nbody\n===END===\n"},
+		)
+
+		assert.Equal(t, note("linker", "see [[old-name]]"), published(t, f, "alpha-project", "linker.md"))
+		assert.Contains(t, linksOutput(f), "no links to update")
+	})
+
+	t.Run("a run without renamed candidates has no links to update", func(t *testing.T) {
+		f := links(t,
+			map[string]string{},
+			map[string]string{"projects/alpha-project/memory/foo.md": intakeEntry},
+			map[string]string{"foo.md": block("foo", "foo.md", "body")},
+		)
+
+		assert.Contains(t, f.stepNames(), "links:succeeded")
+		assert.Contains(t, linksOutput(f), "no links to update")
+		assert.NotContains(t, gittest.RunGit(t, f.canon, nil, "log", "--format=%s", "main"), "intake: links")
 	})
 }
 

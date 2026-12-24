@@ -11,6 +11,8 @@ const (
 	fileMarkerPrefix     = "===FILE: "
 	deleteMarkerPrefix   = "===DELETE: "
 	proposalMarkerPrefix = "===PROPOSAL: "
+	coveredMarkerPrefix  = "===COVERED: "
+	coveredByMarker      = " BY:"
 	markerSuffix         = "==="
 	sourcesMarker        = " FROM:"
 	sourceSeparator      = ","
@@ -33,10 +35,16 @@ type FileOp struct {
 	Content []byte
 }
 
+type CoveredOp struct {
+	Name string
+	By   string
+}
+
 type Result struct {
 	Files     []FileOp
 	Deletes   []string
 	Proposals []FileOp
+	Covered   []CoveredOp
 	Nothing   bool
 }
 
@@ -66,7 +74,7 @@ func Parse(r io.Reader) (Result, error) {
 		return Result{}, err
 	}
 
-	if len(p.result.Files) == 0 && len(p.result.Deletes) == 0 && len(p.result.Proposals) == 0 {
+	if len(p.result.Files) == 0 && len(p.result.Deletes) == 0 && len(p.result.Proposals) == 0 && len(p.result.Covered) == 0 {
 		p.result.Nothing = p.sawNothing
 	}
 
@@ -118,6 +126,8 @@ func (p *parser) handleTopLevelLine(line string) error {
 		return p.openBlock(blockProposal, line, proposalMarkerPrefix)
 	case strings.HasPrefix(line, deleteMarkerPrefix):
 		return p.handleDelete(line)
+	case strings.HasPrefix(line, coveredMarkerPrefix):
+		p.handleCovered(line)
 	case line == nothingMarker:
 		p.sawNothing = true
 	}
@@ -154,6 +164,17 @@ func (p *parser) handleDelete(line string) error {
 
 	p.result.Deletes = append(p.result.Deletes, name)
 	return nil
+}
+
+func (p *parser) handleCovered(line string) {
+	body := strings.TrimSuffix(strings.TrimPrefix(line, coveredMarkerPrefix), markerSuffix)
+	name, by, _ := strings.Cut(body, coveredByMarker)
+	name, by = strings.TrimSpace(name), strings.TrimSpace(by)
+	if name == "" || by == "" {
+		return
+	}
+
+	p.result.Covered = append(p.result.Covered, CoveredOp{Name: name, By: by})
 }
 
 func (p *parser) closeBlock() {
