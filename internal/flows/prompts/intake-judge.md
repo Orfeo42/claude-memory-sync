@@ -8,6 +8,8 @@ Reuse an existing filename when updating that entry; use a new kebab-case filena
 
 For every candidate whose knowledge the existing entries already contain, output one `===COVERED: <candidate filename> BY: <existing filename>===` line, naming the entry that contains it.
 
+Keep every `[[link]]` of the content you write exactly as it is in the candidate or entry, together with the text around it, also when its target is unknown, covered or saved under another name: links are pointed at the right file afterwards.
+
 Never output `===DELETE:` ops: removing an entry belongs to the nightly dream pass only.
 
 If there is neither a `===FILE:` block nor a `===COVERED:` line to output, output exactly `NOTHING` and nothing else.
