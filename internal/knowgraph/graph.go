@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"claude-memory-sync/internal/storelinks"
 	"claude-memory-sync/internal/topics"
 )
 
@@ -16,75 +17,9 @@ type built struct {
 	linking map[string]int
 }
 
-type lookup struct {
-	byName   map[string]map[string][]string
-	byStem   map[string]map[string][]string
-	projects []string
-}
-
-func newLookup(files map[string]fileFacts, ids []string) lookup {
-	l := lookup{byName: map[string]map[string][]string{}, byStem: map[string]map[string][]string{}}
-	projects := map[string]bool{}
-	for _, id := range ids {
-		facts := files[id]
-		if facts.Kind == KindTopic {
-			continue
-		}
-		add(l.byName, facts.Project, facts.Name, id)
-		add(l.byStem, facts.Project, stem(id), id)
-		if facts.Project != "" {
-			projects[facts.Project] = true
-		}
-	}
-	l.projects = slices.Sorted(maps.Keys(projects))
-	return l
-}
-
-func add(index map[string]map[string][]string, project, key, id string) {
-	if index[project] == nil {
-		index[project] = map[string][]string{}
-	}
-	index[project][key] = append(index[project][key], id)
-}
-
-func (l lookup) exact(project, slug string) []string {
-	if ids := l.byName[project][slug]; len(ids) > 0 {
-		return ids
-	}
-	return l.byStem[project][slug]
-}
-
-func (l lookup) others(project, slug string) []string {
-	var ids []string
-	for _, other := range l.projects {
-		if other == project {
-			continue
-		}
-		ids = append(ids, l.byName[other][slug]...)
-		for _, id := range l.byStem[other][slug] {
-			if !slices.Contains(ids, id) {
-				ids = append(ids, id)
-			}
-		}
-	}
-	return ids
-}
-
-func (l lookup) resolve(project, slug string) ([]string, bool) {
-	if project != "" {
-		if ids := l.exact(project, slug); len(ids) > 0 {
-			return ids, false
-		}
-	}
-	if ids := l.exact("", slug); len(ids) > 0 {
-		return ids, false
-	}
-	return l.others(project, slug), true
-}
-
 type builder struct {
 	files    map[string]fileFacts
-	lookup   lookup
+	lookup   storelinks.Index
 	result   built
 	edgeSeen map[Edge]bool
 }
@@ -165,7 +100,7 @@ func (b *builder) addEdge(edge Edge) {
 
 func (b *builder) addLinks(id string, facts fileFacts) {
 	for _, slug := range facts.Links {
-		targets, cross := b.lookup.resolve(facts.Project, slug)
+		targets, cross := b.lookup.Resolve(facts.Project, slug)
 		if len(targets) == 0 {
 			b.result.broken = append(b.result.broken, BrokenLink{Source: id, Target: slug})
 			continue
@@ -312,9 +247,17 @@ func (b *builder) addHierarchy() {
 
 func buildGraph(files map[string]fileFacts) built {
 	ids := slices.Sorted(maps.Keys(files))
+	entries := make([]storelinks.Entry, 0, len(ids))
+	for _, id := range ids {
+		facts := files[id]
+		if facts.Kind == KindTopic {
+			continue
+		}
+		entries = append(entries, storelinks.Entry{ID: id, Project: facts.Project, Name: facts.Name, Stem: stem(id)})
+	}
 	b := builder{
 		files:  files,
-		lookup: newLookup(files, ids),
+		lookup: storelinks.NewIndex(entries),
 		result: built{
 			nodes:   []Node{},
 			edges:   []Edge{},
