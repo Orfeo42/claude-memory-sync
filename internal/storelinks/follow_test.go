@@ -223,17 +223,17 @@ func TestFollow(t *testing.T) {
 		assertFile(t, dir, layout.Note(alpha, "b.md"), "see [[a]]\n")
 	})
 
-	t.Run("shadowed target name falls back to the stem", func(t *testing.T) {
+	t.Run("shadowed target stem falls back to the name", func(t *testing.T) {
 		dir := workTree(t, map[string]string{
-			layout.Note(alpha, "b.md"):      "see [[a]]\n",
-			layout.Note(alpha, "shared.md"): "shadow\n",
-			layout.Rule("style.md"):         "---\nname: shared\n---\nrule\n",
+			layout.Note(alpha, "b.md"):     "see [[a]]\n",
+			layout.Note(alpha, "style.md"): "shadow\n",
+			layout.Rule("style.md"):        "---\nname: shared\n---\nrule\n",
 		})
 
 		_, err := Follow(dir, []Replacement{{Project: alpha, Names: []string{"a"}, Target: layout.Rule("style.md")}})
 
 		require.NoError(t, err)
-		assertFile(t, dir, layout.Note(alpha, "b.md"), "see [[style]]\n")
+		assertFile(t, dir, layout.Note(alpha, "b.md"), "see [[shared]]\n")
 	})
 
 	t.Run("fully shadowed target leaves the link", func(t *testing.T) {
@@ -248,6 +248,30 @@ func TestFollow(t *testing.T) {
 		require.NoError(t, err)
 		assert.Empty(t, changed)
 		assertFile(t, dir, layout.Note(alpha, "b.md"), "see [[a]]\n")
+	})
+
+	t.Run("the file stem is preferred over the name", func(t *testing.T) {
+		dir := workTree(t, map[string]string{
+			layout.Note(alpha, "b.md"): "see [[a]]\n",
+			layout.Rule("style.md"):    "---\nname: house-style\n---\nrule\n",
+		})
+
+		_, err := Follow(dir, []Replacement{{Project: alpha, Names: []string{"a"}, Target: layout.Rule("style.md")}})
+
+		require.NoError(t, err)
+		assertFile(t, dir, layout.Note(alpha, "b.md"), "see [[style]]\n")
+	})
+
+	t.Run("a name that cannot be written in a link is not used", func(t *testing.T) {
+		dir := workTree(t, map[string]string{
+			layout.Note(alpha, "b.md"): "see [[a]]\n",
+			layout.Rule("style.md"):    "---\nname: \"Style [v2] | house\"\n---\nrule\n",
+		})
+
+		_, err := Follow(dir, []Replacement{{Project: alpha, Names: []string{"a"}, Target: layout.Rule("style.md")}})
+
+		require.NoError(t, err)
+		assertFile(t, dir, layout.Note(alpha, "b.md"), "see [[style]]\n")
 	})
 
 	t.Run("label and anchor are kept", func(t *testing.T) {
@@ -324,7 +348,7 @@ func TestFollow(t *testing.T) {
 		_, err := Follow(dir, []Replacement{{Project: alpha, Names: []string{"a", "long-a"}, Target: layout.Note(alpha, "c.md")}})
 
 		require.NoError(t, err)
-		assertFile(t, dir, layout.Note(alpha, "b.md"), "[[long-c]] and [[long-c]]\n")
+		assertFile(t, dir, layout.Note(alpha, "b.md"), "[[c]] and [[c]]\n")
 	})
 
 	t.Run("returned paths are sorted and unique", func(t *testing.T) {

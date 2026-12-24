@@ -53,8 +53,8 @@ func TestApply(t *testing.T) {
 		assert.Equal(t, content, readFile(t, workDir, memory+"keep.md"))
 		assert.NoFileExists(t, filepath.Join(workDir, memory, "a.md"))
 		assert.NoFileExists(t, filepath.Join(workDir, memory, "b.md"))
-		assert.Contains(t, readFile(t, workDir, memory+"c.md"), "see [[merged-name]] and [[merged-name]] and [[keep]] and [[other]]")
-		assert.Contains(t, readFile(t, workDir, memory+"d.md"), "see [[merged-name]]")
+		assert.Contains(t, readFile(t, workDir, memory+"c.md"), "see [[keep]] and [[keep]] and [[keep]] and [[other]]")
+		assert.Contains(t, readFile(t, workDir, memory+"d.md"), "see [[keep]]")
 		assert.Equal(t, entryContent("e", "project", "no links"), readFile(t, workDir, memory+"e.md"))
 	})
 
@@ -104,8 +104,8 @@ func TestApply(t *testing.T) {
 
 		require.NoError(t, err)
 		assert.Equal(t, []string{memory + "c.md", memory + "x.md", lib, layout.Note("HOME-dev-lib", "x.md")}, applied.Paths)
-		assert.Contains(t, readFile(t, workDir, memory+"c.md"), "see [[merged-name]]")
-		assert.Contains(t, readFile(t, workDir, lib), "see [[merged-name]]")
+		assert.Contains(t, readFile(t, workDir, memory+"c.md"), "see [[x]]")
+		assert.Contains(t, readFile(t, workDir, lib), "see [[x]]")
 	})
 
 	t.Run("merge into follows the changed name of the overwritten entry", func(t *testing.T) {
@@ -119,7 +119,7 @@ func TestApply(t *testing.T) {
 
 		require.NoError(t, err)
 		assert.Contains(t, applied.Paths, lib)
-		assert.Contains(t, readFile(t, workDir, lib), "see [[merged-name]]")
+		assert.Contains(t, readFile(t, workDir, lib), "see [[x]]")
 		assert.Equal(t, []storelinks.Replacement{
 			{Project: "HOME-dev-app", Names: []string{"x"}, Target: layout.Note("HOME-dev-lib", "x.md")},
 			{Project: "HOME-dev-lib", Names: []string{"x", "lib-name"}, Target: layout.Note("HOME-dev-lib", "x.md")},
@@ -198,7 +198,7 @@ func TestApply(t *testing.T) {
 		assert.Equal(t, "superseded", applied.Reason)
 		assert.Equal(t, "archived old.md in HOME-dev-app: superseded (new.md)", applied.Summary)
 		assert.Equal(t, []string{layout.ArchivedNote("HOME-dev-app", "old.md"), memory + "c.md", memory + "old.md"}, applied.Paths)
-		assert.Contains(t, readFile(t, workDir, memory+"c.md"), "see [[new-name]] and [[new-name]]")
+		assert.Contains(t, readFile(t, workDir, memory+"c.md"), "see [[new]] and [[new]]")
 		assert.NoFileExists(t, filepath.Join(workDir, memory, "old.md"))
 		archived := readFile(t, workDir, layout.ArchivedNote("HOME-dev-app", "old.md"))
 		assert.Contains(t, archived, "reason: superseded\ndetail: new.md\nrun: run-1\nat: 2026-12-07T03:00:00Z\n")
@@ -378,7 +378,7 @@ func TestApplyRewrite(t *testing.T) {
 
 		require.NoError(t, err)
 		assert.Equal(t, []string{memory + "a.md", memory + "b.md"}, applied.Paths)
-		assert.Contains(t, readFile(t, workDir, memory+"b.md"), "see [[new-name]] and [[a]]")
+		assert.Contains(t, readFile(t, workDir, memory+"b.md"), "see [[a]] and [[a]]")
 		assert.Equal(t, entryContent("c", "project", "no links"), readFile(t, workDir, memory+"c.md"))
 	})
 

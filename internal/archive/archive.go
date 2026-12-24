@@ -3,10 +3,13 @@ package archive
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -41,6 +44,8 @@ type Record struct {
 }
 
 const (
+	noteExtension = ".md"
+
 	headerStart = "<!-- archived\n"
 	headerEnd   = "-->\n"
 	shaPrefix   = "sha256: "
@@ -64,6 +69,49 @@ func ReplacementOf(rec Record, content []byte) storelinks.Replacement {
 	successor := layout.Note(rec.Project, rec.Detail)
 	targets := map[Reason]string{ReasonLifted: rec.Detail, ReasonSuperseded: successor, ReasonDuplicate: successor}
 	return storelinks.Replacement{Project: rec.Project, Names: storelinks.Names(rec.File, content), Target: targets[rec.Reason]}
+}
+
+func Replacements(workDir string) ([]storelinks.Replacement, error) {
+	root, err := os.OpenRoot(workDir)
+	if err != nil {
+		return nil, domain.Error(err, "open work tree failed")
+	}
+	defer root.Close()
+
+	archived, err := fs.Glob(root.FS(), layout.ArchivedNote("*", "*"+noteExtension))
+	if err != nil {
+		return nil, domain.Error(err, "list archive failed")
+	}
+	slices.Sort(archived)
+
+	var replacements []storelinks.Replacement
+	records := map[string]int{}
+	for _, p := range archived {
+		data, err := root.ReadFile(p)
+		if err != nil {
+			return nil, domain.Error(err, "read archive entry failed", slog.String("path", p))
+		}
+		rec, recErr := Read(data)
+		body, bodyErr := Body(data)
+		err = errors.Join(recErr, bodyErr)
+		if errors.Is(err, ErrMalformedHeader) {
+			continue
+		}
+		if err != nil {
+			return nil, domain.WrapError(err, slog.String("path", p))
+		}
+		place := layout.Classify(p)
+		rec.Project, rec.File = place.Project, place.File
+		replacement := ReplacementOf(rec, body)
+		for _, name := range replacement.Names {
+			records[name]++
+		}
+		replacements = append(replacements, replacement)
+	}
+	return slices.DeleteFunc(replacements, func(replacement storelinks.Replacement) bool {
+		shared := slices.ContainsFunc(replacement.Names, func(name string) bool { return records[name] > 1 })
+		return shared || replacement.Target == ""
+	}), nil
 }
 
 func Move(workDir string, rec Record) (Moved, error) {
@@ -242,7 +290,7 @@ func validate(rec Record) error {
 	if !singleSegment(rec.Project) {
 		return domain.Error(domain.ErrValidation, "invalid archive project", slog.String("project", rec.Project))
 	}
-	if !singleSegment(rec.File) || !strings.HasSuffix(rec.File, ".md") {
+	if !singleSegment(rec.File) || !strings.HasSuffix(rec.File, noteExtension) {
 		return domain.Error(domain.ErrValidation, "invalid archive file", slog.String("file", rec.File))
 	}
 	switch rec.Reason {

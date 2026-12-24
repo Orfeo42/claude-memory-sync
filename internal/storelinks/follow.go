@@ -157,7 +157,7 @@ func follow(body string, linking Entry, replacement Replacement, entries []Entry
 	if position < 0 {
 		return body
 	}
-	for _, name := range []string{entries[position].Name, entries[position].Stem} {
+	for _, name := range []string{entries[position].Stem, entries[position].Name} {
 		ids, _ := index.Resolve(linking.Project, name)
 		if len(ids) == 1 && ids[0] == replacement.Target {
 			return notelinks.Retarget(body, olds, name)

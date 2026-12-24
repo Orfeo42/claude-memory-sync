@@ -32,7 +32,7 @@ paths:
 
 ## Applying and reviewing
 
-- An applied operation is one commit and one change record of kind `lifted`: `lift.Apply` writes the file and archives the covered notes with reason `lifted`, then turns the links other notes of the project hold to a covered note into plain text (done inside `archive.Move`) and returns those notes among its paths.
+- An applied operation is one commit and one change record of kind `lifted`: `lift.Apply` writes the file and archives the covered notes with reason `lifted`, then links in every project follow the rule or skill that covers the note (done inside `archive.Move`, see `dream.md`), and the changed files are among its paths.
 - A review operation becomes a proposal (`source_flow` `dream`) on the Inbox page and is counted as `rules_review` in the run summary that `internal/notify` sends.
 - A review proposal carries `base_sha256` for its file (`pipeline.File.BaseSHA256`: the content hash of the target when the proposal was written, or `absent`).
 - A review proposal also carries the reason it needs a decision (the rule would load in every session, or the change removes its paths).

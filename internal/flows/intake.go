@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"claude-memory-sync/internal/archive"
 	"claude-memory-sync/internal/corpus"
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/gitutil"
@@ -182,9 +183,7 @@ func (r *Runner) intakeJudgeStep(ctx context.Context, x *run, key string, scan i
 	targets := map[string][]string{}
 	for _, name := range slices.Sorted(maps.Keys(applied.AppliedSources)) {
 		for _, source := range applied.AppliedSources[name] {
-			if source != name {
-				targets[source] = append(targets[source], layout.Note(key, name))
-			}
+			targets[source] = append(targets[source], layout.Note(key, name))
 		}
 	}
 	for name, by := range applied.Covered {
@@ -210,17 +209,15 @@ func (r *Runner) intakeReplacements(ctx context.Context, key string, scan intake
 	for _, client := range scan.Clients {
 		for _, cand := range client.Memory {
 			base := path.Base(cand.StorePath)
-			if cand.Project != key || len(targets[base]) == 0 {
+			holders := slices.Compact(slices.Sorted(slices.Values(targets[base])))
+			if cand.Project != key || len(holders) != 1 || holders[0] == layout.Note(key, base) {
 				continue
 			}
 			content, err := reader.StoreContent(ctx, client, cand)
 			if err != nil {
 				return nil, err
 			}
-			names := storelinks.Names(base, content)
-			for _, target := range targets[base] {
-				replacements = append(replacements, storelinks.Replacement{Project: key, Names: names, Target: target})
-			}
+			replacements = append(replacements, storelinks.Replacement{Project: key, Names: storelinks.Names(base, content), Target: holders[0]})
 		}
 	}
 	return replacements, nil
@@ -229,8 +226,10 @@ func (r *Runner) intakeReplacements(ctx context.Context, key string, scan intake
 func (r *Runner) intakeLinks(ctx context.Context, replacements []storelinks.Replacement) (string, error) {
 	var paths []string
 	err := gitutil.WithFileLock(r.cfg.Lock, func() error {
-		var err error
-		paths, err = storelinks.Follow(r.cfg.WorkDir, replacements)
+		archived, err := archive.Replacements(r.cfg.WorkDir)
+		if err == nil {
+			paths, err = storelinks.Follow(r.cfg.WorkDir, slices.Concat(replacements, archived))
+		}
 		if err == nil && len(paths) > 0 {
 			_, err = workrepo.CommitPaths(ctx, r.cfg.WorkDir, intakeLinksMessage, paths)
 		}

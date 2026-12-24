@@ -464,6 +464,70 @@ func TestRunnerIntake(t *testing.T) {
 		assert.Contains(t, linksOutput(f), "no links to update")
 	})
 
+	skill := "---\nname: deploy-app\ndescription: d\n---\nskill\n"
+	record := func(reason, detail string) string {
+		return "<!-- archived\nreason: " + reason + "\ndetail: " + detail + "\nrun: run-0\nat: 2026-12-06T03:00:00Z\nsha256: abc\n-->\n" + note("gone", "archived body")
+	}
+	lifted := func() map[string]string {
+		return map[string]string{
+			layout.Skill("deploy-app"):                      skill,
+			layout.ArchivedNote("alpha-project", "gone.md"): record("lifted", layout.Skill("deploy-app")),
+		}
+	}
+
+	t.Run("a new note linking to an archived note is published with the link to the covering skill", func(t *testing.T) {
+		f := links(t,
+			lifted(),
+			map[string]string{"projects/alpha-project/memory/late.md": note("late", "see [[gone]]")},
+			map[string]string{"late.md": block("late", "late.md", "see [[gone]]")},
+		)
+
+		assert.Equal(t, note("late", "see [[deploy-app]]"), published(t, f, "alpha-project", "late.md"))
+	})
+
+	t.Run("a run without projects follows links to archived notes", func(t *testing.T) {
+		seed := lifted()
+		seed[layout.Note("beta-project", "linker.md")] = note("linker", "see [[gone]]")
+		f := links(t, seed, map[string]string{"README.md": "client"}, nil)
+
+		assert.Empty(t, f.llm.RunCalls())
+		assert.Equal(t, note("linker", "see [[deploy-app]]"), published(t, f, "beta-project", "linker.md"))
+		assert.Contains(t, linksOutput(f), "updated links in 1 files")
+	})
+
+	t.Run("a late link to an expired note stays", func(t *testing.T) {
+		f := links(t,
+			map[string]string{layout.ArchivedNote("alpha-project", "gone.md"): record("expired", "")},
+			map[string]string{"projects/alpha-project/memory/late.md": note("late", "see [[gone]]")},
+			map[string]string{"late.md": block("late", "late.md", "see [[gone]]")},
+		)
+
+		assert.Equal(t, note("late", "see [[gone]]"), published(t, f, "alpha-project", "late.md"))
+		assert.Contains(t, linksOutput(f), "no links to update")
+	})
+
+	t.Run("a split candidate leaves links alone", func(t *testing.T) {
+		f := links(t,
+			map[string]string{layout.Note("alpha-project", "linker.md"): note("linker", "see [[wide]]")},
+			map[string]string{"projects/alpha-project/memory/wide.md": note("wide", "two things")},
+			map[string]string{"wide.md": block("first", "wide.md", "one") + block("second", "wide.md", "two")},
+		)
+
+		assert.Equal(t, note("linker", "see [[wide]]"), published(t, f, "alpha-project", "linker.md"))
+		assert.Contains(t, linksOutput(f), "no links to update")
+	})
+
+	t.Run("a candidate split between its own name and another leaves links alone", func(t *testing.T) {
+		f := links(t,
+			map[string]string{layout.Note("alpha-project", "linker.md"): note("linker", "see [[long-wide]]")},
+			map[string]string{"projects/alpha-project/memory/wide.md": note("long-wide", "two things")},
+			map[string]string{"wide.md": block("wide", "wide.md", "one") + block("second", "wide.md", "two")},
+		)
+
+		assert.Equal(t, note("linker", "see [[long-wide]]"), published(t, f, "alpha-project", "linker.md"))
+		assert.Contains(t, linksOutput(f), "no links to update")
+	})
+
 	t.Run("a run without renamed candidates has no links to update", func(t *testing.T) {
 		f := links(t,
 			map[string]string{},

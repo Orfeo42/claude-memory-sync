@@ -63,7 +63,7 @@ func TestMoveRewritesLinks(t *testing.T) {
 		rec := linkRecord(ReasonSuperseded, "new.md")
 		archiveNote(t, workDir, rec)
 
-		require.Equal(t, "see [[fresh]]\n", readNote(t, workDir, "alpha-project", "other.md"))
+		require.Equal(t, "see [[new]]\n", readNote(t, workDir, "alpha-project", "other.md"))
 	})
 
 	t.Run("duplicate note retargets to the replacement", func(t *testing.T) {
@@ -348,5 +348,105 @@ func TestReplacementOf(t *testing.T) {
 		got := ReplacementOf(linkRecord(ReasonUnused, ""), content)
 
 		require.Empty(t, got.Target)
+	})
+}
+
+func TestReplacements(t *testing.T) {
+	archived := func(t *testing.T, reason Reason, detail string) ([]storelinks.Replacement, error) {
+		t.Helper()
+		workDir := t.TempDir()
+		writeNote(t, workDir, "alpha-project", "old.md", "---\nname: old-name\n---\nold\n")
+		archiveNote(t, workDir, linkRecord(reason, detail))
+		return Replacements(workDir)
+	}
+	want := func(target string) []storelinks.Replacement {
+		return []storelinks.Replacement{{Project: "alpha-project", Names: []string{"old", "old-name"}, Target: target}}
+	}
+
+	t.Run("lifted", func(t *testing.T) {
+		got, err := archived(t, ReasonLifted, layout.Skill("deploy-app"))
+
+		require.NoError(t, err)
+		require.Equal(t, want(layout.Skill("deploy-app")), got)
+	})
+
+	t.Run("superseded", func(t *testing.T) {
+		got, err := archived(t, ReasonSuperseded, "new.md")
+
+		require.NoError(t, err)
+		require.Equal(t, want(layout.Note("alpha-project", "new.md")), got)
+	})
+
+	t.Run("duplicate", func(t *testing.T) {
+		got, err := archived(t, ReasonDuplicate, "new.md")
+
+		require.NoError(t, err)
+		require.Equal(t, want(layout.Note("alpha-project", "new.md")), got)
+	})
+
+	t.Run("expired is left out", func(t *testing.T) {
+		got, err := archived(t, ReasonExpired, "no longer true")
+
+		require.NoError(t, err)
+		require.Empty(t, got)
+	})
+
+	t.Run("unused is left out", func(t *testing.T) {
+		got, err := archived(t, ReasonUnused, "")
+
+		require.NoError(t, err)
+		require.Empty(t, got)
+	})
+
+	t.Run("name archived in two projects is left out", func(t *testing.T) {
+		workDir := t.TempDir()
+		writeNote(t, workDir, "alpha-project", "old.md", "old\n")
+		archiveNote(t, workDir, linkRecord(ReasonLifted, layout.Rule("x.md")))
+		writeNote(t, workDir, "beta-project", "old.md", "old\n")
+		expired := linkRecord(ReasonExpired, "")
+		expired.Project = "beta-project"
+		archiveNote(t, workDir, expired)
+
+		got, err := Replacements(workDir)
+
+		require.NoError(t, err)
+		require.Empty(t, got)
+	})
+
+	t.Run("malformed header is skipped", func(t *testing.T) {
+		workDir := t.TempDir()
+		writeStoreFile(t, workDir, layout.ArchivedNote("alpha-project", "bad.md"), "no header\n")
+		writeNote(t, workDir, "alpha-project", "old.md", "old\n")
+		archiveNote(t, workDir, linkRecord(ReasonLifted, layout.Rule("x.md")))
+
+		got, err := Replacements(workDir)
+
+		require.NoError(t, err)
+		require.Len(t, got, 1)
+		require.Equal(t, layout.Rule("x.md"), got[0].Target)
+	})
+
+	t.Run("no archive", func(t *testing.T) {
+		got, err := Replacements(t.TempDir())
+
+		require.NoError(t, err)
+		require.Empty(t, got)
+	})
+
+	t.Run("sorted by path", func(t *testing.T) {
+		workDir := t.TempDir()
+		for _, file := range []string{"b.md", "a.md"} {
+			writeNote(t, workDir, "alpha-project", file, "body\n")
+			rec := linkRecord(ReasonLifted, layout.Rule("x.md"))
+			rec.File = file
+			archiveNote(t, workDir, rec)
+		}
+
+		got, err := Replacements(workDir)
+
+		require.NoError(t, err)
+		require.Len(t, got, 2)
+		require.Equal(t, []string{"a"}, got[0].Names)
+		require.Equal(t, []string{"b"}, got[1].Names)
 	})
 }
