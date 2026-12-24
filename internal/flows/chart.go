@@ -102,7 +102,6 @@ func dreamNotesChart() []ChartStage {
 	return []ChartStage{
 		{ID: "prepare", Title: "Prepare", Steps: []ChartStep{
 			{ID: "refresh_topics", Title: "Refresh topic pages", Description: "Brings the topic pages up to date first, so older page updates do not end up in later changes.", Runs: []string{stepRefreshTopics}},
-			{ID: "unlink_archived", Title: "Remove old links", Description: "Removes links that point to archived notes.", Runs: []string{dreamUnlinkStep}},
 			{ID: "replay", Title: "Pick projects", Description: "Picks projects with changed or unused notes, related projects and those sharing note names, or every project on the first run.", Runs: []string{stepReplay}},
 		}},
 		{ID: "notes", Title: "Notes", Note: "For each project to look at", Steps: []ChartStep{

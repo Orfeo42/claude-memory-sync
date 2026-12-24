@@ -16,9 +16,11 @@ import (
 	"claude-memory-sync/internal/dream"
 	"claude-memory-sync/internal/gitutil/gittest"
 	"claude-memory-sync/internal/layout"
+	"claude-memory-sync/internal/lift"
 	"claude-memory-sync/internal/pipeline"
 	"claude-memory-sync/internal/pipeline/client"
 	"claude-memory-sync/internal/runs"
+	"claude-memory-sync/internal/storelinks"
 )
 
 var (
@@ -168,6 +170,20 @@ func ruleOp(name, body string, covers ...string) string {
 }
 
 func TestRunnerDreamRules(t *testing.T) {
+	t.Run("a rule written by a later op follows a note covered earlier", func(t *testing.T) {
+		f := newDreamFixture(t, rulesSeed(t, nil))
+		rule := "===RULE: go.md===\n---\napplies_to:\n  - \"**/*.go\"\n---\nsee [[a]]\n===END===\nsources: " + noteA + ", " + noteL + "\ncovers: " + noteL + "\n"
+		f.rules.plans["tooling"] = []string{skillSourcesOp([]string{noteA, noteL}, noteA) + rule}
+
+		f.run(t)
+
+		assert.Equal(t, runs.StatusSucceeded, f.rec.status)
+		assert.Contains(t, f.read(t, layout.Rule("go.md")), "see [[git-tips]]")
+		records := f.liftedRecords()
+		require.Len(t, records, 2)
+		assert.Contains(t, gittest.RunGit(t, f.cfg.WorkDir, nil, "show", records[1].CommitSHA+":"+layout.Rule("go.md")), "see [[git-tips]]")
+	})
+
 	t.Run("a new skill from notes of two projects is written and the notes are archived", func(t *testing.T) {
 		f := newDreamFixture(t, rulesSeed(t, nil))
 		f.rules.plans["tooling"] = []string{skillOp(noteA, noteL)}
@@ -632,5 +648,40 @@ func TestDreamRulesDescribe(t *testing.T) {
 
 	t.Run("malformed frontmatter falls back to the heading", func(t *testing.T) {
 		assert.Equal(t, "Title", dreamRulesDescribe("---\nname: [\n---\n# Title\n", false))
+	})
+}
+
+func TestRunnerDreamRulesApply(t *testing.T) {
+	verdict := lift.Verdict{Op: lift.Op{Kind: lift.KindCovered, Target: layout.Rule("go.md"), Covers: []string{noteA}}}
+	seed := func() map[string]string {
+		files := dreamSeed()
+		files[layout.Rule("go.md")] = "rule\n"
+		return files
+	}
+
+	t.Run("a recorded change keeps its replacements for the run", func(t *testing.T) {
+		f := newDreamFixture(t, seed())
+		_, err := f.runner.dreamEnsureWork(t.Context())
+		require.NoError(t, err)
+		x := &run{runner: f.runner, flow: Dream, id: "run-1", summary: map[string]int{}}
+
+		err = f.runner.dreamRulesApply(t.Context(), x, verdict, &dreamRulesOutcome{})
+
+		require.NoError(t, err)
+		assert.Equal(t, []storelinks.Replacement{{Project: dreamApp, Names: []string{"a"}, Target: layout.Rule("go.md")}}, x.replaced)
+	})
+
+	t.Run("a change whose record fails leaves no replacement", func(t *testing.T) {
+		f := newDreamFixture(t, seed())
+		f.createErr = domain.Error(domain.ErrUpstream, "pipeline down")
+		_, err := f.runner.dreamEnsureWork(t.Context())
+		require.NoError(t, err)
+		x := &run{runner: f.runner, flow: Dream, id: "run-1", summary: map[string]int{}}
+
+		err = f.runner.dreamRulesApply(t.Context(), x, verdict, &dreamRulesOutcome{})
+
+		require.Error(t, err)
+		assert.Empty(t, x.replaced)
+		assert.True(t, f.exists(noteA))
 	})
 }

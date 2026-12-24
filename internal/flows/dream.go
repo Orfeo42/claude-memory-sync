@@ -102,10 +102,6 @@ func (r *Runner) dream(ctx context.Context, x *run) error {
 		return err
 	}
 
-	if err := r.dreamUnlinkArchived(ctx, x); err != nil {
-		return err
-	}
-
 	var scope dreamScope
 	err = x.step(ctx, stepReplay, func(ctx context.Context) (string, error) {
 		computed, err := r.dreamReplay(ctx)
@@ -455,7 +451,7 @@ func (r *Runner) dreamArchiveStop(ctx context.Context, x *run, first bool, key s
 func (r *Runner) dreamApplyAll(ctx context.Context, x *run, key string, valid []dream.Change) ([]dream.Applied, error) {
 	applied := []dream.Applied{}
 	for _, change := range valid {
-		committed, err := r.dreamCommit(ctx, x.id, key, change)
+		committed, err := r.dreamCommit(ctx, x, key, change)
 		if err != nil {
 			return nil, err
 		}
@@ -467,16 +463,17 @@ func (r *Runner) dreamApplyAll(ctx context.Context, x *run, key string, valid []
 		if err != nil {
 			return nil, err
 		}
+		x.replaced = append(x.replaced, committed.applied.Replaced...)
 		x.count(string(committed.applied.Kind), 1)
 		applied = append(applied, committed.applied)
 	}
 	return applied, nil
 }
 
-func (r *Runner) dreamCommit(ctx context.Context, runID, key string, change dream.Change) (dreamCommitted, error) {
+func (r *Runner) dreamCommit(ctx context.Context, x *run, key string, change dream.Change) (dreamCommitted, error) {
 	var committed dreamCommitted
 	err := gitutil.WithFileLock(r.cfg.Lock, func() error {
-		applied, err := dream.Apply(dream.ApplyOptions{WorkDir: r.cfg.WorkDir, Project: key, RunID: runID, Now: time.Now()}, change)
+		applied, err := dream.Apply(dream.ApplyOptions{WorkDir: r.cfg.WorkDir, Project: key, RunID: x.id, Now: time.Now(), Earlier: x.replaced}, change)
 		if err == nil {
 			committed.applied = applied
 			committed.sha, err = workrepo.CommitPaths(ctx, r.cfg.WorkDir, "dream: "+applied.Summary, applied.Paths)

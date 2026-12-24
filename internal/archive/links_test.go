@@ -9,11 +9,17 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"claude-memory-sync/internal/layout"
+	"claude-memory-sync/internal/storelinks"
 )
 
 func writeNote(t *testing.T, workDir, project, file, content string) {
 	t.Helper()
-	full := filepath.Join(workDir, filepath.FromSlash(layout.Note(project, file)))
+	writeStoreFile(t, workDir, layout.Note(project, file), content)
+}
+
+func writeStoreFile(t *testing.T, workDir, rel, content string) {
+	t.Helper()
+	full := filepath.Join(workDir, filepath.FromSlash(rel))
 	require.NoError(t, os.MkdirAll(filepath.Dir(full), 0o750))
 	require.NoError(t, os.WriteFile(full, []byte(content), 0o600))
 }
@@ -27,9 +33,9 @@ func readNote(t *testing.T, workDir, project, file string) string {
 
 func archiveNote(t *testing.T, workDir string, rec Record) []string {
 	t.Helper()
-	changed, err := Move(workDir, rec)
+	moved, err := Move(workDir, rec)
 	require.NoError(t, err)
-	return changed
+	return moved.Changed
 }
 
 func linkRecord(reason Reason, detail string) Record {
@@ -37,15 +43,16 @@ func linkRecord(reason Reason, detail string) Record {
 }
 
 func TestMoveRewritesLinks(t *testing.T) {
-	t.Run("lifted note becomes plain text", func(t *testing.T) {
+	t.Run("lifted note links to the rule", func(t *testing.T) {
 		workDir := t.TempDir()
+		writeStoreFile(t, workDir, layout.Rule("x.md"), "rule\n")
 		writeNote(t, workDir, "alpha-project", "old.md", "old\n")
 		writeNote(t, workDir, "alpha-project", "other.md", "---\nname: other\n---\nsee [[old]] here\n")
 		rec := linkRecord(ReasonLifted, "knowledge/rules/x.md")
 		changed := archiveNote(t, workDir, rec)
 
 		require.Equal(t, []string{layout.Note("alpha-project", "other.md")}, changed)
-		require.Equal(t, "---\nname: other\n---\nsee old here\n", readNote(t, workDir, "alpha-project", "other.md"))
+		require.Equal(t, "---\nname: other\n---\nsee [[x]] here\n", readNote(t, workDir, "alpha-project", "other.md"))
 	})
 
 	t.Run("superseded note retargets to the replacement", func(t *testing.T) {
@@ -70,14 +77,15 @@ func TestMoveRewritesLinks(t *testing.T) {
 		require.Equal(t, "see [[new]]\n", readNote(t, workDir, "alpha-project", "other.md"))
 	})
 
-	t.Run("missing replacement becomes plain text", func(t *testing.T) {
+	t.Run("unresolvable replacement leaves the link broken", func(t *testing.T) {
 		workDir := t.TempDir()
 		writeNote(t, workDir, "alpha-project", "old.md", "old\n")
 		writeNote(t, workDir, "alpha-project", "other.md", "see [[old]]\n")
 		rec := linkRecord(ReasonSuperseded, "gone.md")
-		archiveNote(t, workDir, rec)
+		changed := archiveNote(t, workDir, rec)
 
-		require.Equal(t, "see old\n", readNote(t, workDir, "alpha-project", "other.md"))
+		require.Empty(t, changed)
+		require.Equal(t, "see [[old]]\n", readNote(t, workDir, "alpha-project", "other.md"))
 	})
 
 	t.Run("replacement linking to the archived note is unlinked", func(t *testing.T) {
@@ -149,15 +157,15 @@ func TestMoveRewritesLinks(t *testing.T) {
 		require.True(t, info.ModTime().Equal(stamp))
 	})
 
-	t.Run("notes of another project stay", func(t *testing.T) {
+	t.Run("expired note becomes plain text in another project", func(t *testing.T) {
 		workDir := t.TempDir()
 		writeNote(t, workDir, "alpha-project", "old.md", "old\n")
 		writeNote(t, workDir, "beta-project", "other.md", "[[old]]\n")
 		rec := linkRecord(ReasonExpired, "")
 		changed := archiveNote(t, workDir, rec)
 
-		require.Empty(t, changed)
-		require.Equal(t, "[[old]]\n", readNote(t, workDir, "beta-project", "other.md"))
+		require.Equal(t, []string{layout.Note("beta-project", "other.md")}, changed)
+		require.Equal(t, "old\n", readNote(t, workDir, "beta-project", "other.md"))
 	})
 
 	t.Run("a live note with the same slug keeps its links", func(t *testing.T) {
@@ -181,48 +189,98 @@ func TestMoveRewritesLinks(t *testing.T) {
 
 		require.Equal(t, []string{layout.Note("alpha-project", "a.md"), layout.Note("alpha-project", "b.md")}, changed)
 	})
-}
 
-func TestRewriteAllLinks(t *testing.T) {
-	t.Run("rewrites links left behind and a second run changes nothing", func(t *testing.T) {
+	t.Run("lifted by a rule retargets in another project", func(t *testing.T) {
 		workDir := t.TempDir()
-		writeNote(t, workDir, "alpha-project", "lifted.md", "x\n")
-		writeNote(t, workDir, "alpha-project", "old.md", "x\n")
-		writeNote(t, workDir, "alpha-project", "new.md", "x\n")
-		archiveNote(t, workDir, Record{Project: "alpha-project", File: "lifted.md", Reason: ReasonLifted, Detail: "knowledge/rules/x.md", RunID: "r", At: time.Date(2026, 12, 6, 3, 0, 0, 0, time.UTC)})
-		archiveNote(t, workDir, Record{Project: "alpha-project", File: "old.md", Reason: ReasonSuperseded, Detail: "new.md", RunID: "r", At: time.Date(2026, 12, 6, 3, 0, 0, 0, time.UTC)})
-		writeNote(t, workDir, "alpha-project", "other.md", "[[lifted]] [[old]]\n")
+		writeStoreFile(t, workDir, layout.Rule("x.md"), "rule\n")
+		writeNote(t, workDir, "alpha-project", "old.md", "old\n")
+		writeNote(t, workDir, "beta-project", "other.md", "see [[old]]\n")
 
-		changed, err := RewriteAllLinks(workDir)
+		changed := archiveNote(t, workDir, linkRecord(ReasonLifted, layout.Rule("x.md")))
 
-		require.NoError(t, err)
+		require.Equal(t, []string{layout.Note("beta-project", "other.md")}, changed)
+		require.Equal(t, "see [[x]]\n", readNote(t, workDir, "beta-project", "other.md"))
+	})
+
+	t.Run("lifted by a skill retargets in the same project", func(t *testing.T) {
+		workDir := t.TempDir()
+		writeStoreFile(t, workDir, layout.Skill("deploy-app"), "---\nname: deploy-app\ndescription: d\n---\nskill\n")
+		writeNote(t, workDir, "alpha-project", "old.md", "old\n")
+		writeNote(t, workDir, "alpha-project", "other.md", "see [[old]]\n")
+
+		changed := archiveNote(t, workDir, linkRecord(ReasonLifted, layout.Skill("deploy-app")))
+
 		require.Equal(t, []string{layout.Note("alpha-project", "other.md")}, changed)
-		require.Equal(t, "lifted [[new]]\n", readNote(t, workDir, "alpha-project", "other.md"))
-		again, err := RewriteAllLinks(workDir)
-		require.NoError(t, err)
-		require.Empty(t, again)
+		require.Equal(t, "see [[deploy-app]]\n", readNote(t, workDir, "alpha-project", "other.md"))
 	})
 
-	t.Run("store without an archive changes nothing", func(t *testing.T) {
+	t.Run("lifted by a skill retargets in another project", func(t *testing.T) {
 		workDir := t.TempDir()
-		writeNote(t, workDir, "alpha-project", "a.md", "[[b]]\n")
+		writeStoreFile(t, workDir, layout.Skill("deploy-app"), "---\nname: deploy-app\ndescription: d\n---\nskill\n")
+		writeNote(t, workDir, "alpha-project", "old.md", "old\n")
+		writeNote(t, workDir, "beta-project", "other.md", "see [[old]]\n")
 
-		changed, err := RewriteAllLinks(workDir)
+		changed := archiveNote(t, workDir, linkRecord(ReasonLifted, layout.Skill("deploy-app")))
 
-		require.NoError(t, err)
-		require.Empty(t, changed)
+		require.Equal(t, []string{layout.Note("beta-project", "other.md")}, changed)
+		require.Equal(t, "see [[deploy-app]]\n", readNote(t, workDir, "beta-project", "other.md"))
 	})
 
-	t.Run("archive entry without header is skipped", func(t *testing.T) {
+	t.Run("superseded note retargets in another project", func(t *testing.T) {
 		workDir := t.TempDir()
-		full := filepath.Join(workDir, filepath.FromSlash(layout.ArchivedNote("alpha-project", "old.md")))
-		require.NoError(t, os.MkdirAll(filepath.Dir(full), 0o750))
-		require.NoError(t, os.WriteFile(full, []byte("no header\n"), 0o600))
+		writeNote(t, workDir, "alpha-project", "new.md", "new\n")
+		writeNote(t, workDir, "alpha-project", "old.md", "old\n")
+		writeNote(t, workDir, "beta-project", "other.md", "see [[old]]\n")
 
-		changed, err := RewriteAllLinks(workDir)
+		changed := archiveNote(t, workDir, linkRecord(ReasonSuperseded, "new.md"))
 
-		require.NoError(t, err)
-		require.Empty(t, changed)
+		require.Equal(t, []string{layout.Note("beta-project", "other.md")}, changed)
+		require.Equal(t, "see [[new]]\n", readNote(t, workDir, "beta-project", "other.md"))
+	})
+
+	t.Run("duplicate note retargets in another project", func(t *testing.T) {
+		workDir := t.TempDir()
+		writeNote(t, workDir, "alpha-project", "new.md", "new\n")
+		writeNote(t, workDir, "alpha-project", "old.md", "old\n")
+		writeNote(t, workDir, "beta-project", "other.md", "see [[old]]\n")
+
+		changed := archiveNote(t, workDir, linkRecord(ReasonDuplicate, "new.md"))
+
+		require.Equal(t, []string{layout.Note("beta-project", "other.md")}, changed)
+		require.Equal(t, "see [[new]]\n", readNote(t, workDir, "beta-project", "other.md"))
+	})
+
+	t.Run("expired note becomes plain text", func(t *testing.T) {
+		workDir := t.TempDir()
+		writeNote(t, workDir, "alpha-project", "old.md", "old\n")
+		writeNote(t, workDir, "alpha-project", "other.md", "see [[old]]\n")
+
+		changed := archiveNote(t, workDir, linkRecord(ReasonExpired, ""))
+
+		require.Equal(t, []string{layout.Note("alpha-project", "other.md")}, changed)
+		require.Equal(t, "see old\n", readNote(t, workDir, "alpha-project", "other.md"))
+	})
+
+	t.Run("unused note becomes plain text", func(t *testing.T) {
+		workDir := t.TempDir()
+		writeNote(t, workDir, "alpha-project", "old.md", "old\n")
+		writeNote(t, workDir, "alpha-project", "other.md", "see [[old]]\n")
+
+		changed := archiveNote(t, workDir, linkRecord(ReasonUnused, ""))
+
+		require.Equal(t, []string{layout.Note("alpha-project", "other.md")}, changed)
+		require.Equal(t, "see old\n", readNote(t, workDir, "alpha-project", "other.md"))
+	})
+
+	t.Run("unused note becomes plain text in another project", func(t *testing.T) {
+		workDir := t.TempDir()
+		writeNote(t, workDir, "alpha-project", "old.md", "old\n")
+		writeNote(t, workDir, "beta-project", "other.md", "see [[old]]\n")
+
+		changed := archiveNote(t, workDir, linkRecord(ReasonUnused, ""))
+
+		require.Equal(t, []string{layout.Note("beta-project", "other.md")}, changed)
+		require.Equal(t, "see old\n", readNote(t, workDir, "beta-project", "other.md"))
 	})
 }
 
@@ -256,5 +314,39 @@ func TestReadAndWithDetail(t *testing.T) {
 		_, err := WithDetail([]byte("body\n"), "x")
 
 		require.ErrorIs(t, err, ErrMalformedHeader)
+	})
+}
+
+func TestReplacementOf(t *testing.T) {
+	content := []byte("---\nname: old-name\n---\nold\n")
+
+	t.Run("lifted targets the file in the detail", func(t *testing.T) {
+		got := ReplacementOf(linkRecord(ReasonLifted, layout.Rule("x.md")), content)
+
+		require.Equal(t, storelinks.Replacement{Project: "alpha-project", Names: []string{"old", "old-name"}, Target: layout.Rule("x.md")}, got)
+	})
+
+	t.Run("superseded targets the note in the detail", func(t *testing.T) {
+		got := ReplacementOf(linkRecord(ReasonSuperseded, "new.md"), content)
+
+		require.Equal(t, layout.Note("alpha-project", "new.md"), got.Target)
+	})
+
+	t.Run("duplicate targets the note in the detail", func(t *testing.T) {
+		got := ReplacementOf(linkRecord(ReasonDuplicate, "new.md"), content)
+
+		require.Equal(t, layout.Note("alpha-project", "new.md"), got.Target)
+	})
+
+	t.Run("expired has no target", func(t *testing.T) {
+		got := ReplacementOf(linkRecord(ReasonExpired, "no longer true"), content)
+
+		require.Empty(t, got.Target)
+	})
+
+	t.Run("unused has no target", func(t *testing.T) {
+		got := ReplacementOf(linkRecord(ReasonUnused, ""), content)
+
+		require.Empty(t, got.Target)
 	})
 }

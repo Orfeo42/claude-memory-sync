@@ -183,7 +183,7 @@ func TestRunnerIntake(t *testing.T) {
 			Project: "proj1", File: "foo.md", Reason: archive.ReasonExpired, RunID: "r", At: time.Now(),
 		})
 		require.NoError(t, err)
-		require.Empty(t, moved)
+		require.Empty(t, moved.Changed)
 		archived, err := os.ReadFile(filepath.Join(scratch, filepath.FromSlash(archive.Path("proj1", "foo.md"))))
 		require.NoError(t, err)
 		gittest.CommitFiles(t, f.canon, map[string]string{

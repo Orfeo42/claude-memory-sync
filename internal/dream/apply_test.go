@@ -13,6 +13,7 @@ import (
 	"claude-memory-sync/internal/changes"
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/layout"
+	"claude-memory-sync/internal/storelinks"
 	"claude-memory-sync/internal/topics"
 )
 
@@ -52,7 +53,7 @@ func TestApply(t *testing.T) {
 		assert.Equal(t, content, readFile(t, workDir, memory+"keep.md"))
 		assert.NoFileExists(t, filepath.Join(workDir, memory, "a.md"))
 		assert.NoFileExists(t, filepath.Join(workDir, memory, "b.md"))
-		assert.Contains(t, readFile(t, workDir, memory+"c.md"), "see [[merged-name]] and [[merged-name]] and [[merged-name]] and [[other]]")
+		assert.Contains(t, readFile(t, workDir, memory+"c.md"), "see [[merged-name]] and [[merged-name]] and [[keep]] and [[other]]")
 		assert.Contains(t, readFile(t, workDir, memory+"d.md"), "see [[merged-name]]")
 		assert.Equal(t, entryContent("e", "project", "no links"), readFile(t, workDir, memory+"e.md"))
 	})
@@ -75,6 +76,69 @@ func TestApply(t *testing.T) {
 		}, applied.Paths)
 		assert.Equal(t, content, readFile(t, workDir, layout.Note("HOME-dev-lib", "x.md")))
 		assert.NoFileExists(t, filepath.Join(workDir, memory, "x.md"))
+	})
+
+	t.Run("merge updates a note of another project", func(t *testing.T) {
+		workDir := t.TempDir()
+		lib := layout.Note("HOME-dev-lib", "l.md")
+		writeFile(t, workDir, memory+"keep.md", entryContent("keep", "project", "old"))
+		writeFile(t, workDir, memory+"a.md", entryContent("a", "project", "a"))
+		writeFile(t, workDir, lib, entryContent("l", "project", "see [[a]]"))
+
+		applied, err := Apply(opts(workDir), Change{Kind: KindMerge, File: "keep.md", From: []string{"a.md"}, Content: []byte(entryContent("keep", "project", "merged"))})
+
+		require.NoError(t, err)
+		assert.Equal(t, []string{memory + "a.md", memory + "keep.md", lib}, applied.Paths)
+		assert.Contains(t, readFile(t, workDir, lib), "see [[keep]]")
+	})
+
+	t.Run("merge into updates links in both projects", func(t *testing.T) {
+		workDir := t.TempDir()
+		lib := layout.Note("HOME-dev-lib", "l.md")
+		writeFile(t, workDir, memory+"x.md", entryContent("source-name", "project", "app side"))
+		writeFile(t, workDir, memory+"c.md", entryContent("c", "project", "see [[source-name]]"))
+		writeFile(t, workDir, layout.Note("HOME-dev-lib", "x.md"), entryContent("merged-name", "project", "lib side"))
+		writeFile(t, workDir, lib, entryContent("l", "project", "see [[source-name]]"))
+
+		applied, err := Apply(opts(workDir), Change{Kind: KindMergeInto, File: "x.md", Target: "HOME-dev-lib", Content: []byte(entryContent("merged-name", "project", "both"))})
+
+		require.NoError(t, err)
+		assert.Equal(t, []string{memory + "c.md", memory + "x.md", lib, layout.Note("HOME-dev-lib", "x.md")}, applied.Paths)
+		assert.Contains(t, readFile(t, workDir, memory+"c.md"), "see [[merged-name]]")
+		assert.Contains(t, readFile(t, workDir, lib), "see [[merged-name]]")
+	})
+
+	t.Run("merge into follows the changed name of the overwritten entry", func(t *testing.T) {
+		workDir := t.TempDir()
+		lib := layout.Note("HOME-dev-lib", "l.md")
+		writeFile(t, workDir, memory+"x.md", entryContent("x", "project", "app side"))
+		writeFile(t, workDir, layout.Note("HOME-dev-lib", "x.md"), entryContent("lib-name", "project", "lib side"))
+		writeFile(t, workDir, lib, entryContent("l", "project", "see [[lib-name]]"))
+
+		applied, err := Apply(opts(workDir), Change{Kind: KindMergeInto, File: "x.md", Target: "HOME-dev-lib", Content: []byte(entryContent("merged-name", "project", "both"))})
+
+		require.NoError(t, err)
+		assert.Contains(t, applied.Paths, lib)
+		assert.Contains(t, readFile(t, workDir, lib), "see [[merged-name]]")
+		assert.Equal(t, []storelinks.Replacement{
+			{Project: "HOME-dev-app", Names: []string{"x"}, Target: layout.Note("HOME-dev-lib", "x.md")},
+			{Project: "HOME-dev-lib", Names: []string{"x", "lib-name"}, Target: layout.Note("HOME-dev-lib", "x.md")},
+		}, applied.Replaced)
+	})
+
+	t.Run("earlier replacements reach merged content", func(t *testing.T) {
+		workDir := t.TempDir()
+		writeFile(t, workDir, memory+"keep.md", entryContent("keep", "project", "old"))
+		writeFile(t, workDir, memory+"a.md", entryContent("a", "project", "a"))
+		writeFile(t, workDir, memory+"b.md", entryContent("b", "project", "b"))
+		options := opts(workDir)
+		options.Earlier = []storelinks.Replacement{{Project: "HOME-dev-app", Names: []string{"gone"}, Target: memory + "b.md"}}
+
+		applied, err := Apply(options, Change{Kind: KindMerge, File: "keep.md", From: []string{"a.md"}, Content: []byte(entryContent("keep", "project", "see [[gone]]"))})
+
+		require.NoError(t, err)
+		assert.Contains(t, readFile(t, workDir, memory+"keep.md"), "see [[b]]")
+		assert.Equal(t, []storelinks.Replacement{{Project: "HOME-dev-app", Names: []string{"keep", "a"}, Target: memory + "keep.md"}}, applied.Replaced)
 	})
 
 	t.Run("merge falls back to the file stem", func(t *testing.T) {
@@ -314,7 +378,7 @@ func TestApplyRewrite(t *testing.T) {
 
 		require.NoError(t, err)
 		assert.Equal(t, []string{memory + "a.md", memory + "b.md"}, applied.Paths)
-		assert.Contains(t, readFile(t, workDir, memory+"b.md"), "see [[new-name]] and [[new-name]]")
+		assert.Contains(t, readFile(t, workDir, memory+"b.md"), "see [[new-name]] and [[a]]")
 		assert.Equal(t, entryContent("c", "project", "no links"), readFile(t, workDir, memory+"c.md"))
 	})
 

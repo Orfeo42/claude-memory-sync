@@ -642,13 +642,13 @@ func (r *Runner) dreamRulesApply(ctx context.Context, x *run, verdict lift.Verdi
 		message = "dream: covered by " + op.Target
 	}
 
-	var paths []string
+	var applied lift.Applied
 	var sha string
 	err := gitutil.WithFileLock(r.cfg.Lock, func() error {
 		var err error
-		paths, err = lift.Apply(lift.ApplyOptions{WorkDir: r.cfg.WorkDir, RunID: x.id, Now: time.Now()}, op)
-		if err == nil && len(paths) > 0 {
-			sha, err = workrepo.CommitPaths(ctx, r.cfg.WorkDir, message, paths)
+		applied, err = lift.Apply(lift.ApplyOptions{WorkDir: r.cfg.WorkDir, RunID: x.id, Now: time.Now(), Earlier: x.replaced}, op)
+		if err == nil && len(applied.Paths) > 0 {
+			sha, err = workrepo.CommitPaths(ctx, r.cfg.WorkDir, message, applied.Paths)
 		}
 		if err == nil {
 			return nil
@@ -665,13 +665,14 @@ func (r *Runner) dreamRulesApply(ctx context.Context, x *run, verdict lift.Verdi
 	err = r.dreamRecord(ctx, x, client.CreateChangeRequest{
 		Kind:      changes.KindLifted,
 		Reason:    verdict.Reason,
-		Summary:   dreamRulesSummary(op, paths),
-		Paths:     paths,
+		Summary:   dreamRulesSummary(op, applied.Paths),
+		Paths:     applied.Paths,
 		CommitSHA: sha,
 	})
 	if err != nil {
 		return err
 	}
+	x.replaced = append(x.replaced, applied.Replaced...)
 	if op.Kind == lift.KindCovered {
 		out.Covered = append(out.Covered, op.Target)
 	} else {

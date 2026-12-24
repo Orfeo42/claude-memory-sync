@@ -1,7 +1,6 @@
 package dream
 
 import (
-	"io/fs"
 	"log/slog"
 	"os"
 	"path"
@@ -12,8 +11,8 @@ import (
 	"claude-memory-sync/internal/archive"
 	"claude-memory-sync/internal/changes"
 	"claude-memory-sync/internal/domain"
-	"claude-memory-sync/internal/frontmatter"
 	"claude-memory-sync/internal/layout"
+	"claude-memory-sync/internal/storelinks"
 	"claude-memory-sync/internal/topics"
 )
 
@@ -22,6 +21,7 @@ type ApplyOptions struct {
 	Project string
 	RunID   string
 	Now     time.Time
+	Earlier []storelinks.Replacement
 }
 
 type Applied struct {
@@ -29,6 +29,8 @@ type Applied struct {
 	Reason  string       `json:"reason"`
 	Summary string       `json:"summary"`
 	Paths   []string     `json:"paths"`
+
+	Replaced []storelinks.Replacement `json:"-"`
 }
 
 func Apply(opts ApplyOptions, change Change) (Applied, error) {
@@ -62,79 +64,6 @@ func Apply(opts ApplyOptions, change Change) (Applied, error) {
 	return applied, nil
 }
 
-func slugsOf(content []byte, file string) []string {
-	slugs := []string{strings.TrimSuffix(file, ".md")}
-	doc, err := frontmatter.Parse(content)
-	if err == nil && doc.Name != "" {
-		slugs = append(slugs, doc.Name)
-	}
-	return slugs
-}
-
-func slugOf(content []byte, file string) string {
-	doc, err := frontmatter.Parse(content)
-	if err == nil && doc.Name != "" {
-		return doc.Name
-	}
-	return strings.TrimSuffix(file, ".md")
-}
-
-func rewriteLinks(root *os.Root, memoryDir string, skip []string, olds []string, newSlug string) ([]string, error) {
-	replacer := linkReplacer(olds, newSlug)
-	if replacer == nil {
-		return nil, nil
-	}
-
-	dirEntries, err := fs.ReadDir(root.FS(), memoryDir)
-	if err != nil {
-		return nil, domain.Error(err, "read memory directory failed")
-	}
-
-	var rewritten []string
-	for _, dirEntry := range dirEntries {
-		if !isMemoryEntry(dirEntry) || slices.Contains(skip, dirEntry.Name()) {
-			continue
-		}
-		entryPath := path.Join(memoryDir, dirEntry.Name())
-		changed, err := rewriteEntry(root, entryPath, replacer)
-		if err != nil {
-			return nil, err
-		}
-		if changed {
-			rewritten = append(rewritten, entryPath)
-		}
-	}
-	return rewritten, nil
-}
-
-func linkReplacer(olds []string, newSlug string) *strings.Replacer {
-	var pairs []string
-	for _, old := range olds {
-		if old != newSlug {
-			pairs = append(pairs, "[["+old+"]]", "[["+newSlug+"]]")
-		}
-	}
-	if len(pairs) == 0 {
-		return nil
-	}
-	return strings.NewReplacer(pairs...)
-}
-
-func rewriteEntry(root *os.Root, entryPath string, replacer *strings.Replacer) (bool, error) {
-	content, err := root.ReadFile(entryPath)
-	if err != nil {
-		return false, domain.Error(err, "read memory entry failed")
-	}
-	updated := replacer.Replace(string(content))
-	if updated == string(content) {
-		return false, nil
-	}
-	if err := root.WriteFile(entryPath, []byte(updated), 0o600); err != nil {
-		return false, domain.Error(err, "write memory entry failed")
-	}
-	return true, nil
-}
-
 func repathTopics(workDir, oldPath, newPath string) ([]string, error) {
 	changed, err := topics.Repath(workDir, oldPath, newPath)
 	if err != nil {
@@ -156,7 +85,7 @@ func applyMerge(root *os.Root, opts ApplyOptions, change Change) (Applied, error
 		if err != nil {
 			return Applied{}, domain.Error(err, "read memory entry failed", slog.String("file", name))
 		}
-		olds = append(olds, slugsOf(content, name)...)
+		olds = append(olds, storelinks.Names(name, content)...)
 	}
 
 	if err := root.WriteFile(keepPath, change.Content, 0o600); err != nil {
@@ -175,16 +104,18 @@ func applyMerge(root *os.Root, opts ApplyOptions, change Change) (Applied, error
 		paths = append(paths, topicPaths...)
 	}
 
-	rewritten, err := rewriteLinks(root, memoryDir, append([]string{change.File}, change.From...), olds, slugOf(change.Content, change.File))
+	replaced := []storelinks.Replacement{{Project: opts.Project, Names: olds, Target: keepPath}}
+	rewritten, err := storelinks.Follow(opts.WorkDir, slices.Concat(opts.Earlier, replaced))
 	if err != nil {
 		return Applied{}, err
 	}
 
 	return Applied{
-		Kind:    changes.KindMerged,
-		Reason:  string(archive.ReasonDuplicate),
-		Summary: "merged " + strings.Join(change.From, ", ") + " into " + change.File + " in " + opts.Project,
-		Paths:   append(paths, rewritten...),
+		Kind:     changes.KindMerged,
+		Reason:   string(archive.ReasonDuplicate),
+		Summary:  "merged " + strings.Join(change.From, ", ") + " into " + change.File + " in " + opts.Project,
+		Paths:    append(paths, rewritten...),
+		Replaced: replaced,
 	}, nil
 }
 
@@ -192,6 +123,14 @@ func applyMergeInto(root *os.Root, opts ApplyOptions, change Change) (Applied, e
 	sourceDir := layout.NotesDir(opts.Project)
 	targetDir := layout.NotesDir(change.Target)
 
+	source, err := root.ReadFile(path.Join(sourceDir, change.File))
+	if err != nil {
+		return Applied{}, domain.Error(err, "read memory entry failed", slog.String("target", change.Target))
+	}
+	overwritten, err := root.ReadFile(path.Join(targetDir, change.File))
+	if err != nil {
+		return Applied{}, domain.Error(err, "read overwritten entry failed", slog.String("target", change.Target))
+	}
 	if err := root.WriteFile(path.Join(targetDir, change.File), change.Content, 0o600); err != nil {
 		return Applied{}, domain.Error(err, "write merged entry failed", slog.String("target", change.Target))
 	}
@@ -202,15 +141,24 @@ func applyMergeInto(root *os.Root, opts ApplyOptions, change Change) (Applied, e
 	if err != nil {
 		return Applied{}, err
 	}
+	replaced := []storelinks.Replacement{
+		{Project: opts.Project, Names: storelinks.Names(change.File, source), Target: path.Join(targetDir, change.File)},
+		{Project: change.Target, Names: storelinks.Names(change.File, overwritten), Target: path.Join(targetDir, change.File)},
+	}
+	rewritten, err := storelinks.Follow(opts.WorkDir, slices.Concat(opts.Earlier, replaced))
+	if err != nil {
+		return Applied{}, err
+	}
 
 	return Applied{
 		Kind:    changes.KindMerged,
 		Reason:  string(archive.ReasonDuplicate),
 		Summary: "merged " + change.File + " from " + opts.Project + " into " + change.Target,
-		Paths: append([]string{
+		Paths: slices.Concat([]string{
 			path.Join(sourceDir, change.File),
 			path.Join(targetDir, change.File),
-		}, topicPaths...),
+		}, topicPaths, rewritten),
+		Replaced: replaced,
 	}, nil
 }
 
@@ -226,16 +174,18 @@ func applyRewrite(root *os.Root, opts ApplyOptions, change Change) (Applied, err
 		return Applied{}, domain.Error(err, "write rewritten entry failed")
 	}
 
-	rewritten, err := rewriteLinks(root, memoryDir, []string{change.File}, slugsOf(old, change.File), slugOf(change.Content, change.File))
+	replaced := []storelinks.Replacement{{Project: opts.Project, Names: storelinks.Names(change.File, old), Target: filePath}}
+	rewritten, err := storelinks.Follow(opts.WorkDir, slices.Concat(opts.Earlier, replaced))
 	if err != nil {
 		return Applied{}, err
 	}
 
 	return Applied{
-		Kind:    changes.KindRewritten,
-		Reason:  "unclear",
-		Summary: "rewrote " + change.File + " in " + opts.Project,
-		Paths:   append([]string{filePath}, rewritten...),
+		Kind:     changes.KindRewritten,
+		Reason:   "unclear",
+		Summary:  "rewrote " + change.File + " in " + opts.Project,
+		Paths:    append([]string{filePath}, rewritten...),
+		Replaced: replaced,
 	}, nil
 }
 
@@ -271,11 +221,11 @@ func applyArchive(opts ApplyOptions, change Change) (Applied, error) {
 	paths := []string{sourcePath, archive.Path(opts.Project, change.File)}
 
 	record := archive.Record{Project: opts.Project, File: change.File, Reason: change.Reason, Detail: change.Ref, RunID: opts.RunID, At: opts.Now}
-	rewritten, err := archive.Move(opts.WorkDir, record)
+	moved, err := archive.Move(opts.WorkDir, record)
 	if err != nil {
 		return Applied{}, err
 	}
-	paths = append(paths, rewritten...)
+	paths = append(paths, moved.Changed...)
 
 	newPath := ""
 	if change.Reason == archive.ReasonSuperseded {
@@ -291,5 +241,5 @@ func applyArchive(opts ApplyOptions, change Change) (Applied, error) {
 	if change.Ref != "" {
 		summary += " (" + change.Ref + ")"
 	}
-	return Applied{Kind: changes.KindArchived, Reason: string(change.Reason), Summary: summary, Paths: paths}, nil
+	return Applied{Kind: changes.KindArchived, Reason: string(change.Reason), Summary: summary, Paths: paths, Replaced: []storelinks.Replacement{moved.Replacement}}, nil
 }

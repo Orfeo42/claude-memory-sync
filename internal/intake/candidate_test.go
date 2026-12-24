@@ -28,7 +28,7 @@ func archiveEntry(t *testing.T, workDir, file, content string) {
 		Project: archiveProject, File: file, Reason: archive.ReasonUnused, RunID: "r", At: time.Now(),
 	})
 	require.NoError(t, err)
-	require.Empty(t, moved)
+	require.Empty(t, moved.Changed)
 }
 
 func TestCandidateReaderStoreContent(t *testing.T) {

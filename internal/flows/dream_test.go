@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"claude-memory-sync/internal/changes"
+	"claude-memory-sync/internal/changeundo"
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/dream"
 	"claude-memory-sync/internal/gitutil/gittest"
@@ -23,6 +24,7 @@ import (
 	"claude-memory-sync/internal/llm"
 	"claude-memory-sync/internal/pipeline/client"
 	"claude-memory-sync/internal/runs"
+	"claude-memory-sync/internal/storelinks"
 )
 
 const (
@@ -264,6 +266,52 @@ func TestRunnerDream(t *testing.T) {
 		assert.Zero(t, f.counts(t)["archived"])
 	})
 
+	t.Run("links of other projects follow in the same commit and undo restores them", func(t *testing.T) {
+		seed := dreamSeed()
+		seed[noteL] = "---\nname: l\ndescription: about l\ntype: project\n---\nsee [[b]]\n"
+		f := newDreamFixture(t, seed)
+		f.plans[dreamApp] = dreamMerge
+
+		f.run(t)
+
+		assert.Equal(t, runs.StatusSucceeded, f.rec.status)
+		assert.Contains(t, f.read(t, noteL), "see [[a]]")
+		require.Len(t, f.created, 1)
+		assert.Equal(t, []string{noteA, noteB, noteL}, f.created[0].Paths)
+		touched := gittest.RunGit(t, f.cfg.WorkDir, nil, "show", "--format=", "--name-only", f.created[0].CommitSHA)
+		assert.Equal(t, []string{noteA, noteB, noteL}, strings.Fields(touched))
+
+		undo := &changeundo.MockPipeline{
+			GetChangeFunc: func(context.Context, string) (changes.Change, error) {
+				return changes.Change{ID: "c-1", CommitSHA: f.created[0].CommitSHA}, nil
+			},
+			MarkChangeUndoneFunc: func(context.Context, string, string) (changes.Change, error) { return changes.Change{ID: "c-1"}, nil },
+		}
+		_, err := changeundo.Undo(t.Context(), undo, changeundo.Options{WorkDir: f.cfg.WorkDir, ReposDir: f.cfg.ReposDir, Lock: f.cfg.Lock}, "c-1")
+
+		require.NoError(t, err)
+		assert.Contains(t, f.read(t, noteL), "see [[b]]")
+		assert.True(t, f.exists(noteB))
+	})
+
+	t.Run("content written later in the run does not bring back a removed link", func(t *testing.T) {
+		seed := dreamSeed()
+		seed[layout.Note(dreamApp, "y.md")] = dreamEntry("y")
+		f := newDreamFixture(t, seed)
+		f.plans[dreamApp] = "===MERGE: b.md <= a.md===\n---\nname: b\ndescription: merged b\ntype: project\n---\nmerged body\n===END===\n" +
+			"===REWRITE: x.md===\n---\nname: x\ndescription: about x\ntype: project\n---\nrewritten [[a]]\n===END===\n" +
+			"===MERGE: old.md <= y.md===\n---\nname: old\ndescription: merged old\ntype: project\n---\nalso [[a]]\n===END===\n"
+
+		f.run(t)
+
+		assert.Equal(t, runs.StatusSucceeded, f.rec.status)
+		assert.Contains(t, f.read(t, noteX), "rewritten [[b]]")
+		assert.Contains(t, f.read(t, noteOld), "also [[b]]")
+		require.Len(t, f.created, 3)
+		assert.Contains(t, gittest.RunGit(t, f.cfg.WorkDir, nil, "show", f.created[1].CommitSHA+":"+noteX), "rewritten [[b]]")
+		assert.Contains(t, gittest.RunGit(t, f.cfg.WorkDir, nil, "show", f.created[2].CommitSHA+":"+noteOld), "also [[b]]")
+	})
+
 	t.Run("merge into another project replaces the namesake and removes the source", func(t *testing.T) {
 		seed := dreamSeed()
 		seed[layout.Note("HOME-dev-app", "s.md")] = dreamEntry("s-app")
@@ -472,5 +520,35 @@ func TestDreamDecodeVerdict(t *testing.T) {
 	t.Run("trailing data is rejected", func(t *testing.T) {
 		_, err := dreamDecodeVerdict[dreamVerdict](`{"blocked": []} {"blocked": []}`)
 		require.ErrorIs(t, err, errDreamJudgeFormat)
+	})
+}
+
+func TestRunnerDreamApplyAll(t *testing.T) {
+	merge := []dream.Change{{Kind: dream.KindMerge, File: "a.md", From: []string{"b.md"}, Content: []byte(dreamEntry("a"))}}
+
+	t.Run("a recorded change keeps its replacements for the run", func(t *testing.T) {
+		f := newDreamFixture(t, dreamSeed())
+		_, err := f.runner.dreamEnsureWork(t.Context())
+		require.NoError(t, err)
+		x := &run{runner: f.runner, flow: Dream, id: "run-1", summary: map[string]int{}}
+
+		_, err = f.runner.dreamApplyAll(t.Context(), x, dreamApp, merge)
+
+		require.NoError(t, err)
+		assert.Equal(t, []storelinks.Replacement{{Project: dreamApp, Names: []string{"a", "b"}, Target: noteA}}, x.replaced)
+	})
+
+	t.Run("a change whose record fails leaves no replacement", func(t *testing.T) {
+		f := newDreamFixture(t, dreamSeed())
+		f.createErr = domain.Error(domain.ErrUpstream, "pipeline down")
+		_, err := f.runner.dreamEnsureWork(t.Context())
+		require.NoError(t, err)
+		x := &run{runner: f.runner, flow: Dream, id: "run-1", summary: map[string]int{}}
+
+		_, err = f.runner.dreamApplyAll(t.Context(), x, dreamApp, merge)
+
+		require.Error(t, err)
+		assert.Empty(t, x.replaced)
+		assert.True(t, f.exists(noteB))
 	})
 }

@@ -12,6 +12,7 @@ import (
 
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/layout"
+	"claude-memory-sync/internal/storelinks"
 )
 
 type archiveError string
@@ -54,26 +55,37 @@ func Path(project, file string) string {
 	return layout.ArchivedNote(project, file)
 }
 
-func Move(workDir string, rec Record) ([]string, error) {
+type Moved struct {
+	Changed     []string
+	Replacement storelinks.Replacement
+}
+
+func ReplacementOf(rec Record, content []byte) storelinks.Replacement {
+	successor := layout.Note(rec.Project, rec.Detail)
+	targets := map[Reason]string{ReasonLifted: rec.Detail, ReasonSuperseded: successor, ReasonDuplicate: successor}
+	return storelinks.Replacement{Project: rec.Project, Names: storelinks.Names(rec.File, content), Target: targets[rec.Reason]}
+}
+
+func Move(workDir string, rec Record) (Moved, error) {
 	if err := validate(rec); err != nil {
-		return nil, err
+		return Moved{}, err
 	}
 
 	source := filepath.Join(workDir, filepath.FromSlash(layout.Note(rec.Project, rec.File)))
 	info, err := os.Lstat(source)
 	if os.IsNotExist(err) {
-		return nil, domain.Error(domain.ErrNotFound, "memory entry to archive missing", slog.String("path", source))
+		return Moved{}, domain.Error(domain.ErrNotFound, "memory entry to archive missing", slog.String("path", source))
 	}
 	if err != nil {
-		return nil, domain.Error(err, "stat memory entry failed")
+		return Moved{}, domain.Error(err, "stat memory entry failed")
 	}
 	if !info.Mode().IsRegular() {
-		return nil, domain.Error(domain.ErrNotFound, "memory entry to archive is not a regular file", slog.String("path", source))
+		return Moved{}, domain.Error(domain.ErrNotFound, "memory entry to archive is not a regular file", slog.String("path", source))
 	}
 
 	content, err := os.ReadFile(source)
 	if err != nil {
-		return nil, domain.Error(err, "read memory entry failed")
+		return Moved{}, domain.Error(err, "read memory entry failed")
 	}
 
 	sum := sha256.Sum256(content)
@@ -87,21 +99,24 @@ func Move(workDir string, rec Record) ([]string, error) {
 
 	root, err := os.OpenRoot(workDir)
 	if err != nil {
-		return nil, domain.Error(err, "open work tree failed")
+		return Moved{}, domain.Error(err, "open work tree failed")
 	}
 	defer root.Close()
 
 	target := Path(rec.Project, rec.File)
 	if err := root.MkdirAll(path.Dir(target), 0o750); err != nil {
-		return nil, domain.Error(err, "create archive directory failed")
+		return Moved{}, domain.Error(err, "create archive directory failed")
 	}
 	if err := root.WriteFile(target, append([]byte(header), content...), 0o600); err != nil {
-		return nil, domain.Error(err, "write archive entry failed")
+		return Moved{}, domain.Error(err, "write archive entry failed")
 	}
 	if err := os.Remove(source); err != nil {
-		return nil, domain.Error(err, "remove archived source failed")
+		return Moved{}, domain.Error(err, "remove archived source failed")
 	}
-	return rewriteLinks(workDir, rec)
+
+	replacement := ReplacementOf(rec, content)
+	changed, err := storelinks.Follow(workDir, []storelinks.Replacement{replacement})
+	return Moved{Changed: changed, Replacement: replacement}, err
 }
 
 func Known(workDir, project, file string, content []byte) (bool, error) {

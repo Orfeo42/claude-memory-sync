@@ -10,6 +10,7 @@ import (
 
 	"claude-memory-sync/internal/archive"
 	"claude-memory-sync/internal/domain"
+	"claude-memory-sync/internal/storelinks"
 	"claude-memory-sync/internal/topics"
 )
 
@@ -17,41 +18,56 @@ type ApplyOptions struct {
 	WorkDir string
 	RunID   string
 	Now     time.Time
+	Earlier []storelinks.Replacement
 }
 
-func Apply(opts ApplyOptions, op Op) ([]string, error) {
+type Applied struct {
+	Paths    []string
+	Replaced []storelinks.Replacement
+}
+
+func Apply(opts ApplyOptions, op Op) (Applied, error) {
 	var changed []string
+	var replaced []storelinks.Replacement
+	written := false
 	if op.Kind != KindCovered {
-		written, err := writeTarget(opts.WorkDir, op)
+		var err error
+		written, err = writeTarget(opts.WorkDir, op)
 		if err != nil {
-			return nil, err
+			return Applied{}, err
 		}
-		if written {
-			changed = append(changed, op.Target)
+	}
+	if written {
+		followed, err := storelinks.Follow(opts.WorkDir, opts.Earlier)
+		if err != nil {
+			return Applied{}, err
 		}
+		changed = append(changed, op.Target)
+		changed = append(changed, followed...)
 	}
 
 	for _, cover := range op.Covers {
 		key, file, ok := splitCover(cover)
 		if !ok {
-			return nil, domain.Error(domain.ErrValidation, "invalid cover path", slog.String("cover", cover))
+			return Applied{}, domain.Error(domain.ErrValidation, "invalid cover path", slog.String("cover", cover))
 		}
 		record := archive.Record{Project: key, File: file, Reason: archive.ReasonLifted, Detail: op.Target, RunID: opts.RunID, At: opts.Now}
-		rewritten, err := archive.Move(opts.WorkDir, record)
+		moved, err := archive.Move(opts.WorkDir, record)
 		if err != nil {
-			return nil, domain.WrapError(err, slog.String("cover", cover))
+			return Applied{}, domain.WrapError(err, slog.String("cover", cover))
 		}
 		repathed, err := topics.Repath(opts.WorkDir, cover, "")
 		if err != nil {
-			return nil, domain.WrapError(err, slog.String("cover", cover))
+			return Applied{}, domain.WrapError(err, slog.String("cover", cover))
 		}
 		changed = append(changed, cover, archive.Path(key, file))
-		changed = append(changed, rewritten...)
+		changed = append(changed, moved.Changed...)
+		replaced = append(replaced, moved.Replacement)
 		changed = append(changed, repathed...)
 	}
 
 	slices.Sort(changed)
-	return slices.Compact(changed), nil
+	return Applied{Paths: slices.Compact(changed), Replaced: replaced}, nil
 }
 
 func writeTarget(workDir string, op Op) (bool, error) {
