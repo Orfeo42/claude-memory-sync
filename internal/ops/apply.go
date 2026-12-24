@@ -49,7 +49,7 @@ type RejectedOp struct {
 type ApplyResult struct {
 	Applied        []string            `json:"applied"`
 	AppliedSources map[string][]string `json:"applied_sources"`
-	Covered        map[string]string   `json:"covered"`
+	Covered        map[string][]string `json:"covered"`
 	Deleted        []string            `json:"deleted"`
 	Proposals      []string            `json:"proposals"`
 	ProposalIDs    []string            `json:"proposal_ids"`
@@ -73,7 +73,7 @@ func Apply(ctx context.Context, opts ApplyOptions, in io.Reader) (ApplyResult, e
 	result := ApplyResult{
 		Applied:        make([]string, 0, len(parsed.Files)),
 		AppliedSources: make(map[string][]string, len(parsed.Files)),
-		Covered:        make(map[string]string, len(parsed.Covered)),
+		Covered:        make(map[string][]string, len(parsed.Covered)),
 		Deleted:        make([]string, 0, len(parsed.Deletes)),
 		Proposals:      make([]string, 0, len(parsed.Proposals)),
 		ProposalIDs:    make([]string, 0, len(parsed.Proposals)),
@@ -206,7 +206,9 @@ func applyCoveredOps(memoryDir string, reserved func(file string) bool, covered 
 			reject(result, op.Name, reasonNoSuchEntry)
 			continue
 		}
-		result.Covered[op.Name] = by
+		if !slices.Contains(result.Covered[op.Name], by) {
+			result.Covered[op.Name] = append(result.Covered[op.Name], by)
+		}
 	}
 }
 

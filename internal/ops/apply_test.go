@@ -293,11 +293,23 @@ func TestApply(t *testing.T) {
 	t.Run("a covered candidate names the existing file and writes nothing", func(t *testing.T) {
 		result, memoryDir := covered(t, "===COVERED: dup.md BY: Keeper.md===\n")
 
-		assert.Equal(t, map[string]string{"dup.md": "keeper.md"}, result.Covered)
+		assert.Equal(t, map[string][]string{"dup.md": {"keeper.md"}}, result.Covered)
 		assert.Empty(t, result.Applied)
 		assert.Empty(t, result.Rejected)
 		assert.False(t, result.Nothing)
 		assert.NoFileExists(t, filepath.Join(memoryDir, "dup.md"))
+	})
+
+	t.Run("a candidate covered by two entries keeps both in order", func(t *testing.T) {
+		result, _ := covered(t, "===FILE: fresh.md===\n"+validEntry+"===END===\n===COVERED: dup.md BY: keeper.md===\n===COVERED: dup.md BY: fresh.md===\n")
+
+		assert.Equal(t, map[string][]string{"dup.md": {"keeper.md", "fresh.md"}}, result.Covered)
+	})
+
+	t.Run("the same holder named twice is kept once", func(t *testing.T) {
+		result, _ := covered(t, "===COVERED: dup.md BY: keeper.md===\n===COVERED: dup.md BY: Keeper.md===\n")
+
+		assert.Equal(t, map[string][]string{"dup.md": {"keeper.md"}}, result.Covered)
 	})
 
 	t.Run("a candidate covered by an unknown entry is rejected", func(t *testing.T) {
@@ -319,7 +331,7 @@ func TestApply(t *testing.T) {
 	t.Run("NOTHING together with a covered line keeps the covered entry", func(t *testing.T) {
 		result, _ := covered(t, "NOTHING\n===COVERED: dup.md BY: keeper.md===\n")
 
-		assert.Equal(t, map[string]string{"dup.md": "keeper.md"}, result.Covered)
+		assert.Equal(t, map[string][]string{"dup.md": {"keeper.md"}}, result.Covered)
 		assert.False(t, result.Nothing)
 	})
 
@@ -327,7 +339,7 @@ func TestApply(t *testing.T) {
 		result, _ := covered(t, "===COVERED: dup.md BY: fresh.md===\n===FILE: fresh.md===\n"+validEntry+"===END===\n")
 
 		assert.Equal(t, []string{"fresh.md"}, result.Applied)
-		assert.Equal(t, map[string]string{"dup.md": "fresh.md"}, result.Covered)
+		assert.Equal(t, map[string][]string{"dup.md": {"fresh.md"}}, result.Covered)
 	})
 }
 

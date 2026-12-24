@@ -186,8 +186,10 @@ func (r *Runner) intakeJudgeStep(ctx context.Context, x *run, key string, scan i
 			targets[source] = append(targets[source], layout.Note(key, name))
 		}
 	}
-	for name, by := range applied.Covered {
-		targets[name] = append(targets[name], layout.Note(key, by))
+	for name, holders := range applied.Covered {
+		for _, by := range holders {
+			targets[name] = append(targets[name], layout.Note(key, by))
+		}
 	}
 
 	found, err := r.intakeReplacements(ctx, key, scan, targets)

@@ -407,6 +407,21 @@ func TestRunnerIntake(t *testing.T) {
 		assert.Equal(t, runs.StatusSucceeded, f.finishStatus())
 	})
 
+	t.Run("a candidate covered by two notes leaves links alone", func(t *testing.T) {
+		f := links(t,
+			map[string]string{
+				layout.Note("alpha-project", "first.md"):  note("first", "one"),
+				layout.Note("alpha-project", "second.md"): note("second", "two"),
+				layout.Note("alpha-project", "linker.md"): note("linker", "see [[dup]]"),
+			},
+			map[string]string{"projects/alpha-project/memory/dup.md": note("dup", "body")},
+			map[string]string{"dup.md": "===COVERED: dup.md BY: first.md===\n===COVERED: dup.md BY: second.md===\n"},
+		)
+
+		assert.Equal(t, note("linker", "see [[dup]]"), published(t, f, "alpha-project", "linker.md"))
+		assert.Equal(t, runs.StatusSucceeded, f.finishStatus())
+	})
+
 	t.Run("a linking note judged before its target project is updated", func(t *testing.T) {
 		f := links(t,
 			map[string]string{},

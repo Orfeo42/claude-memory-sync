@@ -152,7 +152,6 @@ func applyClaimed(ctx context.Context, workDir, lock string, proposal pipeline.P
 	if proposal.Reason != "" {
 		message += "\n\n" + wrapText(proposal.Reason, commitBodyWidth)
 	}
-	pathspecs := pipeline.PathspecsOf(proposal.Files)
 	sha := ""
 
 	err = gitutil.WithFileLock(lock, func() error {
@@ -161,33 +160,47 @@ func applyClaimed(ctx context.Context, workDir, lock string, proposal pipeline.P
 			return err
 		}
 
-		if err := writeProposalFiles(proposal.Files, dests); err != nil {
+		if err := checkBases(proposal.Files, dests); err != nil {
 			return err
 		}
 
-		followed, err := storelinks.Follow(workDir, replacements)
-		if err != nil {
-			return err
+		sha, err = commitProposal(ctx, workDir, message, proposal.Files, dests, replacements)
+		if err == nil {
+			return nil
 		}
-		pathspecs = append(pathspecs, followed...)
-		slices.Sort(pathspecs)
-		pathspecs = slices.Compact(pathspecs)
-
-		if _, err := workrepo.CommitPathspecs(ctx, workDir, message, pathspecs); err != nil {
-			return err
+		if discardErr := workrepo.Discard(ctx, workDir); discardErr != nil {
+			return errors.Join(err, discardErr)
 		}
-
-		head, err := gitutil.RunOutput(ctx, workDir, "rev-parse", "HEAD")
-		if err != nil {
-			return domain.Error(err, "read HEAD sha failed")
-		}
-		sha = head
-		return nil
+		return err
 	})
 	if err != nil {
 		return "", err
 	}
 	return sha, nil
+}
+
+func commitProposal(ctx context.Context, workDir, message string, files []pipeline.File, dests []string, replacements []storelinks.Replacement) (string, error) {
+	if err := writeProposalFiles(files, dests); err != nil {
+		return "", err
+	}
+
+	followed, err := storelinks.Follow(workDir, replacements)
+	if err != nil {
+		return "", err
+	}
+	pathspecs := append(pipeline.PathspecsOf(files), followed...)
+	slices.Sort(pathspecs)
+	pathspecs = slices.Compact(pathspecs)
+
+	if _, err := workrepo.CommitPathspecs(ctx, workDir, message, pathspecs); err != nil {
+		return "", err
+	}
+
+	head, err := gitutil.RunOutput(ctx, workDir, "rev-parse", "HEAD")
+	if err != nil {
+		return "", domain.Error(err, "read HEAD sha failed")
+	}
+	return head, nil
 }
 
 func removalReplacements(files []pipeline.File, dests []string) ([]storelinks.Replacement, error) {
@@ -254,9 +267,6 @@ func currentBase(dest string) (string, error) {
 }
 
 func writeProposalFiles(files []pipeline.File, dests []string) error {
-	if err := checkBases(files, dests); err != nil {
-		return err
-	}
 	for i, f := range files {
 		if f.Delete {
 			if err := removeProposalFile(dests[i]); err != nil {

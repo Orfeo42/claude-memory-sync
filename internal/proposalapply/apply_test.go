@@ -447,6 +447,36 @@ func TestApplyApproved(t *testing.T) {
 		assert.Empty(t, strings.TrimSpace(gittest.RunGit(t, workDir, nil, "status", "--porcelain")))
 	})
 
+	t.Run("a failed commit leaves no link edits for the next proposal", func(t *testing.T) {
+		fake, c := newFakePipeline(t)
+		_, workDir, lock := newWorkRepo(t)
+		seedStore(t, workDir, map[string]string{
+			layout.Skill("a1"):                       "a one\n",
+			layout.Skill("a2"):                       "a two\n",
+			layout.Skill("b1"):                       "b one\n",
+			layout.Skill("b2"):                       "b two\n",
+			layout.Note("alpha-project", "setup.md"): "see [[a2]] and [[b2]]\n",
+		})
+		hook := "#!/bin/sh\nif git diff --cached --name-only | grep -q '" + layout.SkillDir("a1") + "/'; then exit 1; fi\n"
+		require.NoError(t, os.WriteFile(filepath.Join(workDir, ".git", "hooks", "pre-commit"), []byte(hook), 0o700))
+		merge := func(id, kept, removed string) pipeline.Proposal {
+			return pipeline.Proposal{ID: id, Kind: pipeline.KindSkill, Name: kept, Files: []pipeline.File{
+				{TargetPath: layout.Skill(kept), Content: "merged\n"},
+				{TargetPath: layout.Skill(removed), Delete: true},
+			}}
+		}
+		fake.claims = []pipeline.Proposal{merge("p1", "a1", "a2"), merge("p2", "b1", "b2")}
+
+		result, err := ApplyApproved(t.Context(), c, ApplyApprovedOptions{WorkDir: workDir, Lock: lock, Worker: "w1"})
+
+		require.ErrorIs(t, err, ErrProposalsFailed)
+		assert.Equal(t, []string{"p1"}, result.Failed)
+		assert.Equal(t, []string{"p2"}, result.Applied)
+		assert.Equal(t, "see [[a2]] and [[b1]]\n", gittest.RunGit(t, workDir, nil, "show", "HEAD:"+layout.Note("alpha-project", "setup.md")))
+		assert.Equal(t, "a two\n", gittest.RunGit(t, workDir, nil, "show", "HEAD:"+layout.Skill("a2")))
+		assert.Empty(t, strings.TrimSpace(gittest.RunGit(t, workDir, nil, "status", "--porcelain")))
+	})
+
 	t.Run("renaming a rule retargets links", func(t *testing.T) {
 		fake, c := newFakePipeline(t)
 		_, workDir, lock := newWorkRepo(t)
