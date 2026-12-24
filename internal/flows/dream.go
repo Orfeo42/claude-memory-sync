@@ -98,6 +98,10 @@ func (r *Runner) dream(ctx context.Context, x *run) error {
 		return x.mark(ctx, stepReplay, "the store is empty; there is nothing to dream about")
 	}
 
+	if err := r.dreamTopicsRebuild(ctx, x, stepRefreshTopics); err != nil {
+		return err
+	}
+
 	if err := r.dreamUnlinkArchived(ctx, x); err != nil {
 		return err
 	}
@@ -128,14 +132,7 @@ func (r *Runner) dream(ctx context.Context, x *run) error {
 		return err
 	}
 
-	err = x.step(ctx, stepPush, func(ctx context.Context) (string, error) {
-		return "", workrepo.Push(ctx, r.cfg.WorkDir, r.cfg.Lock)
-	})
-	if err != nil {
-		return err
-	}
-
-	return r.dreamAdvanceMarkers(ctx, x, scope.head, failed)
+	return r.dreamPublish(ctx, x, scope.head, failed)
 }
 
 func (r *Runner) dreamEnsureWork(ctx context.Context) (bool, error) {
@@ -154,7 +151,14 @@ func (r *Runner) dreamEnsureWork(ctx context.Context) (bool, error) {
 	return filled, err
 }
 
-func (r *Runner) dreamAdvanceMarkers(ctx context.Context, x *run, head string, failed dreamTopicsFailed) error {
+func (r *Runner) dreamPublish(ctx context.Context, x *run, head string, failed dreamTopicsFailed) error {
+	err := x.step(ctx, stepPush, func(ctx context.Context) (string, error) {
+		return "", workrepo.Push(ctx, r.cfg.WorkDir, r.cfg.Lock)
+	})
+	if err != nil {
+		return err
+	}
+
 	if x.failed > failed.rules {
 		err := x.mark(ctx, stepAdvanceMarker, "a project failed; the same changes are looked at again next run")
 		if err != nil {

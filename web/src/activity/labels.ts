@@ -85,6 +85,7 @@ const STEPS: Partial<Record<string, string>> = {
   notify: "Send notification",
   project_keys: "Match project names",
   push: "Save to the store",
+  refresh_topics: "Refresh topic pages",
   replay: "Replay earlier changes",
   report: "Report the results",
   scan: "Scan the machines",

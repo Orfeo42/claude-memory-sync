@@ -76,7 +76,7 @@ func (r *Runner) dreamTopics(ctx context.Context, x *run, scope dreamScope) (dre
 	if err := r.dreamSkills(ctx, x); err != nil {
 		return dreamTopicsFailed{}, err
 	}
-	return dreamTopicsFailed{rules: rulesFailed, rulesHold: rulesHold}, r.dreamTopicsRebuild(ctx, x)
+	return dreamTopicsFailed{rules: rulesFailed, rulesHold: rulesHold}, r.dreamTopicsRebuild(ctx, x, dreamTopicsRebuildStep)
 }
 
 func (r *Runner) dreamTopicsProject(ctx context.Context, x *run, key string, forced bool) (bool, error) {
@@ -307,8 +307,8 @@ func (r *Runner) dreamTopicsApply(ctx context.Context, x *run, plan topics.Plan,
 	return applied, nil
 }
 
-func (r *Runner) dreamTopicsRebuild(ctx context.Context, x *run) error {
-	err := x.step(ctx, dreamTopicsRebuildStep, func(ctx context.Context) (string, error) {
+func (r *Runner) dreamTopicsRebuild(ctx context.Context, x *run, step string) error {
+	err := x.step(ctx, step, func(ctx context.Context) (string, error) {
 		var paths []string
 		var sha string
 		err := gitutil.WithFileLock(r.cfg.Lock, func() error {

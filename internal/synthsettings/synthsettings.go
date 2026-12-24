@@ -18,7 +18,6 @@ type ParamKind string
 
 const (
 	KindModel ParamKind = "model"
-	KindBool  ParamKind = "bool"
 	KindInt   ParamKind = "int"
 	KindURL   ParamKind = "url"
 	KindLines ParamKind = "lines"

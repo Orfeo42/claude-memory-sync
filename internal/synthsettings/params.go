@@ -60,7 +60,6 @@ func validInt(value string) bool {
 func paramValidators() map[ParamKind]func(string) bool {
 	return map[ParamKind]func(string) bool{
 		KindModel: func(v string) bool { return slices.Contains([]string{"sonnet", "opus", "haiku"}, v) },
-		KindBool:  func(v string) bool { return v == "true" || v == "false" },
 		KindInt:   validInt,
 		KindURL:   func(v string) bool { return v == "" || notify.ValidateURL(v) == nil },
 		KindLines: func(v string) bool { return synclist.Rules{Include: synclist.ParseLines(v)}.Validate() == nil },

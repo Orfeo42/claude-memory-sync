@@ -20,6 +20,7 @@ import (
 	"claude-memory-sync/internal/pipeline/client"
 	"claude-memory-sync/internal/runs"
 	"claude-memory-sync/internal/topics"
+	"claude-memory-sync/internal/workrepo"
 )
 
 const (
@@ -161,7 +162,7 @@ func TestRunnerDreamTopics(t *testing.T) {
 	t.Run("curate runs after a stage one commit and applies a merge", func(t *testing.T) {
 		seed := dreamSeed()
 		seed[layout.Topic("ops")] = topicSeedOps
-		f := newDreamFixture(t, seed)
+		f := newDreamFixture(t, convertedSeed(t, seed))
 		f.topicPlans[dreamApp] = topicGo + topicLinkX
 		f.curatePlan = "===TOPIC-MERGE: go <= ops===\n"
 
@@ -210,7 +211,7 @@ func TestRunnerDreamTopics(t *testing.T) {
 		for _, slug := range []string{"t1", "t2", "t3", "t4", "t5"} {
 			seed[layout.Topic(slug)] = topicSeedEmpty(slug, "")
 		}
-		f := newDreamFixture(t, seed)
+		f := newDreamFixture(t, convertedSeed(t, seed))
 		f.markerAtSeed(t)
 
 		f.run(t)
@@ -331,16 +332,13 @@ func TestRunnerDreamTopicsCurate(t *testing.T) {
 		assert.Contains(t, f.curateInputs[0], "--- sre ---\ndescription: reliability\nparent: -\nrelated: -\nentries:\n")
 	})
 
-	t.Run("a rebuild commit makes curate due once in the next run", func(t *testing.T) {
+	t.Run("a refresh commit makes curate due once in the same run", func(t *testing.T) {
 		f := newDreamFixture(t, sortedTopicsSeed())
 		f.markerAtSeed(t)
 
 		f.run(t)
-		assert.Empty(t, f.curateInputs)
-		require.Len(t, f.created, 1)
-
-		f.run(t)
 		assert.Len(t, f.curateInputs, 1)
+		require.Len(t, f.created, 1)
 
 		f.run(t)
 		assert.Len(t, f.curateInputs, 1)
@@ -355,6 +353,7 @@ func TestRunnerDreamTopicsRebuild(t *testing.T) {
 		f.run(t)
 
 		assert.Equal(t, runs.StatusSucceeded, f.rec.status)
+		assert.Equal(t, runs.StepSucceeded, f.rec.stepNamed("refresh_topics").Status)
 		assert.Equal(t, runs.StepSucceeded, f.rec.stepNamed("topics:rebuild").Status)
 		assert.Contains(t, f.read(t, layout.Topic("go")), "## Notes\n\n- [["+noteX+"]]: about x")
 		assert.NotContains(t, f.read(t, layout.Topic("go")), "## Entries")
@@ -375,8 +374,40 @@ func TestRunnerDreamTopicsRebuild(t *testing.T) {
 
 		assert.Equal(t, runs.StatusSucceeded, f.rec.status)
 		assert.Equal(t, runs.StepSucceeded, f.rec.stepNamed("topics:rebuild").Status)
+		assert.Equal(t, runs.StepSucceeded, f.rec.stepNamed("refresh_topics").Status)
 		assert.Empty(t, f.created)
 		assert.Empty(t, gittest.RunGit(t, f.cfg.WorkDir, nil, "log", "--format=%s", f.seedHead+"..HEAD"))
+	})
+
+	t.Run("old facts sections leave in a change of their own and stay gone after the merge is undone", func(t *testing.T) {
+		seed := pagesSeed(t, map[string]string{
+			layout.Topic("go"):  topicSeedMembers("go", "", []string{noteA, noteB}),
+			layout.Topic("ops"): topicSeedMembers("ops", "", []string{noteX, noteOld}),
+			layout.Topic("sre"): topicSeedMembers("sre", "", []string{noteL}),
+		})
+		for _, slug := range []string{"go", "ops", "sre"} {
+			seed[layout.Topic(slug)] += "\n## Facts\n\n- an old fact [[" + noteA + "]]\n"
+		}
+		f := newDreamFixture(t, seed)
+		f.plans[dreamApp] = dreamMerge
+
+		f.run(t)
+
+		require.Equal(t, runs.StatusSucceeded, f.rec.status, string(f.rec.summary))
+		assert.Equal(t, runs.StepSucceeded, f.rec.stepNamed("refresh_topics").Status)
+		require.GreaterOrEqual(t, len(f.created), 2)
+		assert.Equal(t, changes.KindTopics, f.created[0].Kind)
+		assert.Equal(t, []string{layout.Topic("go"), layout.Topic("ops"), layout.Topic("sre")}, f.created[0].Paths)
+		assert.Equal(t, changes.KindMerged, f.created[1].Kind)
+		assert.ElementsMatch(t, []string{noteA, noteB, layout.Topic("go")}, f.created[1].Paths)
+
+		_, err := workrepo.Revert(t.Context(), f.cfg.WorkDir, f.created[1].CommitSHA)
+
+		require.NoError(t, err)
+		assert.True(t, f.exists(noteB))
+		assert.NotContains(t, f.read(t, layout.Topic("go")), "## Facts")
+		assert.NotContains(t, f.read(t, layout.Topic("ops")), "## Facts")
+		assert.NotContains(t, f.read(t, layout.Topic("sre")), "## Facts")
 	})
 
 	t.Run("failed change record reverts the rebuild commit", func(t *testing.T) {
@@ -387,10 +418,11 @@ func TestRunnerDreamTopicsRebuild(t *testing.T) {
 		f.run(t)
 
 		assert.Equal(t, runs.StatusPartial, f.rec.status)
+		assert.Equal(t, runs.StepFailed, f.rec.stepNamed("refresh_topics").Status)
 		assert.Equal(t, runs.StepFailed, f.rec.stepNamed("topics:rebuild").Status)
 		assert.Contains(t, f.read(t, layout.Topic("go")), "## Entries")
 		assert.False(t, f.exists(layout.TopicsIndex()))
 		assert.Contains(t, gittest.RunGit(t, f.cfg.WorkDir, nil, "log", "--format=%s", f.seedHead+"..HEAD"), "Revert")
-		assert.Equal(t, 2, f.counts(t)["commits"])
+		assert.Equal(t, 4, f.counts(t)["commits"])
 	})
 }

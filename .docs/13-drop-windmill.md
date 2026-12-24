@@ -77,7 +77,7 @@ Types reused verbatim from pipeline-api: `Proposal`, `ProposalEvent`, `ProposalD
 | PUT | `/api/prompts/{name}` | `{content: string}` (1–200000 chars) | same as GET |
 | DELETE | `/api/prompts/{name}` | | same as GET (reset to default) |
 | GET | `/api/prompts/{name}/history` | query `limit?` | `{versions: {content: string \| null, deleted: bool, created_at, created_by}[]}` newest first |
-| GET | `/api/settings` | | `{params: {key, value, default, kind: "model" \| "bool" \| "int", description, overridden}[], token: {set: bool, updated_at: string \| null}}` |
+| GET | `/api/settings` | | `{params: {key, value, default, kind: "model" \| "int" \| "url" \| "lines", description, overridden}[], token: {set: bool, updated_at: string \| null}}` |
 | PUT | `/api/settings/params/{key}` | `{value: string}` (validated by kind) | one param object |
 | DELETE | `/api/settings/params/{key}` | | one param object (reset) |
 | PUT | `/api/flows/{name}/schedule` | `{cron: string}` (5-field) | one flow object; scheduler reloads that flow |

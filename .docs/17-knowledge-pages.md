@@ -131,7 +131,7 @@ Each step is run locally and shown before anything is released.
 
 ## Facts removed
 
-The facts steps were removed because, on the production base, 346 of 388 facts cited a single note and 8 cited notes from more than one project, while the rules stage already turns notes into rules and skills; old pages lose the section at the next dream.
+The facts steps were removed because, on the production base, 346 of 388 facts cited a single note and 8 cited notes from more than one project, while the rules stage already turns notes into rules and skills; the next dream removes the section from all pages in one change of its own (step `refresh_topics`). A saved `param.knowledge_pages`, saved overrides `prompt.dream-facts`, `prompt.dream-facts-judge` and `prompt.dream-facts-lift` and the ref `refs/dream/facts-processed` of an older install are ignored; the settings can be deleted through pipeline-api (`DELETE /v1/settings/{key}?actor=<name>`, admin role) and the ref with `git update-ref -d refs/dream/facts-processed` in `canonical.git`.
 
 ## Open points
 

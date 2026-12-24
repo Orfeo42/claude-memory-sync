@@ -17,13 +17,13 @@ paths:
 - Each step is one commit limited to `layout.TopicsDir()` with one change record of kind `topics`, and no fidelity judge.
 - `dream.Apply` repaths topic members when an entry is merged, moved or archived.
 - The curate step can write `===RELATE: a <=> b===` and `===UNRELATE:` ops.
-- A last step `topics:rebuild` re-renders every page and the index (one commit, one change record).
+- The dream re-renders every page and the index twice, each time as one commit and one change record and only when something differs: first as step `refresh_topics`, before any other change, so later commits hold only their own edits, and last as step `topics:rebuild`.
 
 ## Topic pages (phase 17)
 
 - Since phase 17 (`.docs/17-knowledge-pages.md`) a topic file is a readable page with `Parent:`, `## Related`, and the generated `## Sub-topics` and `## Notes` sections.
 - `## Related` holds cross links between any two topics, each with a one-line reason, stored on both pages.
-- A `## Facts` section left in a page by an older version is ignored by `topics.Parse` and dropped at the next rebuild.
+- A `## Facts` section left in a page by an older version is ignored by `topics.Parse`; the next dream drops it from all pages in the `refresh_topics` step.
 - `## Sub-topics` and `## Notes` carry one-line descriptions.
 - `layout.TopicsIndex()` (`knowledge/topics/INDEX.md`) is the generated tree of all topics and is never a graph node.
 - `topics.Parse` still reads the old `## Entries` format.

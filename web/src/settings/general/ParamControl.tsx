@@ -1,4 +1,4 @@
-import { NativeSelect, Switch, TextInput, Textarea } from "@mantine/core";
+import { NativeSelect, TextInput, Textarea } from "@mantine/core";
 import type { JSX } from "react";
 import { MODELS } from "../../types";
 import type { Param } from "../../types";
@@ -41,21 +41,6 @@ export const ParamControl = ({
           disabled={disabled}
           onChange={(event) => {
             onChange(event.target.value);
-          }}
-        />
-      );
-    case "bool":
-      return (
-        <Switch
-          id={id}
-          aria-describedby={describedBy}
-          size="md"
-          label={value === "true" ? "On" : "Off"}
-          checked={value === "true"}
-          error={invalid}
-          disabled={disabled}
-          onChange={(event) => {
-            onChange(event.target.checked ? "true" : "false");
           }}
         />
       );

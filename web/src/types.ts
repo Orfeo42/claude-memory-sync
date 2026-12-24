@@ -220,7 +220,7 @@ export type PromptVersion = {
   created_by: string;
 };
 
-export type ParamKind = "model" | "bool" | "int" | "url" | "lines";
+export type ParamKind = "model" | "int" | "url" | "lines";
 
 export type Param = {
   key: string;
@@ -782,7 +782,6 @@ export const isParam = (value: unknown): value is Param =>
   typeof value.value === "string" &&
   typeof value.default === "string" &&
   (value.kind === "model" ||
-    value.kind === "bool" ||
     value.kind === "int" ||
     value.kind === "url" ||
     value.kind === "lines") &&

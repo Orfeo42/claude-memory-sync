@@ -18,9 +18,6 @@ const defaultText = (param: Param): string => {
   if (param.default === "") {
     return "empty";
   }
-  if (param.kind === "bool") {
-    return param.default === "true" ? "On" : "Off";
-  }
   return param.kind === "model" ? keyInWords(param.default) : param.default;
 };
 

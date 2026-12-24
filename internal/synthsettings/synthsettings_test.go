@@ -360,22 +360,6 @@ func TestServiceParam(t *testing.T) {
 	})
 }
 
-func TestParamDefValidate(t *testing.T) {
-	def := paramDef{key: "switch", kind: KindBool}
-
-	t.Run("bool true accepted", func(t *testing.T) {
-		require.NoError(t, def.validate("true"))
-	})
-
-	t.Run("bool false accepted", func(t *testing.T) {
-		require.NoError(t, def.validate("false"))
-	})
-
-	t.Run("bool other value rejected", func(t *testing.T) {
-		require.ErrorIs(t, def.validate("yes"), domain.ErrValidation)
-	})
-}
-
 func TestServiceParams(t *testing.T) {
 	t.Run("one list call in catalog order with overrides", func(t *testing.T) {
 		store := notFoundStore()
