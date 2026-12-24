@@ -11,18 +11,18 @@ A link written `[[slug]]` means the file `topics/<slug>.md` in this folder. A pa
 
 ## A topic page
 
+- Description: what the topic covers.
 - `Parent`: the more general topic this one belongs to.
 - `Related`: topics in other branches that are connected to this one, each with the reason.
-- `Facts`: what is known about this subject, each with the notes it comes from.
 - `Sub-topics`: more specific topics, each with what it covers.
 - `Notes`: the single records filed under this topic, each with a one-line summary.
 
 ## How to use it
 
 1. When a task touches a subject, find it in the index. Pick the most specific topic that fits. If none fits, pick the closest general one.
-2. Read that topic's page. Read `Facts` first.
+2. Read that topic's page. Read the `Notes` summaries first.
 3. Go down into a sub-topic when the task is more specific than the page. Go up to the parent when you need the general rule. Follow `Related` when the task crosses subjects.
-4. Open a note only when you need the detail behind a line, or when a fact has to be checked against its source.
+4. Open a note only when you need the detail behind its one-line summary.
 5. If what you find contradicts what you see in the code or the system in front of you, trust what you see, and say so.
 
 ## Rules

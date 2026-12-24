@@ -13,9 +13,6 @@ import (
 func TestNames(t *testing.T) {
 	t.Run("returns all prompts sorted", func(t *testing.T) {
 		assert.Equal(t, []string{
-			"dream-facts",
-			"dream-facts-judge",
-			"dream-facts-lift",
 			"dream-fidelity",
 			"dream-plan",
 			"dream-rules",

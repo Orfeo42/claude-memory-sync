@@ -35,7 +35,7 @@ describe("graph guards", () => {
 
   it("rejects a malformed topic page", () => {
     const detail = makeTopicPageDetail();
-    expect(isNodeDetail({ ...detail, page: { ...detail.page, facts: [{ text: "x" }] } })).toBe(false);
+    expect(isNodeDetail({ ...detail, page: { ...detail.page, notes: [{ id: "a" }] } })).toBe(false);
     expect(isNodeDetail({ ...detail, page: { ...detail.page, related: [{ id: "a", name: "a", project: "", description: "" }] } })).toBe(false);
   });
 

@@ -36,7 +36,6 @@ const (
 
 	ParamDreamArchiveMaxPercent = "dream_archive_max_percent"
 	ParamSkillReviewDays        = "skill_review_days"
-	ParamKnowledgePages         = "knowledge_pages"
 	ParamSyncInclude            = "sync_include"
 	ParamSyncExclude            = "sync_exclude"
 

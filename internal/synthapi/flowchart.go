@@ -22,7 +22,6 @@ type chartStageBody struct {
 	ID    string          `json:"id"`
 	Title string          `json:"title"`
 	Note  string          `json:"note"`
-	Off   bool            `json:"off"`
 	Steps []chartStepBody `json:"steps"`
 }
 
@@ -42,25 +41,17 @@ func (s *server) flowChart(ctx context.Context, in *flowNameInput) (*flowChartOu
 	if err != nil {
 		return nil, toHumaError(ctx, err)
 	}
-	params, err := s.Settings.Params(ctx)
-	if err != nil {
-		return nil, toHumaError(ctx, err)
-	}
-
 	out := &flowChartOutput{}
 	out.Body.Flow = string(flow)
 	out.Body.Stages = []chartStageBody{}
 	for _, stage := range flows.Chart(flow) {
-		out.Body.Stages = append(out.Body.Stages, chartStage(stage, prompts, params))
+		out.Body.Stages = append(out.Body.Stages, chartStage(stage, prompts))
 	}
 	return out, nil
 }
 
-func chartStage(stage flows.ChartStage, prompts []synthsettings.PromptInfo, params []synthsettings.Param) chartStageBody {
-	on := stage.Param == "" || slices.ContainsFunc(params, func(p synthsettings.Param) bool {
-		return p.Key == stage.Param && p.Value == "true"
-	})
-	body := chartStageBody{ID: stage.ID, Title: stage.Title, Note: stage.Note, Off: !on, Steps: []chartStepBody{}}
+func chartStage(stage flows.ChartStage, prompts []synthsettings.PromptInfo) chartStageBody {
+	body := chartStageBody{ID: stage.ID, Title: stage.Title, Note: stage.Note, Steps: []chartStepBody{}}
 	for _, step := range stage.Steps {
 		view := chartStepBody{ID: step.ID, Title: step.Title, Description: step.Description, When: step.When}
 		view.Overridden = slices.ContainsFunc(prompts, func(p synthsettings.PromptInfo) bool {

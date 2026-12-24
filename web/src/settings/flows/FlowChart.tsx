@@ -68,21 +68,13 @@ const Lane = ({ stage }: { stage: FlowChartStage }): JSX.Element => {
   return (
     <section
       className={styles.lane}
-      data-off={stage.off ? true : undefined}
       aria-labelledby={headingId}
     >
       <Stack gap="sm">
         <Stack gap={4}>
-          <Group gap="sm">
-            <Title order={4} id={headingId}>
-              {stage.title}
-            </Title>
-            {stage.off ? (
-              <Badge variant="outline" color="gray" c="var(--mantine-color-text)">
-                Off
-              </Badge>
-            ) : null}
-          </Group>
+          <Title order={4} id={headingId}>
+            {stage.title}
+          </Title>
           {stage.note === "" ? null : <Text c="dimmed">{stage.note}</Text>}
         </Stack>
         <ol className={styles.steps}>

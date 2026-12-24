@@ -132,6 +132,19 @@ func TestServicePrompts(t *testing.T) {
 		assert.True(t, infos[1].Overridden)
 	})
 
+	t.Run("a stored unknown prompt is ignored", func(t *testing.T) {
+		store := notFoundStore()
+		store.ListSettingsFunc = func(_ context.Context) ([]settings.Setting, error) {
+			return []settings.Setting{setValue("prompt.retired-prompt", "x")}, nil
+		}
+		infos, err := New(store, "").Prompts(context.Background())
+		require.NoError(t, err)
+		require.Len(t, infos, len(names))
+		for _, info := range infos {
+			assert.False(t, info.Overridden, info.Name)
+		}
+	})
+
 	t.Run("carries the flow of each prompt", func(t *testing.T) {
 		store := notFoundStore()
 		store.ListSettingsFunc = func(_ context.Context) ([]settings.Setting, error) { return nil, nil }
@@ -347,6 +360,22 @@ func TestServiceParam(t *testing.T) {
 	})
 }
 
+func TestParamDefValidate(t *testing.T) {
+	def := paramDef{key: "switch", kind: KindBool}
+
+	t.Run("bool true accepted", func(t *testing.T) {
+		require.NoError(t, def.validate("true"))
+	})
+
+	t.Run("bool false accepted", func(t *testing.T) {
+		require.NoError(t, def.validate("false"))
+	})
+
+	t.Run("bool other value rejected", func(t *testing.T) {
+		require.ErrorIs(t, def.validate("yes"), domain.ErrValidation)
+	})
+}
+
 func TestServiceParams(t *testing.T) {
 	t.Run("one list call in catalog order with overrides", func(t *testing.T) {
 		store := notFoundStore()
@@ -357,7 +386,7 @@ func TestServiceParams(t *testing.T) {
 		require.NoError(t, err)
 		assert.Len(t, store.ListSettingsCalls(), 1)
 		assert.Empty(t, store.GetSettingCalls())
-		require.Len(t, got, 8)
+		require.Len(t, got, 7)
 		assert.Equal(t, flows.ParamSynthModel, got[0].Key)
 		assert.Equal(t, flows.ParamFidelityModel, got[1].Key)
 		assert.Equal(t, flows.ParamDreamArchiveMaxPercent, got[2].Key)
@@ -366,17 +395,27 @@ func TestServiceParams(t *testing.T) {
 		assert.Equal(t, flows.ParamSkillReviewDays, got[3].Key)
 		assert.Equal(t, KindInt, got[3].Kind)
 		assert.Equal(t, "7", got[3].Default)
-		assert.Equal(t, flows.ParamKnowledgePages, got[4].Key)
-		assert.Equal(t, KindBool, got[4].Kind)
-		assert.Equal(t, "false", got[4].Default)
-		assert.Equal(t, flows.ParamNotifyURL, got[5].Key)
-		assert.Equal(t, KindURL, got[5].Kind)
-		assert.Empty(t, got[5].Default)
+		assert.Equal(t, flows.ParamNotifyURL, got[4].Key)
+		assert.Equal(t, KindURL, got[4].Kind)
+		assert.Empty(t, got[4].Default)
 		assert.Equal(t, "opus", got[1].Value)
 		assert.Equal(t, "haiku", got[1].Default)
 		assert.True(t, got[1].Overridden)
 		assert.Equal(t, "sonnet", got[0].Value)
 		assert.False(t, got[0].Overridden)
+	})
+
+	t.Run("a stored unknown param is ignored", func(t *testing.T) {
+		store := notFoundStore()
+		store.ListSettingsFunc = func(_ context.Context) ([]settings.Setting, error) {
+			return []settings.Setting{setValue("param.retired_param", "true")}, nil
+		}
+		got, err := New(store, "").Params(context.Background())
+		require.NoError(t, err)
+		require.Len(t, got, 7)
+		for _, param := range got {
+			assert.False(t, param.Overridden, param.Key)
+		}
 	})
 
 	t.Run("every param has a title and sections are adjacent", func(t *testing.T) {

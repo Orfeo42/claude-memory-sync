@@ -18,9 +18,9 @@ vi.mock("../../api", async (importOriginal) => ({
 }));
 
 const model = makeParam({ title: "Synthesis model", section: "Models" });
-const pages = makeParam({
-  key: "knowledge_pages",
-  title: "Build knowledge pages",
+const toggle = makeParam({
+  key: "sample_switch",
+  title: "Sample switch",
   section: "Dream",
   kind: "bool",
   value: "false",
@@ -63,7 +63,7 @@ describe("GeneralPage", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     vi.spyOn(notifications, "show").mockReturnValue("id");
-    load([model, pages, limit, url, include]);
+    load([model, toggle, limit, url, include]);
   });
 
   it("groups settings by section in API order with title, help and key", async () => {
@@ -77,7 +77,7 @@ describe("GeneralPage", () => {
       "Claude token",
     ]);
     expect(screen.getByLabelText("Synthesis model")).toHaveValue("sonnet");
-    expect(screen.getByLabelText("Build knowledge pages")).toHaveAttribute("type", "checkbox");
+    expect(screen.getByLabelText("Sample switch")).toHaveAttribute("type", "checkbox");
     expect(screen.getByLabelText("Archive limit")).toHaveAttribute("type", "number");
     expect(screen.getByLabelText("Notification URL")).toHaveAttribute("type", "url");
     expect(screen.getByLabelText("Paths to take in").tagName).toBe("TEXTAREA");
@@ -88,15 +88,15 @@ describe("GeneralPage", () => {
   it("saves every change of a section with one button", async () => {
     const user = userEvent.setup();
     vi.mocked(api.saveParam).mockImplementation((key, value) =>
-      Promise.resolve({ ...(key === pages.key ? pages : limit), value, overridden: true }),
+      Promise.resolve({ ...(key === toggle.key ? toggle : limit), value, overridden: true }),
     );
     testRender(<GeneralPage />);
-    await user.click(await screen.findByLabelText("Build knowledge pages"));
+    await user.click(await screen.findByLabelText("Sample switch"));
     await user.clear(screen.getByLabelText("Archive limit"));
     await user.type(screen.getByLabelText("Archive limit"), "30");
     expect(screen.getByText("2 unsaved changes")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Save" }));
-    expect(api.saveParam).toHaveBeenCalledWith("knowledge_pages", "true");
+    expect(api.saveParam).toHaveBeenCalledWith("sample_switch", "true");
     expect(api.saveParam).toHaveBeenCalledWith("dream_archive_max_percent", "30");
     expect(screen.queryByText(/unsaved change/)).not.toBeInTheDocument();
     expect(notifications.show).toHaveBeenCalledWith(
@@ -108,12 +108,12 @@ describe("GeneralPage", () => {
   it("keeps the failed field dirty, names it and shows the API error", async () => {
     const user = userEvent.setup();
     vi.mocked(api.saveParam).mockImplementation((key, value) =>
-      key === pages.key
-        ? Promise.resolve({ ...pages, value })
+      key === toggle.key
+        ? Promise.resolve({ ...toggle, value })
         : Promise.reject(new api.ApiError("must be at least 1", 422)),
     );
     testRender(<GeneralPage />);
-    await user.click(await screen.findByLabelText("Build knowledge pages"));
+    await user.click(await screen.findByLabelText("Sample switch"));
     await user.clear(screen.getByLabelText("Archive limit"));
     await user.type(screen.getByLabelText("Archive limit"), "0");
     await user.click(screen.getByRole("button", { name: "Save" }));

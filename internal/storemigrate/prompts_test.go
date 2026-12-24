@@ -21,7 +21,7 @@ const (
 	promptsAtRewording = 19
 	sha256HexLength    = 64
 	hashLineFields     = 2
-	unchangedPrompt    = "dream-facts-judge"
+	unchangedPrompt    = "dream-topics"
 )
 
 func promptSettings(overrides ...settings.Setting) *storemigrate.MockPromptSettings {

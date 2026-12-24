@@ -127,15 +127,17 @@ func TestChartFollowsRuns(t *testing.T) {
 	})
 
 	t.Run("dream", func(t *testing.T) {
-		seed := liftSeed(t)
+		seed := pagesSeed(t, map[string]string{
+			layout.Topic("software"): topicSeedMembers("software", "", nil),
+			layout.Topic("go"):       topicSeedMembers("go", "software", []string{noteX, noteA}),
+			layout.Topic("ops"):      topicSeedMembers("ops", "software", []string{noteL}),
+		})
 		seed[skillAlpha] = alphaText
 		seed[skillBeta] = betaText
-		seed[layout.Topic("build")] = topicSeedFacts("build", "", []string{noteX, noteL}, "")
+		seed[layout.Topic("build")] = topicSeedMembers("build", "", []string{noteX, noteL})
 		f := newDreamFixture(t, seed)
 		f.plans[dreamApp] = dreamMerge
 		f.topicPlans[dreamApp] = "===LINK: old.md => go===\n"
-		f.factPlans["go"] = []string{factAdd("go", "A client needs a grant.", noteX)}
-		f.liftPlans["software"] = "===FACT-LIFT: software <= go#1, ops#1===\nPin dependency versions.\n===END===\n"
 		f.rules.plans["build"] = []string{ruleOp("new-rule.md", "# New\nA.\n", noteX, noteL)}
 		f.rules.verdicts = []string{"BLOCK 1: weak"}
 		f.rules.fixes = []string{ruleOp("new-rule.md", "# New\nB.\n", noteX, noteL)}

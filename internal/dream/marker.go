@@ -10,12 +10,11 @@ import (
 
 const (
 	markerRef      = "refs/dream/last-processed"
-	factsMarkerRef = "refs/dream/facts-processed"
 	rulesMarkerRef = "refs/dream/rules-processed"
 )
 
 func MarkerRefs() []string {
-	return []string{markerRef, factsMarkerRef, rulesMarkerRef}
+	return []string{markerRef, rulesMarkerRef}
 }
 
 func Marker(ctx context.Context, reposDir string) (string, error) {
@@ -24,14 +23,6 @@ func Marker(ctx context.Context, reposDir string) (string, error) {
 
 func AdvanceMarker(ctx context.Context, reposDir, to string) error {
 	return writeMarker(ctx, reposDir, markerRef, to)
-}
-
-func FactsMarker(ctx context.Context, reposDir string) (string, error) {
-	return readMarker(ctx, reposDir, factsMarkerRef)
-}
-
-func AdvanceFactsMarker(ctx context.Context, reposDir, to string) error {
-	return writeMarker(ctx, reposDir, factsMarkerRef, to)
 }
 
 func RulesMarker(ctx context.Context, reposDir string) (string, error) {

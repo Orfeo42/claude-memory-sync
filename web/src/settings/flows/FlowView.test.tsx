@@ -82,14 +82,6 @@ describe("FlowView", () => {
     expect(links[0]).toHaveTextContent("Changed");
   });
 
-  it("marks a stage that is off", async () => {
-    testRender(<FlowsPage flow="dream" />);
-    const off = await lane("Lift rules");
-    expect(within(off).getByText("Off")).toBeInTheDocument();
-    expect(off).toHaveAttribute("data-off");
-    expect(within(await lane("Review notes")).queryByText("Off")).not.toBeInTheDocument();
-  });
-
   it("shows the condition once and the way back", async () => {
     testRender(<FlowsPage flow="dream" />);
     const stage = await lane("Review notes");

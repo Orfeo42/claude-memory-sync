@@ -22,12 +22,9 @@ const (
 	stepReplay             = "replay"
 	stepDreamPrefix        = "dream:"
 	stepTopicsPrefix       = "topics:"
-	stepFacts              = "facts"
-	stepFactsPrefix        = "facts:"
 	stepRulesPrefix        = "rules:"
 	stepSkillsPrefix       = "skills:"
 	stepAdvanceMarker      = "advance_marker"
-	stepAdvanceFactsMarker = "advance_facts_marker"
 	stepAdvanceRulesMarker = "advance_rules_marker"
 	stepExpire             = "expire"
 	stepApply              = "apply"
@@ -50,7 +47,6 @@ type ChartStage struct {
 	ID    string
 	Title string
 	Note  string
-	Param string
 	Steps []ChartStep
 }
 
@@ -67,7 +63,7 @@ func Chart(flow Name) []ChartStage {
 }
 
 func technicalSteps() []string {
-	return []string{stepSyncRules, stepEnsureWork, stepProjectKeys, stepHeld, stepFacts, dreamFactsScanStep, dreamRulesScanStep, dreamRulesRetryStep, stepReport, stepNotify}
+	return []string{stepSyncRules, stepEnsureWork, stepProjectKeys, stepHeld, dreamRulesScanStep, dreamRulesRetryStep, stepReport, stepNotify}
 }
 
 func PromptFlow(prompt string) (Name, bool) {
@@ -123,16 +119,6 @@ func dreamNotesChart() []ChartStage {
 
 func dreamKnowledgeChart() []ChartStage {
 	return []ChartStage{
-		{ID: "facts", Title: "Facts", Note: "For each topic with new notes", Param: ParamKnowledgePages, Steps: []ChartStep{
-			{ID: "extract", Title: "Extract facts", Description: "Turns the new or changed notes of a topic into short facts that name their source notes.", Prompt: dreamFactsPrompt, Runs: []string{stepFactsPrefix}},
-			{ID: "check_facts", Title: "Check facts", Description: "Keeps only the new or replaced facts that their source notes support.", When: "Only when facts are new or replaced", Prompt: dreamFactsJudgePrompt, Runs: []string{stepFactsPrefix}},
-			{ID: "save_facts", Title: "Save facts", Description: "Writes the facts that passed onto the topic pages.", Runs: []string{stepFactsPrefix}},
-		}},
-		{ID: "shared_facts", Title: "Shared facts", Note: "For each parent topic with " + strconv.Itoa(dreamFactsLiftMinTopics) + " or more sub-topics holding facts", Param: ParamKnowledgePages, Steps: []ChartStep{
-			{ID: "lift", Title: "Share facts", Description: "States once on the parent topic what several of its sub-topics share.", When: "Only on changes or the first run", Prompt: dreamFactsLiftPrompt, Runs: []string{dreamFactsLiftStep}},
-			{ID: "check_shared", Title: "Check shared facts", Description: "Keeps only the shared facts that the facts of the sub-topics support.", When: "Only when a fact is shared", Prompt: dreamFactsJudgePrompt, Runs: []string{dreamFactsLiftStep}},
-			{ID: "save_shared", Title: "Save shared facts", Description: "Writes the shared facts that passed onto the parent topic page.", Runs: []string{dreamFactsLiftStep}},
-		}},
 		{ID: "rules", Title: "Rules", Note: "For each topic with new notes or to try again", Steps: []ChartStep{
 			{ID: "select", Title: "Find related rules", Description: "Picks the existing rules and skills about the same subject.", When: "Only when rules or skills exist", Prompt: dreamRulesSelectPrompt, Runs: []string{stepRulesPrefix}},
 			{ID: "write", Title: "Write changes", Description: "Turns lasting lessons from the notes into changes to rules and skills.", Prompt: dreamRulesPrompt, Runs: []string{stepRulesPrefix}},
@@ -151,7 +137,7 @@ func dreamKnowledgeChart() []ChartStage {
 		{ID: "publish", Title: "Publish", Steps: []ChartStep{
 			{ID: "rebuild", Title: "Rebuild topic pages", Description: "Brings the topic pages and their index up to date.", Runs: []string{dreamTopicsRebuildStep}},
 			{ID: "push", Title: "Publish changes", Description: "Saves the new version of the knowledge base so your machines can receive it.", Runs: []string{stepPush}},
-			{ID: "advance_markers", Title: "Remember progress", Description: "Remembers how far it got, so finished work is not repeated and failed work is tried again.", Runs: []string{stepAdvanceMarker, stepAdvanceFactsMarker, stepAdvanceRulesMarker}},
+			{ID: "advance_markers", Title: "Remember progress", Description: "Remembers how far it got, so finished work is not repeated and failed work is tried again.", Runs: []string{stepAdvanceMarker, stepAdvanceRulesMarker}},
 		}},
 	}
 }

@@ -214,15 +214,9 @@ type PageRelation struct {
 	Reason string `json:"reason"`
 }
 
-type PageFact struct {
-	Text    string    `json:"text"`
-	Sources []PageRef `json:"sources"`
-}
-
 type TopicPage struct {
 	Parent   *PageRef       `json:"parent,omitempty"`
 	Related  []PageRelation `json:"related"`
-	Facts    []PageFact     `json:"facts"`
 	Children []PageRef      `json:"children"`
 	Notes    []PageRef      `json:"notes"`
 }

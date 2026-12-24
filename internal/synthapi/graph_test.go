@@ -249,7 +249,6 @@ func TestGetGraphNodePage(t *testing.T) {
 				Page: &knowgraph.TopicPage{
 					Parent:   &parent,
 					Related:  []knowgraph.PageRelation{{PageRef: knowgraph.PageRef{ID: topicTerraformPath, Name: "terraform"}, Reason: "why"}},
-					Facts:    []knowgraph.PageFact{{Text: "fact", Sources: []knowgraph.PageRef{{ID: appNoteXPath, Name: "x", Project: "HOME-dev-app"}}}},
 					Children: []knowgraph.PageRef{},
 					Notes:    []knowgraph.PageRef{},
 				},
@@ -265,7 +264,6 @@ func TestGetGraphNodePage(t *testing.T) {
 		assert.JSONEq(t, `{
 			"parent":{"id":"`+topicIdentityPath+`","name":"identity","project":"","description":"Identity"},
 			"related":[{"id":"`+topicTerraformPath+`","name":"terraform","project":"","description":"","reason":"why"}],
-			"facts":[{"text":"fact","sources":[{"id":"`+appNoteXPath+`","name":"x","project":"HOME-dev-app","description":""}]}],
 			"children":[],
 			"notes":[]
 		}`, string(body.Page))

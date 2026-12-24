@@ -167,19 +167,10 @@ describe("NetworkPage", () => {
     vi.mocked(api.getGraphNode).mockResolvedValue(topicDetail());
     testRender(<NetworkPage id="t" />);
     expect(await screen.findByRole("heading", { name: "unit-tests" })).toBeInTheDocument();
-    expect(screen.getByText("Tests use table-driven cases.")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "source-note" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Sub-topics" })).toHaveTextContent("mocks");
     expect(screen.getByRole("region", { name: "Related" })).toHaveTextContent("tests gate deploys");
     expect(screen.getByRole("region", { name: "Notes" })).toHaveTextContent("note-b");
     expect(screen.getByText("Entries beneath").nextElementSibling).toHaveTextContent("3");
-  });
-
-  it("says when a topic has no facts", async () => {
-    const detail = topicDetail();
-    vi.mocked(api.getGraphNode).mockResolvedValue({ ...detail, page: { related: [], facts: [], children: [], notes: [] } });
-    testRender(<NetworkPage id="t" />);
-    expect(await screen.findByText("No consolidated facts yet.")).toBeInTheDocument();
   });
 
   it("says when the selected item does not exist", async () => {

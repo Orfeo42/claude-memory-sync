@@ -3,6 +3,7 @@ package topics_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -74,6 +75,20 @@ func TestRebuild(t *testing.T) {
 		assert.Contains(t, page, "## Notes\n\n- [["+appEntry+"]]\n- [["+libEntry+"]]\n")
 		assert.NotContains(t, page, "## Entries")
 		assert.Contains(t, readFile(t, dir, layout.Topic("identity")), "## Sub-topics\n\n- [[keycloak]]: Keycloak\n")
+	})
+
+	t.Run("drops the facts section of an existing page and returns its path", func(t *testing.T) {
+		dir := workTree(t)
+		seed(t, dir, "keycloak", "", appEntry)
+		seed(t, dir, "terraform", "", libEntry)
+		page := readFile(t, dir, layout.Topic("keycloak"))
+		writeFile(t, dir, layout.Topic("keycloak"), strings.Replace(page, "## Notes", "## Facts\n\n- A fact. (sources: [["+appEntry+"]])\n\n## Notes", 1))
+
+		paths, err := topics.Rebuild(dir)
+
+		require.NoError(t, err)
+		assert.Equal(t, []string{layout.Topic("keycloak")}, paths)
+		assert.Equal(t, page, readFile(t, dir, layout.Topic("keycloak")))
 	})
 
 	t.Run("a second run writes nothing", func(t *testing.T) {
@@ -231,7 +246,7 @@ func TestApplyRelationsOnRemoval(t *testing.T) {
 		assert.Empty(t, loaded["keycloak"].Related)
 	})
 
-	t.Run("merge carries relations and facts to the kept topic", func(t *testing.T) {
+	t.Run("merge carries relations to the kept topic", func(t *testing.T) {
 		dir := workTree(t)
 		seed(t, dir, "keycloak", "", appEntry)
 		seed(t, dir, "auth", "", appOther)
@@ -245,8 +260,6 @@ func TestApplyRelationsOnRemoval(t *testing.T) {
 			relateOp("auth", "oidc", "dropped"),
 		})
 		require.NoError(t, err)
-		saveFacts(t, dir, "keycloak", []topics.Fact{{Text: "same", Sources: []string{appEntry}}})
-		saveFacts(t, dir, "auth", []topics.Fact{{Text: "same", Sources: []string{appOther}}, {Text: "other", Sources: []string{libEntry}}})
 
 		_, err = topics.Apply(dir, "", []topics.Op{{Kind: topics.OpMerge, Slug: "keycloak", From: []string{"auth"}}})
 		require.NoError(t, err)
@@ -254,40 +267,5 @@ func TestApplyRelationsOnRemoval(t *testing.T) {
 		assert.Equal(t, []topics.Relation{{Slug: "oidc", Reason: "keep this one"}, {Slug: "terraform", Reason: "managed as code"}}, loaded["keycloak"].Related)
 		assert.Equal(t, []topics.Relation{{Slug: "keycloak", Reason: "managed as code"}}, loaded["terraform"].Related)
 		assert.Equal(t, []topics.Relation{{Slug: "keycloak", Reason: "keep this one"}}, loaded["oidc"].Related)
-		assert.Equal(t, []topics.Fact{
-			{Text: "same", Sources: []string{appEntry, appOther}},
-			{Text: "other", Sources: []string{libEntry}},
-		}, loaded["keycloak"].Facts)
-	})
-}
-
-func saveFacts(t *testing.T, dir, slug string, facts []topics.Fact) {
-	t.Helper()
-	topic := mustLoad(t, dir)[slug]
-	topic.Facts = facts
-	saveTopic(t, dir, topic)
-}
-
-func TestRepathSources(t *testing.T) {
-	t.Run("rewrites the source of a fact", func(t *testing.T) {
-		dir := workTree(t)
-		seed(t, dir, "keycloak", "", appEntry)
-		saveFacts(t, dir, "keycloak", []topics.Fact{{Text: "f", Sources: []string{appEntry, libEntry}}})
-		paths, err := topics.Repath(dir, appEntry, layout.ArchivedNote("HOME-dev-app", "moved.md"))
-		require.NoError(t, err)
-		assert.Equal(t, []string{layout.Topic("keycloak")}, paths)
-		assert.Equal(t, []topics.Fact{{Text: "f", Sources: []string{layout.ArchivedNote("HOME-dev-app", "moved.md"), libEntry}}}, mustLoad(t, dir)["keycloak"].Facts)
-	})
-
-	t.Run("an empty new path removes the source and a fact left without sources", func(t *testing.T) {
-		dir := workTree(t)
-		seed(t, dir, "keycloak", "", libEntry)
-		saveFacts(t, dir, "keycloak", []topics.Fact{
-			{Text: "kept", Sources: []string{appEntry, libEntry}},
-			{Text: "gone", Sources: []string{appEntry}},
-		})
-		_, err := topics.Repath(dir, appEntry, "")
-		require.NoError(t, err)
-		assert.Equal(t, []topics.Fact{{Text: "kept", Sources: []string{libEntry}}}, mustLoad(t, dir)["keycloak"].Facts)
 	})
 }

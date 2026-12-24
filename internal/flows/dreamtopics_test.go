@@ -3,9 +3,11 @@ package flows
 import (
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -36,6 +38,22 @@ func topicSeedEmpty(slug, parent string) string {
 		out += "Parent: [[" + parent + "]]\n\n"
 	}
 	return out + "## Entries\n\n"
+}
+
+func topicSeedMembers(slug, parent string, entries []string) string {
+	var out strings.Builder
+	out.WriteString(topicSeedEmpty(slug, parent))
+	for _, entry := range entries {
+		out.WriteString("- " + entry + "\n")
+	}
+	return out.String()
+}
+
+func pagesSeed(t *testing.T, pages map[string]string) map[string]string {
+	t.Helper()
+	seed := dreamSeed()
+	maps.Copy(seed, pages)
+	return convertedSeed(t, seed)
 }
 
 func convertedSeed(t *testing.T, seed map[string]string) map[string]string {

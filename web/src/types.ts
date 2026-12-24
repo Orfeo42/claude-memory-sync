@@ -185,7 +185,6 @@ export type FlowChartStage = {
   id: string;
   title: string;
   note: string;
-  off: boolean;
   steps: FlowChartStep[];
 };
 
@@ -545,15 +544,9 @@ export type PageRelation = PageRef & {
   reason: string;
 };
 
-export type PageFact = {
-  text: string;
-  sources: PageRef[];
-};
-
 export type TopicPage = {
   parent?: PageRef;
   related: PageRelation[];
-  facts: PageFact[];
   children: PageRef[];
   notes: PageRef[];
 };
@@ -737,7 +730,6 @@ const isFlowChartStage = (value: unknown): value is FlowChartStage =>
   typeof value.id === "string" &&
   typeof value.title === "string" &&
   typeof value.note === "string" &&
-  typeof value.off === "boolean" &&
   isArrayOf(value.steps, isFlowChartStep);
 
 export const isFlowChart = (value: unknown): value is FlowChart =>
@@ -1050,16 +1042,10 @@ const isPageRef = (value: unknown): value is PageRef =>
 const isPageRelation = (value: unknown): value is PageRelation =>
   isRecord(value) && typeof value.reason === "string" && isPageRef(value);
 
-const isPageFact = (value: unknown): value is PageFact =>
-  isRecord(value) &&
-  typeof value.text === "string" &&
-  isArrayOf(value.sources, isPageRef);
-
 const isTopicPage = (value: unknown): value is TopicPage =>
   isRecord(value) &&
   (value.parent === undefined || isPageRef(value.parent)) &&
   isArrayOf(value.related, isPageRelation) &&
-  isArrayOf(value.facts, isPageFact) &&
   isArrayOf(value.children, isPageRef) &&
   isArrayOf(value.notes, isPageRef);
 

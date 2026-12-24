@@ -89,7 +89,6 @@ export const topicDetail = (): NodeDetail => ({
   page: {
     parent: ref("testing"),
     related: [{ ...ref("deploy"), reason: "tests gate deploys" }],
-    facts: [{ text: "Tests use table-driven cases.", sources: [ref("source-note")] }],
     children: [ref("mocks")],
     notes: [ref("note-b")],
   },

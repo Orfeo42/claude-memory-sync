@@ -78,9 +78,6 @@ func removeRelation(topic *Topic, other string) bool {
 
 func (a *applier) absorb(keep *Topic, merged Topic, from []string) {
 	keep.Entries = append(keep.Entries, merged.Entries...)
-	for _, fact := range merged.Facts {
-		keep.Facts = mergeFact(keep.Facts, fact)
-	}
 	for _, relation := range merged.Related {
 		other, ok := a.topics[relation.Slug]
 		if !ok || relation.Slug == keep.Slug || slices.Contains(from, relation.Slug) {
@@ -94,14 +91,4 @@ func (a *applier) absorb(keep *Topic, merged Topic, from []string) {
 			a.topics[relation.Slug] = other
 		}
 	}
-}
-
-func mergeFact(facts []Fact, add Fact) []Fact {
-	index := slices.IndexFunc(facts, func(fact Fact) bool { return fact.Text == add.Text })
-	if index < 0 {
-		return append(facts, Fact{Text: add.Text, Sources: slices.Clone(add.Sources)})
-	}
-	facts = slices.Clone(facts)
-	facts[index].Sources = appendUnique(slices.Clone(facts[index].Sources), add.Sources...)
-	return facts
 }

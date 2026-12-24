@@ -35,7 +35,7 @@ const (
 	unplacedLegacyPath     = "global/commands/x.md"
 	strayFileMode          = 0o600
 	hookMode               = 0o700
-	unchangedPrompt        = "dream-facts-judge"
+	unchangedPrompt        = "dream-topics"
 	oldShapeNote           = "---\nname: n\ndescription: d\nextra:\n  claude:\n    metadata:\n      node_type: memory\n      type: feedback\n      originSessionId: abc\n---\nbody\n"
 )
 

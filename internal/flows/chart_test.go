@@ -21,20 +21,8 @@ func TestChart(t *testing.T) {
 			return out
 		}
 		assert.Equal(t, []string{"collect", "judge", "publish"}, ids(Intake))
-		assert.Equal(t, []string{"prepare", "notes", "topics", "arrange", "facts", "shared_facts", "rules", "skills", "skill_changes", "publish"}, ids(Dream))
+		assert.Equal(t, []string{"prepare", "notes", "topics", "arrange", "rules", "skills", "skill_changes", "publish"}, ids(Dream))
 		assert.Equal(t, []string{"prepare", "apply", "cleanup"}, ids(ProposalApply))
-	})
-
-	t.Run("only the facts stages have a switch", func(t *testing.T) {
-		for _, flow := range Names() {
-			for _, stage := range Chart(flow) {
-				if flow == Dream && (stage.ID == "facts" || stage.ID == "shared_facts") {
-					assert.Equal(t, ParamKnowledgePages, stage.Param)
-					continue
-				}
-				assert.Empty(t, stage.Param, stage.ID)
-			}
-		}
 	})
 
 	t.Run("stage and step ids are unique per flow", func(t *testing.T) {

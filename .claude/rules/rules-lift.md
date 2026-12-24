@@ -11,7 +11,7 @@ paths:
 
 - `internal/lift` is the deterministic half of the dream's **rules** stage (`internal/flows/dreamrules.go`).
 - The stage turns notes into global skills and path-scoped rules, the only forms of knowledge sessions reliably use.
-- It runs after the facts steps, as step `rules:<slug>` per topic.
+- It runs after the topics are curated, as step `rules:<slug>` per topic.
 - Each step reads the member notes that are new or changed since `refs/dream/rules-processed`, in chunks of 20.
 - The `dream-rules-select` prompt (`fidelity_model`) picks at most 5 related files from the catalogue of the store's rules and skills (`layout.RulesDir()`, `layout.Skill(name)`, i.e. `knowledge/rules/*.md` and `knowledge/skills/*/skill.md`).
 - The `dream-rules` prompt is then asked for a plan:

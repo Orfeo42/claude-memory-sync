@@ -69,13 +69,6 @@ type dreamFixture struct {
 	topicInputs  []string
 	curatePlan   string
 	curateInputs []string
-	factPlans    map[string][]string
-	factTopics   []string
-	factInputs   []string
-	liftPlans    map[string]string
-	liftInputs   []string
-	factsVerdict string
-	factsJudged  []string
 	created      []client.CreateChangeRequest
 	createErr    error
 	candidates   []knowgraph.Node
@@ -85,18 +78,23 @@ type dreamFixture struct {
 	skills       dreamSkillsFake
 }
 
+var (
+	noteA   = layout.Note("HOME-dev-app", "a.md")
+	noteB   = layout.Note("HOME-dev-app", "b.md")
+	noteX   = layout.Note("HOME-dev-app", "x.md")
+	noteOld = layout.Note("HOME-dev-app", "old.md")
+	noteL   = layout.Note("HOME-dev-lib", "l.md")
+)
+
 func newDreamFixture(t *testing.T, seed map[string]string) *dreamFixture {
 	t.Helper()
 
 	f := &dreamFixture{
-		plans:        map[string]string{},
-		topicPlans:   map[string]string{},
-		factPlans:    map[string][]string{},
-		liftPlans:    map[string]string{},
-		verdict:      dreamNoBlocks,
-		factsVerdict: dreamFactsOK,
-		rules:        newDreamRulesFake(),
-		params:       map[string]string{ParamDreamArchiveMaxPercent: "20", ParamNotifyURL: "https://hook.example/x", ParamSkillReviewDays: "7", ParamKnowledgePages: "true"},
+		plans:      map[string]string{},
+		topicPlans: map[string]string{},
+		verdict:    dreamNoBlocks,
+		rules:      newDreamRulesFake(),
+		params:     map[string]string{ParamDreamArchiveMaxPercent: "20", ParamNotifyURL: "https://hook.example/x", ParamSkillReviewDays: "7"},
 	}
 	f.cfg = newTestConfig(t, seed)
 	f.bare = filepath.Join(f.cfg.ReposDir, "canonical.git")
@@ -129,9 +127,6 @@ func newDreamFixture(t *testing.T, seed map[string]string) *dreamFixture {
 }
 
 func (f *dreamFixture) llmRun(_ context.Context, req llm.Request) (string, error) {
-	if out, ok := f.factsRun(req.Prompt); ok {
-		return out, nil
-	}
 	if out, ok := f.rules.run(req.Prompt); ok {
 		return out, nil
 	}
@@ -201,6 +196,22 @@ func (f *dreamFixture) run(t *testing.T) {
 	t.Helper()
 	_, err := f.runner.Run(t.Context(), Dream, runs.TriggerManual)
 	require.NoError(t, err)
+}
+
+func (f *dreamFixture) log(t *testing.T) string {
+	t.Helper()
+	return gittest.RunGit(t, f.cfg.WorkDir, nil, "log", "--format=%s", f.seedHead+"..HEAD")
+}
+
+func (r *recorded) stepIndex(name string) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for i, s := range r.steps {
+		if s.Step == name {
+			return i
+		}
+	}
+	return -1
 }
 
 func TestRunnerDream(t *testing.T) {

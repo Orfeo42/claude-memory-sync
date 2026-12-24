@@ -48,9 +48,6 @@ type Info struct {
 
 func catalog() map[string]Info {
 	return map[string]Info{
-		"dream-facts":          {Section: sectionDream, Description: "With knowledge pages on, turns the new or changed notes of a topic into short facts that cite their sources."},
-		"dream-facts-judge":    {Section: sectionDream, Description: "Checks new, replaced and generalised facts against their sources before they are written to the topic pages."},
-		"dream-facts-lift":     {Section: sectionDream, Description: "With knowledge pages on, states once on the parent topic a rule that several of its sub-topics share."},
 		"dream-fidelity":       {Section: sectionDream, Description: "Checks the note changes planned by the dream and blocks any that would lose or invent facts."},
 		"dream-plan":           {Section: sectionDream, Description: "Nightly review of the notes of one project: plans which to merge, rewrite, move or archive."},
 		"dream-rules":          {Section: sectionDream, Description: "Turns lasting, general lessons from the notes of a topic into changes to skills and rules."},

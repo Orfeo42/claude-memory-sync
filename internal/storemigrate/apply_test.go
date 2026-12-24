@@ -175,11 +175,11 @@ func TestApplyMarkers(t *testing.T) {
 		behind := store.head
 		ahead := gittest.CommitFiles(t, store.canonical, map[string]string{"projects/alpha-project/memory/note-b.md": updatedNoteB}, "change note", seedTime)
 		require.NoError(t, dream.AdvanceMarker(ctx, store.opts.ReposDir, behind))
-		require.NoError(t, dream.AdvanceFactsMarker(ctx, store.opts.ReposDir, ahead))
+		require.NoError(t, dream.AdvanceRulesMarker(ctx, store.opts.ReposDir, ahead))
 
 		result, err := storemigrate.Apply(ctx, store.opts)
 		require.NoError(t, err)
-		require.Equal(t, []string{"refs/dream/last-processed", "refs/dream/facts-processed"}, result.Markers)
+		require.Equal(t, []string{"refs/dream/last-processed", "refs/dream/rules-processed"}, result.Markers)
 
 		behindMarker, err := dream.Marker(ctx, store.opts.ReposDir)
 		require.NoError(t, err)
@@ -187,16 +187,12 @@ func TestApplyMarkers(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, []string{layout.Note("alpha-project", "note-b.md")}, changed)
 
-		factsMarker, err := dream.FactsMarker(ctx, store.opts.ReposDir)
-		require.NoError(t, err)
-		require.Equal(t, result.Commit, factsMarker)
-		changed, err = workrepo.ChangedPaths(ctx, store.canonical, factsMarker, result.Commit)
-		require.NoError(t, err)
-		require.Empty(t, changed)
-
 		rulesMarker, err := dream.RulesMarker(ctx, store.opts.ReposDir)
 		require.NoError(t, err)
-		require.Empty(t, rulesMarker)
+		require.Equal(t, result.Commit, rulesMarker)
+		changed, err = workrepo.ChangedPaths(ctx, store.canonical, rulesMarker, result.Commit)
+		require.NoError(t, err)
+		require.Empty(t, changed)
 	})
 
 	t.Run("markers can be diffed in an existing work clone after fetching them", func(t *testing.T) {
@@ -204,7 +200,7 @@ func TestApplyMarkers(t *testing.T) {
 		behind := store.head
 		ahead := gittest.CommitFiles(t, store.canonical, map[string]string{"projects/alpha-project/memory/note-b.md": updatedNoteB}, "change note", seedTime)
 		require.NoError(t, dream.AdvanceMarker(ctx, store.opts.ReposDir, behind))
-		require.NoError(t, dream.AdvanceFactsMarker(ctx, store.opts.ReposDir, ahead))
+		require.NoError(t, dream.AdvanceRulesMarker(ctx, store.opts.ReposDir, ahead))
 		freshWork := filepath.Join(t.TempDir(), "fresh")
 		require.NoError(t, workrepo.EnsureWork(ctx, store.opts.ReposDir, freshWork))
 		result, err := storemigrate.Apply(ctx, store.opts)
@@ -220,9 +216,9 @@ func TestApplyMarkers(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, []string{layout.Note("alpha-project", "note-b.md")}, changed)
 
-		factsMarker, err := dream.FactsMarker(ctx, store.opts.ReposDir)
+		rulesMarker, err := dream.RulesMarker(ctx, store.opts.ReposDir)
 		require.NoError(t, err)
-		changed, err = workrepo.ChangedPaths(ctx, freshWork, factsMarker, result.Commit)
+		changed, err = workrepo.ChangedPaths(ctx, freshWork, rulesMarker, result.Commit)
 		require.NoError(t, err)
 		require.Empty(t, changed)
 	})

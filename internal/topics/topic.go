@@ -22,11 +22,9 @@ const (
 	parentLine = "Parent: [["
 	linkOpen   = "[["
 	linkClose  = "]]"
-	factSource = " (sources: "
 
 	headerEntries   = "## Entries"
 	headerRelated   = "## Related"
-	headerFacts     = "## Facts"
 	headerSubTopics = "## Sub-topics"
 	headerNotes     = "## Notes"
 )
@@ -36,7 +34,6 @@ type section int
 const (
 	sectionNone section = iota
 	sectionRelated
-	sectionFacts
 	sectionNotes
 	sectionEntries
 )
@@ -51,17 +48,11 @@ type Relation struct {
 	Reason string
 }
 
-type Fact struct {
-	Text    string
-	Sources []string
-}
-
 type Topic struct {
 	Slug        string
 	Description string
 	Parent      string
 	Related     []Relation
-	Facts       []Fact
 	Entries     []string
 }
 
@@ -129,8 +120,6 @@ func sectionOf(header string) section {
 	switch header {
 	case headerRelated:
 		return sectionRelated
-	case headerFacts:
-		return sectionFacts
 	case headerNotes:
 		return sectionNotes
 	case headerEntries:
@@ -145,11 +134,6 @@ func parseItem(topic *Topic, current section, item string) {
 		relation, ok := parseRelation(item, topic.Slug)
 		if ok {
 			topic.Related = append(topic.Related, relation)
-		}
-	case sectionFacts:
-		fact, ok := parseFact(item)
-		if ok {
-			topic.Facts = append(topic.Facts, fact)
 		}
 	case sectionNotes:
 		target, _, ok := splitLink(item)
@@ -184,26 +168,6 @@ func splitLink(item string) (string, string, bool) {
 	return target, strings.TrimSpace(rest), true
 }
 
-func parseFact(item string) (Fact, bool) {
-	index := strings.LastIndex(item, factSource)
-	list, closed := strings.CutSuffix(item, ")")
-	if index < 0 || !closed {
-		return Fact{}, false
-	}
-	text := strings.TrimSpace(item[:index])
-	var sources []string
-	for part := range strings.SplitSeq(list[index+len(factSource):], ", ") {
-		target, rest, ok := splitLink(strings.TrimSpace(part))
-		if ok && rest == "" {
-			sources = appendUnique(sources, target)
-		}
-	}
-	if text == "" || len(sources) == 0 {
-		return Fact{}, false
-	}
-	return Fact{Text: text, Sources: sources}, true
-}
-
 func (t Topic) Render(view View) []byte {
 	front := "---\nname: " + t.Slug + "\ndescription: " + yamlScalar(t.Description) + "\ntype: topic\n---\n"
 	blocks := []string{front}
@@ -212,7 +176,6 @@ func (t Topic) Render(view View) []byte {
 	}
 	for _, block := range []string{
 		relatedBlock(t.Related),
-		factsBlock(t.Facts),
 		refsBlock(headerSubTopics, view.Children),
 		refsBlock(headerNotes, view.Notes),
 	} {
@@ -231,22 +194,6 @@ func relatedBlock(related []Relation) string {
 		}
 	}
 	return block(headerRelated, lines)
-}
-
-func factsBlock(facts []Fact) string {
-	var lines []string
-	for _, fact := range facts {
-		text := oneLine(fact.Text)
-		if text == "" || len(fact.Sources) == 0 {
-			continue
-		}
-		links := make([]string, 0, len(fact.Sources))
-		for _, source := range fact.Sources {
-			links = append(links, link(source))
-		}
-		lines = append(lines, "- "+text+factSource+strings.Join(links, ", ")+")\n")
-	}
-	return block(headerFacts, lines)
 }
 
 func refsBlock(header string, refs []Ref) string {
@@ -301,15 +248,6 @@ func normalizedRelations(related []Relation) []Relation {
 	sorted := slices.Clone(related)
 	slices.SortStableFunc(sorted, func(a, b Relation) int { return strings.Compare(a.Slug, b.Slug) })
 	return slices.CompactFunc(sorted, func(a, b Relation) bool { return a.Slug == b.Slug })
-}
-
-func appendUnique(list []string, items ...string) []string {
-	for _, item := range items {
-		if !slices.Contains(list, item) {
-			list = append(list, item)
-		}
-	}
-	return list
 }
 
 func Load(workDir string) (map[string]Topic, error) {

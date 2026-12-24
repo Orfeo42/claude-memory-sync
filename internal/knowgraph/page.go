@@ -34,12 +34,11 @@ func buildPage(node Node, content []byte, nodes []Node, edges []Edge) *TopicPage
 	}
 	topic, err := topics.Parse(node.Name, content)
 	if err != nil {
-		return &TopicPage{Related: []PageRelation{}, Facts: []PageFact{}, Children: []PageRef{}, Notes: []PageRef{}}
+		return &TopicPage{Related: []PageRelation{}, Children: []PageRef{}, Notes: []PageRef{}}
 	}
 	p := pageBuilder{byID: nodesByID(nodes)}
 	page := TopicPage{
 		Related:  make([]PageRelation, 0, len(topic.Related)),
-		Facts:    make([]PageFact, 0, len(topic.Facts)),
 		Children: []PageRef{},
 		Notes:    p.refs(topic.Entries),
 	}
@@ -49,9 +48,6 @@ func buildPage(node Node, content []byte, nodes []Node, edges []Edge) *TopicPage
 	}
 	for _, relation := range topic.Related {
 		page.Related = append(page.Related, PageRelation{PageRef: p.ref(topics.Path(relation.Slug)), Reason: relation.Reason})
-	}
-	for _, fact := range topic.Facts {
-		page.Facts = append(page.Facts, PageFact{Text: fact.Text, Sources: p.refs(fact.Sources)})
 	}
 	for _, edge := range edges {
 		if edge.Kind == EdgeParent && edge.Target == node.ID {

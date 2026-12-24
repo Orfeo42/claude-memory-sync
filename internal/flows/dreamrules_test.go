@@ -51,7 +51,7 @@ type dreamRulesFake struct {
 }
 
 func newDreamRulesFake() dreamRulesFake {
-	return dreamRulesFake{selectAnswer: "NONE", plans: map[string][]string{}, verdict: dreamFactsOK, waiting: map[pipeline.Status][]string{}}
+	return dreamRulesFake{selectAnswer: "NONE", plans: map[string][]string{}, verdict: dreamJudgeOK, waiting: map[pipeline.Status][]string{}}
 }
 
 func (g *dreamRulesFake) run(prompt string) (string, bool) {
@@ -133,11 +133,11 @@ func (f *dreamFixture) toolingOutput(t *testing.T) string {
 
 func rulesSeed(t *testing.T, extra map[string]string) map[string]string {
 	t.Helper()
-	pages := map[string]string{layout.Topic("tooling"): topicSeedFacts("tooling", "", []string{noteA, noteL}, "")}
+	pages := map[string]string{layout.Topic("tooling"): topicSeedMembers("tooling", "", []string{noteA, noteL})}
 	for rel, content := range extra {
 		pages[rel] = content
 	}
-	return factsSeed(t, pages)
+	return pagesSeed(t, pages)
 }
 
 const skillBody = "===SKILL: git-tips===\n---\nname: git-tips\ndescription: Use when committing\n---\nDo the thing.\n===END===\n"
@@ -408,9 +408,9 @@ func TestRunnerDreamRules(t *testing.T) {
 	})
 
 	t.Run("two unparsable plans fail the step, the marker advances and the topic is retried with all its notes", func(t *testing.T) {
-		f := newDreamFixture(t, factsSeed(t, map[string]string{
-			layout.Topic("other"):   topicSeedFacts("other", "", []string{layout.Note("HOME-dev-app", "b.md")}, ""),
-			layout.Topic("tooling"): topicSeedFacts("tooling", "", []string{noteA, noteL}, ""),
+		f := newDreamFixture(t, pagesSeed(t, map[string]string{
+			layout.Topic("other"):   topicSeedMembers("other", "", []string{layout.Note("HOME-dev-app", "b.md")}),
+			layout.Topic("tooling"): topicSeedMembers("tooling", "", []string{noteA, noteL}),
 		}))
 		f.rules.plans["tooling"] = []string{"===SKILL: git-tips\n", "===SKILL: git-tips\n"}
 
@@ -457,7 +457,7 @@ func TestRunnerDreamRules(t *testing.T) {
 	t.Run("a blocked operation is corrected, judged again and applied", func(t *testing.T) {
 		f := newDreamFixture(t, rulesSeed(t, nil))
 		f.rules.plans["tooling"] = []string{skillOp(noteA, noteL)}
-		f.rules.verdicts = []string{"BLOCK 1: invents steps", dreamFactsOK}
+		f.rules.verdicts = []string{"BLOCK 1: invents steps", dreamJudgeOK}
 		f.rules.fixes = []string{strings.Replace(skillOp(noteA, noteL), "Do the thing.", "Do the other thing.", 1)}
 
 		f.run(t)
@@ -567,9 +567,9 @@ func TestRunnerDreamRules(t *testing.T) {
 	})
 
 	t.Run("a note in two topics is processed once, in the first topic", func(t *testing.T) {
-		f := newDreamFixture(t, factsSeed(t, map[string]string{
-			layout.Topic("alpha"): topicSeedFacts("alpha", "", []string{noteA, noteL}, ""),
-			layout.Topic("beta"):  topicSeedFacts("beta", "", []string{noteA}, ""),
+		f := newDreamFixture(t, pagesSeed(t, map[string]string{
+			layout.Topic("alpha"): topicSeedMembers("alpha", "", []string{noteA, noteL}),
+			layout.Topic("beta"):  topicSeedMembers("beta", "", []string{noteA}),
 		}))
 
 		f.run(t)
@@ -587,7 +587,7 @@ func TestRunnerDreamRules(t *testing.T) {
 			seed[name] = dreamEntry("n")
 			members = append(members, name)
 		}
-		seed[layout.Topic("bulk")] = topicSeedFacts("bulk", "", members, "")
+		seed[layout.Topic("bulk")] = topicSeedMembers("bulk", "", members)
 		f := newDreamFixture(t, convertedSeed(t, seed))
 
 		f.run(t)

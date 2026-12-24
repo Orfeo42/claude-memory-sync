@@ -129,7 +129,6 @@ export const makeTopicPageDetail = (): NodeDetail => ({
   page: {
     parent: makePageRef({ id: "topics/testing.md", name: "testing", project: "", description: "How we test" }),
     related: [{ ...makePageRef({ id: "topics/deploy.md", name: "deploy", project: "", description: "Shipping" }), reason: "tests gate deploys" }],
-    facts: [{ text: "Tests use table-driven cases.", sources: [makePageRef()] }],
     children: [makePageRef({ id: "topics/mocks.md", name: "mocks", project: "", description: "Mock generation" })],
     notes: [makePageRef({ id: "projects/HOME-alpha/memory/b.md", name: "b.md", description: "About b" })],
   },

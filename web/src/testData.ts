@@ -136,7 +136,6 @@ export const makeFlowChart = (overrides: Partial<FlowChart> = {}): FlowChart => 
       id: "review",
       title: "Review notes",
       note: "Reads every note.",
-      off: false,
       steps: [
         {
           id: "collect",
@@ -167,7 +166,7 @@ export const makeFlowChart = (overrides: Partial<FlowChart> = {}): FlowChart => 
         },
       ],
     },
-    { id: "rules", title: "Lift rules", note: "", off: true, steps: [] },
+    { id: "rules", title: "Lift rules", note: "", steps: [] },
   ],
   ...overrides,
 });

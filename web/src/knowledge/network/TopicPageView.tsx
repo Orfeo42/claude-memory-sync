@@ -23,29 +23,6 @@ export const TopicPageView = ({ page }: Props): JSX.Element => (
         Part of <RefLink item={page.parent} />
       </Text>
     )}
-    <Stack gap="xs" component="section" aria-label="Facts">
-      <Title order={4}>Facts</Title>
-      {page.facts.length === 0 ? (
-        <Text c="dimmed">No consolidated facts yet.</Text>
-      ) : (
-        <List spacing="xs">
-          {page.facts.map((fact) => (
-            <List.Item key={fact.text}>
-              <Text>{fact.text}</Text>
-              <Text size="sm" c="dimmed">
-                Sources:{" "}
-                {fact.sources.map((source, index) => (
-                  <span key={source.id}>
-                    {index > 0 && ", "}
-                    <RefLink item={source} />
-                  </span>
-                ))}
-              </Text>
-            </List.Item>
-          ))}
-        </List>
-      )}
-    </Stack>
     {page.children.length > 0 && (
       <Stack gap="xs" component="section" aria-label="Sub-topics">
         <Title order={4}>Sub-topics</Title>

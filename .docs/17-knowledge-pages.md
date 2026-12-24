@@ -1,6 +1,6 @@
 # Phase 17 — knowledge pages: a harness an LLM can navigate
 
-Status: built (steps 1 to 3). The design below is kept as written; differences are listed under "As built". Builds on phase 16 (`.docs/16-topics.md`), whose topic files and hierarchy stay.
+Status: steps 1 and 2 built; step 3, facts, was built and later removed (see "Facts removed"). The design below is kept as written; differences are listed under "As built". Builds on phase 16 (`.docs/16-topics.md`), whose topic files and hierarchy stay.
 
 ## Why
 
@@ -128,6 +128,10 @@ Each step is run locally and shown before anything is released.
   - The facts marker advances separately from the dream marker: a failed facts step holds back only the facts marker, so the same notes are read again the next night while the dream marker still advances.
 - Not built: **Connect** from facts. Cross links are written only by the curate step.
 - Known limits after the first local run: a fact about one system sits on the general topic its note is filed under, and two pages can still state overlapping facts in different words.
+
+## Facts removed
+
+The facts steps were removed because, on the production base, 346 of 388 facts cited a single note and 8 cited notes from more than one project, while the rules stage already turns notes into rules and skills; old pages lose the section at the next dream.
 
 ## Open points
 

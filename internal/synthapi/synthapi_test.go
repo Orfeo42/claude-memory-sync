@@ -36,7 +36,6 @@ var (
 	skillBPath         = layout.Skill("b")
 	skillZzzPath       = layout.SkillFile("zzz", "x.md")
 	noteXPath          = layout.Note("a", "x.md")
-	appNoteXPath       = layout.Note("HOME-dev-app", "x.md")
 	topicIdentityPath  = layout.Topic("identity")
 	topicTerraformPath = layout.Topic("terraform")
 	topicKeycloakPath  = layout.Topic("keycloak")

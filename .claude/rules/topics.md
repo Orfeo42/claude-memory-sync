@@ -2,10 +2,9 @@
 paths:
   - "internal/topics/**"
   - "internal/flows/dreamtopics.go"
-  - "internal/flows/dreamfacts.go"
 ---
 
-# Topics and facts
+# Topics
 
 ## Topic layer (`internal/topics`)
 
@@ -22,9 +21,9 @@ paths:
 
 ## Topic pages (phase 17)
 
-- Since phase 17 (`.docs/17-knowledge-pages.md`) a topic file is a readable page with `Parent:`, `## Related`, `## Facts`, and the generated `## Sub-topics` and `## Notes` sections.
+- Since phase 17 (`.docs/17-knowledge-pages.md`) a topic file is a readable page with `Parent:`, `## Related`, and the generated `## Sub-topics` and `## Notes` sections.
 - `## Related` holds cross links between any two topics, each with a one-line reason, stored on both pages.
-- `## Facts` holds statements with their source notes.
+- A `## Facts` section left in a page by an older version is ignored by `topics.Parse` and dropped at the next rebuild.
 - `## Sub-topics` and `## Notes` carry one-line descriptions.
 - `layout.TopicsIndex()` (`knowledge/topics/INDEX.md`) is the generated tree of all topics and is never a graph node.
 - `topics.Parse` still reads the old `## Entries` format.
@@ -34,23 +33,7 @@ paths:
 - The graph is topic-centred: node kind `topic`, edge kinds `topic` and `parent`.
 - Project reference nodes (kind `project`, a view-time overlay) appear only with `projects=true`.
 - The graph has `related` edges, and `/api/graph/node` returns a structured `page` for a topic.
-- The SPA shows a topic in the side panel of Knowledge, Network: its page, facts with sources, sub-topics, related topics and notes.
-
-## Facts (between curate and rebuild)
-
-- The facts steps run only when the `knowledge_pages` param is `true` (default `false`); when off the dream records one skipped `facts` step and does not advance the facts marker.
-- Between curate and rebuild the dream writes the facts (`internal/flows/dreamfacts.go`, deterministic half in `internal/topics/factplan.go` and `facts.go`).
-- Step `facts:<slug>` runs per topic, deepest first. It reads only the member notes that are new or changed since `refs/dream/facts-processed` (no marker = every note once), in chunks of 20, and asks the `dream-facts` prompt for a plan:
-  - `===FACT: slug===` text, `sources: p, p`, `===END===`
-  - `===FACT-SOURCE: slug#n <= p===`
-  - `===FACT-REPLACE: slug#n===`…`===END===`
-  - `===FACT-DROP: slug#n===`
-- A new fact may be added only to the step's own topic, a source must be a note read in that step, and a fact is at most 600 characters.
-- The input lists what earlier steps already took from the same notes, so a fact is not repeated on several pages.
-- Step `facts:lift:<slug>` (prompt `dream-facts-lift`, parents with at least two children holding facts) moves a fact stated on several sub-topics up to the parent with all sources (`===FACT-LIFT: slug <= child#n, child#n===`).
-- Every plan passes the `dream-facts-judge` prompt (`fidelity_model`; answer `OK` or `BLOCK <i>: reason`, anything else fails the step) before it is written.
-- Each step is one commit limited to `layout.TopicsDir()` with one change record of kind `facts`.
-- The facts marker advances on its own (step `advance_facts_marker`), independent of the dream marker.
+- The SPA shows a topic in the side panel of Knowledge, Network: its page, sub-topics, related topics and notes.
 
 ## Agent mirror
 

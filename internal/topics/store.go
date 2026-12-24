@@ -156,7 +156,7 @@ func settle(topics map[string]Topic) []string {
 		}
 		removed := false
 		for slug, topic := range topics {
-			if len(topic.Entries) > 0 || len(topic.Facts) > 0 || hasChild[slug] {
+			if len(topic.Entries) > 0 || hasChild[slug] {
 				continue
 			}
 			delete(topics, slug)
@@ -215,7 +215,6 @@ func Repath(workDir, oldPath, newPath string) ([]string, error) {
 
 	for slug, topic := range s.topics {
 		topic.Entries = repathEntries(topic.Entries, oldPath, newPath)
-		topic.Facts = repathFacts(topic.Facts, oldPath, newPath)
 		s.topics[slug] = topic
 	}
 	return s.finish()
@@ -230,25 +229,6 @@ func repathEntries(entries []string, oldPath, newPath string) []string {
 		kept = append(kept, newPath)
 	}
 	return normalized(kept)
-}
-
-func repathFacts(facts []Fact, oldPath, newPath string) []Fact {
-	var out []Fact
-	for _, fact := range facts {
-		var sources []string
-		for _, source := range fact.Sources {
-			switch {
-			case source != oldPath:
-				sources = appendUnique(sources, source)
-			case newPath != "":
-				sources = appendUnique(sources, newPath)
-			}
-		}
-		if len(sources) > 0 {
-			out = append(out, Fact{Text: fact.Text, Sources: sources})
-		}
-	}
-	return out
 }
 
 func Rebuild(workDir string) ([]string, error) {

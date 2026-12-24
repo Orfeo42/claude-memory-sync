@@ -16,7 +16,6 @@ import (
 var (
 	pageApp       = layout.Note("HOME-dev-app", "keycloak-init-timeout.md")
 	pageLib       = layout.Note("HOME-dev-lib", "m2m-audience-mapper.md")
-	pageArchived  = layout.ArchivedNote("HOME-dev-app", "old-note.md")
 	pageIdentity  = layout.Topic("identity")
 	pageKeycloak  = layout.Topic("keycloak")
 	pageTerraform = layout.Topic("terraform")
@@ -37,10 +36,6 @@ func pageFixture() map[string]string {
 			Description: "Keycloak realms",
 			Parent:      "identity",
 			Related:     []topics.Relation{{Slug: "terraform", Reason: "realms are resources"}, {Slug: "ghost", Reason: "gone"}},
-			Facts: []topics.Fact{
-				{Text: "A client needs a role and a mapper.", Sources: []string{pageApp, pageLib}},
-				{Text: "Old fact.", Sources: []string{pageArchived}},
-			},
 		}.Render(topics.View{Notes: []topics.Ref{{Target: pageLib}, {Target: pageApp}, {Target: layout.Note("HOME-dev-app", "gone.md")}}})),
 		pageTerraform: string(topics.Topic{
 			Slug:        "terraform",
@@ -196,16 +191,6 @@ func TestStoreNodePage(t *testing.T) {
 		}, page.Related)
 	})
 
-	t.Run("facts with sources including a missing one", func(t *testing.T) {
-		require.Len(t, page.Facts, 2)
-		assert.Equal(t, "A client needs a role and a mapper.", page.Facts[0].Text)
-		assert.Equal(t, []PageRef{
-			{ID: pageApp, Name: "init timeout", Project: "HOME-dev-app", Description: "the init timeout"},
-			{ID: pageLib, Name: "mapper", Project: "HOME-dev-lib", Description: "audience mapper"},
-		}, page.Facts[0].Sources)
-		assert.Equal(t, []PageRef{{ID: pageArchived, Name: "old-note"}}, page.Facts[1].Sources)
-	})
-
 	t.Run("children from parent edges sorted by slug", func(t *testing.T) {
 		assert.Equal(t, []PageRef{
 			{ID: layout.Topic("keycloak-a"), Name: "keycloak-a", Description: "A"},
@@ -232,7 +217,7 @@ func TestStoreNodePageShapes(t *testing.T) {
 		assert.Nil(t, detail.Page.Parent)
 		raw, err := json.Marshal(detail.Page)
 		require.NoError(t, err)
-		assert.JSONEq(t, `{"related":[],"facts":[],"children":[],"notes":[]}`, string(raw))
+		assert.JSONEq(t, `{"related":[],"children":[],"notes":[]}`, string(raw))
 	})
 
 	t.Run("old format topic still yields notes and a page", func(t *testing.T) {
@@ -243,7 +228,6 @@ func TestStoreNodePageShapes(t *testing.T) {
 		assert.Equal(t, "identity", detail.Page.Parent.Name)
 		assert.Equal(t, 2, detail.Node.Members)
 		assert.Len(t, detail.Page.Notes, 2)
-		assert.Empty(t, detail.Page.Facts)
 	})
 
 	t.Run("non topic node has no page", func(t *testing.T) {
@@ -263,6 +247,6 @@ func TestStoreNodePageShapes(t *testing.T) {
 		require.NoError(t, err)
 		require.NotNil(t, detail.Page)
 		assert.Empty(t, detail.Page.Notes)
-		assert.NotNil(t, detail.Page.Facts)
+		assert.NotNil(t, detail.Page.Related)
 	})
 }

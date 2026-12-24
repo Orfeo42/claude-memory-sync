@@ -703,3 +703,58 @@ func truncateRunes(text string, limit int) string {
 	}
 	return string(runes[:limit-1]) + "…"
 }
+
+func (r *Runner) dreamStepFailed(ctx context.Context, x *run, name string, cause error) error {
+	err := x.step(ctx, name, func(context.Context) (string, error) { return "", cause })
+	if err != nil && ctx.Err() != nil {
+		return domain.Error(ctx.Err(), "dream cancelled")
+	}
+	return nil
+}
+
+func (r *Runner) dreamChangedSet(ctx context.Context, marker, head string) (map[string]bool, error) {
+	changed := map[string]bool{}
+	if marker == "" {
+		return changed, nil
+	}
+	paths, err := workrepo.ChangedPaths(ctx, r.cfg.WorkDir, marker, head)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range paths {
+		changed[p] = true
+	}
+	return changed, nil
+}
+
+func (r *Runner) dreamDueNotes(topic topics.Topic, changed map[string]bool, first bool) ([]string, error) {
+	var notes []string
+	for _, entry := range topic.Entries {
+		if !first && !changed[entry] {
+			continue
+		}
+		_, err := os.Stat(filepath.Join(r.cfg.WorkDir, filepath.FromSlash(entry)))
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, domain.Error(err, "stat note failed", slog.String("path", entry))
+		}
+		notes = append(notes, entry)
+	}
+	return notes, nil
+}
+
+func (r *Runner) dreamReadNote(rel string) (string, error) {
+	root, err := os.OpenRoot(r.cfg.WorkDir)
+	if err != nil {
+		return "", domain.Error(err, "open work dir failed")
+	}
+	defer root.Close()
+
+	content, err := root.ReadFile(rel)
+	if err != nil {
+		return "", domain.Error(err, "read note failed", slog.String("path", rel))
+	}
+	return string(content), nil
+}

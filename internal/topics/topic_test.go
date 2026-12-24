@@ -84,22 +84,26 @@ func TestParse(t *testing.T) {
 			{Slug: "openstack", Reason: "Keystone federates logins"},
 			{Slug: "terraform", Reason: "realms are Terraform resources"},
 		}, topic.Related)
-		assert.Equal(t, pageTopic.Facts, topic.Facts)
 	})
 
-	t.Run("fact text keeps parentheses and a colon", func(t *testing.T) {
-		body := "---\nname: go\ndescription: Go\ntype: topic\n---\n\n## Facts\n\n- Use x (sources: none) here: ok (sources: [[" + appEntry + "]])\n"
-		topic, err := topics.Parse("go", []byte(body))
-		require.NoError(t, err)
-		assert.Equal(t, []topics.Fact{{Text: "Use x (sources: none) here: ok", Sources: []string{appEntry}}}, topic.Facts)
-	})
-
-	t.Run("drops a sourceless fact and a reasonless relation", func(t *testing.T) {
-		body := "---\nname: go\ndescription: Go\ntype: topic\n---\n\n## Related\n\n- [[rust]]\n- [[zig]]:\n\n## Facts\n\n- no source\n- empty (sources: )\n"
+	t.Run("drops a reasonless relation", func(t *testing.T) {
+		body := "---\nname: go\ndescription: Go\ntype: topic\n---\n\n## Related\n\n- [[rust]]\n- [[zig]]:\n"
 		topic, err := topics.Parse("go", []byte(body))
 		require.NoError(t, err)
 		assert.Empty(t, topic.Related)
-		assert.Empty(t, topic.Facts)
+	})
+
+	t.Run("ignores a facts section and reads the other sections", func(t *testing.T) {
+		body := "---\nname: go\ndescription: Go\ntype: topic\n---\n\nParent: [[software]]\n\n## Related\n\n- [[rust]]: both compile\n\n## Facts\n\n- [[zig]]: not a relation\n- [[" + libEntry + "]] (sources: [[" + libEntry + "]])\n\n## Notes\n\n- [[" + appEntry + "]]\n"
+		topic, err := topics.Parse("go", []byte(body))
+		require.NoError(t, err)
+		assert.Equal(t, topics.Topic{
+			Slug:        "go",
+			Description: "Go",
+			Parent:      "software",
+			Related:     []topics.Relation{{Slug: "rust", Reason: "both compile"}},
+			Entries:     []string{appEntry},
+		}, topic)
 	})
 
 	t.Run("rejects name mismatch", func(t *testing.T) {
@@ -141,10 +145,6 @@ Parent: [[identity]]
 - [[openstack]]: Keystone federates logins
 - [[terraform]]: realms are Terraform resources
 
-## Facts
-
-- A client needs the role grant and an audience mapper (both): otherwise the token is rejected. (sources: [[` + appEntry + `]], [[` + libEntry + `]])
-
 ## Sub-topics
 
 - [[keycloak-orgs]]: Organizations
@@ -165,10 +165,6 @@ var pageTopic = topics.Topic{
 		{Slug: "openstack", Reason: "Keystone federates logins"},
 		{Slug: "openstack", Reason: "duplicate"},
 	},
-	Facts: []topics.Fact{{
-		Text:    "A client needs the role grant and an audience mapper (both): otherwise the token is rejected.",
-		Sources: []string{appEntry, libEntry},
-	}},
 	Entries: []string{appEntry, libEntry},
 }
 
@@ -201,15 +197,12 @@ func TestTopicRender(t *testing.T) {
 		assert.False(t, strings.HasSuffix(out, "\n\n"))
 	})
 
-	t.Run("drops a sourceless fact and a reasonless relation", func(t *testing.T) {
+	t.Run("drops a relation without a reason", func(t *testing.T) {
 		out := string(topics.Topic{
 			Slug:    "go",
 			Related: []topics.Relation{{Slug: "rust"}},
-			Facts:   []topics.Fact{{Text: "no source"}},
 		}.Render(topics.View{}))
-		assert.NotContains(t, out, "## Facts")
 		assert.NotContains(t, out, "## Related")
-		assert.NotContains(t, out, "no source")
 	})
 
 	t.Run("round trips the page", func(t *testing.T) {
