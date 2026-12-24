@@ -6,13 +6,16 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/gitutil"
 	"claude-memory-sync/internal/guardrails"
+	"claude-memory-sync/internal/layout"
 	"claude-memory-sync/internal/pipeline"
+	"claude-memory-sync/internal/storelinks"
 	"claude-memory-sync/internal/workrepo"
 )
 
@@ -153,9 +156,22 @@ func applyClaimed(ctx context.Context, workDir, lock string, proposal pipeline.P
 	sha := ""
 
 	err = gitutil.WithFileLock(lock, func() error {
+		replacements, err := removalReplacements(proposal.Files, dests)
+		if err != nil {
+			return err
+		}
+
 		if err := writeProposalFiles(proposal.Files, dests); err != nil {
 			return err
 		}
+
+		followed, err := storelinks.Follow(workDir, replacements)
+		if err != nil {
+			return err
+		}
+		pathspecs = append(pathspecs, followed...)
+		slices.Sort(pathspecs)
+		pathspecs = slices.Compact(pathspecs)
 
 		if _, err := workrepo.CommitPathspecs(ctx, workDir, message, pathspecs); err != nil {
 			return err
@@ -172,6 +188,42 @@ func applyClaimed(ctx context.Context, workDir, lock string, proposal pipeline.P
 		return "", err
 	}
 	return sha, nil
+}
+
+func removalReplacements(files []pipeline.File, dests []string) ([]storelinks.Replacement, error) {
+	written := slices.DeleteFunc(slices.Clone(files), func(f pipeline.File) bool { return f.Delete })
+	if len(written) > 1 {
+		return nil, nil
+	}
+	target := ""
+	for _, f := range written {
+		target = f.TargetPath
+	}
+
+	var replacements []storelinks.Replacement
+	for i, f := range files {
+		if !f.Delete {
+			continue
+		}
+		place := layout.Classify(f.TargetPath)
+		file := place.File
+		switch place.Kind {
+		case layout.KindSkill:
+			file = place.Name + ".md"
+		case layout.KindRule, layout.KindAgent, layout.KindNote:
+		default:
+			continue
+		}
+		content, err := os.ReadFile(dests[i])
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, domain.Error(err, "read removed proposal file failed")
+		}
+		replacements = append(replacements, storelinks.Replacement{Project: place.Project, Names: storelinks.Names(file, content), Target: target})
+	}
+	return replacements, nil
 }
 
 func checkBases(files []pipeline.File, dests []string) error {

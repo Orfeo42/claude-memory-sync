@@ -414,6 +414,167 @@ func TestApplyApproved(t *testing.T) {
 		assert.Contains(t, changed, "D\t"+layout.Skill("b"))
 		assert.Empty(t, strings.TrimSpace(gittest.RunGit(t, workDir, nil, "status", "--porcelain")))
 	})
+	t.Run("merging two skills retargets links in a note and a rule in the same commit", func(t *testing.T) {
+		fake, c := newFakePipeline(t)
+		_, workDir, lock := newWorkRepo(t)
+		seedStore(t, workDir, map[string]string{
+			layout.Skill("alpha-deploy"):             "alpha\n",
+			layout.Skill("alpha-release"):            "release\n",
+			layout.Note("alpha-project", "setup.md"): "see [[alpha-release]]\n",
+			layout.Rule("go.md"):                     "use [[alpha-release]]\n",
+		})
+		fake.claims = []pipeline.Proposal{{
+			ID:   "p1",
+			Kind: pipeline.KindSkill,
+			Name: "alpha-deploy",
+			Files: []pipeline.File{
+				{TargetPath: layout.Skill("alpha-deploy"), Content: "merged\n"},
+				{TargetPath: layout.Skill("alpha-release"), Delete: true},
+			},
+		}}
+		before := strings.TrimSpace(gittest.RunGit(t, workDir, nil, "rev-parse", "HEAD"))
+
+		_, err := ApplyApproved(t.Context(), c, ApplyApprovedOptions{WorkDir: workDir, Lock: lock, Worker: "w1"})
+		require.NoError(t, err)
+
+		assert.Equal(t, "see [[alpha-deploy]]\n", readStore(t, workDir, layout.Note("alpha-project", "setup.md")))
+		assert.Equal(t, "use [[alpha-deploy]]\n", readStore(t, workDir, layout.Rule("go.md")))
+		assert.Equal(t, before, strings.TrimSpace(gittest.RunGit(t, workDir, nil, "rev-parse", "HEAD~1")))
+		changed := gittest.RunGit(t, workDir, nil, "diff-tree", "--no-commit-id", "--name-status", "-r", "HEAD")
+		assert.Contains(t, changed, "M\t"+layout.Note("alpha-project", "setup.md"))
+		assert.Contains(t, changed, "M\t"+layout.Rule("go.md"))
+		assert.Contains(t, changed, "D\t"+layout.Skill("alpha-release"))
+		assert.Empty(t, strings.TrimSpace(gittest.RunGit(t, workDir, nil, "status", "--porcelain")))
+	})
+
+	t.Run("renaming a rule retargets links", func(t *testing.T) {
+		fake, c := newFakePipeline(t)
+		_, workDir, lock := newWorkRepo(t)
+		seedStore(t, workDir, map[string]string{
+			layout.Rule("alpha-old.md"):              "rule\n",
+			layout.Note("alpha-project", "setup.md"): "see [[alpha-old]]\n",
+		})
+		fake.claims = []pipeline.Proposal{{
+			ID:   "p1",
+			Kind: pipeline.KindRule,
+			Name: "alpha-new.md",
+			Files: []pipeline.File{
+				{TargetPath: layout.Rule("alpha-new.md"), Content: "rule\n"},
+				{TargetPath: layout.Rule("alpha-old.md"), Delete: true},
+			},
+		}}
+
+		_, err := ApplyApproved(t.Context(), c, ApplyApprovedOptions{WorkDir: workDir, Lock: lock, Worker: "w1"})
+		require.NoError(t, err)
+
+		assert.Equal(t, "see [[alpha-new]]\n", readStore(t, workDir, layout.Note("alpha-project", "setup.md")))
+		assert.Empty(t, strings.TrimSpace(gittest.RunGit(t, workDir, nil, "status", "--porcelain")))
+	})
+
+	t.Run("retiring a skill turns links into plain text", func(t *testing.T) {
+		fake, c := newFakePipeline(t)
+		_, workDir, lock := newWorkRepo(t)
+		seedStore(t, workDir, map[string]string{
+			layout.Skill("alpha-release"):            "release\n",
+			layout.Note("alpha-project", "setup.md"): "see [[alpha-release]]\n",
+		})
+		fake.claims = []pipeline.Proposal{{
+			ID:    "p1",
+			Kind:  pipeline.KindSkill,
+			Name:  "alpha-release",
+			Files: []pipeline.File{{TargetPath: layout.Skill("alpha-release"), Delete: true}},
+		}}
+
+		_, err := ApplyApproved(t.Context(), c, ApplyApprovedOptions{WorkDir: workDir, Lock: lock, Worker: "w1"})
+		require.NoError(t, err)
+
+		assert.Equal(t, "see alpha-release\n", readStore(t, workDir, layout.Note("alpha-project", "setup.md")))
+		assert.Empty(t, strings.TrimSpace(gittest.RunGit(t, workDir, nil, "status", "--porcelain")))
+	})
+
+	t.Run("splitting a skill leaves links untouched", func(t *testing.T) {
+		fake, c := newFakePipeline(t)
+		_, workDir, lock := newWorkRepo(t)
+		seedStore(t, workDir, map[string]string{
+			layout.Skill("alpha-release"):            "release\n",
+			layout.Note("alpha-project", "setup.md"): "see [[alpha-release]]\n",
+		})
+		fake.claims = []pipeline.Proposal{{
+			ID:   "p1",
+			Kind: pipeline.KindSkill,
+			Name: "alpha-build",
+			Files: []pipeline.File{
+				{TargetPath: layout.Skill("alpha-build"), Content: "build\n"},
+				{TargetPath: layout.Skill("alpha-publish"), Content: "publish\n"},
+				{TargetPath: layout.Skill("alpha-release"), Delete: true},
+			},
+		}}
+
+		_, err := ApplyApproved(t.Context(), c, ApplyApprovedOptions{WorkDir: workDir, Lock: lock, Worker: "w1"})
+		require.NoError(t, err)
+
+		assert.Equal(t, "see [[alpha-release]]\n", readStore(t, workDir, layout.Note("alpha-project", "setup.md")))
+	})
+
+	t.Run("deleting a file that does not exist changes no links", func(t *testing.T) {
+		fake, c := newFakePipeline(t)
+		_, workDir, lock := newWorkRepo(t)
+		seedStore(t, workDir, map[string]string{
+			layout.Note("alpha-project", "setup.md"): "see [[alpha-release]]\n",
+		})
+		fake.claims = []pipeline.Proposal{{
+			ID:    "p1",
+			Kind:  pipeline.KindSkill,
+			Name:  "alpha-release",
+			Files: []pipeline.File{{TargetPath: layout.Skill("alpha-release"), Delete: true}},
+		}}
+		before := strings.TrimSpace(gittest.RunGit(t, workDir, nil, "rev-parse", "HEAD"))
+
+		_, err := ApplyApproved(t.Context(), c, ApplyApprovedOptions{WorkDir: workDir, Lock: lock, Worker: "w1"})
+		require.NoError(t, err)
+
+		assert.Equal(t, "see [[alpha-release]]\n", readStore(t, workDir, layout.Note("alpha-project", "setup.md")))
+		assert.Equal(t, before, strings.TrimSpace(gittest.RunGit(t, workDir, nil, "rev-parse", "HEAD")))
+		assert.Empty(t, strings.TrimSpace(gittest.RunGit(t, workDir, nil, "status", "--porcelain")))
+	})
+
+	t.Run("a proposal without deletions changes no links", func(t *testing.T) {
+		fake, c := newFakePipeline(t)
+		_, workDir, lock := newWorkRepo(t)
+		seedStore(t, workDir, map[string]string{
+			layout.Note("alpha-project", "setup.md"): "see [[alpha-missing]]\n",
+		})
+		fake.claims = []pipeline.Proposal{ruleProposal("p1", "go.md", "rule\n")}
+
+		_, err := ApplyApproved(t.Context(), c, ApplyApprovedOptions{WorkDir: workDir, Lock: lock, Worker: "w1"})
+		require.NoError(t, err)
+
+		assert.Equal(t, "see [[alpha-missing]]\n", readStore(t, workDir, layout.Note("alpha-project", "setup.md")))
+		changed := gittest.RunGit(t, workDir, nil, "diff-tree", "--no-commit-id", "--name-status", "-r", "HEAD")
+		assert.Equal(t, "A\t"+layout.Rule("go.md"), strings.TrimSpace(changed))
+	})
+
+	t.Run("reverting the commit restores the links", func(t *testing.T) {
+		fake, c := newFakePipeline(t)
+		_, workDir, lock := newWorkRepo(t)
+		seedStore(t, workDir, map[string]string{
+			layout.Skill("alpha-release"):            "release\n",
+			layout.Note("alpha-project", "setup.md"): "see [[alpha-release]]\n",
+		})
+		fake.claims = []pipeline.Proposal{{
+			ID:    "p1",
+			Kind:  pipeline.KindSkill,
+			Name:  "alpha-release",
+			Files: []pipeline.File{{TargetPath: layout.Skill("alpha-release"), Delete: true}},
+		}}
+
+		_, err := ApplyApproved(t.Context(), c, ApplyApprovedOptions{WorkDir: workDir, Lock: lock, Worker: "w1"})
+		require.NoError(t, err)
+		gittest.RunGit(t, workDir, nil, "revert", "--no-edit", "HEAD")
+
+		assert.Equal(t, "see [[alpha-release]]\n", readStore(t, workDir, layout.Note("alpha-project", "setup.md")))
+		assert.Equal(t, "release\n", readStore(t, workDir, layout.Skill("alpha-release")))
+	})
 }
 
 func strPtr(v string) *string {

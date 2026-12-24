@@ -130,3 +130,21 @@ func writeStaged(t *testing.T, dir, flattened, target, content string) {
 	require.NoError(t, os.WriteFile(filepath.Join(dir, flattened), []byte(content), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, flattened+".path"), []byte(target), 0o600))
 }
+
+func seedStore(t *testing.T, workDir string, files map[string]string) {
+	t.Helper()
+	for path, content := range files {
+		dest := filepath.Join(workDir, filepath.FromSlash(path))
+		require.NoError(t, os.MkdirAll(filepath.Dir(dest), 0o750))
+		require.NoError(t, os.WriteFile(dest, []byte(content), 0o600))
+	}
+	gittest.RunGit(t, workDir, nil, "add", "-A")
+	gittest.RunGit(t, workDir, nil, "commit", "-m", "seed store")
+}
+
+func readStore(t *testing.T, workDir, path string) string {
+	t.Helper()
+	content, err := os.ReadFile(filepath.Join(workDir, filepath.FromSlash(path)))
+	require.NoError(t, err)
+	return string(content)
+}
