@@ -19,6 +19,7 @@ import (
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/sessionextract"
 	"claude-memory-sync/internal/sessionextract/readers"
+	"claude-memory-sync/internal/synclist"
 	"claude-memory-sync/internal/syncwire"
 )
 
@@ -70,6 +71,10 @@ func (a *Agent) SendExtracts(ctx context.Context) error {
 	client, err := a.loadClientConfig(ctx)
 	if err != nil {
 		return err
+	}
+	selectsSessions := slices.ContainsFunc(slices.Collect(maps.Values(client.Roots)), func(r synclist.Root) bool { return len(r.Sessions.Include) > 0 })
+	if client.OldExtracts && !selectsSessions {
+		return domain.Error(domain.ErrValidation, "the top-level key extracts moved to sessions under the root of the tool", slog.String("path", a.cfg.ConfigPath))
 	}
 	roots, err := resolveRoots(client, a.cfg.SlugPrefix)
 	if err != nil {

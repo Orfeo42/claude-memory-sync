@@ -353,16 +353,20 @@ func TestRunExtractPreview(t *testing.T) {
 		assert.Contains(t, stdout.String(), "HOME-alpha-project")
 	})
 
-	t.Run("fails on a config file with the old extracts key", func(t *testing.T) {
+	t.Run("works on a config file with the old extracts key", func(t *testing.T) {
 		setup(t, "hello")
 		require.NoError(t, os.WriteFile(os.Getenv("MEMORY_CONFIG"), []byte("extracts:\n  projects: [\"*\"]\n"), 0o600))
+		t.Setenv("HOME", t.TempDir())
+		t.Setenv("MEMORY_SLUG_PREFIX", "-home-alice")
+		claude := os.Getenv("MEMORY_CLAUDE_DIR")
+		require.NoError(t, os.Rename(claude, filepath.Join(os.Getenv("HOME"), ".claude")))
 		var stdout, stderr bytes.Buffer
 
 		code := runExtractPreview(context.Background(), filepath.Join(t.TempDir(), "out"), "", &stdout, &stderr)
 
-		assert.Equal(t, 1, code)
-		assert.Empty(t, stdout.String())
-		assert.Contains(t, stderr.String(), "moved to sessions")
+		assert.Zero(t, code)
+		assert.Empty(t, stderr.String())
+		assert.Contains(t, stdout.String(), "HOME-alpha-project")
 	})
 }
 
@@ -469,5 +473,18 @@ func TestRunCycle(t *testing.T) {
 		assert.Equal(t, 1, *sent)
 		assert.Contains(t, logs.String(), `level=WARN msg="session extracts not sent"`)
 		assert.NotContains(t, logs.String(), "sync cycle completed")
+	})
+
+	t.Run("logs why no session is sent while the config has the old extracts key", func(t *testing.T) {
+		_, logs, sent := setup(t, http.StatusOK)
+		config := filepath.Join(t.TempDir(), "config.yaml")
+		require.NoError(t, os.WriteFile(config, []byte("roots: {}\nextracts:\n  projects: [HOME-alpha-project]\n"), 0o600))
+		agent := syncer.New(syncer.Config{ServerURL: "http://127.0.0.1:0", Token: "test-token", SlugPrefix: "-home-alice", StateDir: t.TempDir(), ConfigPath: config})
+
+		runCycle(agent)
+
+		assert.Zero(t, *sent)
+		assert.Contains(t, logs.String(), `level=ERROR msg="session extracts not sent"`)
+		assert.Contains(t, logs.String(), "moved to sessions")
 	})
 }

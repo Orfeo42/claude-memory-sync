@@ -85,7 +85,7 @@ Update the server before the agent. An older server rejects the sessions of a ne
 
 ### Moving from `extracts.projects`
 
-The top-level `extracts` key is gone. While the config file still has it, the agent stops syncing with an error that says it moved to `sessions` under the root. Move the entries of `extracts.projects` to `roots.claude.sessions.include` and delete the `extracts` section. A file without `roots` needs the whole `claude` root written out, as above plus its `send` and `receive` lists (see "Sync lists"): once `roots` is present, only what it names is synced.
+The top-level `extracts` key is gone. While the config file still has it, the normal sync goes on, but no session is sent and the agent logs `session extracts not sent` each cycle, saying that the key moved to `sessions` under the root; once a root has a `sessions` include list, the old key is ignored. Move the entries of `extracts.projects` to `roots.claude.sessions.include` and delete the `extracts` section. A file without `roots` needs the whole `claude` root written out, as above plus its `send` and `receive` lists (see "Sync lists"): once `roots` is present, only what it names is synced.
 
 ## Release
 

@@ -1,6 +1,7 @@
 package synclist_test
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -294,15 +295,30 @@ func TestParseClient(t *testing.T) {
 	})
 
 	t.Run("old extracts key", func(t *testing.T) {
-		_, err := synclist.ParseClient([]byte("extracts:\n  projects:\n    - HOME-alpha-project\n"))
-		require.ErrorIs(t, err, domain.ErrValidation)
-		assert.ErrorContains(t, err, "moved to sessions under the root")
+		got, err := synclist.ParseClient([]byte("conflict: remote\nextracts:\n  projects:\n    - HOME-alpha-project\n"))
+		require.NoError(t, err)
+		assert.True(t, got.OldExtracts)
+		assert.Equal(t, synclist.ConflictRemote, got.Conflict)
+		assert.Equal(t, synclist.DefaultClient().Roots, got.Roots)
 	})
 
 	t.Run("old extracts key without a value", func(t *testing.T) {
-		_, err := synclist.ParseClient([]byte("extracts:\n"))
-		require.ErrorIs(t, err, domain.ErrValidation)
-		assert.ErrorContains(t, err, "moved to sessions under the root")
+		got, err := synclist.ParseClient([]byte("extracts:\n"))
+		require.NoError(t, err)
+		assert.True(t, got.OldExtracts)
+	})
+
+	t.Run("old extracts key with any content next to roots", func(t *testing.T) {
+		got, err := synclist.ParseClient([]byte("extracts: [1, {bogus: x}]\nroots:\n  notes:\n    path: ~/.other-tool\n"))
+		require.NoError(t, err)
+		assert.True(t, got.OldExtracts)
+		assert.Equal(t, []string{"notes"}, got.RootNames())
+	})
+
+	t.Run("no old extracts key", func(t *testing.T) {
+		got, err := synclist.ParseClient([]byte("conflict: local\n"))
+		require.NoError(t, err)
+		assert.False(t, got.OldExtracts)
 	})
 
 	t.Run("bad yaml", func(t *testing.T) {
@@ -410,6 +426,17 @@ func TestRoundTrip(t *testing.T) {
 		data, err := client.Marshal()
 		require.NoError(t, err)
 		assert.NotContains(t, string(data), "sessions")
+	})
+
+	t.Run("client never writes the old extracts key", func(t *testing.T) {
+		client := synclist.DefaultClient()
+		client.OldExtracts = true
+		data, err := client.Marshal()
+		require.NoError(t, err)
+		assert.NotContains(t, strings.ToLower(string(data)), "extracts")
+		encoded, err := json.Marshal(client)
+		require.NoError(t, err)
+		assert.NotContains(t, strings.ToLower(string(encoded)), "extracts")
 	})
 
 	t.Run("client no roots", func(t *testing.T) {

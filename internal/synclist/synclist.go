@@ -50,8 +50,9 @@ type Root struct {
 }
 
 type Client struct {
-	Conflict Conflict        `json:"conflict" yaml:"conflict"`
-	Roots    map[string]Root `json:"roots"    yaml:"roots"`
+	Conflict    Conflict        `json:"conflict" yaml:"conflict"`
+	Roots       map[string]Root `json:"roots"    yaml:"roots"`
+	OldExtracts bool            `json:"-"        yaml:"-"`
 }
 
 type Location struct {
@@ -281,10 +282,8 @@ func ParseClient(data []byte) (Client, error) {
 	if err := decode(data, &raw); err != nil {
 		return Client{}, err
 	}
-	if !raw.Extracts.IsZero() {
-		return Client{}, domain.Error(domain.ErrValidation, "the top-level key extracts moved to sessions under the root of the tool")
-	}
 	client := DefaultClient()
+	client.OldExtracts = !raw.Extracts.IsZero()
 	if raw.Conflict != nil {
 		client.Conflict = Conflict(*raw.Conflict)
 	}

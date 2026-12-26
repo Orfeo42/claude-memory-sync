@@ -491,16 +491,29 @@ func TestSendExtracts(t *testing.T) {
 		assert.Equal(t, []string{firstUUID}, srv.sessions())
 	})
 
-	t.Run("fails on the old extracts key", func(t *testing.T) {
+	t.Run("sends nothing and fails on the old extracts key every cycle", func(t *testing.T) {
 		agent, cfg, srv := newExtractAgent(t, `["*"]`)
-		writeConfig(t, cfg, "extracts:\n  projects: [\"*\"]\n")
+		writeConfig(t, cfg, claudeConfig(cfg, "local", defaultIncludes, defaultIncludes)+"extracts:\n  projects: [\"*\"]\n")
 		writeExtractLog(t, cfg, alphaMainLog, userRecord(t, "hello"), oldAge)
 
-		err := agent.SendExtracts(ctx)
+		first := agent.SendExtracts(ctx)
+		second := agent.SendExtracts(ctx)
 
-		require.ErrorIs(t, err, domain.ErrValidation)
-		require.ErrorContains(t, err, "moved to sessions")
+		require.ErrorIs(t, first, domain.ErrValidation)
+		require.ErrorContains(t, first, "moved to sessions")
+		require.ErrorIs(t, second, domain.ErrValidation)
 		assert.Empty(t, srv.sessions())
+		assert.NoFileExists(t, filepath.Join(cfg.StateDir, extractStateFile))
+	})
+
+	t.Run("ignores the old extracts key when a root has session patterns", func(t *testing.T) {
+		agent, cfg, srv := newExtractAgent(t, `["*"]`)
+		writeConfig(t, cfg, extractsConfig(cfg, `["*"]`)+"extracts:\n  projects: [HOME-beta]\n")
+		writeExtractLog(t, cfg, alphaMainLog, userRecord(t, "hello"), oldAge)
+
+		require.NoError(t, agent.SendExtracts(ctx))
+
+		assert.Equal(t, []string{firstUUID}, srv.sessions())
 	})
 
 	t.Run("keeps the records of a root without session patterns", func(t *testing.T) {
@@ -643,6 +656,20 @@ func TestRunCyclePushedListWithoutSessions(t *testing.T) {
 		require.NoError(t, New(cfg).RunCycle(context.Background()))
 
 		assert.Contains(t, srv.lists, "roots:")
+		assert.NotContains(t, srv.lists, "sessions:")
+		assert.NotContains(t, srv.lists, alphaKey)
+	})
+
+	t.Run("syncs as usual and pushes no extracts key when the config has the old one", func(t *testing.T) {
+		cfg, srv := newTestConfig(t, "-home-alice")
+		writeConfig(t, cfg, claudeConfig(cfg, "local", defaultIncludes, defaultIncludes)+"extracts:\n  projects: [HOME-alpha-project]\n")
+		writeClaudeMD(t, cfg.ClaudeDir, "hello")
+
+		require.NoError(t, New(cfg).RunCycle(context.Background()))
+
+		assert.Equal(t, "hello", srv.pushedContent("global/CLAUDE.md"))
+		assert.Contains(t, srv.lists, "roots:")
+		assert.NotContains(t, srv.lists, "extracts")
 		assert.NotContains(t, srv.lists, "sessions:")
 		assert.NotContains(t, srv.lists, alphaKey)
 	})
