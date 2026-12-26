@@ -18,6 +18,9 @@ OLD_DATA_VOL="cms-e2e-old-data-${RUN_ID}"
 INDEX_STUB="# Memory index"
 SCOPED_RULE_FILE="scoped-rule.md"
 EXTRA_SKILL="extra"
+SESSION_ID="11111111-1111-4111-8111-111111111111"
+SESSION_SECRET="blue""house""42"
+EXTRACT_DIR="/data/extracts/machine-a/HOME"
 
 PASS=0
 FAIL=0
@@ -496,6 +499,38 @@ scenario_index_without_notes() {
   assert_contains "12: manifest lists the MEMORY.md the machine holds" "${index_path}" "$(manifest_paths "${token}")"
 }
 
+stored_extract() {
+  docker exec "${SERVER_NAME}" sh -c 'gunzip -c "$1" 2>/dev/null' sh "${EXTRACT_DIR}/${SESSION_ID}/main.jsonl.gz" || true
+}
+
+scenario_session_extracts() {
+  local logs="${FIXTURE_A}/projects/${SLUG_A}" log stored
+  log="${logs}/${SESSION_ID}.jsonl"
+  printf '%s\n' \
+    '{"type":"user","timestamp":"2026-01-02T10:00:00Z","uuid":"u1","message":{"role":"user","content":"how do I list pods, password: '"${SESSION_SECRET}"'"}}' \
+    '{"type":"assistant","timestamp":"2026-01-02T10:01:00Z","uuid":"a1","message":{"role":"assistant","content":[{"type":"text","text":"use kubectl get pods"}]}}' \
+    > "${log}"
+  touch -d '2 hours ago' "${log}"
+
+  run_agent "${TOKEN_A}" "${FIXTURE_A}" "${SLUG_A}" "${STATE_A}"
+  assert_eq "13: no session is sent without extracts in the config" "" "$(stored_extract)"
+
+  printf 'extracts:\n  projects:\n    - HOME\n' >> "${STATE_A}/config.yaml"
+  run_agent "${TOKEN_A}" "${FIXTURE_A}" "${SLUG_A}" "${STATE_A}"
+  stored="$(stored_extract)"
+  assert_contains "13: the stored session holds the user text" "how do I list pods" "${stored}"
+  assert_contains "13: the stored session holds the reply" "use kubectl get pods" "${stored}"
+  assert_not_contains "13: the stored session holds no secret" "${SESSION_SECRET}" "${stored}"
+  assert_not_contains "13: the pushed sync list holds no extracts section" "extracts" "$(git_show clients/machine-a.git main sync.yaml)"
+  assert_eq "13: the session is not in the machine repository" "0" "$(git_ls_tree clients/machine-a.git | grep -c "${SESSION_ID}" || true)"
+
+  docker exec "${SERVER_NAME}" sh -c 'touch "$1.deleted" && rm -r "$1"' sh "${EXTRACT_DIR}/${SESSION_ID}"
+  printf '%s\n' '{"type":"user","timestamp":"2026-01-02T12:00:00Z","uuid":"u2","message":{"role":"user","content":"thanks"}}' >> "${log}"
+  touch -d '1 hour ago' "${log}"
+  run_agent "${TOKEN_A}" "${FIXTURE_A}" "${SLUG_A}" "${STATE_A}"
+  assert_eq "13: a deleted session does not come back" "" "$(stored_extract)"
+}
+
 FIXTURE_A="${WORKDIR}/fixture-a"
 FIXTURE_B="${WORKDIR}/fixture-b"
 STATE_A="${WORKDIR}/state-a"
@@ -559,6 +594,9 @@ scenario_old_store
 
 echo "== 12: index without notes is not deleted =="
 scenario_index_without_notes
+
+echo "== 13: session extracts are sent only when configured =="
+scenario_session_extracts
 
 echo "----"
 echo "PASS: ${PASS} FAIL: ${FAIL}"
