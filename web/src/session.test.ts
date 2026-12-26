@@ -208,21 +208,12 @@ describe("session end", () => {
     expect(session.returnUnanswered([], "")).toEqual({ messages: [], draft: "" });
   });
 
-  it("keeps the view up to date without any API call", async () => {
+  it("stores the given view and forgets it for an address without a hash", async () => {
     vi.unstubAllGlobals();
-    const listen = vi.spyOn(window, "addEventListener");
-    window.location.hash = HASH;
     const { session } = await load();
-    session.trackView();
+    session.rememberView(HASH);
     expect(window.sessionStorage.getItem("session:view:/")).toBe(HASH);
-    window.location.hash = "#/overview";
-    await vi.waitFor(() => {
-      expect(window.sessionStorage.getItem("session:view:/")).toBe("#/overview");
-    });
-    window.history.replaceState(null, "", "/");
-    session.rememberView();
+    session.rememberView("");
     expect(storedKeys()).toEqual([]);
-    window.removeEventListener("hashchange", session.rememberView);
-    expect(listen).toHaveBeenCalledWith("hashchange", session.rememberView);
   });
 });

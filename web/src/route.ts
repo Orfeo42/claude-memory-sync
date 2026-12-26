@@ -183,7 +183,6 @@ export const useRoute = (): Route => {
       blocker.ask({
         keep: () => {
           window.history.pushState(null, "", shown.current);
-          rememberView();
         },
         discard: show,
       });
@@ -195,6 +194,7 @@ export const useRoute = (): Route => {
   }, []);
 
   useEffect(() => {
+    rememberView(hash);
     const current = window.location.hash;
     const canonical = hrefFor(parseRoute(current));
     if (current !== "" && current !== canonical) {

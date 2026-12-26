@@ -327,20 +327,33 @@ describe("leaving an unsaved edit", () => {
     expect(reloadIsBlocked()).toBe(true);
   });
 
-  it("does not warn about the reload once the edit is stored", async () => {
+  it("stores the edit and the edited page, without a warning, when the session ends while asking", async () => {
     window.sessionStorage.clear();
     const user = await openFile();
     await edit(user);
+    await go(COST);
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
     const later = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 60_000);
     await endSession();
     later.mockRestore();
+    expect(window.location.hash).toBe(COST);
+    expect(window.sessionStorage.getItem("session:view:/")).toBe(FILE);
+    expect(window.sessionStorage.getItem(`session:draft:/ file:${PATH}`)).not.toBeNull();
     expect(reloadIsBlocked()).toBe(false);
     window.sessionStorage.clear();
   });
 
-  it("remembers the page that stays after keep", async () => {
-    window.sessionStorage.setItem("session:view:/", COST);
-    const user = await openFile();
+  it("remembers the page on screen from the first load, through a move and a keep", async () => {
+    window.sessionStorage.clear();
+    window.location.hash = FILE;
+    const user = userEvent.setup();
+    render(<App />);
+    await screen.findByRole("button", { name: "Edit" });
+    expect(window.sessionStorage.getItem("session:view:/")).toBe(FILE);
+    await go(COST);
+    await shows("Cost");
+    expect(window.sessionStorage.getItem("session:view:/")).toBe(COST);
+    await go(FILE);
     await edit(user);
     await go(COST);
     await press(user, "Keep editing");

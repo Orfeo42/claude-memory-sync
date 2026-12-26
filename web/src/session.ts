@@ -81,17 +81,12 @@ export const restoreView = (): void => {
   }
 };
 
-export const rememberView = (): void => {
-  if (window.location.hash === "") {
+export const rememberView = (hash: string): void => {
+  if (hash === "") {
     takeItem(viewKey());
     return;
   }
-  writeItem(viewKey(), window.location.hash);
-};
-
-export const trackView = (): void => {
-  rememberView();
-  window.addEventListener("hashchange", rememberView);
+  writeItem(viewKey(), hash);
 };
 
 export const isLeavingSaved = (): boolean => leavingSaved;
