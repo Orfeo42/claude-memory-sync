@@ -1,6 +1,6 @@
 # Maintainer: Orfeo42 <Orfeo42@users.noreply.github.com>
 pkgname=claude-memory-agent
-pkgver=1.20.0
+pkgver=1.21.0
 pkgrel=1
 pkgdesc='Per-machine agent that syncs Claude Code memory files with a claude-memory-sync hub server'
 arch=('x86_64' 'aarch64')
@@ -12,7 +12,7 @@ source=("$pkgname-$pkgver.tar.gz::https://github.com/Orfeo42/claude-memory-sync/
         'claude-memory-agent@.service'
         'claude-memory-agent.hook'
         'example.env')
-sha256sums=('f0d9eb2fc798e8e42f8c243811729c3e6fe6de52813a8b7b80fe9cc29e4ace6c'
+sha256sums=('17b813b7b461416677bcc913040012ab533f278a156465b91f3470977c7c954d'
             'cabcd13b0f9710ae5d92966f7953a3d99910fe26ccf64952c4042cb96e3700ac'
             '50bdc7aa949ecd602dac62d99eaddcd7021a3e597cb0044964ba9cd813df91c7'
             'd5728a2f26a1f292d370d62067b080040ac88acc0e2688c5465320af88ab0db5')
