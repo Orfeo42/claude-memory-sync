@@ -2,6 +2,7 @@ package sessionextract
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"maps"
 	"regexp"
@@ -20,11 +21,14 @@ const (
 	queuedCommand    = "queued_command"
 	originHuman      = "human"
 	inputCommand     = "command"
+	commandTagPrefix = "<command-"
 )
 
 var (
 	systemReminderPattern = regexp.MustCompile(`(?s)<system-reminder>.*?</system-reminder>`)
-	injectedTextPattern   = regexp.MustCompile(`^(?:<task-notification>|<agent-message|<command-|<local-command-|<bash-stdout>|<bash-stderr>)`)
+	injectedTextPattern   = regexp.MustCompile(`^(?:<task-notification>|<agent-message|<local-command-|<bash-stdout>|<bash-stderr>)`)
+	commandNamePattern    = regexp.MustCompile(`<command-name>/*([^<]*)</command-name>`)
+	commandArgsPattern    = regexp.MustCompile(`(?s)<command-args>(.*?)</command-args>`)
 )
 
 type session struct {
@@ -32,11 +36,21 @@ type session struct {
 	result    Extract
 	seen      map[string]bool
 	calls     map[string]toolCall
+	pending   []pending
+	followed  []string
+	learned   map[string]bool
+}
+
+type pending struct {
+	entry  Entry
+	reason string
+	call   string
 }
 
 type toolCall struct {
-	name      string
-	sensitive bool
+	name   string
+	reason string
+	label  string
 }
 
 type header struct {
@@ -44,6 +58,8 @@ type header struct {
 	UUID      string `json:"uuid"`
 	Timestamp string `json:"timestamp"`
 	IsMeta    bool   `json:"isMeta"`
+
+	IsCompactSummary bool `json:"isCompactSummary"`
 }
 
 type block struct {
@@ -70,16 +86,14 @@ func (s *session) handleLine(line []byte) {
 	if err != nil || s.seen[head.UUID] {
 		return
 	}
-	if head.UUID != "" {
-		s.seen[head.UUID] = true
-	}
+	s.seen[head.UUID] = head.UUID != ""
 
 	switch {
 	case head.Type == recordAttachment:
 		s.handleAttachment(line, at)
 	case head.Type == recordAssistant:
 		s.handleAssistant(line, at)
-	case !head.IsMeta:
+	case !head.IsMeta && !head.IsCompactSummary:
 		s.handleUser(line, at)
 	}
 }
@@ -144,7 +158,7 @@ func (s *session) handleAssistant(line []byte, at time.Time) {
 		switch b.Type {
 		case blockText:
 			if strings.TrimSpace(b.Text) != "" {
-				s.add(Entry{Time: at, Kind: KindAssistant, Text: b.Text})
+				s.add(pending{entry: Entry{Time: at, Kind: KindAssistant, Text: b.Text}})
 			}
 		case blockToolUse:
 			s.addToolCall(at, b)
@@ -174,23 +188,44 @@ func (s *session) handleAttachment(line []byte, at time.Time) {
 
 func (s *session) addUser(at time.Time, text string) {
 	text = strings.TrimSpace(systemReminderPattern.ReplaceAllLiteralString(text, ""))
+	if strings.HasPrefix(text, commandTagPrefix) {
+		name := commandNamePattern.FindStringSubmatch(text)
+		args := commandArgsPattern.FindStringSubmatch(text)
+		if name == nil || args == nil || strings.TrimSpace(args[1]) == "" {
+			return
+		}
+		text = "/" + name[1] + " " + strings.TrimSpace(args[1])
+	}
 	if text == "" || injectedTextPattern.MatchString(text) {
 		return
 	}
-	s.add(Entry{Time: at, Kind: KindUser, Text: text})
+	s.add(pending{entry: Entry{Time: at, Kind: KindUser, Text: text}})
+}
+
+func (s *session) add(item pending) {
+	s.learn(item.entry.Text)
+	s.pending = append(s.pending, item)
 }
 
 func (s *session) addToolOutput(at time.Time, b block) {
-	text := joinText(contentBlocks(b.Content))
-	if text == "" {
+	raw := joinText(contentBlocks(b.Content))
+	text := systemReminderPattern.ReplaceAllLiteralString(raw, "")
+	if strings.TrimSpace(text) == "" {
 		return
 	}
 	call, known := s.calls[b.ToolUseID]
-	if !known || call.sensitive {
-		s.result.Stats.DroppedSensitive++
+	entry := Entry{Time: at, Kind: KindToolOutput, Tool: call.name, Text: text}
+	if !known {
+		call.reason = reasonUnknownCall
+	}
+	if call.reason == "" {
+		s.add(pending{entry: entry, call: call.label})
 		return
 	}
-	s.add(Entry{Time: at, Kind: KindToolOutput, Tool: call.name, Text: text})
+	s.learn(raw)
+	s.followOutput(text)
+	entry.Text = ""
+	s.pending = append(s.pending, pending{entry: entry, reason: call.reason, call: call.label})
 }
 
 func (s *session) addToolCall(at time.Time, b block) {
@@ -199,23 +234,48 @@ func (s *session) addToolCall(at time.Time, b block) {
 		input = nil
 	}
 	command, hasCommand := stringValue(input[inputCommand])
-	filePath, _ := stringValue(input["file_path"])
-	searchPath, _ := stringValue(input["path"])
-	notebookPath, _ := stringValue(input["notebook_path"])
-	secretFile := isSecretFile(filePath) || isSecretFile(searchPath) || isSecretFile(notebookPath)
+	paths := stringFields(input, "file_path", "path", "notebook_path", "glob")
+	ids := stringFields(input, "task_id", "bash_id", "shell_id")
 
-	if b.ID != "" {
-		s.calls[b.ID] = toolCall{name: b.Name, sensitive: secretFile || printsSecrets(command)}
+	call := toolCall{name: b.Name, label: command, reason: secretReason(command, paths)}
+	if call.reason == "" && s.follows(append(append([]string{command}, paths...), ids...)) {
+		call.reason = reasonFollows
 	}
-	if secretFile {
-		s.result.Stats.DroppedSensitive++
+	secretPath := ""
+	if index := slices.IndexFunc(paths, namesSecretFile); index >= 0 {
+		secretPath = paths[index]
+	}
+	if call.label == "" {
+		call.label = cmp.Or(append([]string{secretPath}, paths...)...)
+	}
+	if call.reason != "" {
+		s.followTargets(command)
+	}
+	if b.ID != "" {
+		s.calls[b.ID] = call
+	}
+
+	entry := Entry{Time: at, Kind: KindToolCall, Tool: b.Name, Text: command}
+	if secretPath != "" {
+		s.learn(inputText(input))
+		entry.Text = ""
+		s.pending = append(s.pending, pending{entry: entry, reason: reasonSecretFile, call: call.label})
 		return
 	}
-	text := command
 	if !hasCommand {
-		text = inputText(input)
+		entry.Text = inputText(input)
 	}
-	s.add(Entry{Time: at, Kind: KindToolCall, Tool: b.Name, Text: text})
+	s.add(pending{entry: entry})
+}
+
+func stringFields(input map[string]json.RawMessage, names ...string) []string {
+	values := make([]string, 0, len(names))
+	for _, name := range names {
+		if value, ok := stringValue(input[name]); ok && value != "" {
+			values = append(values, value)
+		}
+	}
+	return values
 }
 
 func inputText(input map[string]json.RawMessage) string {

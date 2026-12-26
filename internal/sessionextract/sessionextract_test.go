@@ -391,3 +391,355 @@ func TestRead(t *testing.T) {
 		assert.NotContains(t, got.Entries[0].Text, "orchid")
 	})
 }
+
+func outputDrop(t *testing.T, name string, input map[string]any) []Drop {
+	t.Helper()
+	got := read(t, nil, useLine(t, "1", name, input), resultLine(t, "1", "some output"))
+	return got.Dropped
+}
+
+func assertReason(t *testing.T, command, reason string) {
+	t.Helper()
+	dropped := outputDrop(t, "Bash", map[string]any{"command": command})
+
+	require.Len(t, dropped, 1)
+	assert.Equal(t, reason, dropped[0].Reason)
+	assert.Equal(t, command, dropped[0].Call)
+	assert.Equal(t, KindToolOutput, dropped[0].Kind)
+}
+
+func followUp(t *testing.T, first, output string, input map[string]any) Extract {
+	t.Helper()
+	return read(t, nil,
+		useLine(t, "1", "Bash", map[string]any{"command": first}),
+		resultLine(t, "1", output),
+		useLine(t, "2", "Bash", input),
+		resultLine(t, "2", "later output"),
+	)
+}
+
+func TestReadSecretSources(t *testing.T) {
+	t.Run("secret file read by any program", func(t *testing.T) {
+		assertReason(t, "python3 load.py --config=.env", reasonSecretFile)
+	})
+
+	t.Run("secret file after a revision colon", func(t *testing.T) {
+		assertReason(t, "git show HEAD:.env", reasonSecretFile)
+	})
+
+	t.Run("env glob", func(t *testing.T) {
+		assertReason(t, "cp deploy/.env* /tmp/x", reasonSecretFile)
+	})
+
+	t.Run("envrc", func(t *testing.T) {
+		assertReason(t, "source .envrc", reasonSecretFile)
+	})
+
+	t.Run("aws directory", func(t *testing.T) {
+		assertReason(t, "cp ~/.aws/config /tmp/x", reasonSecretFile)
+	})
+
+	t.Run("kube config", func(t *testing.T) {
+		assertReason(t, "nl ~/.kube/config", reasonSecretFile)
+	})
+
+	t.Run("docker config", func(t *testing.T) {
+		assertReason(t, "jq . ~/.docker/config.json", reasonSecretFile)
+	})
+
+	t.Run("git credentials", func(t *testing.T) {
+		assertReason(t, "xxd ~/.git-credentials", reasonSecretFile)
+	})
+
+	t.Run("code property is not a file", func(t *testing.T) {
+		assertPlainOutput(t, "grep -rn 'process.env\\|import.meta.env' src")
+	})
+
+	t.Run("jq field is not a key file", func(t *testing.T) {
+		assertPlainOutput(t, "jq -r .key data.json")
+	})
+
+	t.Run("pattern field is not checked", func(t *testing.T) {
+		assert.Empty(t, outputDrop(t, "Grep", map[string]any{"pattern": ".env", "path": "src"}))
+	})
+
+	t.Run("glob field is checked", func(t *testing.T) {
+		got := read(t, nil, useLine(t, "1", "Grep", map[string]any{"pattern": "A", "glob": "**/*.env"}))
+
+		require.Len(t, got.Dropped, 1)
+		assert.Equal(t, KindToolCall, got.Dropped[0].Kind)
+		assert.Equal(t, "**/*.env", got.Dropped[0].Call)
+	})
+
+	t.Run("vault program after a path", func(t *testing.T) {
+		assertReason(t, "cd x && /usr/bin/vault list kv", reasonSecretStore)
+	})
+
+	t.Run("sops in a substitution", func(t *testing.T) {
+		assertReason(t, "echo $(sops values.yaml)", reasonSecretStore)
+	})
+
+	t.Run("vault directory is not the store", func(t *testing.T) {
+		assertPlainOutput(t, "ls vault/ && grep vault README.md")
+	})
+
+	t.Run("op read", func(t *testing.T) {
+		assertReason(t, "op read op://a/b", reasonSecretStore)
+	})
+
+	t.Run("pass show", func(t *testing.T) {
+		assertReason(t, "pass show alpha", reasonSecretStore)
+	})
+
+	t.Run("kubectl alias with template", func(t *testing.T) {
+		assertReason(t, "k get secrets --template='{{.data}}'", reasonSecretStore)
+	})
+
+	t.Run("kubectl describe is kept", func(t *testing.T) {
+		assertPlainOutput(t, "kubectl describe secret db")
+	})
+
+	t.Run("raw kube config view", func(t *testing.T) {
+		assertReason(t, "kubectl config view --raw", reasonSecretStore)
+	})
+
+	t.Run("plain kube config view is kept", func(t *testing.T) {
+		assertPlainOutput(t, "kubectl config view")
+	})
+
+	t.Run("tofu output", func(t *testing.T) {
+		assertReason(t, "tofu output -json", reasonSecretStore)
+	})
+
+	t.Run("gcloud token", func(t *testing.T) {
+		assertReason(t, "gcloud auth print-access-token", reasonSecretStore)
+	})
+
+	t.Run("podman inspect", func(t *testing.T) {
+		assertReason(t, "podman inspect app", reasonSecretStore)
+	})
+
+	t.Run("env without a command", func(t *testing.T) {
+		assertReason(t, "env -u HOME", reasonEnvironment)
+	})
+
+	t.Run("env over ssh", func(t *testing.T) {
+		assertReason(t, "ssh host 'env'", reasonEnvironment)
+	})
+
+	t.Run("bare set", func(t *testing.T) {
+		assertReason(t, "set | grep A", reasonEnvironment)
+	})
+
+	t.Run("export listing", func(t *testing.T) {
+		assertReason(t, "export -p", reasonEnvironment)
+	})
+
+	t.Run("declare listing", func(t *testing.T) {
+		assertReason(t, "declare -x", reasonEnvironment)
+	})
+
+	t.Run("process environ", func(t *testing.T) {
+		assertReason(t, "tr '\\0' '\\n' < /proc/1/environ", reasonEnvironment)
+	})
+
+	t.Run("service manager environment", func(t *testing.T) {
+		assertReason(t, "systemctl --user show-environment", reasonEnvironment)
+	})
+
+	t.Run("virtualenv named env is kept", func(t *testing.T) {
+		assertPlainOutput(t, "python -m venv env")
+	})
+
+	t.Run("go env is kept", func(t *testing.T) {
+		assertPlainOutput(t, "go env")
+	})
+
+	t.Run("shell options are kept", func(t *testing.T) {
+		assertPlainOutput(t, "set -e; export X=y; grep \"env\" README.md")
+	})
+}
+
+func TestReadFollowsDroppedOutput(t *testing.T) {
+	t.Run("saved output path", func(t *testing.T) {
+		got := followUp(t, "printenv", "Output saved to: /x/tool-results/abc.txt.", map[string]any{"command": "wc /x/tool-results/abc.txt"})
+
+		require.Len(t, got.Dropped, 2)
+		assert.Equal(t, reasonFollows, got.Dropped[1].Reason)
+	})
+
+	t.Run("background task id", func(t *testing.T) {
+		got := followUp(t, "printenv", "Running in background with ID: bx12q", map[string]any{"task_id": "bx12q"})
+
+		require.Len(t, got.Dropped, 2)
+		assert.Equal(t, reasonFollows, got.Dropped[1].Reason)
+	})
+
+	t.Run("written files transitively", func(t *testing.T) {
+		got := read(t, nil,
+			useLine(t, "1", "Bash", map[string]any{"command": "printenv > ./first.txt"}),
+			useLine(t, "2", "Bash", map[string]any{"command": "cat first.txt | tee -a second.txt"}),
+			useLine(t, "3", "Bash", map[string]any{"command": "sort -o third.txt second.txt"}),
+			useLine(t, "4", "Bash", map[string]any{"command": "wc third.txt"}),
+			resultLine(t, "4", "later output"),
+		)
+
+		require.Len(t, got.Dropped, 1)
+		assert.Equal(t, reasonFollows, got.Dropped[0].Reason)
+		assert.Len(t, got.Entries, 4)
+	})
+
+	t.Run("null device and short names are ignored", func(t *testing.T) {
+		got := followUp(t, "printenv > /dev/null 2> ab", "x", map[string]any{"command": "ls /dev/null ab"})
+
+		assert.Len(t, got.Dropped, 1)
+	})
+
+	t.Run("output format is not a file", func(t *testing.T) {
+		got := followUp(t, "kubectl get secret -o yaml", "x", map[string]any{"command": "kubectl get pods -o yaml"})
+
+		assert.Len(t, got.Dropped, 1)
+	})
+
+	t.Run("targets of a harmless command are not followed", func(t *testing.T) {
+		got := followUp(t, "ls > list.txt", "ID: abcd", map[string]any{"command": "cat list.txt abcd"})
+
+		assert.Empty(t, got.Dropped)
+	})
+}
+
+func TestReadLearnedValues(t *testing.T) {
+	t.Run("removes a value learned later from earlier entries", func(t *testing.T) {
+		password := "Zq8vN3kL" + "p2Xr7Tb9"
+
+		got := read(t, nil,
+			userLine(t, "u1", "try "+password+" now"),
+			useLine(t, "1", "Bash", map[string]any{"command": "printenv"}),
+			resultLine(t, "1", "password: "+password),
+		)
+
+		require.NotEmpty(t, got.Entries)
+		assert.Equal(t, "try "+githook.RedactedMarker+" now", got.Entries[0].Text)
+	})
+
+	t.Run("redacts a word-like value in place without removing it elsewhere", func(t *testing.T) {
+		got := read(t, nil,
+			userLine(t, "u1", "use the billing-token here"),
+			userLine(t, "u2", "token=billing-token"),
+		)
+
+		assert.Equal(t, []string{"use the billing-token here", "token=" + githook.RedactedMarker}, texts(got))
+	})
+
+	t.Run("does not remove a learned path elsewhere", func(t *testing.T) {
+		got := read(t, nil,
+			userLine(t, "u1", "open conf/app/token first"),
+			userLine(t, "u2", "token=conf/app/token"),
+		)
+
+		assert.Equal(t, "open conf/app/token first", texts(got)[0])
+	})
+
+	t.Run("does not remove a learned version elsewhere", func(t *testing.T) {
+		got := read(t, nil,
+			userLine(t, "u1", "release 1.22.0-rc1 is out"),
+			userLine(t, "u2", "secret=1.22.0-rc1"),
+		)
+
+		assert.Equal(t, "release 1.22.0-rc1 is out", texts(got)[0])
+	})
+}
+
+func TestReadInjectedText(t *testing.T) {
+	t.Run("removes system reminders from tool output", func(t *testing.T) {
+		got := read(t, nil,
+			useLine(t, "1", "Bash", map[string]any{"command": "ls"}),
+			resultLine(t, "1", "kept<system-reminder>noise</system-reminder>"),
+		)
+
+		assert.Equal(t, []string{"ls", "kept"}, texts(got))
+	})
+
+	t.Run("skips output that is only a reminder", func(t *testing.T) {
+		got := read(t, nil, resultLine(t, "1", "<system-reminder>noise</system-reminder>\n"))
+
+		assert.Empty(t, got.Entries)
+		assert.Empty(t, got.Dropped)
+	})
+
+	t.Run("skips compact summaries", func(t *testing.T) {
+		line := encode(t, map[string]any{"type": "user", "isCompactSummary": true, "timestamp": stamp, "message": map[string]any{"content": "summary"}})
+
+		assert.Empty(t, read(t, nil, line).Entries)
+	})
+
+	t.Run("keeps a slash command with arguments", func(t *testing.T) {
+		got := read(t, nil, userLine(t, "u1", "<command-message>review</command-message>\n<command-name>/review</command-name>\n<command-args>alpha-project</command-args>"))
+
+		assert.Equal(t, []string{"/review alpha-project"}, texts(got))
+	})
+
+	t.Run("skips a slash command without arguments", func(t *testing.T) {
+		got := read(t, nil, userLine(t, "u1", "<command-name>/clear</command-name>\n<command-args></command-args>"))
+
+		assert.Empty(t, got.Entries)
+	})
+}
+
+func TestReadDropped(t *testing.T) {
+	t.Run("is empty and not nil without drops", func(t *testing.T) {
+		got := read(t, nil, userLine(t, "u1", "hello"))
+
+		assert.NotNil(t, got.Dropped)
+		assert.Empty(t, got.Dropped)
+	})
+
+	t.Run("records the call and output of a secret file without its content", func(t *testing.T) {
+		got := read(t, nil, useLine(t, "1", "Write", map[string]any{"file_path": "/x/.env", "content": "A=1"}), resultLine(t, "1", "written"))
+
+		at, err := time.Parse(time.RFC3339, stamp)
+		require.NoError(t, err)
+		assert.Equal(t, []Drop{
+			{Time: at, Kind: KindToolCall, Tool: "Write", Reason: reasonSecretFile, Call: "/x/.env"},
+			{Time: at, Kind: KindToolOutput, Tool: "Write", Reason: reasonSecretFile, Call: "/x/.env"},
+		}, got.Dropped)
+	})
+
+	t.Run("records an unknown call", func(t *testing.T) {
+		got := read(t, nil, resultLine(t, "missing", "output"))
+
+		require.Len(t, got.Dropped, 1)
+		assert.Equal(t, reasonUnknownCall, got.Dropped[0].Reason)
+		assert.Empty(t, got.Dropped[0].Call)
+	})
+
+	t.Run("cuts and cleans the call", func(t *testing.T) {
+		known := "orchid-" + "lantern"
+		command := "printenv " + known + strings.Repeat(" é", 200)
+
+		got := read(t, []string{known}, useLine(t, "1", "Bash", map[string]any{"command": command}), resultLine(t, "1", "x"))
+
+		require.Len(t, got.Dropped, 1)
+		assert.Equal(t, maxCallRunes, utf8.RuneCountInString(got.Dropped[0].Call))
+		assert.NotContains(t, got.Dropped[0].Call, known)
+	})
+
+	t.Run("names the gitleaks rule and the call of the output", func(t *testing.T) {
+		leftover := "shp" + "at_" + "9f3a1c7e5b2d8046" + "c1e7a9f4b6d20385"
+
+		got := read(t, nil, useLine(t, "1", "Bash", map[string]any{"command": "ls"}), resultLine(t, "1", "use "+leftover+" now"))
+
+		require.Len(t, got.Dropped, 1)
+		assert.Contains(t, got.Dropped[0].Reason, "gitleaks: ")
+		assert.Equal(t, "ls", got.Dropped[0].Call)
+	})
+
+	t.Run("leaves the call empty when gitleaks drops the call itself", func(t *testing.T) {
+		leftover := "shp" + "at_" + "9f3a1c7e5b2d8046" + "c1e7a9f4b6d20385"
+
+		got := read(t, nil, useLine(t, "1", "Bash", map[string]any{"command": "use " + leftover}))
+
+		require.Len(t, got.Dropped, 1)
+		assert.Empty(t, got.Dropped[0].Call)
+	})
+}

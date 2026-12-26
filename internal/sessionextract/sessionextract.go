@@ -44,8 +44,17 @@ type Stats struct {
 	DroppedSuspicious int `json:"dropped_suspicious"`
 }
 
+type Drop struct {
+	Time   time.Time `json:"time"`
+	Kind   Kind      `json:"kind"`
+	Tool   string    `json:"tool,omitempty"`
+	Reason string    `json:"reason"`
+	Call   string    `json:"call,omitempty"`
+}
+
 type Extract struct {
 	Entries []Entry `json:"entries"`
+	Dropped []Drop  `json:"dropped"`
 	Stats   Stats   `json:"stats"`
 }
 
@@ -77,15 +86,16 @@ func New(knownSecrets []string) (*Extractor, error) {
 func (e *Extractor) Read(r io.Reader) (Extract, error) {
 	s := &session{
 		extractor: e,
-		result:    Extract{Entries: []Entry{}},
+		result:    Extract{Entries: []Entry{}, Dropped: []Drop{}},
 		seen:      map[string]bool{},
 		calls:     map[string]toolCall{},
+		learned:   map[string]bool{},
 	}
 	reader := jsonl.NewReader(r)
 	for {
 		err := reader.Next()
 		if errors.Is(err, io.EOF) {
-			s.result.Stats.Entries = len(s.result.Entries)
+			s.finish()
 			return s.result, nil
 		}
 		if err != nil {
