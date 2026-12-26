@@ -13,7 +13,7 @@ const (
 	minShortRunShare    = 0.7
 	minSymbolWordLength = 5
 	minWordLength       = 4
-	minOneCaseLength    = 20
+	minOneCaseLength    = 16
 	minHexLength        = 16
 	maxPlainWordShare   = 0.5
 	minRunsWithDigit    = 3
@@ -33,8 +33,7 @@ var (
 	symbolTokenPattern    = regexp.MustCompile(`[A-Za-z0-9!@#$%^&*_+~?-]{10,}`)
 	plainTokenPattern     = regexp.MustCompile(`[A-Za-z0-9]{8,}`)
 	consonantChainPattern = regexp.MustCompile(`[bcdfghjklmnpqrstvwxz]{5}`)
-	lowerHexPattern       = regexp.MustCompile(`^[0-9a-f]+$`)
-	upperHexPattern       = regexp.MustCompile(`^[0-9A-F]+$`)
+	oneCaseHexPattern     = regexp.MustCompile(`^(?:[0-9a-f]+|[0-9A-F]+)$`)
 )
 
 func redactRandom(text string) string {
@@ -75,9 +74,11 @@ func randomPlain(token string) bool {
 	hasDigit := strings.ContainsAny(token, digitChars)
 	oneCase := strings.Trim(token, lowerLetters) == "" || strings.Trim(token, upperLetters) == ""
 	switch {
-	case strings.Trim(token, digitChars) == "", oneCase && len(token) < minOneCaseLength:
+	case strings.Trim(token, digitChars) == "":
 		return false
-	case hasDigit && len(token) >= minHexLength && (lowerHexPattern.MatchString(token) || upperHexPattern.MatchString(token)):
+	case oneCase:
+		return len(token) >= minOneCaseLength && consonantChainPattern.MatchString(strings.ToLower(token))
+	case hasDigit && len(token) >= minHexLength && oneCaseHexPattern.MatchString(token):
 		return true
 	}
 	runs := splitRuns(token)

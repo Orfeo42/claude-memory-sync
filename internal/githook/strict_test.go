@@ -303,14 +303,12 @@ func TestRedactStrict(t *testing.T) {
 		assert.Equal(t, in, redact(in))
 	})
 
-	t.Run("code call kept", func(t *testing.T) {
-		in := "tok" + "en = getToken(request1)"
-		assert.Equal(t, in, redact(in))
+	t.Run("code call is redacted", func(t *testing.T) {
+		assert.Equal(t, "token = [REDACTED])", redact("tok"+"en = getToken(request1)"))
 	})
 
-	t.Run("code list kept", func(t *testing.T) {
-		in := "tok" + "ens: [first_1, second_2]"
-		assert.Equal(t, in, redact(in))
+	t.Run("code list is redacted", func(t *testing.T) {
+		assert.Equal(t, "tokens: [REDACTED], second_2]", redact("tok"+"ens: [first_1, second_2]"))
 	})
 
 	t.Run("pass segment name", func(t *testing.T) {
@@ -343,9 +341,8 @@ func TestRedactStrict(t *testing.T) {
 		assert.Equal(t, "password: '[REDACTED]'", redact("pass"+"word: '"+"abcd"+"'"))
 	})
 
-	t.Run("very short quoted value kept", func(t *testing.T) {
-		in := "pass" + "word: 'abc'"
-		assert.Equal(t, in, redact(in))
+	t.Run("very short quoted value", func(t *testing.T) {
+		assert.Equal(t, "password: '[REDACTED]'", redact("pass"+"word: '"+"abc"+"'"))
 	})
 
 	t.Run("short tight value", func(t *testing.T) {
@@ -357,9 +354,8 @@ func TestRedactStrict(t *testing.T) {
 		assert.Equal(t, in, redact(in))
 	})
 
-	t.Run("short spaced value kept", func(t *testing.T) {
-		in := "pass" + "word = abc123"
-		assert.Equal(t, in, redact(in))
+	t.Run("short spaced value", func(t *testing.T) {
+		assert.Equal(t, "password = [REDACTED]", redact("pass"+"word = "+"abc123"))
 	})
 
 	t.Run("typed declaration kept", func(t *testing.T) {
@@ -442,6 +438,131 @@ func TestRedactStrict(t *testing.T) {
 
 	t.Run("compiler and grep output kept", func(t *testing.T) {
 		in := "main.go:12:5: undefined: x\nfile.go:12:5:abcd\na:1:2:3:4567"
+		assert.Equal(t, in, redact(in))
+	})
+
+	t.Run("named digit word", func(t *testing.T) {
+		assert.Equal(t, "password: [REDACTED]", redact("pass"+"word: "+"hunter2"))
+	})
+
+	t.Run("named plain word", func(t *testing.T) {
+		assert.Equal(t, "password: [REDACTED]", redact("pass"+"word: "+"bluehouse"))
+	})
+
+	t.Run("named plain word spaced", func(t *testing.T) {
+		assert.Equal(t, "password = [REDACTED]", redact("pass"+"word = "+"bluehouse"))
+	})
+
+	t.Run("compound pass name", func(t *testing.T) {
+		assert.Equal(t, "ansible_ssh_pass: [REDACTED]", redact("ansible_ssh_"+"pass: "+"bluehouse"))
+	})
+
+	t.Run("password flag short word", func(t *testing.T) {
+		assert.Equal(t, "--password [REDACTED]", redact("--pass"+"word "+"hunter2"))
+	})
+
+	t.Run("value with a parenthesis", func(t *testing.T) {
+		assert.Equal(t, "DB_PASSWORD=[REDACTED]", redact("DB_PASS"+"WORD="+"Xk9(mQ2vLp7"))
+	})
+
+	t.Run("quoted value starting with a dollar", func(t *testing.T) {
+		assert.Equal(t, "password='[REDACTED]'", redact("pass"+"word='"+"$uperSecret99"+"'"))
+	})
+
+	t.Run("json value starting with a dollar", func(t *testing.T) {
+		assert.Equal(t, `"password": "[REDACTED]"`, redact(`"pass`+`word": "`+"$uperSecret"+`"`))
+	})
+
+	t.Run("placeholder with digits", func(t *testing.T) {
+		assert.Equal(t, `password="[REDACTED]"`, redact(`pass`+`word="<`+`hunter2hunter2>"`))
+	})
+
+	t.Run("yaml name and value pair", func(t *testing.T) {
+		assert.Equal(t, "- name: DB_PASSWORD\n  value: [REDACTED]", redact("- name: DB_PASS"+"WORD\n  value: "+"bluehouse"))
+	})
+
+	t.Run("one line name and value pair", func(t *testing.T) {
+		assert.Equal(t, "{name: API_TOKEN, value: '[REDACTED]'}", redact("{name: API_TOK"+"EN, value: '"+"blue house"+"'}"))
+	})
+
+	t.Run("json name and value pair", func(t *testing.T) {
+		in := `{"name":"DB_PASS` + `WORD","value":"` + "bluehouse" + `"}`
+		assert.JSONEq(t, `{"name":"DB_PASSWORD","value":"[REDACTED]"}`, redact(in))
+	})
+
+	t.Run("escaped json name and value pair", func(t *testing.T) {
+		assert.Equal(t, `{\"name\":\"DB_PASSWORD\",\"value\":\"[REDACTED]\"}`, redact(`{\"name\":\"DB_PASS`+`WORD\",\"value\":\"`+"bluehouse"+`\"}`))
+	})
+
+	t.Run("escaped newline name and value pair", func(t *testing.T) {
+		assert.Equal(t, `name: DB_PASSWORD\n  value: [REDACTED]`, redact(`name: DB_PASS`+`WORD\n  value: `+"bluehouse"))
+	})
+
+	t.Run("pair with a harmless name kept", func(t *testing.T) {
+		in := "name: LOG_LEVEL\n  value: bluehouse"
+		assert.Equal(t, in, redact(in))
+	})
+
+	t.Run("xml element", func(t *testing.T) {
+		assert.Equal(t, "<password>[REDACTED]</password>", redact("<pass"+"word>"+"bluehouse"+"</password>"))
+	})
+
+	t.Run("authorization bearer word", func(t *testing.T) {
+		assert.Equal(t, "Authorization: Bearer [REDACTED]", redact("Authorization: Bearer "+"bluehouse"))
+	})
+
+	t.Run("authorization variable kept", func(t *testing.T) {
+		in := "Authorization: Bearer $TOKEN"
+		assert.Equal(t, in, redact(in))
+	})
+
+	t.Run("test pass line kept", func(t *testing.T) {
+		in := "--- PASS: TestFoo"
+		assert.Equal(t, in, redact(in))
+	})
+
+	t.Run("token counter kept", func(t *testing.T) {
+		in := "total_tok" + "ens: 1234"
+		assert.Equal(t, in, redact(in))
+	})
+
+	t.Run("type name kept", func(t *testing.T) {
+		in := "pass" + "word: string"
+		assert.Equal(t, in, redact(in))
+	})
+
+	t.Run("environment reference kept", func(t *testing.T) {
+		in := "pass" + "word: $DB_PASSWORD"
+		assert.Equal(t, in, redact(in))
+	})
+
+	t.Run("null kept", func(t *testing.T) {
+		in := "tok" + "en: null"
+		assert.Equal(t, in, redact(in))
+	})
+
+	t.Run("braced environment reference kept", func(t *testing.T) {
+		in := "pass" + "word: ${DB_PASSWORD}"
+		assert.Equal(t, in, redact(in))
+	})
+
+	t.Run("flag placeholder kept", func(t *testing.T) {
+		in := "--pass" + "word <password>"
+		assert.Equal(t, in, redact(in))
+	})
+
+	t.Run("short variable reference kept", func(t *testing.T) {
+		in := "pass" + "word=$pw"
+		assert.Equal(t, in, redact(in))
+	})
+
+	t.Run("flag followed by a flag kept", func(t *testing.T) {
+		in := "--pass" + "word --verbose-output"
+		assert.Equal(t, in, redact(in))
+	})
+
+	t.Run("template reference in a bare value kept", func(t *testing.T) {
+		in := "pass" + "word={{.Values.x}}"
 		assert.Equal(t, in, redact(in))
 	})
 

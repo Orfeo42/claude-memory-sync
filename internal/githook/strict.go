@@ -91,7 +91,7 @@ func replaceSecrets(data []byte, pattern *regexp.Regexp, kind valueKind) []byte 
 		}
 
 		start, end := offset+match[2*groups], offset+match[2*groups+1]
-		if !isSecretValue(name, data[start:end], kind) {
+		if !isSecretValue(name, data[nameEnd:min(start+1, end)], data[start:end], kind) {
 			offset = max(start, offset+1)
 
 			continue

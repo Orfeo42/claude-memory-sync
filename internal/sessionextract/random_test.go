@@ -129,4 +129,28 @@ func TestRedactRandom(t *testing.T) {
 
 		assert.Equal(t, in, redactRandom(in))
 	})
+
+	t.Run("replaces 24 random lower case letters", func(t *testing.T) {
+		assert.Equal(t, marker, redactRandom("qzkvtrwm"+"pxjhdgfa"+"lcnbqwsx"))
+	})
+
+	t.Run("replaces 32 random lower case letters", func(t *testing.T) {
+		assert.Equal(t, marker, redactRandom("hgnqzvkd"+"wpejxrtl"+"mfuobcys"+"aiqzwkvn"))
+	})
+
+	t.Run("replaces 32 random upper case letters", func(t *testing.T) {
+		assert.Equal(t, marker, redactRandom("HGNQZVKD"+"WPEJXRTL"+"MFUOBCYS"+"AIQZWKVN"))
+	})
+
+	t.Run("keeps a long lower case identifier", func(t *testing.T) {
+		in := "getuserbyidentifier"
+
+		assert.Equal(t, in, redactRandom(in))
+	})
+
+	t.Run("keeps a long upper case identifier", func(t *testing.T) {
+		in := "ANTHROPICMODELNAMES"
+
+		assert.Equal(t, in, redactRandom(in))
+	})
 }

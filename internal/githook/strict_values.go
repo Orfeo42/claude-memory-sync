@@ -27,9 +27,15 @@ const (
 	digits         = `0123456789`
 	shellDir       = "PWD"
 	shellOldDir    = "OLDPWD"
+	lonePass       = "pass"
+	lonePw         = "pw"
+	counterSuffix  = "tokens"
+	wordTrim       = `*?[].|`
 
-	referencePart    = `\$\{[^}]*\}|\$\([^)]*\)|\$[A-Za-z_][A-Za-z0-9_]*|\$[0-9@*#?]|` + "`[^`]*`" + `|<[^<>]*>|\{\{[^}]*\}\}|%[-+#0]*[0-9]*(?:\.[0-9]+)?[sdvqxfw]|%\([A-Za-z0-9_]+\)[sd]`
-	referencePattern = `\A(?:(?:` + referencePart + `)+|[*xX.]+)\z`
+	referencePart    = `\$\{[^}]*\}|\$\([^)]*\)|\$[A-Z_][A-Z0-9_]*|\$[a-z_]+|\$[0-9@*#?]|` + "`[^`]*`" + `|<[A-Za-z _-]+>|\{\{[^}]*\}\}|%[-+#0]*[0-9]*(?:\.[0-9]+)?[sdvqxfw]|%\([A-Za-z0-9_]+\)[sd]`
+	referencePattern = `\A(?:(?:` + referencePart + `)*|[*xX.]+)\z`
+	dashFlagPattern  = `\A[^=:]*-\z`
+	harmlessPattern  = `(?i)\A(?:[^\pL\pN]*|string|str|int|bool|boolean|bytes|byte|object|any|null|nil|none|true|false|undefined|number|optional|required|error|type|void|secret|password|passphrase|token|env|value|name)\z`
 	portPattern      = `\A[0-9.]+(?::[0-9]+)+(?:/(?:tcp|udp))?\z`
 
 	strongNamePattern  = `(?i)password|passwd|pwd|passphrase|secret|token|api_key|api-key|apikey|access_key|private_key|credential`
@@ -37,10 +43,12 @@ const (
 )
 
 var (
-	referenceRegexp   = regexp.MustCompile(referencePattern)
-	portRegexp        = regexp.MustCompile(portPattern)
-	strongNameRegexp  = regexp.MustCompile(strongNamePattern)
-	segmentNameRegexp = regexp.MustCompile(segmentNamePattern)
+	referenceRegexp    = regexp.MustCompile(referencePattern)
+	dashFlagRegexp     = regexp.MustCompile(dashFlagPattern)
+	harmlessWordRegexp = regexp.MustCompile(harmlessPattern)
+	portRegexp         = regexp.MustCompile(portPattern)
+	strongNameRegexp   = regexp.MustCompile(strongNamePattern)
+	segmentNameRegexp  = regexp.MustCompile(segmentNamePattern)
 )
 
 func isSensitiveName(name []byte) bool {
@@ -51,7 +59,7 @@ func isSensitiveName(name []byte) bool {
 	return strongNameRegexp.Match(name) || segmentNameRegexp.Match(name)
 }
 
-func isSecretValue(name, value []byte, kind valueKind) bool {
+func isSecretValue(name, lead, value []byte, kind valueKind) bool {
 	if kind == anyValue {
 		return true
 	}
@@ -60,32 +68,52 @@ func isSecretValue(name, value []byte, kind valueKind) bool {
 		return len(value) > len(RedactedMarker)
 	}
 
-	return len(value) > 0 && !referenceRegexp.Match(value) && isSecretOfKind(name, value, kind)
-}
+	if referenceRegexp.Match(value) {
+		return false
+	}
 
-func isSecretOfKind(name, value []byte, kind valueKind) bool {
+	if name != nil && dashFlagRegexp.Match(lead) {
+		return false
+	}
+
 	switch kind {
 	case argumentValue:
 		return !portRegexp.Match(value)
 	case dbLineValue:
 		return len(value) >= minShortLength && len(bytes.Trim(value, digits)) > 0
-	case quotedValue:
-		return len(value) >= minShortLength
-	case backQuotedValue:
-		return len(value) >= minShortLength && !bytes.ContainsAny(value, " \t")
 	default:
-		return isUnquotedSecret(name, value, kind)
+		return isNamedSecret(name, value, kind)
 	}
 }
 
-func isUnquotedSecret(name, value []byte, kind valueKind) bool {
+func isNamedSecret(name, value []byte, kind valueKind) bool {
+	spacedCommand := kind == backQuotedValue && bytes.ContainsAny(value, " \t")
+	operator := kind == tightValue && strings.IndexByte(operatorStarts, value[0]) >= 0
+
+	if spacedCommand || operator || bytes.Equal(value, bytes.TrimLeft(name, "-")) {
+		return false
+	}
+
+	if bytes.EqualFold(name, []byte(lonePass)) || bytes.EqualFold(name, []byte(lonePw)) {
+		return isLonePassSecret(value, kind)
+	}
+
+	counter := len(bytes.Trim(value, digits)) == 0 && bytes.HasSuffix(bytes.ToLower(name), []byte(counterSuffix))
+
+	return !counter && !harmlessWordRegexp.Match(bytes.Trim(value, wordTrim))
+}
+
+func isLonePassSecret(value []byte, kind valueKind) bool {
+	if kind == quotedValue || kind == backQuotedValue {
+		return len(value) >= minShortLength
+	}
+
 	if strings.IndexByte(codeStarts, value[0]) >= 0 || bytes.IndexByte(value, '(') >= 0 {
 		return false
 	}
 
 	if kind == tightValue {
-		return len(value) >= minShortLength && strings.IndexByte(operatorStarts, value[0]) < 0 &&
-			!bytes.Equal(value, bytes.TrimLeft(name, "-"))
+		return len(value) >= minShortLength
 	}
 
 	return len(value) >= minBareLength && bytes.ContainsAny(value, bareValueHints)

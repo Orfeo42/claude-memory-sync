@@ -65,7 +65,9 @@ const (
 	nameClose        = `(?:\\*["'])?\]?`
 	assignmentPrefix = sensitiveName + nameClose + `[ \t]*(?:=>|:=|==|!=|:|=)[ \t]*`
 	flagPrefix       = `(--[A-Za-z0-9-]*(?:password|passwd|passphrase|pass|pwd|pw|token|secret|api-key))[ \t]+(?:\\\r?\n[ \t]*)?`
-	valuePrefix      = `(?:` + flagPrefix + `|` + assignmentPrefix + `)`
+	pairGap          = `(?:[ \t,]|\r?\n|\\+[nrt])+`
+	pairPrefix       = `name` + nameClose + `[ \t]*:[ \t]*(?:\\*["'])?` + sensitiveName + `(?:\\*["'])?` + pairGap + `(?:\\*["'])?value(?:\\*["'])?[ \t]*:[ \t]*`
+	valuePrefix      = `(?:` + flagPrefix + `|` + assignmentPrefix + `|` + pairPrefix + `)`
 	afterQuote       = `(?:[^A-Za-z0-9_]|$)`
 
 	escapedQuotedPattern = valuePrefix + escapedForm
@@ -73,9 +75,12 @@ const (
 	singleQuotedPattern  = valuePrefix + `'(` + singleBody + `)'` + afterQuote
 	backQuotedPattern    = valuePrefix + "`([^`\n]+)`" + afterQuote
 	bareStop             = `\s"'` + "`" + `,;)\]}`
-	bareBody             = `((?:\$\{[^}\n]*\}|<[^<>\n]*>|\[REDACTED\])?(?:[^` + bareStop + `]*[^` + bareStop + `\\])?)`
+	bareReference        = `\$\{[^}\n]*\}|\$\([^)\n]*\)|\{\{[^}\n]*\}\}|%\([A-Za-z0-9_]+\)[sd]|<[^<>\n]*>|\[REDACTED\]`
+	bareBody             = `((?:` + bareReference + `)?(?:[^` + bareStop + `]*[^` + bareStop + `\\])?)`
 	tightValuePattern    = sensitiveName + nameClose + `=` + bareBody
 	bareValuePattern     = valuePrefix + `(?:\\*["'])?` + bareBody
+	xmlPattern           = `<` + sensitiveName + `(?:[ \t][^<>\n]*)?>([^<\n]+)</`
+	authorizationPattern = `authorization(?:\\*["'])?[ \t]*[:=][ \t]*(?:\\*["'])?(?:bearer|basic|token)[ \t]+` + bareBody
 )
 
 var (
@@ -108,6 +113,8 @@ var (
 	backQuotedRegexp    = regexp.MustCompile(caseInsensitive + backQuotedPattern)
 	tightValueRegexp    = regexp.MustCompile(caseInsensitive + tightValuePattern)
 	bareValueRegexp     = regexp.MustCompile(caseInsensitive + bareValuePattern)
+	xmlRegexp           = regexp.MustCompile(caseInsensitive + xmlPattern)
+	authorizationRegexp = regexp.MustCompile(caseInsensitive + authorizationPattern)
 )
 
 func tokenRules() []secretRule {
@@ -147,5 +154,7 @@ func valueRules() []secretRule {
 		{backQuotedRegexp, backQuotedValue, nameWords},
 		{tightValueRegexp, tightValue, nameWords},
 		{bareValueRegexp, bareValue, nameWords},
+		{xmlRegexp, quotedValue, nameWords},
+		{authorizationRegexp, bareValue, []string{"authorization"}},
 	}
 }
