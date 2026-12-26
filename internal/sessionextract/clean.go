@@ -17,7 +17,7 @@ const (
 )
 
 func (s *session) add(entry Entry, call string) {
-	cleaned, rule := s.clean(entry.Text)
+	cleaned, rule := s.extractor.clean(entry.Text)
 	if rule != "" {
 		s.result.Stats.DroppedSuspicious++
 		s.drop(entry, gitleaksReason+rule, call)
@@ -26,10 +26,10 @@ func (s *session) add(entry Entry, call string) {
 	s.keep(entry, cleaned)
 }
 
-func (s *session) clean(text string) (string, string) {
-	strict := githook.RedactStrict([]byte(s.extractor.known.Replace(text)))
+func (e *Extractor) clean(text string) (string, string) {
+	strict := githook.RedactStrict([]byte(e.known.Replace(text)))
 	cleaned := redactRandom(string(strict))
-	for _, finding := range s.extractor.detector.DetectString(cleaned) {
+	for _, finding := range e.detector.DetectString(cleaned) {
 		if !strings.Contains(finding.Secret, githook.RedactedMarker) {
 			return "", finding.RuleID
 		}
@@ -37,8 +37,17 @@ func (s *session) clean(text string) (string, string) {
 	return cleaned, ""
 }
 
+func (e *Extractor) CleanEntry(entry Entry) (Entry, bool) {
+	cleaned, rule := e.clean(entry.Text)
+	if rule != "" {
+		return Entry{}, false
+	}
+	entry.Text = cleaned
+	return entry, true
+}
+
 func (s *session) drop(entry Entry, reason, call string) {
-	cleaned, _ := s.clean(call)
+	cleaned, _ := s.extractor.clean(call)
 	if runes := []rune(cleaned); len(runes) > maxCallRunes {
 		cleaned = string(runes[:maxCallRunes])
 	}

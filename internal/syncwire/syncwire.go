@@ -14,10 +14,14 @@ const (
 	PathPush     = "/v1/sync/push"
 	PathManifest = "/v1/sync/manifest"
 	PathFiles    = "/v1/sync/files"
+	PathExtracts = "/v1/sync/extracts"
 
 	MaxFileSize    = 1 << 20
 	MaxRequestSize = 64 << 20
 	MaxFilesPerGet = 500
+
+	MaxExtractSize        = 8 << 20
+	MaxExtractContentSize = 64 << 20
 
 	sha256HexLen   = 64
 	versionHexLen  = 40
@@ -38,6 +42,7 @@ const (
 	CodeInvalidDeletions Code = "invalid_deletions"
 	CodeInvalidUsage     Code = "invalid_usage"
 	CodeUnknownVersion   Code = "unknown_version"
+	CodeInvalidExtract   Code = "invalid_extract"
 )
 
 type File struct {
@@ -84,6 +89,19 @@ type FilesRequest struct {
 
 type FilesResponse struct {
 	Files []File `json:"files"`
+}
+
+type ExtractRequest struct {
+	Project string `json:"project"`
+	Session string `json:"session"`
+	Log     string `json:"log"`
+	Content []byte `json:"content"`
+}
+
+type ExtractResponse struct {
+	Stored  bool `json:"stored"`
+	Entries int  `json:"entries"`
+	Dropped int  `json:"dropped"`
 }
 
 func isLowerHex(s string, length int) bool {
