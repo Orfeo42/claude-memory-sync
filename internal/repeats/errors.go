@@ -19,7 +19,7 @@ const (
 )
 
 var (
-	messageStart   = regexp.MustCompile(`^(?:\(eval\):\d+|zsh:\d+|(?:\w+ )?[Ee]rror\b[^:"'=|]{0,40}|[A-Za-z/.][\w./@+-]{1,80}): `)
+	messageStart   = regexp.MustCompile(`^(?:(?:\(eval\)|zsh):(?:[\w.-]+:)?\d+|(?:\w+ )?[Ee]rror\b[^:"'=|]{0,40}|[A-Za-z/.][\w./@+-]{1,80}): \S`)
 	failureWord    = regexp.MustCompile(`\b(?:` + failureKeywords + `)\b`)
 	assignmentLine = regexp.MustCompile(`^\S+(?:\s*:=| = )`)
 	filledLine     = regexp.MustCompile(`(?m)^.*\S.*$`)
@@ -27,8 +27,7 @@ var (
 	digitRun       = regexp.MustCompile(`\d+`)
 	quotedText     = regexp.MustCompile("(^|[^\\p{L}\\p{N}])(?:'[^']*'|\"[^\"]*\"|`[^`]*`|‘[^’]*’)")
 	repeatedPaths  = regexp.MustCompile(`<path>(?: <path>)+`)
-	repeatedGlobs  = regexp.MustCompile(`<glob>(?: <glob>)+`)
-	globToken      = regexp.MustCompile(`\S*\*\S*`)
+	unmatchedGlob  = regexp.MustCompile(`\bno matches found: .+`)
 	pathToken      = regexp.MustCompile("(?:[^\\s:\"'`()\\[\\]<>,;=…]+/[^\\s:\"'`()\\[\\]<>,;=…]*|/[^\\s:\"'`()\\[\\]<>,;=…]+)")
 )
 
@@ -129,14 +128,14 @@ func normalise(line string) string {
 	text = hexRun.ReplaceAllLiteralString(text, placeholder)
 	text = digitRun.ReplaceAllLiteralString(text, placeholder)
 	text = quotedText.ReplaceAllString(text, `${1}"…"`)
-	if strings.Contains(text, "*") {
-		text = globToken.ReplaceAllLiteralString(text, "<glob>")
+	if strings.Contains(text, "no matches") {
+		text = unmatchedGlob.ReplaceAllLiteralString(text, "no matches found: <glob>")
 	}
 	if strings.Contains(text, "/") {
 		text = pathToken.ReplaceAllLiteralString(text, "<path>")
 	}
 	text = repeatedPaths.ReplaceAllLiteralString(strings.Join(strings.Fields(text), " "), "<path>")
-	return repeatedGlobs.ReplaceAllLiteralString(text, "<glob>")
+	return text
 }
 
 func cutRunes(text string, limit int) string {

@@ -117,6 +117,14 @@ func TestErrorsIn(t *testing.T) {
 		assert.Empty(t, errorsOf(`def is_missing(error: Exception) -> bool:`))
 	})
 
+	t.Run("ignores an indented source match behind a path", func(t *testing.T) {
+		assert.Empty(t, errorsOf("src/app.py:    # raise if the token is invalid\napi.ts:  // an unexpected error is shown"))
+	})
+
+	t.Run("counts an error of a shell builtin", func(t *testing.T) {
+		assert.Len(t, errorsOf("(eval):cd:1: no such file or directory: /nope\nzsh:source:1: no such file or directory: ./env"), 2)
+	})
+
 	t.Run("ignores a numbered source match", func(t *testing.T) {
 		assert.Empty(t, errorsOf("123:\treturn error or invalid"))
 	})
@@ -291,11 +299,11 @@ func TestNormalise(t *testing.T) {
 		assert.Equal(t, first, second)
 	})
 
-	t.Run("takes a glob with a path as one glob", func(t *testing.T) {
-		assert.Equal(t, "ls: <glob> not found in <path>", normalise("ls: /tmp/alpha/*.go not found in /tmp/beta"))
+	t.Run("keeps a star that is no glob", func(t *testing.T) {
+		assert.Equal(t, "error: cannot use p (type *Foo) as *Bar", normalise("error: cannot use p (type *Foo) as *Bar"))
 	})
 
-	t.Run("makes directly repeated globs one placeholder", func(t *testing.T) {
-		assert.Equal(t, "rm: <glob> failed <glob>", normalise("rm: a* ./b/*\t c/** failed *"))
+	t.Run("takes everything that matched nothing as the glob", func(t *testing.T) {
+		assert.Equal(t, "(eval):#: no matches found: <glob>", normalise("(eval):1: no matches found: https://alpha.test/x?y=1"))
 	})
 }

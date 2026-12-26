@@ -24,6 +24,7 @@ const (
 	envWrapper        = "env"
 	commandWrapper    = "command"
 	subcommandedNames = " gh docker kubectl helm go npm npx yarn pnpm uv just cargo systemctl terraform pacman paru flux "
+	assigningWrappers = " env sudo time "
 	leadingValueFlags = " -C -n --context -c --namespace -R --repo --kube-context "
 	plumbingNames     = " . : [ [[ alias awk basename bash break cat cd continue cp curl cut date df diff dirname du echo eval" +
 		" exit export false find git grep head jq kill ln local ls mkdir mv node pgrep popd printf ps pushd python python3 read" +
@@ -31,10 +32,7 @@ const (
 		" xargs zsh "
 )
 
-var (
-	subcommandPattern = regexp.MustCompile(`^[a-z][\w:-]*$`)
-	assignmentWord    = regexp.MustCompile(`^[A-Za-z_]\w*=`)
-)
+var subcommandPattern = regexp.MustCompile(`^[a-z][\w:-]*$`)
 
 type commandParser interface {
 	Parse(source io.Reader, name string) (*syntax.File, error)
@@ -162,25 +160,25 @@ func skipOptions(wrapper, valueFlags string, args []*syntax.Word) []*syntax.Word
 		if wrapper == commandWrapper && (literal == "-v" || literal == "-V") {
 			return nil
 		}
-		width := optionWidth(valueFlags, args[0])
+		width := optionWidth(wrapper, valueFlags, args[0])
 		if width == 0 {
 			break
 		}
 		args = args[min(len(args), width):]
 	}
 	if wrapper == timeoutWrapper && len(args) > 0 {
-		return skipOptions("", "", args[1:])
+		return args[1:]
 	}
 	return args
 }
 
-func optionWidth(valueFlags string, word *syntax.Word) int {
+func optionWidth(wrapper, valueFlags string, word *syntax.Word) int {
 	literal := word.Lit()
 	head, plain := word.Parts[0].(*syntax.Lit)
 	switch {
 	case listed(valueFlags, literal):
 		return flagWithValue
-	case strings.HasPrefix(literal, "-"), plain && assignmentWord.MatchString(head.Value):
+	case strings.HasPrefix(literal, "-"), plain && listed(assigningWrappers, wrapper) && strings.Contains(head.Value, "="):
 		return 1
 	default:
 		return 0

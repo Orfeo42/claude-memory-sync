@@ -67,12 +67,11 @@ func TestStepsIn(t *testing.T) {
 		assert.Equal(t, []string{"systemctl restart", "just test", "make", "docker rm"}, got)
 	})
 
-	t.Run("removes assignments after every wrapper", func(t *testing.T) {
-		got := stepNames("sudo FOO=bar systemctl restart x; time A=1 just test; nice -n 5 B=2 make build; " +
-			"sudo -u alice C=\"a b\" D=$HOME docker ps; command E=1 flux get all; nohup F=1 helm list; " +
-			"xargs G=1 kubectl get; timeout 5 H=1 cargo test")
+	t.Run("removes assignments after the wrappers that take them", func(t *testing.T) {
+		got := stepNames("sudo FOO=bar systemctl restart x; time A=1 just test; " +
+			"sudo -u alice C=\"a b\" D=$HOME docker ps; env a.b=1 helm list")
 
-		assert.Equal(t, []string{"systemctl restart", "just test", "make", "docker ps", "flux get", "helm list", "kubectl get", "cargo test"}, got)
+		assert.Equal(t, []string{"systemctl restart", "just test", "docker ps", "helm list"}, got)
 	})
 
 	t.Run("skips the value of the kube context flag", func(t *testing.T) {
