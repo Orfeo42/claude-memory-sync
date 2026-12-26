@@ -82,7 +82,6 @@ func run(ctx context.Context) error {
 	if err := sched.Start(ctx); err != nil {
 		return err
 	}
-	undoer := changeundo.Service{Pipeline: pipe, Options: changeundo.Options{WorkDir: cfg.workDir, ReposDir: cfg.reposDir, Lock: cfg.lock}}
 	lib := library.Service{
 		Pipeline: pipe,
 		Usage:    usage.Source{ReposDir: cfg.reposDir, Converter: converter},
@@ -102,13 +101,14 @@ func run(ctx context.Context) error {
 			Graph:      graph,
 			Usage:      usage.Source{ReposDir: cfg.reposDir, Converter: converter},
 			Changes:    pipe,
-			ChangeUndo: undoer,
+			ChangeUndo: changeundo.Service{Pipeline: pipe, Options: changeundo.Options{WorkDir: cfg.workDir, ReposDir: cfg.reposDir, Lock: cfg.lock}},
 			Library:    lib,
 			Overview:   overview.Service{Pipeline: pipe, Settings: settings, Flows: flowRunner, Graph: graph, Sync: syncStatus, WorkDir: cfg.workDir, ReposDir: cfg.reposDir},
 			Sync:       syncStatus,
 			Registry:   registry,
 			WorkDir:    cfg.workDir,
 			WebDir:     cfg.webDir,
+			LogoutURL:  cfg.logoutURL,
 		}),
 		ReadHeaderTimeout: readHeaderTimeout,
 	}

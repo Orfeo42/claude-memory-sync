@@ -1165,3 +1165,10 @@ export const isOverview = (value: unknown): value is Overview =>
   isArrayOf(value.machines, isOverviewMachine) &&
   isOverviewStore(value.store) &&
   isArrayOf(value.latest_changes, isChange);
+
+export type Session = {
+  logout_url: string;
+};
+
+export const isSession = (value: unknown): value is Session =>
+  isRecord(value) && typeof value.logout_url === "string";

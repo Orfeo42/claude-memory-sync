@@ -77,3 +77,39 @@ func TestLoadConfig(t *testing.T) {
 		require.ErrorIs(t, err, domain.ErrValidation)
 	})
 }
+
+func TestLoadConfigLogoutURL(t *testing.T) {
+	tests := []struct {
+		name  string
+		value string
+		valid bool
+	}{
+		{name: "empty", value: "", valid: true},
+		{name: "path", value: "/oauth2/sign_out", valid: true},
+		{name: "path with query", value: "/oauth2/sign_out?rd=%2F", valid: true},
+		{name: "root", value: "/", valid: true},
+		{name: "relative path", value: "oauth2/sign_out"},
+		{name: "absolute url", value: "https://auth.example.com/logout"},
+		{name: "javascript url", value: "javascript:alert(1)"},
+		{name: "protocol relative", value: "//auth.example.com/logout"},
+		{name: "backslash host", value: `/\auth.example.com`},
+		{name: "backslash inside", value: `/oauth2\sign_out`},
+		{name: "control character", value: "/\t/auth.example.com"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("PIPELINE_URL", "http://p")
+			t.Setenv("PIPELINE_TOKEN", "admin")
+			t.Setenv("SYNTH_LOGOUT_URL", tt.value)
+
+			cfg, err := loadConfig()
+
+			if !tt.valid {
+				require.ErrorIs(t, err, domain.ErrValidation)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.value, cfg.logoutURL)
+		})
+	}
+}

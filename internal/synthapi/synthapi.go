@@ -135,6 +135,7 @@ type Deps struct {
 	Registry   MachineRegistry
 	WorkDir    string
 	WebDir     string
+	LogoutURL  string
 }
 
 type server struct {
@@ -165,6 +166,7 @@ func New(deps Deps) http.Handler {
 	s.registerLibrary(humaAPI)
 	s.registerSync(humaAPI)
 	s.registerOverview(humaAPI)
+	s.registerSession(humaAPI)
 
 	mux.Handle(apiPrefix, http.NotFoundHandler())
 	mux.Handle("/", spaHandler(deps.WebDir))

@@ -261,6 +261,20 @@ describe("api", () => {
       await expect(listFlows()).rejects.toThrow("Request failed (500)");
     });
 
+    it.each([
+      ["a problem", new Response(JSON.stringify({ detail: "no token" }), { status: 401 })],
+      ["plain text", new Response("Unauthorized", { status: 401 })],
+      ["an empty body", new Response(null, { status: 401 })],
+    ])("says the session has ended on a 401 with %s", async (_, response) => {
+      fetchMock.mockResolvedValue(response);
+      const error = await listFlows().catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(ApiError);
+      expect(error).toMatchObject({
+        message: "Your session has ended. Log in again in a new tab, then retry here: reloading loses unsaved changes.",
+        status: 401,
+      });
+    });
+
     it("reports a network failure", async () => {
       fetchMock.mockRejectedValue(new TypeError("failed to fetch"));
       await expect(listFlows()).rejects.toThrow("Network error");

@@ -52,6 +52,11 @@ Environment (compose sets these; only the `.env` ones are yours):
   `PIPELINE_TOKEN`; `PIPELINE_URL` is `http://pipeline-api:8090`.
 - `CLAUDE_CODE_OAUTH_TOKEN` (`.env`, optional): bootstrap fallback used
   only while the settings DB holds no token.
+- `SYNTH_LOGOUT_URL` (`.env`, optional, default empty): logout path of a
+  login proxy in front of synth, such as `/oauth2/sign_out`; the UI then
+  shows "Log out". An absolute path on the same host, otherwise synth does
+  not start. synth itself has no authentication. The proxy must answer an
+  ended session on `/api/` with 401, not with a redirect.
 - `SYNTH_BIND` (`.env`, default `127.0.0.1`): host address of the UI
   port 8082. `TZ` (`.env`, default `Europe/Rome`): timezone of the cron
   schedules.
