@@ -58,6 +58,21 @@ describe("ActivityPage sessions", () => {
     );
   });
 
+  it("names the tool of a session", async () => {
+    renderList();
+    const link = await screen.findByRole("link", { name: /Fix the build/ });
+    expect(within(link).getByText("claude")).toBeInTheDocument();
+  });
+
+  it("shows no tool when the session has none", async () => {
+    vi.mocked(api.listExtracts).mockResolvedValue(
+      makeExtractList({ sessions: [makeExtractSession({ tool: "" })] }),
+    );
+    renderList();
+    const link = await screen.findByRole("link", { name: /Fix the build/ });
+    expect(within(link).queryByText("claude")).toBeNull();
+  });
+
   it("names a session without a title", async () => {
     vi.mocked(api.listExtracts).mockResolvedValue(
       makeExtractList({ sessions: [makeExtractSession({ title: "" })] }),
@@ -121,7 +136,7 @@ describe("ActivityPage sessions", () => {
     );
     renderList();
     expect(await screen.findByRole("heading", { name: "No sessions yet" })).toBeInTheDocument();
-    expect(screen.getByText(/listed under extracts in its agent config/)).toBeInTheDocument();
+    expect(screen.getByText(/listed under sessions in its agent config/)).toBeInTheDocument();
   });
 
   it("says when no session matches the filters", async () => {

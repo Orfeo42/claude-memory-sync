@@ -513,15 +513,15 @@ scenario_session_extracts() {
   touch -d '2 hours ago' "${log}"
 
   run_agent "${TOKEN_A}" "${FIXTURE_A}" "${SLUG_A}" "${STATE_A}"
-  assert_eq "13: no session is sent without extracts in the config" "" "$(stored_extract)"
+  assert_eq "13: no session is sent without sessions in the config" "" "$(stored_extract)"
 
-  printf 'extracts:\n  projects:\n    - HOME\n' >> "${STATE_A}/config.yaml"
+  sed -i 's/^\( *\)kind: claude$/&\n\1sessions:\n\1    include:\n\1        - HOME/' "${STATE_A}/config.yaml"
   run_agent "${TOKEN_A}" "${FIXTURE_A}" "${SLUG_A}" "${STATE_A}"
   stored="$(stored_extract)"
   assert_contains "13: the stored session holds the user text" "how do I list pods" "${stored}"
   assert_contains "13: the stored session holds the reply" "use kubectl get pods" "${stored}"
   assert_not_contains "13: the stored session holds no secret" "${SESSION_SECRET}" "${stored}"
-  assert_not_contains "13: the pushed sync list holds no extracts section" "extracts" "$(git_show clients/machine-a.git main sync.yaml)"
+  assert_not_contains "13: the pushed sync list holds no sessions section" "sessions" "$(git_show clients/machine-a.git main sync.yaml)"
   assert_eq "13: the session is not in the machine repository" "0" "$(git_ls_tree clients/machine-a.git | grep -c "${SESSION_ID}" || true)"
 
   docker exec "${SERVER_NAME}" sh -c 'touch "$1.deleted" && rm -r "$1"' sh "${EXTRACT_DIR}/${SESSION_ID}"

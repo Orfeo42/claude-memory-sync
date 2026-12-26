@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -17,6 +18,7 @@ import (
 
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/extractpreview"
+	"claude-memory-sync/internal/sessionextract/readers"
 	"claude-memory-sync/internal/syncer"
 )
 
@@ -24,13 +26,15 @@ const (
 	stateDirName    = "claude-memory-agent"
 	configFileName  = "config.yaml"
 	defaultInterval = 15 * time.Minute
-	claudeDirName   = ".claude"
 	previewFlag     = "extract-preview"
 	projectFlag     = "extract-project"
 	previewFailed   = "extract preview failed"
 )
 
-var version = "dev"
+var (
+	version         = "dev"
+	slugUnsafeChars = regexp.MustCompile(`[^A-Za-z0-9]`)
+)
 
 func defaultStateDir() (string, error) {
 	if v := os.Getenv("STATE_DIRECTORY"); v != "" {
@@ -168,6 +172,40 @@ func knownSecretsLine(accepted int, token string) string {
 	return line
 }
 
+func previewSources() ([]extractpreview.Source, error) {
+	path, err := configPath()
+	if err != nil {
+		return nil, domain.Error(err, "resolve config path failed")
+	}
+	slugPrefix := os.Getenv("MEMORY_SLUG_PREFIX")
+	if slugPrefix == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return nil, domain.Error(err, "resolve home dir failed")
+		}
+		slugPrefix = slugUnsafeChars.ReplaceAllString(home, "-")
+	}
+	read, err := syncer.ReadClientConfig(syncer.Config{ConfigPath: path, ClaudeDir: os.Getenv("MEMORY_CLAUDE_DIR")})
+	if err != nil {
+		return nil, err
+	}
+
+	var sources []extractpreview.Source
+	for _, name := range read.Client.RootNames() {
+		root := read.Client.Roots[name]
+		reader, ok := readers.For(string(root.Kind), slugPrefix)
+		if !ok {
+			continue
+		}
+		dir, err := syncer.ResolveRootPath(name, root.Path)
+		if err != nil {
+			return nil, err
+		}
+		sources = append(sources, extractpreview.Source{Root: dir, Reader: reader})
+	}
+	return sources, nil
+}
+
 func runExtractPreview(ctx context.Context, outDir, project string, stdout, stderr io.Writer) int {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(stderr, nil)))
 
@@ -176,14 +214,10 @@ func runExtractPreview(ctx context.Context, outDir, project string, stdout, stde
 		domain.LogError(ctx, previewFailed, err)
 		return 1
 	}
-	claudeDir := os.Getenv("MEMORY_CLAUDE_DIR")
-	if claudeDir == "" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			domain.LogError(ctx, previewFailed, domain.Error(err, "resolve claude dir failed"))
-			return 1
-		}
-		claudeDir = filepath.Join(home, claudeDirName)
+	sources, err := previewSources()
+	if err != nil {
+		domain.LogError(ctx, previewFailed, err)
+		return 1
 	}
 	absolute, err := filepath.Abs(outDir)
 	if err != nil {
@@ -193,7 +227,7 @@ func runExtractPreview(ctx context.Context, outDir, project string, stdout, stde
 
 	token := os.Getenv("MEMORY_TOKEN")
 	report, runErr := extractpreview.Run(ctx, extractpreview.Options{
-		ClaudeDir:    claudeDir,
+		Sources:      sources,
 		OutDir:       outDir,
 		Project:      project,
 		KnownSecrets: []string{token},
@@ -216,7 +250,7 @@ func runExtractPreview(ctx context.Context, outDir, project string, stdout, stde
 func main() {
 	showVersion := flag.Bool("version", false, "print version and exit")
 	previewDir := flag.String(previewFlag, "", "write the cleaned session logs to this empty directory, send nothing, and exit")
-	previewProject := flag.String(projectFlag, "", "limit -"+previewFlag+" to one project slug")
+	previewProject := flag.String(projectFlag, "", "limit -"+previewFlag+" to one project key, such as HOME-alpha")
 	flag.Parse()
 	if *showVersion {
 		fmt.Println(version)

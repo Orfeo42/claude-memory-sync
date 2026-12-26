@@ -1184,6 +1184,7 @@ export type ExtractSession = {
   machine: string;
   project: string;
   session: string;
+  tool: string;
   title: string;
   first_at: string;
   last_at: string;
@@ -1207,6 +1208,7 @@ export type ExtractList = {
 
 export type ExtractLog = {
   log: string;
+  tool: string;
   title: string;
   first_at: string;
   last_at: string;
@@ -1227,6 +1229,7 @@ export type ExtractEntry = {
   tool?: string;
   text: string;
   cut?: number;
+  failed?: boolean;
 };
 
 export type ExtractEntries = {
@@ -1234,12 +1237,88 @@ export type ExtractEntries = {
   total: number;
 };
 
+export type RepeatKind = "error" | "sequence";
+
+export type RepeatCandidate = {
+  id: string;
+  kind: RepeatKind;
+  pattern: string;
+  example: string;
+  count: number;
+  sessions: number;
+  projects: string[];
+  machines: string[];
+  first_at: string;
+  last_at: string;
+  dismissed: boolean;
+};
+
+export type RepeatList = {
+  candidates: RepeatCandidate[];
+  total: number;
+  projects: string[];
+  sessions_read: number;
+  min_sessions: number;
+};
+
+export type RepeatPlace = {
+  session_id: string;
+  machine: string;
+  project: string;
+  log: string;
+  entry: number;
+  time: string;
+  text: string;
+  command: string;
+};
+
+export type RepeatDetail = RepeatCandidate & {
+  places: RepeatPlace[];
+};
+
+const isRepeatCandidate = (value: unknown): value is RepeatCandidate =>
+  isRecord(value) &&
+  typeof value.id === "string" &&
+  (value.kind === "error" || value.kind === "sequence") &&
+  typeof value.pattern === "string" &&
+  typeof value.example === "string" &&
+  typeof value.count === "number" &&
+  typeof value.sessions === "number" &&
+  isStringArray(value.projects) &&
+  isStringArray(value.machines) &&
+  typeof value.first_at === "string" &&
+  typeof value.last_at === "string" &&
+  typeof value.dismissed === "boolean";
+
+export const isRepeatList = (value: unknown): value is RepeatList =>
+  isRecord(value) &&
+  isArrayOf(value.candidates, isRepeatCandidate) &&
+  typeof value.total === "number" &&
+  isStringArray(value.projects) &&
+  typeof value.sessions_read === "number" &&
+  typeof value.min_sessions === "number";
+
+const isRepeatPlace = (value: unknown): value is RepeatPlace =>
+  isRecord(value) &&
+  typeof value.session_id === "string" &&
+  typeof value.machine === "string" &&
+  typeof value.project === "string" &&
+  typeof value.log === "string" &&
+  typeof value.entry === "number" &&
+  typeof value.time === "string" &&
+  typeof value.text === "string" &&
+  typeof value.command === "string";
+
+export const isRepeatDetail = (value: unknown): value is RepeatDetail =>
+  isRecord(value) && isArrayOf(value.places, isRepeatPlace) && isRepeatCandidate(value);
+
 export const isExtractSession = (value: unknown): value is ExtractSession =>
   isRecord(value) &&
   typeof value.id === "string" &&
   typeof value.machine === "string" &&
   typeof value.project === "string" &&
   typeof value.session === "string" &&
+  typeof value.tool === "string" &&
   typeof value.title === "string" &&
   typeof value.first_at === "string" &&
   typeof value.last_at === "string" &&
@@ -1263,6 +1342,7 @@ export const isExtractList = (value: unknown): value is ExtractList =>
 const isExtractLog = (value: unknown): value is ExtractLog =>
   isRecord(value) &&
   typeof value.log === "string" &&
+  typeof value.tool === "string" &&
   typeof value.title === "string" &&
   typeof value.first_at === "string" &&
   typeof value.last_at === "string" &&
@@ -1282,7 +1362,8 @@ const isExtractEntry = (value: unknown): value is ExtractEntry =>
     value.kind === "tool_output") &&
   (value.tool === undefined || typeof value.tool === "string") &&
   typeof value.text === "string" &&
-  (value.cut === undefined || typeof value.cut === "number");
+  (value.cut === undefined || typeof value.cut === "number") &&
+  (value.failed === undefined || typeof value.failed === "boolean");
 
 export const isExtractEntries = (value: unknown): value is ExtractEntries =>
   isRecord(value) &&

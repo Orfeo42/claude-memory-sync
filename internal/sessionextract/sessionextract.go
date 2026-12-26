@@ -2,7 +2,6 @@ package sessionextract
 
 import (
 	"cmp"
-	"errors"
 	"io"
 	"log/slog"
 	"slices"
@@ -14,7 +13,6 @@ import (
 
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/githook"
-	"claude-memory-sync/internal/jsonl"
 )
 
 type Kind string
@@ -37,6 +35,9 @@ type Entry struct {
 	Tool string    `json:"tool,omitempty"`
 	Text string    `json:"text"`
 	Cut  int       `json:"cut,omitempty"`
+	Call int       `json:"call,omitempty"`
+
+	Failed bool `json:"failed,omitempty"`
 }
 
 type Stats struct {
@@ -98,27 +99,15 @@ func (e *Extractor) KnownSecrets() int {
 	return e.accepted
 }
 
-func (e *Extractor) Read(r io.Reader) (Extract, error) {
+func (e *Extractor) Read(reader Reader, source io.Reader) (Extract, error) {
 	s := &session{
 		extractor: e,
 		result:    Extract{Entries: []Entry{}, Dropped: []Drop{}},
-		seen:      map[string]bool{},
 		calls:     map[string]toolCall{},
 	}
-	reader := jsonl.NewReader(r)
-	for {
-		err := reader.Next()
-		if errors.Is(err, io.EOF) {
-			s.result.Stats.Entries = len(s.result.Entries)
-			return s.result, nil
-		}
-		if err != nil {
-			return Extract{}, domain.Error(domain.ErrInternal, "read session log failed", slog.String("cause", err.Error()))
-		}
-		if reader.Oversize() {
-			s.result.Stats.SkippedOversize++
-			continue
-		}
-		s.handleLine(reader.Line())
+	if err := reader.Read(source, s); err != nil {
+		return Extract{}, err
 	}
+	s.result.Stats.Entries = len(s.result.Entries)
+	return s.result, nil
 }

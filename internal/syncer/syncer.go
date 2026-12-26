@@ -14,6 +14,7 @@ import (
 
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/manifest"
+	"claude-memory-sync/internal/projectslug"
 	"claude-memory-sync/internal/synclist"
 	"claude-memory-sync/internal/syncwire"
 	"claude-memory-sync/internal/usage"
@@ -57,8 +58,7 @@ func (a *Agent) RunCycle(ctx context.Context) error {
 		return domain.Error(err, "scan local")
 	}
 
-	client.Extracts = synclist.Extracts{}
-	syncContent, err := client.Marshal()
+	syncContent, err := client.WithoutSessions().Marshal()
 	if err != nil {
 		return domain.Error(err, "marshal sync list")
 	}
@@ -139,7 +139,7 @@ func (a *Agent) usageFile(state usagescan.State) usage.File {
 func (a *Agent) canonicalTokens(local map[string]map[string]usage.Tokens) map[string]map[string]usage.Tokens {
 	var tokens map[string]map[string]usage.Tokens
 	for slug, days := range local {
-		key, ok := canonicalKey(slug, a.cfg.SlugPrefix)
+		key, ok := projectslug.Key(slug, a.cfg.SlugPrefix)
 		if !ok || !usage.ValidProject(key) {
 			continue
 		}
@@ -165,7 +165,7 @@ func (a *Agent) canonicalUsagePath(path string) (string, bool) {
 	if !found {
 		return "", false
 	}
-	key, ok := canonicalKey(slug, a.cfg.SlugPrefix)
+	key, ok := projectslug.Key(slug, a.cfg.SlugPrefix)
 	if !ok {
 		return "", false
 	}

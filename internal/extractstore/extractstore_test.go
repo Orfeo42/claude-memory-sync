@@ -144,8 +144,16 @@ func TestKeyValidate(t *testing.T) {
 		require.ErrorIs(t, key("alpha-pc", strings.Repeat("é", 150), sessionOne).Validate(), domain.ErrValidation)
 	})
 
-	t.Run("rejects an uppercase session", func(t *testing.T) {
-		require.ErrorIs(t, key("alpha-pc", "p", "AAAAAAAA-1111-1111-1111-111111111111").Validate(), domain.ErrValidation)
+	t.Run("accepts a session that is not a uuid", func(t *testing.T) {
+		require.NoError(t, key("alpha-pc", "p", "Ses_01HZX4-abc").Validate())
+	})
+
+	t.Run("rejects a session with a dot", func(t *testing.T) {
+		require.ErrorIs(t, key("alpha-pc", "p", "x.deleted").Validate(), domain.ErrValidation)
+	})
+
+	t.Run("rejects a session starting with a dash", func(t *testing.T) {
+		require.ErrorIs(t, key("alpha-pc", "p", "-x").Validate(), domain.ErrValidation)
 	})
 
 	t.Run("rejects a session path", func(t *testing.T) {

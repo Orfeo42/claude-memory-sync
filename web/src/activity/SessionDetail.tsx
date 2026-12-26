@@ -5,6 +5,7 @@ import type { JSX } from "react";
 import { deleteExtract, errorMessage, getExtract } from "../api";
 import { formatBytes, formatTime } from "../format";
 import { hrefFor } from "../route";
+import type { SessionPlace } from "../route";
 import { ConfirmButton } from "../ui/ConfirmButton";
 import { ErrorState } from "../ui/ErrorState";
 import { Loading } from "../ui/Loading";
@@ -18,10 +19,11 @@ const MAIN_LOG = "main";
 
 type Props = {
   id: string;
+  place?: SessionPlace | undefined;
   onDeleted: () => void;
 };
 
-export const SessionDetail = ({ id, onDeleted }: Props): JSX.Element => {
+export const SessionDetail = ({ id, place, onDeleted }: Props): JSX.Element => {
   const state = useLoad((signal) => getExtract(id, signal), [id]);
   const [selectedLog, setSelectedLog] = useState(MAIN_LOG);
   const [deleting, setDeleting] = useState(false);
@@ -54,7 +56,16 @@ export const SessionDetail = ({ id, onDeleted }: Props): JSX.Element => {
   }
 
   const session = state.data;
-  const log = session.logs.find((item) => item.log === selectedLog) ?? session.logs[0];
+  const wantedLog = place?.log ?? selectedLog;
+  const log = session.logs.find((item) => item.log === wantedLog) ?? session.logs[0];
+  const mark = place !== undefined && log?.log === place.log ? place.entry : null;
+
+  const showLog = (name: string): void => {
+    setSelectedLog(name);
+    if (place !== undefined) {
+      window.location.hash = hrefFor({ section: "activity", view: "sessions", id });
+    }
+  };
 
   const remove = async (): Promise<void> => {
     setDeleting(true);
@@ -78,6 +89,7 @@ export const SessionDetail = ({ id, onDeleted }: Props): JSX.Element => {
         <Text c="dimmed">
           {projectLabel(session.project)} · {session.machine}
         </Text>
+        {session.tool !== "" && <Text c="dimmed">{session.tool}</Text>}
         <Text c="dimmed">
           Session <Code fz="sm" style={{ overflowWrap: "anywhere" }}>{session.session}</Code>
         </Text>
@@ -120,7 +132,7 @@ export const SessionDetail = ({ id, onDeleted }: Props): JSX.Element => {
                 : `Subagent: ${item.title === "" ? item.log : item.title}`,
           }))}
           onChange={(event) => {
-            setSelectedLog(event.currentTarget.value);
+            showLog(event.currentTarget.value);
           }}
         />
       )}
@@ -136,7 +148,20 @@ export const SessionDetail = ({ id, onDeleted }: Props): JSX.Element => {
         {log === undefined ? (
           <Text c="dimmed">No entries.</Text>
         ) : (
-          <EntryList key={log.log} id={id} log={log.log} />
+          <>
+            {place !== undefined && (
+              <Button
+                variant="default"
+                style={{ alignSelf: "flex-start" }}
+                onClick={() => {
+                  showLog(log.log);
+                }}
+              >
+                Show from the beginning
+              </Button>
+            )}
+            <EntryList key={`${log.log}:${String(mark)}`} id={id} log={log.log} mark={mark} />
+          </>
         )}
       </Stack>
     </Stack>

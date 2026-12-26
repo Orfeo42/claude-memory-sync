@@ -23,6 +23,12 @@ const ROUTES: [string, Route][] = [
   ["#/activity/run-1", { section: "activity", view: "runs", id: "run-1" }],
   ["#/activity/sessions", { section: "activity", view: "sessions", id: null }],
   ["#/activity/sessions/s%2F1", { section: "activity", view: "sessions", id: "s/1" }],
+  [
+    "#/activity/sessions/s%2F1/agent%201/0",
+    { section: "activity", view: "sessions", id: "s/1", place: { log: "agent 1", entry: 0 } },
+  ],
+  ["#/activity/repeated", { section: "activity", view: "repeated", id: null }],
+  ["#/activity/repeated/r%2F1", { section: "activity", view: "repeated", id: "r/1" }],
   ["#/settings/general", { section: "settings", page: "general" }],
   ["#/settings/flows", { section: "settings", page: "flows", flow: null }],
   ["#/settings/flows/dream", { section: "settings", page: "flows", flow: "dream" }],
@@ -74,6 +80,18 @@ describe("route", () => {
       page: "flows",
       flow: null,
     });
+  });
+
+  it.each([
+    "#/activity/sessions/x1/main",
+    "#/activity/sessions/x1/main/-1",
+    "#/activity/sessions/x1/main/1.5",
+    "#/activity/sessions/x1/main/last",
+    "#/activity/sessions/x1//3",
+    "#/activity/sessions/x1/%E0%A4%A/3",
+    "#/activity/sessions/x1/main/3/more",
+  ])("opens the session without a place for %s", (hash) => {
+    expect(hrefFor(parseRoute(hash))).toBe("#/activity/sessions/x1");
   });
 
   it("replaces an old hash without adding a history entry", async () => {

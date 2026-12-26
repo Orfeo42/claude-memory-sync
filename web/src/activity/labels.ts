@@ -1,4 +1,4 @@
-import type { Run } from "../types";
+import type { RepeatKind, Run } from "../types";
 import { keyInWords, projectLabel } from "../ui/names";
 
 type Forms = readonly [one: string, many: string];
@@ -110,6 +110,11 @@ const STEP_PREFIXES: Partial<Record<string, string>> = {
 };
 
 const PROJECT_STEPS: readonly string[] = ["condense", "dream", "judge", "topics"];
+
+export const REPEAT_KINDS: Record<RepeatKind, string> = {
+  error: "Error",
+  sequence: "Commands",
+};
 
 const spaced = (key: string): string => key.replaceAll("_", " ");
 

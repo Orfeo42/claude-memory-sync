@@ -4,6 +4,7 @@ paths:
   - "internal/synthsched/**"
   - "internal/synthapi/**"
   - "internal/synthsettings/**"
+  - "internal/repeats/**"
   - "internal/overview/**"
   - "internal/llm/**"
   - "internal/notify/**"
@@ -61,9 +62,25 @@ paths:
 ## Session extracts
 
 - Synth lists, shows, deletes and expires the cleaned session extracts the sync server stores (`internal/extractstore`) in `MEMORY_EXTRACTS_DIR` (default the `extracts` directory next to the repos dir, on the shared `/data` volume).
-- `internal/synthapi/extracts.go` serves `GET /api/extracts` (`machine`, `project`, `offset`, `limit` 1 to 200, default 50), `GET /api/extracts/{id}` (opaque 32 character hex id), `GET /api/extracts/{id}/entries` (`log`, default `main`, `offset`, `limit` 1 to 500, default 100), `DELETE /api/extracts/{id}` (204, unknown id 404) and `POST /api/extracts/delete-project` (body `{"project"}`, name never in the path, answers `{"deleted": n}`). `/api/session` is the logout endpoint, not part of this API. Session text is never logged.
+- `internal/synthapi/extracts.go` serves `GET /api/extracts` (`machine`, `project`, `offset`, `limit` 1 to 200, default 50), `GET /api/extracts/{id}` (opaque 32 character hex id), `GET /api/extracts/{id}/entries` (`log`, default `main`, `offset`, `limit` 1 to 500, default 100), `DELETE /api/extracts/{id}` (204, unknown id 404) and `POST /api/extracts/delete-project` (body `{"project"}`, name never in the path, answers `{"deleted": n}`). `/api/session` is the logout endpoint, not part of this API. Sessions and logs carry `tool`, the LLM tool they come from, empty for sessions stored without one; there is no filter on it. Session text is never logged.
 - The param `extract_retention_days` (section `Sessions`, default 90) is the number of days a session stays after its last activity.
 - The scheduler job `expire-extracts` (`45 2 * * *`, `internal/synthsched`) deletes older sessions every night; a param that cannot be read or is not a positive number deletes nothing. What was learned from a deleted session stays.
+
+## Repeated errors and command sequences
+
+- `internal/repeats` searches the stored session extracts for the same error or the same command sequence appearing in several sessions; the web UI lists them under Activity, Repeated.
+- Nothing there is tied to one LLM tool: shell calls and outputs are the entries whose tool is `sessionextract.ToolShell`, and only shell calls make command sequences. A shell output line is an error when it starts like a message and holds a failure word, whether or not the entry is `failed`; of any other tool only a `failed` output counts, by its first non-empty line, which needs no such start. A command whose parsing panics is treated as unparsable.
+- The sink numbers the tool calls of a log 1, 2, 3 in order, dropped ones included, and writes the number (`call`) on the call's entry and on its output's entry. An error gets its command by that number within the log, never by position; with number 0 or no such call the command is empty.
+- The failure word must be in the normalised pattern (before it is cut), not only in quoted text or a path. What follows `no matches found: ` is `<glob>`. Directly repeated `<path>` placeholders are one.
+- A step is the program of a shell call, with its subcommand for tools such as `gh`, `docker`, `kubectl` or `go`; direct repeats are one step. Shell builtins, shells, interpreters, text and file utilities, `curl` and every `git` command are not steps (`plumbingNames`).
+- There is no frequency limit: a sequence is never left out because it is frequent. It is three to five distinct steps in any order; windows of one pattern that overlap in a log count once, and the order shown is the most frequent among the counted ones. A shorter sequence is left out only when every session holding it also holds one longer sequence that includes its steps.
+- The listing's `projects` are those of all findings with enough sessions, whatever the kind, dismissed and project filters, plus the project asked for.
+- Findings are kept only in memory and are never written to disk, so a deleted or expired session leaves no trace in them.
+- Only the ids of dismissed findings are stored, in `MEMORY_REPEATS_DISMISSED_FILE` (default `state/repeats-dismissed.json` next to the repos dir).
+- `internal/synthapi/repeats.go` serves `GET /api/repeats` (`kind` `error` or `sequence`, empty is all; `project`, `dismissed`, default false; `offset`; `limit` 1 to 200, default 50), `GET /api/repeats/{id}` (32 character hex id, answers the finding with its places, unknown id 404) and `POST /api/repeats/{id}/dismiss` and `/restore` (204).
+- The param `repeat_min_sessions` (section `Sessions`, default 3) is the fewest sessions in which it must appear to be listed; below 2 counts as 2.
+- Synth runs the search once in the background at start-up so the first page view is fast; a failure is logged as a warning and shutdown does not wait for it.
+- Session text is never logged.
 
 ## Notifications
 

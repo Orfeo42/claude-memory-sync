@@ -29,7 +29,7 @@ func TestResolveRootPath(t *testing.T) {
 		home := t.TempDir()
 		t.Setenv("HOME", home)
 
-		got, err := resolveRootPath("notes", "~")
+		got, err := ResolveRootPath("notes", "~")
 
 		require.NoError(t, err)
 		assert.Equal(t, home, got)
@@ -39,27 +39,27 @@ func TestResolveRootPath(t *testing.T) {
 		home := t.TempDir()
 		t.Setenv("HOME", home)
 
-		got, err := resolveRootPath("notes", "~/work/notes")
+		got, err := ResolveRootPath("notes", "~/work/notes")
 
 		require.NoError(t, err)
 		assert.Equal(t, filepath.Join(home, "work", "notes"), got)
 	})
 
 	t.Run("an absolute path is cleaned", func(t *testing.T) {
-		got, err := resolveRootPath("notes", "/data/notes/../docs/")
+		got, err := ResolveRootPath("notes", "/data/notes/../docs/")
 
 		require.NoError(t, err)
 		assert.Equal(t, "/data/docs", got)
 	})
 
 	t.Run("a relative path is a validation error", func(t *testing.T) {
-		_, err := resolveRootPath("notes", "notes/here")
+		_, err := ResolveRootPath("notes", "notes/here")
 
 		require.ErrorIs(t, err, domain.ErrValidation)
 	})
 
 	t.Run("a tilde with a user name is a validation error", func(t *testing.T) {
-		_, err := resolveRootPath("notes", "~bob/notes")
+		_, err := ResolveRootPath("notes", "~bob/notes")
 
 		require.ErrorIs(t, err, domain.ErrValidation)
 	})

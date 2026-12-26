@@ -57,6 +57,101 @@ func TestPut(t *testing.T) {
 		assert.Equal(t, 3, detail.Logs[0].Dropped)
 	})
 
+	t.Run("stores and lists the tool", func(t *testing.T) {
+		store := newStore(t)
+
+		_, err := store.Put(ctx, alphaKey(), Upload{Log: MainLog, Tool: "claude", Content: content(t, user(10, "a"))}, fakeCleaner{})
+
+		require.NoError(t, err)
+		listing := list(ctx, t, store, Query{})
+		require.Len(t, listing.Sessions, 1)
+		assert.Equal(t, "claude", listing.Sessions[0].Tool)
+		detail, err := store.Get(ctx, alphaKey().ID())
+		require.NoError(t, err)
+		require.Len(t, detail.Logs, 1)
+		assert.Equal(t, "claude", detail.Logs[0].Tool)
+	})
+
+	t.Run("takes the session tool from the main log", func(t *testing.T) {
+		store := newStore(t)
+		_, err := store.Put(ctx, alphaKey(), Upload{Log: "agent-a", Tool: "beta-tool", Content: content(t, user(9, "a"))}, fakeCleaner{})
+		require.NoError(t, err)
+		_, err = store.Put(ctx, alphaKey(), Upload{Log: MainLog, Tool: "alpha-tool", Content: content(t, user(10, "a"))}, fakeCleaner{})
+		require.NoError(t, err)
+
+		detail, err := store.Get(ctx, alphaKey().ID())
+
+		require.NoError(t, err)
+		assert.Equal(t, "alpha-tool", detail.Tool)
+	})
+
+	t.Run("takes the session tool from the first log without a main log", func(t *testing.T) {
+		store := newStore(t)
+		_, err := store.Put(ctx, alphaKey(), Upload{Log: "agent-a", Tool: "beta-tool", Content: content(t, user(9, "a"))}, fakeCleaner{})
+		require.NoError(t, err)
+
+		detail, err := store.Get(ctx, alphaKey().ID())
+
+		require.NoError(t, err)
+		assert.Equal(t, "beta-tool", detail.Tool)
+	})
+
+	t.Run("accepts an empty tool", func(t *testing.T) {
+		store := newStore(t)
+
+		put(ctx, t, store, alphaKey(), MainLog, user(10, "a"))
+
+		detail, err := store.Get(ctx, alphaKey().ID())
+		require.NoError(t, err)
+		assert.Empty(t, detail.Tool)
+	})
+
+	t.Run("rejects an invalid tool", func(t *testing.T) {
+		store := newStore(t)
+
+		_, err := store.Put(ctx, alphaKey(), Upload{Log: MainLog, Tool: "Not A Tool", Content: content(t, user(10, "a"))}, fakeCleaner{})
+
+		require.ErrorIs(t, err, domain.ErrValidation)
+		assert.NoDirExists(t, store.Dir)
+	})
+
+	t.Run("accepts a session id that is not a uuid", func(t *testing.T) {
+		store := newStore(t)
+		long := key("alpha-pc", "HOME-alpha-project", "S"+strings.Repeat("_", 127))
+
+		put(ctx, t, store, long, MainLog, user(10, "a"))
+
+		require.NoError(t, store.Delete(ctx, long.ID()))
+		assert.FileExists(t, store.sessionDir(long)+".deleted")
+	})
+
+	t.Run("rejects a session id with a dot", func(t *testing.T) {
+		store := newStore(t)
+
+		_, err := store.Put(ctx, key("alpha-pc", "HOME-alpha-project", "run.deleted"), Upload{Log: MainLog, Content: content(t, user(10, "a"))}, fakeCleaner{})
+
+		require.ErrorIs(t, err, domain.ErrValidation)
+		assert.NoDirExists(t, store.Dir)
+	})
+
+	t.Run("rejects a session id with a slash", func(t *testing.T) {
+		store := newStore(t)
+
+		_, err := store.Put(ctx, key("alpha-pc", "HOME-alpha-project", "run/one"), Upload{Log: MainLog, Content: content(t, user(10, "a"))}, fakeCleaner{})
+
+		require.ErrorIs(t, err, domain.ErrValidation)
+		assert.NoDirExists(t, store.Dir)
+	})
+
+	t.Run("rejects a session id over the length limit", func(t *testing.T) {
+		store := newStore(t)
+
+		_, err := store.Put(ctx, key("alpha-pc", "HOME-alpha-project", strings.Repeat("a", 129)), Upload{Log: MainLog, Content: content(t, user(10, "a"))}, fakeCleaner{})
+
+		require.ErrorIs(t, err, domain.ErrValidation)
+		assert.NoDirExists(t, store.Dir)
+	})
+
 	t.Run("rejects a negative dropped count", func(t *testing.T) {
 		store := newStore(t)
 

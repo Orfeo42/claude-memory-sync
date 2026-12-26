@@ -35,7 +35,7 @@ func (h *Handler) storeExtract(ctx context.Context, w http.ResponseWriter, r *ht
 	}
 
 	key := extractstore.Key{Machine: machine.Name, Project: req.Project, Session: req.Session}
-	upload := extractstore.Upload{Log: req.Log, Dropped: req.Dropped, Content: bytes.NewReader(req.Content)}
+	upload := extractstore.Upload{Log: req.Log, Tool: req.Tool, Dropped: req.Dropped, Content: bytes.NewReader(req.Content)}
 	if len(req.Content) == 0 || len(req.Content) > syncwire.MaxExtractSize || key.Validate() != nil || upload.Validate() != nil {
 		return nil, reject(http.StatusUnprocessableEntity, syncwire.CodeInvalidExtract, nil)
 	}

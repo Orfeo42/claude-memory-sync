@@ -18,6 +18,7 @@ import (
 	"claude-memory-sync/internal/overview"
 	"claude-memory-sync/internal/pipeline"
 	"claude-memory-sync/internal/pipeline/client"
+	"claude-memory-sync/internal/repeats"
 	"claude-memory-sync/internal/runs"
 	"claude-memory-sync/internal/sessionextract"
 	"claude-memory-sync/internal/synthsettings"
@@ -32,7 +33,7 @@ const (
 	apiPrefix  = "/api/"
 )
 
-//go:generate go tool moq -out synthapi_mock.go . Pipeline:MockPipeline Settings:MockSettings Flows:MockFlows Scheduler:MockScheduler LLM:MockLLM Graph:MockGraph Changes:MockChanges ChangeUndo:MockChangeUndo Library:MockLibrary SyncStatus:MockSyncStatus MachineRegistry:MockMachineRegistry Overview:MockOverview Extracts:MockExtracts
+//go:generate go tool moq -out synthapi_mock.go . Pipeline:MockPipeline Settings:MockSettings Flows:MockFlows Scheduler:MockScheduler LLM:MockLLM Graph:MockGraph Changes:MockChanges ChangeUndo:MockChangeUndo Library:MockLibrary SyncStatus:MockSyncStatus MachineRegistry:MockMachineRegistry Overview:MockOverview Extracts:MockExtracts Repeats:MockRepeats
 
 type Pipeline interface {
 	List(ctx context.Context, params client.ListParams) ([]pipeline.Proposal, error)
@@ -137,6 +138,7 @@ type Deps struct {
 	Sync       SyncStatus
 	Registry   MachineRegistry
 	Extracts   Extracts
+	Repeats    Repeats
 	WorkDir    string
 	WebDir     string
 	LogoutURL  string
@@ -161,6 +163,9 @@ func New(deps Deps) http.Handler {
 		if t.PkgPath() == reflect.TypeFor[extractstore.Listing]().PkgPath() || t.PkgPath() == reflect.TypeFor[sessionextract.Entry]().PkgPath() {
 			return "Extract" + name
 		}
+		if t.PkgPath() == reflect.TypeFor[repeats.Listing]().PkgPath() {
+			return "Repeat" + name
+		}
 		return name
 	})
 	humaAPI := humago.New(mux, config)
@@ -179,6 +184,7 @@ func New(deps Deps) http.Handler {
 	s.registerOverview(humaAPI)
 	s.registerSession(humaAPI)
 	s.registerExtracts(humaAPI)
+	s.registerRepeats(humaAPI)
 
 	mux.Handle(apiPrefix, http.NotFoundHandler())
 	mux.Handle("/", spaHandler(deps.WebDir))

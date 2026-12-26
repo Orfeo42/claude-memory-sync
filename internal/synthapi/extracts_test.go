@@ -50,6 +50,16 @@ func TestListExtracts(t *testing.T) {
 		assert.Equal(t, extractstore.Query{Limit: 50}, extracts.ListCalls()[0].Query)
 	})
 
+	t.Run("returns the tool of each session", func(t *testing.T) {
+		extracts := &MockExtracts{ListFunc: func(context.Context, extractstore.Query) (extractstore.Listing, error) {
+			return extractstore.Listing{Sessions: []extractstore.Session{{ID: extractID, Tool: "claude"}}}, nil
+		}}
+		rec := do(t, New(Deps{Extracts: extracts}), http.MethodGet, "/api/extracts", "")
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Contains(t, rec.Body.String(), `"tool":"claude"`)
+	})
+
 	t.Run("an empty listing has empty arrays", func(t *testing.T) {
 		extracts := &MockExtracts{ListFunc: func(context.Context, extractstore.Query) (extractstore.Listing, error) {
 			return extractstore.Listing{}, nil
@@ -94,6 +104,17 @@ func TestGetExtract(t *testing.T) {
 		require.Len(t, extracts.GetCalls(), 1)
 		assert.Equal(t, extractID, extracts.GetCalls()[0].ID)
 		assert.Contains(t, rec.Body.String(), `"logs":[{"log":"main"`)
+	})
+
+	t.Run("returns the tool of the session and its logs", func(t *testing.T) {
+		extracts := &MockExtracts{GetFunc: func(context.Context, string) (extractstore.SessionDetail, error) {
+			return extractstore.SessionDetail{Session: extractstore.Session{ID: extractID, Tool: "alpha-tool"}, Logs: []extractstore.LogSummary{{Log: extractstore.MainLog, Tool: "beta-tool"}}}, nil
+		}}
+		rec := do(t, New(Deps{Extracts: extracts}), http.MethodGet, "/api/extracts/"+extractID, "")
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Contains(t, rec.Body.String(), `"tool":"alpha-tool"`)
+		assert.Contains(t, rec.Body.String(), `"tool":"beta-tool"`)
 	})
 
 	t.Run("a malformed id is 422", func(t *testing.T) {

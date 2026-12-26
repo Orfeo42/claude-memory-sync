@@ -23,27 +23,42 @@ type Config struct {
 	KnowledgeMirror bool
 }
 
-func (a *Agent) loadClientConfig(ctx context.Context) (synclist.Client, error) {
-	path := a.cfg.ConfigPath
+type ClientConfig struct {
+	Client  synclist.Client
+	Missing bool
+}
+
+func ReadClientConfig(cfg Config) (ClientConfig, error) {
+	path := cfg.ConfigPath
 	data, err := os.ReadFile(path)
 	if err == nil {
 		client, parseErr := synclist.ParseClient(data)
 		if parseErr != nil {
-			return synclist.Client{}, domain.Error(parseErr, "parse sync config", slog.String("path", path))
+			return ClientConfig{}, domain.Error(parseErr, "parse sync config", slog.String("path", path))
 		}
-		return client, nil
+		return ClientConfig{Client: client}, nil
 	}
 	if !os.IsNotExist(err) {
-		return synclist.Client{}, domain.Error(err, "read sync config", slog.String("path", path))
+		return ClientConfig{}, domain.Error(err, "read sync config", slog.String("path", path))
 	}
 
 	client := synclist.DefaultClient()
-	if a.cfg.ClaudeDir != "" {
+	if cfg.ClaudeDir != "" {
 		root := client.Roots[synclist.DefaultRootName]
-		root.Path = a.cfg.ClaudeDir
+		root.Path = cfg.ClaudeDir
 		client.Roots[synclist.DefaultRootName] = root
 	}
-	defaults, err := client.Marshal()
+	return ClientConfig{Client: client, Missing: true}, nil
+}
+
+func (a *Agent) loadClientConfig(ctx context.Context) (synclist.Client, error) {
+	read, err := ReadClientConfig(a.cfg)
+	if err != nil || !read.Missing {
+		return read.Client, err
+	}
+
+	path := a.cfg.ConfigPath
+	defaults, err := read.Client.Marshal()
 	if err != nil {
 		return synclist.Client{}, domain.Error(err, "marshal default sync config", slog.String("path", path))
 	}
@@ -54,5 +69,5 @@ func (a *Agent) loadClientConfig(ctx context.Context) (synclist.Client, error) {
 		return synclist.Client{}, domain.Error(err, "write default sync config", slog.String("path", path))
 	}
 	slog.InfoContext(ctx, "created default sync config", slog.String("path", path))
-	return client, nil
+	return read.Client, nil
 }

@@ -28,6 +28,8 @@ func TestLoadConfig(t *testing.T) {
 			graphFile: "/data/state/graph.json",
 			machines:  "/data/state/machines.json",
 			extracts:  "/data/extracts",
+
+			repeatsDismissed: "/data/state/repeats-dismissed.json",
 		}, cfg)
 	})
 
@@ -53,6 +55,17 @@ func TestLoadConfig(t *testing.T) {
 		assert.Equal(t, "/srv/data/extracts", cfg.extracts)
 	})
 
+	t.Run("dismissed repetitions file defaults next to the repos directory", func(t *testing.T) {
+		t.Setenv("PIPELINE_URL", "http://p")
+		t.Setenv("PIPELINE_TOKEN", "admin")
+		t.Setenv("MEMORY_REPOS_DIR", "/srv/data/repos")
+
+		cfg, err := loadConfig()
+
+		require.NoError(t, err)
+		assert.Equal(t, "/srv/data/state/repeats-dismissed.json", cfg.repeatsDismissed)
+	})
+
 	t.Run("overrides are read", func(t *testing.T) {
 		t.Setenv("PIPELINE_URL", "http://p")
 		t.Setenv("PIPELINE_TOKEN", "admin")
@@ -65,11 +78,12 @@ func TestLoadConfig(t *testing.T) {
 		t.Setenv("SYNTH_GRAPH_FILE", "/g.json")
 		t.Setenv("MEMORY_MACHINES_FILE", "/m.json")
 		t.Setenv("MEMORY_EXTRACTS_DIR", "/e")
+		t.Setenv("MEMORY_REPEATS_DISMISSED_FILE", "/d.json")
 
 		cfg, err := loadConfig()
 
 		require.NoError(t, err)
-		assert.Equal(t, config{addr: ":9000", webDir: "/web", pipeline: "http://p", token: "admin", reposDir: "/r", workDir: "/w", lock: "/l", oauthToken: "bootstrap", graphFile: "/g.json", machines: "/m.json", extracts: "/e"}, cfg)
+		assert.Equal(t, config{addr: ":9000", webDir: "/web", pipeline: "http://p", token: "admin", reposDir: "/r", workDir: "/w", lock: "/l", oauthToken: "bootstrap", graphFile: "/g.json", machines: "/m.json", extracts: "/e", repeatsDismissed: "/d.json"}, cfg)
 	})
 
 	t.Run("missing pipeline url is a validation error", func(t *testing.T) {

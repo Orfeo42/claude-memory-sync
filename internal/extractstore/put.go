@@ -54,6 +54,7 @@ func (s Store) Put(ctx context.Context, key Key, upload Upload, cleaner Cleaner)
 		return PutResult{}, domain.WrapError(err, slog.String("machine", key.Machine), slog.String("session", key.Session), slog.String("log", upload.Log))
 	}
 	summary.Log = upload.Log
+	summary.Tool = upload.Tool
 	dropped := summary.Dropped
 	summary.Dropped += upload.Dropped
 	if summary.Entries == 0 {

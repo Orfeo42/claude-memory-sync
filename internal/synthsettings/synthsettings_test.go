@@ -355,6 +355,12 @@ func TestServiceParam(t *testing.T) {
 		assert.Equal(t, "90", got)
 	})
 
+	t.Run("a repetition is listed from 3 sessions by default", func(t *testing.T) {
+		got, err := New(notFoundStore(), "").Param(context.Background(), ParamRepeatMinSessions)
+		require.NoError(t, err)
+		assert.Equal(t, "3", got)
+	})
+
 	t.Run("unknown key is validation", func(t *testing.T) {
 		_, err := New(notFoundStore(), "").Param(context.Background(), "nope")
 		require.ErrorIs(t, err, domain.ErrValidation)
@@ -376,7 +382,7 @@ func TestServiceParams(t *testing.T) {
 		require.NoError(t, err)
 		assert.Len(t, store.ListSettingsCalls(), 1)
 		assert.Empty(t, store.GetSettingCalls())
-		require.Len(t, got, 8)
+		require.Len(t, got, 9)
 		assert.Equal(t, flows.ParamSynthModel, got[0].Key)
 		assert.Equal(t, flows.ParamFidelityModel, got[1].Key)
 		assert.Equal(t, flows.ParamDreamArchiveMaxPercent, got[2].Key)
@@ -393,6 +399,11 @@ func TestServiceParams(t *testing.T) {
 		assert.Equal(t, "Keep sessions for (days)", got[7].Title)
 		assert.Equal(t, KindInt, got[7].Kind)
 		assert.Equal(t, "90", got[7].Default)
+		assert.Equal(t, ParamRepeatMinSessions, got[8].Key)
+		assert.Equal(t, "Sessions", got[8].Section)
+		assert.Equal(t, "Show as repeated from (sessions)", got[8].Title)
+		assert.Equal(t, KindInt, got[8].Kind)
+		assert.Equal(t, "3", got[8].Default)
 		assert.Equal(t, "opus", got[1].Value)
 		assert.Equal(t, "haiku", got[1].Default)
 		assert.True(t, got[1].Overridden)
@@ -407,7 +418,7 @@ func TestServiceParams(t *testing.T) {
 		}
 		got, err := New(store, "").Params(context.Background())
 		require.NoError(t, err)
-		require.Len(t, got, 8)
+		require.Len(t, got, 9)
 		for _, param := range got {
 			assert.False(t, param.Overridden, param.Key)
 		}

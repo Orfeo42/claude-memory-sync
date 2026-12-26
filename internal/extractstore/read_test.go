@@ -1,6 +1,8 @@
 package extractstore
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"os"
 	"path/filepath"
@@ -87,6 +89,23 @@ func TestList(t *testing.T) {
 		assert.Equal(t, 2, got.Sessions[0].Entries)
 	})
 
+	t.Run("reads a header written without a tool", func(t *testing.T) {
+		store := newStore(t)
+		put(t.Context(), t, store, alphaKey(), MainLog, user(10, "a"))
+		old := &bytes.Buffer{}
+		header := gzip.NewWriter(old)
+		_, err := header.Write([]byte(`{"log":"main","title":"old title","entries":1}`))
+		require.NoError(t, err)
+		require.NoError(t, header.Close())
+		require.NoError(t, os.WriteFile(filepath.Join(store.sessionDir(alphaKey()), "main.jsonl.gz"), old.Bytes(), 0o600))
+
+		got := list(t.Context(), t, store, Query{})
+
+		require.Len(t, got.Sessions, 1)
+		assert.Equal(t, "old title", got.Sessions[0].Title)
+		assert.Empty(t, got.Sessions[0].Tool)
+	})
+
 	t.Run("ignores leftover temp files", func(t *testing.T) {
 		store := seeded(t.Context(), t)
 		require.NoError(t, os.WriteFile(filepath.Join(store.Dir, ".put-1.tmp"), []byte("x"), 0o600))
@@ -165,5 +184,141 @@ func TestEntries(t *testing.T) {
 		_, err := seeded(ctx, t).Entries(ctx, id, MainLog, 0, -1)
 
 		require.ErrorIs(t, err, domain.ErrValidation)
+	})
+}
+
+func TestLogs(t *testing.T) {
+	ctx := context.Background()
+	beta := key("beta-pc", "HOME-beta-project", sessionTwo)
+
+	t.Run("lists every log of every machine sorted", func(t *testing.T) {
+		store := seeded(ctx, t)
+		put(ctx, t, store, alphaKey(), "agent-a-x", user(11, "sub x"))
+
+		got, err := store.Logs(ctx)
+
+		require.NoError(t, err)
+		require.Len(t, got, 5)
+		assert.Equal(t, alphaKey(), got[0].Key)
+		assert.Equal(t, "agent-a", got[0].Log)
+		assert.Equal(t, alphaKey(), got[1].Key)
+		assert.Equal(t, "agent-a-x", got[1].Log)
+		assert.Equal(t, alphaKey(), got[2].Key)
+		assert.Equal(t, "agent-b", got[2].Log)
+		assert.Equal(t, alphaKey(), got[3].Key)
+		assert.Equal(t, MainLog, got[3].Log)
+		assert.Equal(t, beta, got[4].Key)
+		assert.Equal(t, MainLog, got[4].Log)
+	})
+
+	t.Run("reports size and mod time", func(t *testing.T) {
+		store := newStore(t)
+		put(ctx, t, store, alphaKey(), MainLog, user(10, "a"))
+		path := filepath.Join(store.sessionDir(alphaKey()), "main.jsonl.gz")
+		require.NoError(t, os.Chtimes(path, at(11), at(11)))
+		info, err := os.Stat(path)
+		require.NoError(t, err)
+
+		got, err := store.Logs(ctx)
+
+		require.NoError(t, err)
+		require.Len(t, got, 1)
+		assert.Equal(t, info.Size(), got[0].Size)
+		assert.True(t, got[0].ModTime.Equal(at(11)))
+	})
+
+	t.Run("ignores markers, temp, lock and invalid files", func(t *testing.T) {
+		store := newStore(t)
+		put(ctx, t, store, alphaKey(), MainLog, user(10, "a"))
+		dir := store.sessionDir(alphaKey())
+		require.NoError(t, os.WriteFile(dir+".deleted", nil, 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(store.Dir, ".put-1.tmp"), []byte("x"), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, ".put-2.tmp"), []byte("x"), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "main.lock"), nil, 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "other.jsonl.gz"), []byte("x"), 0o600))
+
+		got, err := store.Logs(ctx)
+
+		require.NoError(t, err)
+		require.Len(t, got, 1)
+		assert.Equal(t, MainLog, got[0].Log)
+	})
+
+	t.Run("skips a log that vanished after listing", func(t *testing.T) {
+		store := newStore(t)
+		put(ctx, t, store, alphaKey(), MainLog, user(10, "a"))
+		require.NoError(t, os.Symlink("gone", filepath.Join(store.sessionDir(alphaKey()), "agent-a.jsonl.gz")))
+
+		got, err := store.Logs(ctx)
+
+		require.NoError(t, err)
+		require.Len(t, got, 1)
+		assert.Equal(t, MainLog, got[0].Log)
+	})
+
+	t.Run("is empty without a directory", func(t *testing.T) {
+		got, err := newStore(t).Logs(ctx)
+
+		require.NoError(t, err)
+		assert.Empty(t, got)
+	})
+
+	t.Run("fails on a cancelled context", func(t *testing.T) {
+		store := seeded(ctx, t)
+		cancelled, cancel := context.WithCancel(ctx)
+		cancel()
+
+		_, err := store.Logs(cancelled)
+
+		require.ErrorIs(t, err, context.Canceled)
+	})
+}
+
+func TestReadLog(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("returns all entries", func(t *testing.T) {
+		got, err := seeded(ctx, t).ReadLog(ctx, LogRef{Key: alphaKey(), Log: "agent-b"})
+
+		require.NoError(t, err)
+		require.Len(t, got, 2)
+		assert.Equal(t, "sub b", got[0].Text)
+		assert.Equal(t, "sub b2", got[1].Text)
+	})
+
+	t.Run("reports an unknown log", func(t *testing.T) {
+		_, err := seeded(ctx, t).ReadLog(ctx, LogRef{Key: alphaKey(), Log: "agent-none"})
+
+		require.ErrorIs(t, err, domain.ErrNotFound)
+	})
+
+	t.Run("rejects an invalid log name", func(t *testing.T) {
+		_, err := seeded(ctx, t).ReadLog(ctx, LogRef{Key: alphaKey(), Log: "../main"})
+
+		require.ErrorIs(t, err, domain.ErrValidation)
+	})
+
+	t.Run("rejects an invalid key", func(t *testing.T) {
+		_, err := seeded(ctx, t).ReadLog(ctx, LogRef{Key: key("alpha-pc", "..", sessionOne), Log: MainLog})
+
+		require.ErrorIs(t, err, domain.ErrValidation)
+	})
+
+	t.Run("reports a broken file", func(t *testing.T) {
+		store := seeded(ctx, t)
+		require.NoError(t, os.WriteFile(filepath.Join(store.sessionDir(alphaKey()), "main.jsonl.gz"), []byte("broken"), 0o600))
+
+		_, err := store.ReadLog(ctx, LogRef{Key: alphaKey(), Log: MainLog})
+
+		require.ErrorIs(t, err, domain.ErrInternal)
+	})
+
+	t.Run("reports a deleted session as not found", func(t *testing.T) {
+		store := seeded(ctx, t)
+		require.NoError(t, store.Delete(ctx, alphaKey().ID()))
+
+		_, err := store.ReadLog(ctx, LogRef{Key: alphaKey(), Log: MainLog})
+
+		require.ErrorIs(t, err, domain.ErrNotFound)
 	})
 }

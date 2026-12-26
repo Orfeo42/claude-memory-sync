@@ -1,4 +1,4 @@
-package syncer
+package projectslug
 
 import "strings"
 
@@ -7,7 +7,7 @@ const (
 	homeCanonicalKeyPrefix = "HOME-"
 )
 
-func canonicalKey(slug, slugPrefix string) (string, bool) {
+func Key(slug, slugPrefix string) (string, bool) {
 	if slug == slugPrefix {
 		return homeCanonicalKey, true
 	}
@@ -20,7 +20,7 @@ func canonicalKey(slug, slugPrefix string) (string, bool) {
 	return "", false
 }
 
-func reverseSlug(key, slugPrefix string) (string, bool) {
+func Slug(key, slugPrefix string) (string, bool) {
 	if key == homeCanonicalKey {
 		return slugPrefix, true
 	}

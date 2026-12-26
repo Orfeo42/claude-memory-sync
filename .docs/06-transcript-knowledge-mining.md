@@ -1,6 +1,6 @@
 # Phase 6 — project knowledge mining from session transcripts
 
-> Issue #18 replaces the decision to keep sessions on the machine: cleaned extracts of the session logs are sent to the server for the projects listed under `extracts.projects` in the agent config (none by default), raw logs never. `claude-memory-agent -extract-preview` shows what would be sent, see `packaging/arch/README.md`. Extracting knowledge from them on the server is not built yet, so `memory-mine` still does that job on the machine.
+> Issue #18 replaces the decision to keep sessions on the machine: cleaned extracts of the session logs are sent to the server for the projects selected under `sessions` of a root in the agent config (none by default), raw logs never. `claude-memory-agent -extract-preview` shows what would be sent, see `packaging/arch/README.md`. Extracting knowledge from them on the server is not built yet, so `memory-mine` still does that job on the machine.
 
 ## Status (2026-07-26)
 

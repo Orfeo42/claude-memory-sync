@@ -32,6 +32,7 @@ export const SessionRow = ({ session, selected, onOpen }: Props): JSX.Element =>
         <Text span size="md" c="var(--mantine-color-text)">
           {projectLabel(session.project)} · {session.machine}
         </Text>
+        {session.tool !== "" && <Text span>{session.tool}</Text>}
         <Text span>
           {[
             entryCount(session.entries),
