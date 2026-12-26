@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -23,6 +24,7 @@ import (
 
 const (
 	projectsDir = "projects"
+	droppedFile = "dropped.jsonl"
 	maxWorkers  = 4
 	dirMode     = 0o700
 	fileMode    = 0o600
@@ -45,7 +47,27 @@ type logResult struct {
 	stats           sessionextract.Stats
 	extractBytes    int64
 	compressedBytes int64
+	dropped         []sessionextract.Drop
 	err             error
+}
+
+type droppedLine struct {
+	Log string `json:"log"`
+	sessionextract.Drop
+}
+
+type cancelReader struct {
+	done   <-chan struct{}
+	reader io.Reader
+}
+
+func (r cancelReader) Read(p []byte) (int, error) {
+	select {
+	case <-r.done:
+		return 0, context.Canceled
+	default:
+		return r.reader.Read(p)
+	}
 }
 
 func Run(ctx context.Context, opts Options) (Report, error) {
@@ -67,11 +89,14 @@ func Run(ctx context.Context, opts Options) (Report, error) {
 		return Report{}, err
 	}
 
-	report, err := summarize(logs, results)
-	if ctx.Err() != nil {
-		return report, errors.Join(err, domain.Error(ctx.Err(), "extract preview interrupted"))
+	report, errs := summarize(logs, results)
+	if err := writeDropped(outDir, logs, results); err != nil {
+		errs = append(errs, err)
 	}
-	return report, err
+	if ctx.Err() != nil {
+		errs = append(errs, domain.Error(ctx.Err(), "extract preview interrupted"))
+	}
+	return report, errors.Join(errs...)
 }
 
 func extractAll(ctx context.Context, knownSecrets []string, projects, outDir string, logs []logFile) ([]logResult, error) {
@@ -98,7 +123,7 @@ func extractAll(ctx context.Context, knownSecrets []string, projects, outDir str
 				if ctx.Err() != nil {
 					return
 				}
-				results[i] = extractLog(extractor, projects, outDir, logs[i].rel)
+				results[i] = extractLog(ctx, extractor, projects, outDir, logs[i].rel)
 			}
 		})
 	}
@@ -171,25 +196,28 @@ func selectLogs(projects, project string) ([]logFile, error) {
 		logs = append(logs, log)
 	}
 	if project != "" && len(logs) == 0 {
-		return nil, domain.Error(domain.ErrValidation, "no session logs for project "+project, slog.String("project", project))
+		return nil, domain.Error(domain.ErrValidation, "no session logs for project", slog.String("project", project))
 	}
 	slices.SortStableFunc(logs, func(a, b logFile) int { return cmp.Compare(b.size, a.size) })
 	return logs, nil
 }
 
-func extractLog(extractor *sessionextract.Extractor, projects, outDir, rel string) logResult {
+func extractLog(ctx context.Context, extractor *sessionextract.Extractor, projects, outDir, rel string) logResult {
 	name := filepath.FromSlash(rel)
 	source, err := os.Open(filepath.Join(projects, name))
 	if err != nil {
-		return logResult{done: true, err: domain.Error(domain.ErrInternal, "open session log failed: "+rel, slog.String("file", rel))}
+		return logResult{done: true, err: domain.Error(domain.ErrInternal, "open session log failed", slog.String("file", rel))}
 	}
 	defer source.Close()
 
-	extract, err := extractor.Read(source)
-	if err != nil {
-		return logResult{done: true, err: domain.Error(domain.ErrInternal, "read session log failed: "+rel, slog.String("file", rel))}
+	extract, err := extractor.Read(cancelReader{done: ctx.Done(), reader: source})
+	if ctx.Err() != nil {
+		return logResult{}
 	}
-	result := logResult{done: true, stats: extract.Stats}
+	if err != nil {
+		return logResult{done: true, err: domain.Error(domain.ErrInternal, "read session log failed", slog.String("file", rel))}
+	}
+	result := logResult{done: true, stats: extract.Stats, dropped: extract.Dropped}
 	if len(extract.Entries) == 0 {
 		return result
 	}
@@ -198,13 +226,13 @@ func extractLog(extractor *sessionextract.Extractor, projects, outDir, rel strin
 	encoder := json.NewEncoder(&content)
 	for _, entry := range extract.Entries {
 		if err := encoder.Encode(entry); err != nil {
-			return logResult{done: true, err: domain.Error(domain.ErrInternal, "encode session extract failed: "+rel, slog.String("file", rel))}
+			return logResult{done: true, err: domain.Error(domain.ErrInternal, "encode session extract failed", slog.String("file", rel))}
 		}
 	}
 	zipper := gzip.NewWriter(&compressed)
 	_, writeErr := zipper.Write(content.Bytes())
 	if err := errors.Join(writeErr, zipper.Close()); err != nil {
-		return logResult{done: true, err: domain.Error(domain.ErrInternal, "compress session extract failed: "+rel, slog.String("file", rel))}
+		return logResult{done: true, err: domain.Error(domain.ErrInternal, "compress session extract failed", slog.String("file", rel))}
 	}
 
 	target := filepath.Join(outDir, name)
@@ -213,16 +241,17 @@ func extractLog(extractor *sessionextract.Extractor, projects, outDir, rel strin
 		err = os.WriteFile(target, content.Bytes(), fileMode)
 	}
 	if err != nil {
-		return logResult{done: true, err: domain.Error(domain.ErrInternal, "write session extract failed: "+rel, slog.String("file", rel))}
+		return logResult{done: true, err: domain.Error(domain.ErrInternal, "write session extract failed", slog.String("file", rel))}
 	}
 	result.extractBytes = int64(content.Len())
 	result.compressedBytes = int64(compressed.Len())
 	return result
 }
 
-func summarize(logs []logFile, results []logResult) (Report, error) {
+func summarize(logs []logFile, results []logResult) (Report, []error) {
 	projects := map[string]ProjectReport{}
 	var errs []error
+	reasons := map[string]int{}
 	for i, result := range results {
 		if !result.done {
 			continue
@@ -239,6 +268,9 @@ func summarize(logs []logFile, results []logResult) (Report, error) {
 		default:
 			project.Sessions++
 		}
+		for _, drop := range result.dropped {
+			reasons[drop.Reason]++
+		}
 		if result.err == nil {
 			project.add(ProjectReport{
 				Stats:           result.stats,
@@ -250,10 +282,35 @@ func summarize(logs []logFile, results []logResult) (Report, error) {
 		projects[slug] = project
 	}
 
-	var report Report
+	report := Report{Reasons: reasons}
 	for _, project := range projects {
 		report.Projects = append(report.Projects, project)
 	}
 	slices.SortFunc(report.Projects, func(a, b ProjectReport) int { return cmp.Compare(a.Project, b.Project) })
-	return report, errors.Join(errs...)
+	return report, errs
+}
+
+func writeDropped(outDir string, logs []logFile, results []logResult) error {
+	order := make([]int, len(logs))
+	for i := range order {
+		order[i] = i
+	}
+	slices.SortFunc(order, func(a, b int) int { return cmp.Compare(logs[a].rel, logs[b].rel) })
+
+	var content bytes.Buffer
+	encoder := json.NewEncoder(&content)
+	for _, i := range order {
+		for _, drop := range results[i].dropped {
+			if err := encoder.Encode(droppedLine{Log: logs[i].rel, Drop: drop}); err != nil {
+				return domain.Error(domain.ErrInternal, "encode dropped entry failed", slog.String("file", logs[i].rel))
+			}
+		}
+	}
+	if content.Len() == 0 {
+		return nil
+	}
+	if err := os.WriteFile(filepath.Join(outDir, droppedFile), content.Bytes(), fileMode); err != nil {
+		return domain.Error(domain.ErrInternal, "write dropped entries failed", slog.String("dir", outDir))
+	}
+	return nil
 }

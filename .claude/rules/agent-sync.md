@@ -4,6 +4,9 @@ paths:
   - "internal/syncer/**"
   - "internal/manifest/**"
   - "internal/usagescan/**"
+  - "internal/sessionextract/**"
+  - "internal/extractpreview/**"
+  - "internal/jsonl/**"
   - "packaging/**"
 ---
 
@@ -32,3 +35,9 @@ Down-sync filters the remote manifest like the old mirror walk did (`mappedToMac
 One more payload is not a `~/.claude` file: the usage text sent as `PushRequest.Usage`, built by the agent from `internal/usagescan` on the `claude` root only (empty when the config has none; incremental scan of the local session logs for `Read` calls on memory entries and `Skill` invocations; counts per canonical path and UTC day only, never transcript content; state in `<state>/usage-scan.json`). The server rejects a usage text that fails `usage.Parse` with `invalid_usage`. It never enters the send manifest or down-sync.
 
 - The mirror of the topic pages into `<claude root path>/knowledge/` (see `topics.md`) works only on the `claude` root (nothing happens, with or without the mirror, when the config has none), reads the `topics/` entries of the remote manifest (downloaded only when the mirror is on) and runs only with `MEMORY_KNOWLEDGE_MIRROR=true` (default off, any other value besides `1`, `false`, `0` or empty stops the agent at start). With it off, `syncKnowledge` removes a `knowledge/` folder the agent created, recognised by a regular `PROTOCOL.md` equal to the embedded protocol file, through `os.Root` (a symlink is never followed), and logs one info line.
+
+## Session extracts (issue #18)
+
+- **Preview mode** (`cmd/agent` `runExtractPreview`, `internal/extractpreview`): `claude-memory-agent -extract-preview DIR [-extract-project SLUG]` cleans the session logs under `projects/` of `MEMORY_CLAUDE_DIR` (else `~/.claude`), writes one extract per session at the same relative path (one JSON entry per line, files 0600, created directories 0700), lists what was removed in `DIR/dropped.jsonl`, prints counts and sizes, and exits. It needs no server variable and no config file, and opens no connection. `DIR` must be missing or an empty directory outside the Claude directory (symlinks resolved). The value of `MEMORY_TOKEN`, when set, is given to the cleaner as a known secret.
+- **Extract** (`internal/sessionextract`, logs read with `internal/jsonl`): user, assistant, tool call and tool output entries of one log. Cleaning order: entries of sensitive calls are dropped (secret files, secret stores, environment dumps, outputs of unknown calls, calls that follow a dropped output); the whole log is read first, then the known values and the values learned from it (`githook.StrictSecrets`) are replaced everywhere (a learned value that is short, word-like such as `billing-token`, all digits, a path, a URL or a version is not learned, only redacted where it is assigned); then `githook.RedactStrict`; then an entry in which gitleaks still finds a secret is dropped; long text is shortened last. Nothing is sent to the server yet.
+

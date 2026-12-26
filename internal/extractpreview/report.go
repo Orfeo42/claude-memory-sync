@@ -2,9 +2,11 @@ package extractpreview
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"text/tabwriter"
 
@@ -33,6 +35,7 @@ type ProjectReport struct {
 
 type Report struct {
 	Projects []ProjectReport
+	Reasons  map[string]int
 }
 
 func (p *ProjectReport) add(other ProjectReport) {
@@ -71,6 +74,18 @@ func (r Report) Write(w io.Writer) error {
 	err = errors.Join(err, columns.Flush())
 	if total.Failed > 0 {
 		fmt.Fprintf(&table, "failed: %d\n", total.Failed)
+	}
+	if len(r.Reasons) > 0 {
+		reasons := slices.SortedFunc(maps.Keys(r.Reasons), func(a, b string) int {
+			return cmp.Or(cmp.Compare(r.Reasons[b], r.Reasons[a]), cmp.Compare(a, b))
+		})
+		_, headerErr := io.WriteString(columns, "\nreason\tcount\n")
+		err = errors.Join(err, headerErr)
+		for _, reason := range reasons {
+			_, rowErr := fmt.Fprintf(columns, "%s\t%d\n", reason, r.Reasons[reason])
+			err = errors.Join(err, rowErr)
+		}
+		err = errors.Join(err, columns.Flush())
 	}
 	if err == nil {
 		_, err = w.Write(table.Bytes())

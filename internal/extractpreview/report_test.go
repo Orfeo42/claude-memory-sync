@@ -55,12 +55,27 @@ func TestReportWrite(t *testing.T) {
 			"failed: 1\n", out.String())
 	})
 
+	t.Run("adds the reasons sorted by count then name", func(t *testing.T) {
+		report := sampleReport()
+		report.Reasons = map[string]int{"rare": 1, "often": 7, "also rare": 1}
+		var out bytes.Buffer
+
+		require.NoError(t, report.Write(&out))
+
+		assert.Contains(t, out.String(), "failed: 1\n\n"+
+			"reason     count\n"+
+			"often      7\n"+
+			"also rare  1\n"+
+			"rare       1\n")
+	})
+
 	t.Run("omits the failed line when nothing failed", func(t *testing.T) {
 		var out bytes.Buffer
 
 		require.NoError(t, Report{}.Write(&out))
 
 		assert.NotContains(t, out.String(), "failed")
+		assert.NotContains(t, out.String(), "reason")
 	})
 
 	t.Run("returns an error when the writer fails", func(t *testing.T) {

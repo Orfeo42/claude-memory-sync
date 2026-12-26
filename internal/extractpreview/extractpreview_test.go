@@ -2,16 +2,19 @@ package extractpreview
 
 import (
 	"context"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"claude-memory-sync/internal/domain"
+	"claude-memory-sync/internal/sessionextract"
 )
 
 func userLine(uuid, text string) string {
@@ -127,6 +130,9 @@ func TestRun(t *testing.T) {
 		_, err := Run(ctx, Options{ClaudeDir: claude, OutDir: out})
 
 		require.ErrorIs(t, err, domain.ErrValidation)
+		resolved, evalErr := filepath.EvalSymlinks(out)
+		require.NoError(t, evalErr)
+		assert.Equal(t, resolved, domain.ErrorAttrs(err)[0].Value.String())
 		assert.Equal(t, []string{"keep"}, filesUnder(t, out))
 	})
 
@@ -183,7 +189,8 @@ func TestRun(t *testing.T) {
 		report, err := Run(ctx, Options{ClaudeDir: claude, OutDir: out})
 
 		require.ErrorIs(t, err, domain.ErrInternal)
-		assert.Contains(t, err.Error(), "alpha-project/locked.jsonl")
+		assert.Equal(t, "alpha-project/locked.jsonl", domain.ErrorAttrs(err)[0].Value.String())
+		assert.NotContains(t, err.Error(), "locked.jsonl")
 		assert.NotContains(t, err.Error(), claude)
 		assert.NotContains(t, err.Error(), "locked content")
 		assert.Equal(t, 1, report.Total().Failed)
@@ -221,6 +228,104 @@ func TestRun(t *testing.T) {
 
 		require.ErrorIs(t, err, context.Canceled)
 		assert.Empty(t, report.Projects)
+		assert.Empty(t, filesUnder(t, out))
+	})
+}
+
+func TestWriteDropped(t *testing.T) {
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+
+	t.Run("writes one private line per drop in log path order", func(t *testing.T) {
+		out := t.TempDir()
+		logs := []logFile{{rel: "beta-project/s2.jsonl"}, {rel: "alpha-project/s1.jsonl"}}
+		results := []logResult{
+			{dropped: []sessionextract.Drop{{Time: at, Kind: sessionextract.KindToolOutput, Tool: "Bash", Reason: "beta reason", Call: "env"}}},
+			{dropped: []sessionextract.Drop{{Time: at, Kind: sessionextract.KindUser, Reason: "alpha reason"}}},
+		}
+
+		require.NoError(t, writeDropped(out, logs, results))
+
+		data, err := os.ReadFile(filepath.Join(out, "dropped.jsonl"))
+		require.NoError(t, err)
+		lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+		require.Len(t, lines, 2)
+		assert.JSONEq(t, `{"log":"alpha-project/s1.jsonl","time":"2026-01-02T03:04:05Z","kind":"user","reason":"alpha reason"}`, lines[0])
+		assert.JSONEq(t, `{"log":"beta-project/s2.jsonl","time":"2026-01-02T03:04:05Z","kind":"tool_output","tool":"Bash","reason":"beta reason","call":"env"}`, lines[1])
+		info, err := os.Stat(filepath.Join(out, "dropped.jsonl"))
+		require.NoError(t, err)
+		assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+	})
+
+	t.Run("writes no file when nothing was dropped", func(t *testing.T) {
+		out := t.TempDir()
+
+		require.NoError(t, writeDropped(out, []logFile{{rel: "alpha-project/s1.jsonl"}}, []logResult{{}}))
+
+		assert.Empty(t, filesUnder(t, out))
+	})
+
+	t.Run("fails with the dir as attribute when the file cannot be written", func(t *testing.T) {
+		out := filepath.Join(t.TempDir(), "missing")
+		results := []logResult{{dropped: []sessionextract.Drop{{Time: at, Reason: "r"}}}}
+
+		err := writeDropped(out, []logFile{{rel: "alpha-project/s1.jsonl"}}, results)
+
+		require.ErrorIs(t, err, domain.ErrInternal)
+		assert.Equal(t, out, domain.ErrorAttrs(err)[0].Value.String())
+	})
+}
+
+func TestSummarize(t *testing.T) {
+	t.Run("counts the drop reasons of all logs", func(t *testing.T) {
+		logs := []logFile{{rel: "alpha-project/s1.jsonl"}, {rel: "beta-project/s2.jsonl"}}
+		results := []logResult{
+			{done: true, dropped: []sessionextract.Drop{{Reason: "a"}, {Reason: "b"}}},
+			{done: true, dropped: []sessionextract.Drop{{Reason: "a"}}},
+		}
+
+		report, errs := summarize(logs, results)
+
+		assert.Empty(t, errs)
+		assert.Equal(t, map[string]int{"a": 2, "b": 1}, report.Reasons)
+	})
+}
+
+func TestCancelReader(t *testing.T) {
+	t.Run("reads while not cancelled", func(t *testing.T) {
+		data, err := io.ReadAll(cancelReader{done: context.Background().Done(), reader: strings.NewReader("abc")})
+
+		require.NoError(t, err)
+		assert.Equal(t, "abc", string(data))
+	})
+
+	t.Run("stops in the middle of a stream once cancelled", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		reader := cancelReader{done: ctx.Done(), reader: strings.NewReader("abcdef")}
+		buffer := make([]byte, 3)
+		_, err := reader.Read(buffer)
+		require.NoError(t, err)
+
+		cancel()
+		_, err = reader.Read(buffer)
+
+		require.ErrorIs(t, err, context.Canceled)
+	})
+}
+
+func TestExtractLog(t *testing.T) {
+	t.Run("writes nothing and is not done when cancelled", func(t *testing.T) {
+		claude := t.TempDir()
+		writeLog(t, claude, "alpha-project/s1.jsonl", userLine("a", "hello"))
+		extractor, err := sessionextract.New(nil)
+		require.NoError(t, err)
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		out := t.TempDir()
+
+		result := extractLog(ctx, extractor, filepath.Join(claude, "projects"), out, "alpha-project/s1.jsonl")
+
+		assert.False(t, result.done)
+		require.NoError(t, result.err)
 		assert.Empty(t, filesUnder(t, out))
 	})
 }

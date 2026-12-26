@@ -167,6 +167,7 @@ func TestRunExtractPreview(t *testing.T) {
 		assert.Zero(t, code)
 		assert.Empty(t, stderr.String())
 		assert.Contains(t, stdout.String(), "alpha-project")
+		assert.Contains(t, stdout.String(), "Known secret values loaded: 0 (MEMORY_TOKEN is not set, the service has it)\n")
 		assert.Contains(t, stdout.String(), "Nothing was sent. Extracts written to "+out+"\n")
 		assert.FileExists(t, filepath.Join(out, "alpha-project", "s1.jsonl"))
 	})
@@ -197,6 +198,8 @@ func TestRunExtractPreview(t *testing.T) {
 		data, err := os.ReadFile(filepath.Join(out, "alpha-project", "s1.jsonl"))
 		require.NoError(t, err)
 		assert.NotContains(t, string(data), token)
+		assert.Contains(t, stdout.String(), "Known secret values loaded: 1\n")
+		assert.NotContains(t, stdout.String()+stderr.String(), token)
 	})
 
 	t.Run("fails for a project given without a preview dir", func(t *testing.T) {
@@ -232,6 +235,31 @@ func TestRunExtractPreview(t *testing.T) {
 		assert.Equal(t, 1, code)
 		assert.Contains(t, stdout.String(), "failed: 1")
 		assert.NotContains(t, stdout.String(), "Nothing was sent")
-		assert.Contains(t, stderr.String(), "alpha-project/s2.jsonl")
+		assert.Contains(t, stderr.String(), `"file":"alpha-project/s2.jsonl"`)
+	})
+
+	t.Run("logs every failed log with its own file", func(t *testing.T) {
+		claude := setup(t, "hello")
+		for _, name := range []string{"s2.jsonl", "s3.jsonl"} {
+			require.NoError(t, os.WriteFile(filepath.Join(claude, "projects", "alpha-project", name), []byte("{}\n"), 0o000))
+		}
+		var stdout, stderr bytes.Buffer
+
+		code := runExtractPreview(context.Background(), filepath.Join(t.TempDir(), "out"), "", &stdout, &stderr)
+
+		assert.Equal(t, 1, code)
+		assert.Contains(t, stderr.String(), `"file":"alpha-project/s2.jsonl"`)
+		assert.Contains(t, stderr.String(), `"file":"alpha-project/s3.jsonl"`)
+	})
+
+	t.Run("logs the output dir that is refused", func(t *testing.T) {
+		claude := setup(t, "hello")
+		var stdout, stderr bytes.Buffer
+
+		code := runExtractPreview(context.Background(), filepath.Join(claude, "preview"), "", &stdout, &stderr)
+
+		assert.Equal(t, 1, code)
+		assert.Contains(t, stderr.String(), `"dir":"`)
+		assert.Contains(t, stderr.String(), "preview")
 	})
 }

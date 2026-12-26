@@ -54,6 +54,14 @@ roots:
 - `conflict: local` keeps the local file when both sides changed, `conflict: remote` replaces it with the server version (or deletes it when the server removed it).
 - A key left out of `conflict` falls back to its default.
 
+## Preview session extracts
+
+`claude-memory-agent -extract-preview DIR` cleans the local Claude Code session logs and writes the result to `DIR`, so you can read what a later version would send to the server. Add `-extract-project SLUG` to limit it to one folder of `projects/`. Run it as the user whose sessions you want to read; the logs are read from `MEMORY_CLAUDE_DIR`, else `~/.claude`. Nothing is sent, and no server variable or config file is needed. When `MEMORY_TOKEN` is set, its value is also removed from the text.
+
+`DIR` must be missing or empty and outside the Claude directory. It receives one extract per session, at the same relative path as the log (one JSON entry per line), and `dropped.jsonl`, one line per removed entry with the log, time, kind, tool, reason and the start of the cleaned command or path (no file when nothing was removed). The command prints counts and sizes per project and a count per reason.
+
+`DIR` contains session text, and the cleaning can miss a secret. Delete it yourself when you have finished reading it.
+
 ## Release
 
 Publishing the GitHub release `vX.Y.Z` is the only manual step. The `package` job of `.github/workflows/publish.yml` then sets `pkgver` to the release version, resets `pkgrel=1`, updates the checksum of the tag tarball (`updpkgsums`), regenerates `.SRCINFO` (`makepkg --printsrcinfo`) and pushes both files to the default branch. paru reads `.SRCINFO`, so a machine that has this repository as a paru PKGBUILD repository (`Url` = the repository, `Path = packaging/arch` in `paru.conf`) gets the new agent with `paru -Syu`.

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -25,6 +26,7 @@ const (
 	claudeDirName   = ".claude"
 	previewFlag     = "extract-preview"
 	projectFlag     = "extract-project"
+	previewFailed   = "extract preview failed"
 )
 
 var version = "dev"
@@ -137,40 +139,60 @@ func runOnceEnabled() bool {
 	return os.Getenv("MEMORY_RUN_ONCE") == "true"
 }
 
+func logPreviewFailures(ctx context.Context, err error) {
+	failures := []error{err}
+	var joined interface{ Unwrap() []error }
+	if errors.As(err, &joined) {
+		failures = joined.Unwrap()
+	}
+	for _, failure := range failures {
+		domain.LogError(ctx, previewFailed, failure)
+	}
+}
+
 func runExtractPreview(ctx context.Context, outDir, project string, stdout, stderr io.Writer) int {
+	slog.SetDefault(slog.New(slog.NewJSONHandler(stderr, nil)))
+
 	if outDir == "" {
-		fmt.Fprintln(stderr, "-"+previewFlag+" needs a directory, and -"+projectFlag+" works only together with it")
+		err := domain.Error(domain.ErrValidation, "-"+previewFlag+" needs a directory, and -"+projectFlag+" works only together with it")
+		domain.LogError(ctx, previewFailed, err)
 		return 1
 	}
 	claudeDir := os.Getenv("MEMORY_CLAUDE_DIR")
 	if claudeDir == "" {
 		home, err := os.UserHomeDir()
 		if err != nil {
-			fmt.Fprintln(stderr, err)
+			domain.LogError(ctx, previewFailed, domain.Error(err, "resolve claude dir failed"))
 			return 1
 		}
 		claudeDir = filepath.Join(home, claudeDirName)
 	}
 	absolute, err := filepath.Abs(outDir)
 	if err != nil {
-		fmt.Fprintln(stderr, err)
+		domain.LogError(ctx, previewFailed, domain.Error(err, "resolve output dir failed", slog.String("dir", outDir)))
 		return 1
 	}
 
+	token := os.Getenv("MEMORY_TOKEN")
 	report, runErr := extractpreview.Run(ctx, extractpreview.Options{
 		ClaudeDir:    claudeDir,
 		OutDir:       outDir,
 		Project:      project,
-		KnownSecrets: []string{os.Getenv("MEMORY_TOKEN")},
+		KnownSecrets: []string{token},
 	})
 	if runErr == nil || len(report.Projects) > 0 {
 		if err := report.Write(stdout); err != nil {
-			fmt.Fprintln(stderr, err)
+			domain.LogError(ctx, previewFailed, err)
 			return 1
 		}
+		known := "Known secret values loaded: 1"
+		if token == "" {
+			known = "Known secret values loaded: 0 (MEMORY_TOKEN is not set, the service has it)"
+		}
+		fmt.Fprintln(stdout, known)
 	}
 	if runErr != nil {
-		fmt.Fprintln(stderr, runErr)
+		logPreviewFailures(ctx, runErr)
 		return 1
 	}
 	fmt.Fprintln(stdout, "Nothing was sent. Extracts written to "+absolute)
