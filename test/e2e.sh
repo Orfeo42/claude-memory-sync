@@ -524,6 +524,13 @@ scenario_session_extracts() {
   assert_not_contains "13: the pushed sync list holds no sessions section" "sessions" "$(git_show clients/machine-a.git main sync.yaml)"
   assert_eq "13: the session is not in the machine repository" "0" "$(git_ls_tree clients/machine-a.git | grep -c "${SESSION_ID}" || true)"
 
+  printf '%s\n' '{"type":"user","timestamp":"2026-01-02T11:00:00Z","uuid":"u3","message":{"role":"user","content":"and how do I list services"}}' >> "${log}"
+  touch -d '1 hour ago' "${log}"
+  run_agent "${TOKEN_A}" "${FIXTURE_A}" "${SLUG_A}" "${STATE_A}"
+  stored="$(stored_extract)"
+  assert_eq "13: the grown session holds the new text once" "1" "$(grep -o 'and how do I list services' <<<"${stored}" | wc -l)"
+  assert_eq "13: the grown session holds the old text once" "1" "$(grep -o 'use kubectl get pods' <<<"${stored}" | wc -l)"
+
   docker exec "${SERVER_NAME}" sh -c 'touch "$1.deleted" && rm -r "$1"' sh "${EXTRACT_DIR}/${SESSION_ID}"
   printf '%s\n' '{"type":"user","timestamp":"2026-01-02T12:00:00Z","uuid":"u2","message":{"role":"user","content":"thanks"}}' >> "${log}"
   touch -d '1 hour ago' "${log}"

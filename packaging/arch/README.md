@@ -79,9 +79,9 @@ roots:
 
 `sessions` has the same `include` and `exclude` lists as `send` and `receive`, matched against the project key (exclude wins). A project key is `HOME-` followed by the folder name under `projects/` without the `MEMORY_SLUG_PREFIX` and the dash after it (the home folder itself is `HOME`). `*` works as a wildcard, and `"*"` (quoted in YAML) selects every project of that root's tool under the slug prefix, not every LLM tool. A pattern cannot contain `/`. Only tools with a session reader can send, today Claude Code (`kind: claude`); a `plain` root with a session include pattern is invalid. The list is not sent to the server.
 
-A session is sent once it has not changed for 30 minutes, and sent again as a whole when it grows. Sessions started with `claude -p` are not sent. The agent remembers what it sent in `extracts.json` in its state directory and spends at most about 2 minutes per cycle starting new logs.
+A session is sent once it has not changed for 30 minutes. After the note sync the agent cleans everything that is waiting, several logs at a time, and sends it in requests of at most 16 MiB, with no time limit, so the first upload of a machine delays the next sync until it is done. When a session grows, only the new part is cleaned and sent; the whole log is sent again when the part already sent has changed on the machine or the server's copy does not end where the agent expects. Sessions started with `claude -p` are not sent. The agent remembers how far it sent each log in `extracts.json` in its state directory, so an interrupted upload goes on from the last answered log.
 
-Update the server before the agent. An older server rejects the sessions of a newer agent (400, or 404 when it has no sessions endpoint): the agent logs `session extracts not sent` each cycle and tries again, and the sessions arrive only once the server is updated, while the normal sync goes on. After the agent update all selected sessions are sent once again, in the new form.
+Update the server before the agent. An older server does not know the upload of a newer agent: the agent cleans nothing, logs `session extracts not sent` each cycle and tries again, and the sessions arrive only once the server is updated, while the normal sync goes on.
 
 ### Moving from `extracts.projects`
 
