@@ -13,6 +13,7 @@ import { PageHeader } from "../../ui/PageHeader";
 import { ReloadAlert } from "../../ui/ReloadAlert";
 import { textDiff } from "../../ui/textDiff";
 import { useLoad } from "../../ui/useLoad";
+import { useSessionDraft } from "../../ui/useSessionDraft";
 import { keyInWords } from "../../ui/names";
 import { PromptHistory } from "./PromptHistory";
 import classes from "./PromptWorkspace.module.css";
@@ -64,6 +65,12 @@ export const PromptWorkspace = ({ initial }: { initial: Prompt }): JSX.Element =
     setDraft(content);
     setTab("edit");
   };
+
+  useSessionDraft(`prompt:${name}`, dirty ? draft : undefined, (stored) => {
+    if (typeof stored === "string") {
+      restore(stored);
+    }
+  });
 
   return (
     <Stack gap="md">

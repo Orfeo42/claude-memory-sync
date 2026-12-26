@@ -1,11 +1,12 @@
 import { notifications } from "@mantine/notifications";
-import { screen, within } from "@testing-library/react";
+import { cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { UserEvent } from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../../api";
 import { makePrompt } from "../../testData";
 import { testRender } from "../../ui/testRender";
+import { endSession } from "../../ui/testSession";
 import { PromptEditor } from "./PromptEditor";
 
 vi.mock("../../api", async (importOriginal) => ({
@@ -269,5 +270,21 @@ describe("PromptEditor", () => {
       "href",
       "#/settings/flows",
     );
+  });
+
+  it("reopens the edit tab with the draft after the session ended", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.getPrompt).mockResolvedValue(makePrompt());
+    testRender(<PromptEditor name="intake-judge" />);
+    await user.type(await openEditor(user), " changed");
+    await endSession();
+    cleanup();
+
+    testRender(<PromptEditor name="intake-judge" />);
+    expect(await editor()).toHaveValue("default text changed");
+    expect(screen.getByRole("tab", { name: "Edit" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
+    expect(api.savePrompt).not.toHaveBeenCalled();
+    window.sessionStorage.clear();
   });
 });

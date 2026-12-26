@@ -6,6 +6,7 @@ import { errorMessage, setSchedule } from "../../api";
 import type { Flow } from "../../types";
 import { LeaveGuard } from "../../ui/LeaveGuard";
 import { flowName } from "../../ui/names";
+import { useSessionDraft } from "../../ui/useSessionDraft";
 import { describeCron } from "./cron";
 
 const CUSTOM = "";
@@ -35,6 +36,12 @@ export const ScheduleEditor = ({ flow, onClose, onSaved }: Props): JSX.Element =
   const [draft, setDraft] = useState(flow.schedule);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useSessionDraft(`schedule:${flow.name}`, draft !== flow.schedule ? draft : undefined, (stored) => {
+    if (typeof stored === "string") {
+      setDraft(stored);
+    }
+  });
 
   const save = async (): Promise<void> => {
     setBusy(true);

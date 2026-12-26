@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { rememberView } from "./session";
 
 export type SettingsPageName = "general" | "machines";
 
@@ -221,6 +222,7 @@ export const useRoute = (): Route => {
   }, []);
 
   useEffect(() => {
+    rememberView(hash);
     const current = window.location.hash;
     const canonical = hrefFor(parseRoute(current));
     if (current !== "" && current !== canonical) {

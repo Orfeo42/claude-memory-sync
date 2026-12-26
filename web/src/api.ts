@@ -40,6 +40,7 @@ import {
   isSyncMachines,
   isTokenStatus,
 } from "./types";
+import { checkSession } from "./session";
 import type {
   Change,
   ChangeDetail,
@@ -138,7 +139,7 @@ const request = async (
     }
     throw new ApiError("Network error: the server is unreachable", 0);
   }
-  if (response.status === UNAUTHORIZED) {
+  if (response.status === UNAUTHORIZED && (await checkSession()) === "blocked") {
     throw new ApiError(SESSION_ENDED, response.status);
   }
   if (!response.ok) {

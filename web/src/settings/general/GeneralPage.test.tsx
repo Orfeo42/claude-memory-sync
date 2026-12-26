@@ -1,11 +1,12 @@
 import { notifications } from "@mantine/notifications";
-import { screen, within } from "@testing-library/react";
+import { cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../../api";
 import { makeParam } from "../../testData";
 import type { Param } from "../../types";
 import { testRender } from "../../ui/testRender";
+import { endSession } from "../../ui/testSession";
 import { GeneralPage } from "./GeneralPage";
 
 vi.mock("../../api", async (importOriginal) => ({
@@ -284,5 +285,31 @@ describe("GeneralPage", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("down");
     await user.click(screen.getByRole("button", { name: "Retry" }));
     expect(await screen.findByRole("heading", { name: "Models" })).toBeInTheDocument();
+  });
+
+  it("brings back the unsaved settings after the session ended", async () => {
+    const user = userEvent.setup();
+    testRender(<GeneralPage />);
+    await user.clear(await screen.findByLabelText("Days between skill reviews"));
+    await user.type(screen.getByLabelText("Days between skill reviews"), "14");
+    await endSession();
+    cleanup();
+
+    testRender(<GeneralPage />);
+    expect(await screen.findByLabelText("Days between skill reviews")).toHaveValue(14);
+    expect(screen.getByText("1 unsaved change")).toBeInTheDocument();
+    expect(api.saveParam).not.toHaveBeenCalled();
+    window.sessionStorage.clear();
+  });
+
+  it("drops stored settings that are unknown, unchanged or not text", async () => {
+    window.sessionStorage.setItem(
+      "session:draft:/ settings:Dream",
+      JSON.stringify({ gone: "1", skill_review_days: "7", dream_archive_max_percent: 30 }),
+    );
+    testRender(<GeneralPage />);
+    expect(await screen.findByLabelText("Archive limit")).toHaveValue(20);
+    expect(screen.queryByText(/unsaved change/)).not.toBeInTheDocument();
+    expect(window.sessionStorage.getItem("session:draft:/ settings:Dream")).toBeNull();
   });
 });

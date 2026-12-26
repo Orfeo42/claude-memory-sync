@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { JSX } from "react";
 import { blockRoute } from "../route";
 import type { Question, Section } from "../route";
+import { isLeavingSaved } from "../session";
 import { DiscardModal } from "./DiscardModal";
 
 type Props = {
@@ -17,7 +18,9 @@ export const LeaveGuard = ({ unsaved, within }: Props): JSX.Element | null => {
       return undefined;
     }
     const warn = (event: BeforeUnloadEvent): void => {
-      event.preventDefault();
+      if (!isLeavingSaved()) {
+        event.preventDefault();
+      }
     };
     window.addEventListener("beforeunload", warn);
     const release = blockRoute({

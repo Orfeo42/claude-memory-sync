@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "./api";
 import { App } from "./App";
 import { makeChange, makeProposal } from "./testData";
+import { endSession } from "./ui/testSession";
 
 vi.mock("./api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./api")>()),
@@ -313,5 +314,51 @@ describe("leaving an unsaved edit", () => {
     await go(COST);
     await shows("Cost");
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("keeps the warning at session end when the edit cannot be stored", async () => {
+    const user = await openFile();
+    await edit(user);
+    const full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("full", "QuotaExceededError");
+    });
+    await endSession();
+    full.mockRestore();
+    expect(reloadIsBlocked()).toBe(true);
+  });
+
+  it("stores the edit and the edited page, without a warning, when the session ends while asking", async () => {
+    window.sessionStorage.clear();
+    const user = await openFile();
+    await edit(user);
+    await go(COST);
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    const later = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 60_000);
+    await endSession();
+    later.mockRestore();
+    expect(window.location.hash).toBe(COST);
+    expect(window.sessionStorage.getItem("session:view:/")).toBe(FILE);
+    expect(window.sessionStorage.getItem(`session:draft:/ file:${PATH}`)).not.toBeNull();
+    expect(reloadIsBlocked()).toBe(false);
+    window.sessionStorage.clear();
+  });
+
+  it("remembers the page on screen from the first load, through a move and a keep", async () => {
+    window.sessionStorage.clear();
+    window.location.hash = FILE;
+    const user = userEvent.setup();
+    render(<App />);
+    await screen.findByRole("button", { name: "Edit" });
+    expect(window.sessionStorage.getItem("session:view:/")).toBe(FILE);
+    await go(COST);
+    await shows("Cost");
+    expect(window.sessionStorage.getItem("session:view:/")).toBe(COST);
+    await go(FILE);
+    await edit(user);
+    await go(COST);
+    await press(user, "Keep editing");
+    await arrives(FILE);
+    expect(window.sessionStorage.getItem("session:view:/")).toBe(FILE);
+    window.sessionStorage.clear();
   });
 });
