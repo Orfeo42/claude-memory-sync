@@ -1,3 +1,5 @@
+import type { ChatMessage } from "./types";
+
 const PREFIX = "session:";
 const RELOADED_KEY = `${PREFIX}reloaded`;
 const RELOAD_GAP_MS = 10_000;
@@ -14,6 +16,7 @@ type Draft = {
 const drafts = new Set<Draft>();
 let check: Promise<SessionCheck> | null = null;
 let leavingSaved = false;
+let reloadedAt = 0;
 
 const here = (): string => `${window.location.pathname}${window.location.search}`;
 
@@ -80,7 +83,29 @@ export const restoreView = (): void => {
 
 export const isLeavingSaved = (): boolean => leavingSaved;
 
+export const returnUnanswered = (
+  messages: readonly ChatMessage[],
+  draft: string,
+): { messages: readonly ChatMessage[]; draft: string } => {
+  const last = messages.at(-1);
+  if (last?.role !== "user") {
+    return { messages, draft };
+  }
+  return { messages: messages.slice(0, -1), draft: [last.content, draft].filter(Boolean).join("\n") };
+};
+
 const leave = async (): Promise<SessionCheck> => {
+  if (document.visibilityState === "hidden") {
+    await new Promise<void>((resolve) => {
+      const shown = (): void => {
+        if (document.visibilityState !== "hidden") {
+          document.removeEventListener("visibilitychange", shown);
+          resolve();
+        }
+      };
+      document.addEventListener("visibilitychange", shown);
+    });
+  }
   let status: number;
   try {
     ({ status } = await fetch(PROBE_PATH, { cache: "no-store" }));
@@ -90,7 +115,7 @@ const leave = async (): Promise<SessionCheck> => {
   if (status !== UNAUTHORIZED) {
     return "alive";
   }
-  if (Date.now() - Number(readItem(RELOADED_KEY) ?? 0) < RELOAD_GAP_MS) {
+  if (Date.now() - Math.max(reloadedAt, Number(readItem(RELOADED_KEY) ?? 0)) < RELOAD_GAP_MS) {
     return "blocked";
   }
   const unsaved = [...drafts].filter((draft) => draft.value !== undefined);
@@ -99,7 +124,8 @@ const leave = async (): Promise<SessionCheck> => {
   if (window.location.hash !== "") {
     writeItem(viewKey(), window.location.hash);
   }
-  writeItem(RELOADED_KEY, String(Date.now()));
+  reloadedAt = Date.now();
+  writeItem(RELOADED_KEY, String(reloadedAt));
   window.location.reload();
   if (!leavingSaved) {
     return "blocked";

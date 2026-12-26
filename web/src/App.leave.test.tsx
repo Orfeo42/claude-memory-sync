@@ -331,7 +331,9 @@ describe("leaving an unsaved edit", () => {
     window.sessionStorage.clear();
     const user = await openFile();
     await edit(user);
+    const later = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 60_000);
     await endSession();
+    later.mockRestore();
     expect(reloadIsBlocked()).toBe(false);
     window.sessionStorage.clear();
   });

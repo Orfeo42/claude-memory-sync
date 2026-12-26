@@ -96,7 +96,7 @@ describe("session end", () => {
     window.sessionStorage.setItem("session:reloaded", String(Date.now() - 9_000));
     const { api } = await load();
     await expect(api.listFlows()).rejects.toMatchObject({
-      message: "Your session has ended. Reload the page to log in again.",
+      message: "Your session has ended. Log in again in a new tab, then retry here: reloading loses unsaved changes.",
       status: 401,
     });
     expect(reload).not.toHaveBeenCalled();
@@ -148,5 +148,63 @@ describe("session end", () => {
     session.restoreView();
     expect(window.location.hash).toBe("#/overview");
     expect(storedKeys()).toEqual([]);
+  });
+
+  it.each(["setItem", "getItem"] as const)("asks for one reload within the gap when %s fails", async (method) => {
+    serve(answers(401));
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("full", "QuotaExceededError");
+    });
+    vi.spyOn(Storage.prototype, method).mockImplementation(() => {
+      throw new DOMException("denied", "SecurityError");
+    });
+    const { session } = await load();
+    session.registerDraft("one", "typed");
+    await expect(session.checkSession()).resolves.toBe("blocked");
+    await expect(session.checkSession()).resolves.toBe("blocked");
+    expect(reload).toHaveBeenCalledOnce();
+  });
+
+  it("waits for the tab to be shown before it asks the proxy and leaves", async () => {
+    serve(answers(401));
+    const visibility = vi.spyOn(Document.prototype, "visibilityState", "get").mockReturnValue("hidden");
+    const { api } = await load();
+    const call = api.listFlows();
+    expect(await settled(call)).toBe(false);
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(await settled(call)).toBe(false);
+    expect(probes()).toBe(0);
+    expect(reload).not.toHaveBeenCalled();
+    visibility.mockReturnValue("visible");
+    document.dispatchEvent(new Event("visibilitychange"));
+    await vi.waitFor(() => {
+      expect(reload).toHaveBeenCalledOnce();
+    });
+    expect(probes()).toBe(1);
+  });
+
+  it("keeps the normal error when the login happened elsewhere while the tab was hidden", async () => {
+    const visibility = vi.spyOn(Document.prototype, "visibilityState", "get").mockReturnValue("hidden");
+    serve(answers(202));
+    const { api } = await load();
+    const call = api.listFlows();
+    expect(await settled(call)).toBe(false);
+    visibility.mockReturnValue("visible");
+    document.dispatchEvent(new Event("visibilitychange"));
+    await expect(call).rejects.toMatchObject({ message: "Request failed (401)", status: 401 });
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it("returns an unanswered message to the input, before the draft", async () => {
+    const { session } = await load();
+    const answered = [
+      { id: 1, role: "user" as const, content: "why" },
+      { id: 2, role: "assistant" as const, content: "because" },
+    ];
+    const asked = [...answered, { id: 3, role: "user" as const, content: "and then" }];
+    expect(session.returnUnanswered(asked, "typed")).toEqual({ messages: answered, draft: "and then\ntyped" });
+    expect(session.returnUnanswered(asked, "")).toEqual({ messages: answered, draft: "and then" });
+    expect(session.returnUnanswered(answered, "typed")).toEqual({ messages: answered, draft: "typed" });
+    expect(session.returnUnanswered([], "")).toEqual({ messages: [], draft: "" });
   });
 });

@@ -343,6 +343,11 @@ describe("FilesPage file view", () => {
     const user = userEvent.setup();
     vi.mocked(api.chatLibraryFile).mockResolvedValue("Sure.");
     vi.mocked(api.saveLibraryFile).mockRejectedValue(new api.ApiError("file changed since it was loaded", 409));
+    vi.mocked(api.reviseLibraryFile).mockResolvedValue({
+      content: "new text",
+      base_sha256: "sha-1",
+      diff: "@@ -1 +1 @@\n-old\n+new",
+    });
     open();
     await user.click(await screen.findByRole("button", { name: "Edit" }));
     await user.type(screen.getByRole("textbox", { name: "Content" }), "More.");
@@ -351,7 +356,10 @@ describe("FilesPage file view", () => {
     await user.selectOptions(screen.getByLabelText("Model"), "opus");
     await user.type(screen.getByRole("textbox", { name: "Message" }), "shorten it{Enter}");
     await screen.findByText("Sure.");
-    await user.type(screen.getByRole("textbox", { name: "Message" }), "again");
+    await user.click(screen.getByRole("button", { name: "Draft revision" }));
+    await screen.findByRole("region", { name: "Proposed revision" });
+    vi.mocked(api.chatLibraryFile).mockReturnValue(new Promise<string>(() => undefined));
+    await user.type(screen.getByRole("textbox", { name: "Message" }), "unanswered{Enter}");
     await endSession();
     cleanup();
 
@@ -365,8 +373,11 @@ describe("FilesPage file view", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("The file changed since you opened it");
     await user.click(screen.getByRole("tab", { name: "Improve with chat" }));
     expect(screen.getByText("Sure.")).toBeInTheDocument();
-    expect(screen.getByRole("textbox", { name: "Message" })).toHaveValue("again");
+    expect(screen.getByRole("textbox", { name: "Message" })).toHaveValue("unanswered");
+    expect(screen.queryByText("unanswered", { selector: "p" })).toBeNull();
     expect(screen.getByLabelText("Model")).toHaveValue("opus");
+    await user.click(screen.getByRole("button", { name: "Save this version" }));
+    expect(api.saveLibraryFile).toHaveBeenLastCalledWith(PATH, "new text", "sha-1");
     expect(window.sessionStorage.getItem(`session:draft:/ file:${PATH}`)).toBeNull();
     expect(window.sessionStorage.getItem(`session:draft:/ chat:${PATH}`)).toBeNull();
   });

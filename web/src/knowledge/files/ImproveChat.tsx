@@ -2,7 +2,8 @@ import { Button, Group, NativeSelect, Paper, Stack, Text, Textarea } from "@mant
 import { useRef, useState } from "react";
 import type { JSX } from "react";
 import { chatLibraryFile, reviseLibraryFile, saveLibraryFile } from "../../api";
-import { isChatMessage, MODELS } from "../../types";
+import { returnUnanswered } from "../../session";
+import { isChatMessage, isLibraryRevision, MODELS } from "../../types";
 import type { ChatMessage, LibraryRevision, Model } from "../../types";
 import { Diff } from "../../ui/Diff";
 import { LeaveGuard } from "../../ui/LeaveGuard";
@@ -36,12 +37,12 @@ export const ImproveChat = ({ path, onSaved, onReload }: Props): JSX.Element => 
 
   useSessionDraft(
     `chat:${path}`,
-    chat.length > 0 || draft.trim() !== "" ? { chat, model, draft } : undefined,
+    chat.length > 0 || draft.trim() !== "" ? { chat, model, draft, revision } : undefined,
     (stored) => {
       if (
         typeof stored !== "object" ||
         stored === null ||
-        !("chat" in stored && "model" in stored && "draft" in stored)
+        !("chat" in stored && "model" in stored && "draft" in stored && "revision" in stored)
       ) {
         return;
       }
@@ -50,12 +51,15 @@ export const ImproveChat = ({ path, onSaved, onReload }: Props): JSX.Element => 
         chosen !== undefined &&
         typeof stored.draft === "string" &&
         Array.isArray(stored.chat) &&
-        stored.chat.every(isChatMessage)
+        stored.chat.every(isChatMessage) &&
+        (stored.revision === null || isLibraryRevision(stored.revision))
       ) {
-        nextId.current = Math.max(0, ...stored.chat.map((message) => message.id)) + 1;
-        setChat(stored.chat);
+        const restored = returnUnanswered(stored.chat, stored.draft);
+        nextId.current = Math.max(0, ...restored.messages.map((message) => message.id)) + 1;
+        setChat(restored.messages);
         setModel(chosen);
-        setDraft(stored.draft);
+        setDraft(restored.draft);
+        setRevision(stored.revision);
       }
     },
   );

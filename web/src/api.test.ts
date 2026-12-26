@@ -282,7 +282,7 @@ describe("api", () => {
       window.sessionStorage.clear();
       expect(error).toBeInstanceOf(ApiError);
       expect(error).toMatchObject({
-        message: "Your session has ended. Reload the page to log in again.",
+        message: "Your session has ended. Log in again in a new tab, then retry here: reloading loses unsaved changes.",
         status: 401,
       });
     });

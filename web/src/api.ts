@@ -94,7 +94,7 @@ export const errorMessage = (error: unknown): string =>
 
 const NO_CONTENT = 204;
 const UNAUTHORIZED = 401;
-const SESSION_ENDED = "Your session has ended. Reload the page to log in again.";
+const SESSION_ENDED = "Your session has ended. Log in again in a new tab, then retry here: reloading loses unsaved changes.";
 
 type Method = "GET" | "POST" | "PUT" | "DELETE";
 

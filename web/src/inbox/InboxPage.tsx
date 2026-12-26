@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import type { JSX } from "react";
 import { listProposals } from "../api";
 import { hrefFor } from "../route";
+import { returnUnanswered } from "../session";
 import { EmptyState } from "../ui/EmptyState";
 import { ErrorState } from "../ui/ErrorState";
 import { Loading } from "../ui/Loading";
@@ -67,7 +68,9 @@ export const InboxPage = ({ id }: Props): JSX.Element => {
         ) {
           return;
         }
-        restored[proposalId] = { messages: chat.messages, busy: false };
+        const returned = "returned" in chat && typeof chat.returned === "string" ? chat.returned : "";
+        const { messages, draft } = returnUnanswered(chat.messages, returned);
+        restored[proposalId] = { messages, busy: false, returned: draft === "" ? undefined : draft };
       }
       setChats(restored);
       setModel(chosen);

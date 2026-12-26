@@ -1,6 +1,6 @@
 import { Button, Group, Loader, NativeSelect, Paper, Stack, Text, Textarea, Title } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
-import { useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import type { Dispatch, JSX, SetStateAction } from "react";
 import { applyRevision, chatProposal, errorMessage } from "../api";
 import { MODELS } from "../types";
@@ -15,6 +15,7 @@ const FILE_MARKER = "===FILE:";
 export type Chat = {
   messages: readonly ChatMessage[];
   busy: boolean;
+  returned?: string;
 };
 
 export type Chats = Readonly<Partial<Record<string, Chat>>>;
@@ -36,16 +37,32 @@ export const Discussion = ({
   onModelChange,
   onRevised,
 }: Props): JSX.Element => {
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState(() => chat?.returned ?? "");
   const messages = chat?.messages ?? [];
   const busy = chat?.busy ?? false;
   const lastReply = [...messages].reverse().find((message) => message.role === "assistant");
 
   useSessionDraft(`message:${proposalId}`, draft.trim() !== "" ? draft : undefined, (stored) => {
     if (typeof stored === "string") {
-      setDraft(stored);
+      setDraft((current) => [current, stored].filter(Boolean).join("\n"));
     }
   });
+
+  const forgetReturned = useEffectEvent(() => {
+    if (chat?.returned === undefined) {
+      return;
+    }
+    setChats((current) => {
+      const others = Object.fromEntries(Object.entries(current).filter(([id]) => id !== proposalId));
+      return chat.messages.length === 0
+        ? others
+        : { ...others, [proposalId]: { messages: chat.messages, busy: chat.busy } };
+    });
+  });
+
+  useEffect(() => {
+    forgetReturned();
+  }, []);
 
   const send = async (): Promise<void> => {
     const content = draft.trim();
