@@ -1,0 +1,224 @@
+package githook_test
+
+import (
+	"encoding/base64"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+
+	"claude-memory-sync/internal/githook"
+)
+
+func TestRedactStrict(t *testing.T) {
+	dashes := strings.Repeat("-", 5)
+	begin := func(kind string) string { return dashes + "BEGIN " + kind + dashes }
+	end := func(kind string) string { return dashes + "END " + kind + dashes }
+	body := "MIIEvQIBADANBgkqhkiG9w0B"
+	long := strings.Repeat("a1B2", 8)
+	value := "Zq9" + "-fake-value"
+	password := "password"
+	redact := func(in string) string { return string(githook.RedactStrict([]byte(in))) }
+
+	t.Run("rsa private key block", func(t *testing.T) {
+		in := "before\n" + begin("RSA PRIVATE KEY") + "\n" + body + "\n" + end("RSA PRIVATE KEY") + "\nafter"
+		assert.Equal(t, "before\n[REDACTED]\nafter", redact(in))
+	})
+
+	t.Run("pgp private key block", func(t *testing.T) {
+		in := begin("PGP PRIVATE KEY BLOCK") + "\nVersion: fake\n\n" + body + "\n" + end("PGP PRIVATE KEY BLOCK") + "\nafter"
+		assert.Equal(t, "[REDACTED]\nafter", redact(in))
+	})
+
+	t.Run("unterminated openssh key", func(t *testing.T) {
+		in := begin("OPENSSH PRIVATE KEY") + "\n" + body + "\n" + body + "\nthen some prose"
+		assert.Equal(t, "[REDACTED]\nthen some prose", redact(in))
+	})
+
+	t.Run("unterminated pgp key with headers", func(t *testing.T) {
+		in := begin("PGP PRIVATE KEY BLOCK") + "\nComment: fake\n\n" + body + "\n=abcd"
+		assert.Equal(t, "[REDACTED]", redact(in))
+	})
+
+	t.Run("escaped newline key", func(t *testing.T) {
+		in := `{"k":"` + begin("PRIVATE KEY") + `\n` + body + `\n` + end("PRIVATE KEY") + `\n"}`
+		assert.JSONEq(t, `{"k":"[REDACTED]\n"}`, redact(in))
+	})
+
+	t.Run("unterminated escaped newline key", func(t *testing.T) {
+		in := `"` + begin("EC PRIVATE KEY") + `\n` + body + `\n` + body + `"`
+		assert.Equal(t, `"[REDACTED]"`, redact(in))
+	})
+
+	t.Run("base64 encoded key", func(t *testing.T) {
+		encoded := base64.StdEncoding.EncodeToString([]byte(begin("PRIVATE KEY") + "\n" + body + "\n"))
+		assert.Equal(t, "data: [REDACTED] end", redact("data: "+encoded+" end"))
+	})
+
+	t.Run("wrapped base64 encoded key", func(t *testing.T) {
+		encoded := base64.StdEncoding.EncodeToString([]byte(begin("PRIVATE KEY") + "\n" + body + body + body))
+		assert.Equal(t, "[REDACTED]", redact(encoded[:40]+"\n"+encoded[40:]))
+	})
+
+	t.Run("redact patterns still applied", func(t *testing.T) {
+		assert.Equal(t, "key [REDACTED]", redact("key "+"AKIA"+strings.Repeat("C", 16)))
+	})
+
+	t.Run("jwt", func(t *testing.T) {
+		jwt := "eyJ" + long + ".eyJ" + long + "." + long
+		assert.Equal(t, "got [REDACTED] back", redact("got "+jwt+" back"))
+	})
+
+	t.Run("jwt without signature", func(t *testing.T) {
+		assert.Equal(t, "[REDACTED]", redact("eyJ"+long+".eyJ"+long))
+	})
+
+	t.Run("github oauth token", func(t *testing.T) {
+		assert.Equal(t, "use [REDACTED] now", redact("use "+"gho_"+long+" now"))
+	})
+
+	t.Run("gitlab token after escaped newline", func(t *testing.T) {
+		assert.Equal(t, `a\n[REDACTED]`, redact(`a\n`+"glpat-"+long))
+	})
+
+	t.Run("slack token", func(t *testing.T) {
+		assert.Equal(t, "[REDACTED]", redact("xoxb-"+long))
+	})
+
+	t.Run("stripe key", func(t *testing.T) {
+		assert.Equal(t, "[REDACTED]", redact("sk_live_"+long))
+	})
+
+	t.Run("age key", func(t *testing.T) {
+		assert.Equal(t, "[REDACTED]", redact("AGE-SECRET-KEY-"+long))
+	})
+
+	t.Run("vault legacy token", func(t *testing.T) {
+		assert.Equal(t, "v [REDACTED].", redact("v s."+strings.Repeat("Ab3", 8)+"."))
+	})
+
+	t.Run("bearer keeps scheme", func(t *testing.T) {
+		assert.Equal(t, "Authorization: Bearer [REDACTED]", redact("Authorization: Bearer "+long))
+	})
+
+	t.Run("basic case insensitive", func(t *testing.T) {
+		assert.Equal(t, "basic [REDACTED]", redact("basic "+long))
+	})
+
+	t.Run("url password keeps user and host", func(t *testing.T) {
+		in := "postgres://alice:" + "fk@pw" + "@db.example:5432/app"
+		assert.Equal(t, "postgres://alice:[REDACTED]@db.example:5432/app", redact(in))
+	})
+
+	t.Run("url password without user", func(t *testing.T) {
+		assert.Equal(t, "redis://:[REDACTED]@cache", redact("redis://:"+"fakepw"+"@cache"))
+	})
+
+	t.Run("url password with slash", func(t *testing.T) {
+		assert.Equal(t, "amqp://bob:[REDACTED]@mq", redact("amqp://bob:"+"ab/cd"+"@mq"))
+	})
+
+	t.Run("curl short flag", func(t *testing.T) {
+		assert.Equal(t, "curl -u admin:[REDACTED] http://x", redact("curl -u admin:"+"hunter"+" http://x"))
+	})
+
+	t.Run("curl attached flag", func(t *testing.T) {
+		assert.Equal(t, "curl -uadmin:[REDACTED]", redact("curl -uadmin:"+"hunter"))
+	})
+
+	t.Run("curl quoted long flag", func(t *testing.T) {
+		assert.Equal(t, `curl --user "admin:[REDACTED]"`, redact(`curl --user "admin:`+`two words"`))
+	})
+
+	t.Run("curl long flag with equals", func(t *testing.T) {
+		assert.Equal(t, "curl --user=admin:[REDACTED]", redact("curl --user=admin:"+"hunter"))
+	})
+
+	t.Run("curl continued line", func(t *testing.T) {
+		in := "curl http://x \\\n  -u 'admin:" + "hunter'"
+		assert.Equal(t, "curl http://x \\\n  -u 'admin:[REDACTED]'", redact(in))
+	})
+
+	t.Run("login outside curl unchanged", func(t *testing.T) {
+		in := "docker run -u 1000:1000 image"
+		assert.Equal(t, in, redact(in))
+	})
+
+	t.Run("env assignment keeps name", func(t *testing.T) {
+		assert.Equal(t, "DB_PASSWORD=[REDACTED] x", redact("DB_PASSWORD="+value+" x"))
+	})
+
+	t.Run("json quoted value with spaces", func(t *testing.T) {
+		in := `{"db-` + password + `": "two words here!", "a": 1}`
+		assert.JSONEq(t, `{"db-password": "[REDACTED]", "a": 1}`, redact(in))
+	})
+
+	t.Run("escaped json value", func(t *testing.T) {
+		in := `{\"clientSecret\": \"` + value + `\"}`
+		assert.Equal(t, `{\"clientSecret\": \"[REDACTED]\"}`, redact(in))
+	})
+
+	t.Run("arrow separator single quoted", func(t *testing.T) {
+		assert.Equal(t, "'apikey' => '[REDACTED]'", redact("'apikey' => '"+value+"'"))
+	})
+
+	t.Run("tail left by redact is removed", func(t *testing.T) {
+		assert.Equal(t, "password: [REDACTED]", redact("password: "+strings.Repeat("x", 20)+"!tail"))
+	})
+
+	t.Run("quoted value after earlier quoted name", func(t *testing.T) {
+		out := redact(`grep "token=" f; PASSWORD="` + `plainwordvalue"`)
+		assert.NotContains(t, out, "plainwordvalue")
+	})
+
+	t.Run("password flag", func(t *testing.T) {
+		assert.Equal(t, "login --password [REDACTED] now", redact("login --password "+value+" now"))
+	})
+
+	t.Run("client secret flag quoted", func(t *testing.T) {
+		assert.Equal(t, `x --client-secret "[REDACTED]"`, redact(`x --client-secret "`+value+`"`))
+	})
+
+	t.Run("variable reference unchanged", func(t *testing.T) {
+		in := "password: $DB_PASSWORD"
+		assert.Equal(t, in, redact(in))
+	})
+
+	t.Run("placeholder unchanged", func(t *testing.T) {
+		in := "token: <your-token>"
+		assert.Equal(t, in, redact(in))
+	})
+
+	t.Run("plain word unchanged", func(t *testing.T) {
+		in := "token: string"
+		assert.Equal(t, in, redact(in))
+	})
+
+	t.Run("flag help unchanged", func(t *testing.T) {
+		in := "--password string   the login"
+		assert.Equal(t, in, redact(in))
+	})
+
+	t.Run("prose unchanged", func(t *testing.T) {
+		in := "The server checks the password and then opens a session.\nSee https://example.com/docs for more.\n"
+		assert.Equal(t, in, redact(in))
+	})
+
+	t.Run("go sum lines unchanged", func(t *testing.T) {
+		in := "github.com/golang-jwt/jwt v1.2.3 h1:abcDEF123+/ghiJKL456mnoPQR789stuVWX012yzAbCd=\n" +
+			"github.com/golang-jwt/jwt v1.2.3/go.mod h1:abcDEF123+/ghiJKL456mnoPQR789stuVWX012yzAbCd=\n"
+		assert.Equal(t, in, redact(in))
+	})
+
+	t.Run("idempotent", func(t *testing.T) {
+		in := "password: " + value + "\nBearer " + long + "\ncurl -u a:" + "hunter" + "\nredis://:" + "fakepw" + "@h\n" +
+			`secret="` + value + `"` + "\n" + begin("PRIVATE KEY") + "\n" + body
+		once := redact(in)
+		assert.Equal(t, once, redact(once))
+	})
+
+	t.Run("redact unchanged for notes", func(t *testing.T) {
+		in := []byte("Bearer " + long)
+		assert.Equal(t, in, githook.Redact(in))
+	})
+}
