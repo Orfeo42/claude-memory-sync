@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"maps"
 	"slices"
 	"text/tabwriter"
@@ -91,7 +92,7 @@ func (r Report) Write(w io.Writer) error {
 		_, err = w.Write(table.Bytes())
 	}
 	if err != nil {
-		return domain.Error(domain.ErrInternal, "write extract report failed")
+		return domain.Error(domain.ErrInternal, "write extract report failed", slog.String("error", err.Error()))
 	}
 	return nil
 }

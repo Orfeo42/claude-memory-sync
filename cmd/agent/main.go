@@ -214,6 +214,7 @@ func main() {
 	})
 	if preview {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		context.AfterFunc(ctx, stop)
 		code := runExtractPreview(ctx, *previewDir, *previewProject, os.Stdout, os.Stderr)
 		stop()
 		os.Exit(code)

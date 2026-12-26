@@ -198,6 +198,19 @@ func TestRun(t *testing.T) {
 		assert.Len(t, filesUnder(t, out), 3)
 	})
 
+	t.Run("carries the cause when the output dir cannot be written", func(t *testing.T) {
+		claude := fixture(t)
+		out := t.TempDir()
+		require.NoError(t, os.Chmod(out, 0o500))
+
+		_, err := Run(ctx, Options{ClaudeDir: claude, OutDir: out, Project: "beta-project"})
+
+		require.ErrorIs(t, err, domain.ErrInternal)
+		attrs := domain.ErrorAttrs(err)
+		assert.Equal(t, "error", attrs[1].Key)
+		assert.NotEmpty(t, attrs[1].Value.String())
+	})
+
 	t.Run("keeps a known secret out of every output file", func(t *testing.T) {
 		secret := "plainword" + "marker" + "value"
 		claude := t.TempDir()
