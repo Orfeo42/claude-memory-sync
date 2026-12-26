@@ -8,6 +8,8 @@ import (
 	"strings"
 )
 
+const hashedAssetsPrefix = "assets/"
+
 func spaHandler(webDir string) http.Handler {
 	if webDir == "" {
 		return http.NotFoundHandler()
@@ -18,7 +20,11 @@ func spaHandler(webDir string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		name := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
 		info, err := fs.Stat(fsys, name)
-		if name == "" || err != nil || info.IsDir() {
+		isFile := name != "" && err == nil && !info.IsDir()
+		if !isFile || !strings.HasPrefix(name, hashedAssetsPrefix) {
+			w.Header().Set("Cache-Control", "no-store")
+		}
+		if !isFile {
 			index := r.Clone(r.Context())
 			index.URL.Path = "/"
 			files.ServeHTTP(w, index)
