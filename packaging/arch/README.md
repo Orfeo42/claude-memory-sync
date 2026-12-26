@@ -16,7 +16,7 @@ The agent talks to the server over its HTTP API with `MEMORY_TOKEN`, this machin
 
 ## Sync lists
 
-The agent syncs every root named in a config file, and sends and receives only the paths that file lists; it is re-read on every cycle. It lives at `$MEMORY_CONFIG`, else `$XDG_CONFIG_HOME/claude-memory-agent/config.yaml`, else `~/.config/claude-memory-agent/config.yaml` of the unit's user, and is created with these defaults when missing (an existing file is never overwritten, an invalid one fails the cycle). The `path` of the default `claude` root is `MEMORY_CLAUDE_DIR` when that is set at creation time:
+The agent syncs every root named in a config file, and sends and receives only the paths that file lists (session extracts have their own list, see "Send session extracts"); it is re-read on every cycle. It lives at `$MEMORY_CONFIG`, else `$XDG_CONFIG_HOME/claude-memory-agent/config.yaml`, else `~/.config/claude-memory-agent/config.yaml` of the unit's user, and is created with these defaults when missing (an existing file is never overwritten, an invalid one fails the cycle). The `path` of the default `claude` root is `MEMORY_CLAUDE_DIR` when that is set at creation time:
 
 ```yaml
 conflict: local

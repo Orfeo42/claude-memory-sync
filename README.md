@@ -46,7 +46,7 @@ Releases are cut by publishing a GitHub release `vX.Y.Z`. This publishes the thr
 - Opt-in by config, not a blacklist: the agent's config file
   (`~/.config/claude-memory-agent/config.yaml`, created with defaults when
   missing) names the roots to sync. Each root has a path, a kind and its own
-  `send` and `receive` lists; only paths named in `send` leave the machine
+  `send` and `receive` lists; only paths named in `send` leave the machine, besides the cleaned session extracts of the projects under `extracts.projects` (default none)
   and only paths named in `receive` are written to it. The server uses only
   paths named in its own list (server settings). No folder is assumed: the
   default config holds one root, `claude` at `~/.claude`.
