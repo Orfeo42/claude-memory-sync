@@ -122,6 +122,15 @@ func TestRun(t *testing.T) {
 		assert.NoDirExists(t, out)
 	})
 
+	t.Run("rejects a Claude dir without session logs", func(t *testing.T) {
+		out := filepath.Join(t.TempDir(), "out")
+
+		_, err := Run(ctx, Options{ClaudeDir: filepath.Join(t.TempDir(), "nope"), OutDir: out})
+
+		require.ErrorIs(t, err, domain.ErrValidation)
+		assert.NoDirExists(t, out)
+	})
+
 	t.Run("refuses a non-empty output dir", func(t *testing.T) {
 		claude := fixture(t)
 		out := t.TempDir()
@@ -207,7 +216,7 @@ func TestRun(t *testing.T) {
 
 		require.ErrorIs(t, err, domain.ErrInternal)
 		attrs := domain.ErrorAttrs(err)
-		assert.Equal(t, "error", attrs[1].Key)
+		assert.Equal(t, "cause", attrs[1].Key)
 		assert.NotEmpty(t, attrs[1].Value.String())
 	})
 
@@ -232,8 +241,8 @@ func TestRun(t *testing.T) {
 		assert.NotContains(t, string(first)+string(second), secret)
 	})
 
-	t.Run("counts the accepted known secrets without any log", func(t *testing.T) {
-		report, err := Run(ctx, Options{ClaudeDir: t.TempDir(), OutDir: t.TempDir(), KnownSecrets: []string{"plainword" + "marker", "short"}})
+	t.Run("counts only the accepted known secrets", func(t *testing.T) {
+		report, err := Run(ctx, Options{ClaudeDir: fixture(t), OutDir: t.TempDir(), KnownSecrets: []string{"plainword" + "marker", "short"}})
 
 		require.NoError(t, err)
 		assert.Equal(t, 1, report.KnownSecrets)

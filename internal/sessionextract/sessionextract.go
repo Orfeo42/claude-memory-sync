@@ -71,7 +71,7 @@ type Extractor struct {
 func New(knownSecrets []string) (*Extractor, error) {
 	detector, err := detect.NewDetectorDefaultConfig()
 	if err != nil {
-		return nil, domain.Error(domain.ErrInternal, "load secret detection rules failed", slog.String("error", err.Error()))
+		return nil, domain.Error(domain.ErrInternal, "load secret detection rules failed", slog.String("cause", err.Error()))
 	}
 	detector.MaxDecodeDepth = maxDecodeDepth
 	detector.IgnoreGitleaksAllow = true
@@ -112,7 +112,7 @@ func (e *Extractor) Read(r io.Reader) (Extract, error) {
 			return s.result, nil
 		}
 		if err != nil {
-			return Extract{}, domain.Error(domain.ErrInternal, "read session log failed", slog.String("error", err.Error()))
+			return Extract{}, domain.Error(domain.ErrInternal, "read session log failed", slog.String("cause", err.Error()))
 		}
 		if reader.Oversize() {
 			s.result.Stats.SkippedOversize++

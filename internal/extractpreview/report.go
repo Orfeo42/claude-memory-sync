@@ -101,7 +101,7 @@ func (r Report) Write(w io.Writer) error {
 		_, err = w.Write(table.Bytes())
 	}
 	if err != nil {
-		return domain.Error(domain.ErrInternal, "write extract report failed", slog.String("error", err.Error()))
+		return domain.Error(domain.ErrInternal, "write extract report failed", slog.String("cause", err.Error()))
 	}
 	return nil
 }

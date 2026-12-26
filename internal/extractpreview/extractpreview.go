@@ -81,7 +81,7 @@ func Run(ctx context.Context, opts Options) (Report, error) {
 		return Report{}, err
 	}
 	if err := os.MkdirAll(outDir, dirMode); err != nil {
-		return Report{}, domain.Error(domain.ErrInternal, "create output dir failed", slog.String("dir", outDir), slog.String("error", err.Error()))
+		return Report{}, domain.Error(domain.ErrInternal, "create output dir failed", slog.String("dir", outDir), slog.String("cause", err.Error()))
 	}
 
 	extractors := make([]*sessionextract.Extractor, max(1, min(maxWorkers, runtime.NumCPU(), len(logs))))
@@ -146,7 +146,7 @@ func checkOutDir(claudeDir, outDir string) (string, error) {
 		return resolved, nil
 	}
 	if err != nil {
-		return "", domain.Error(domain.ErrValidation, "output path is not a readable directory", slog.String("dir", resolved), slog.String("error", err.Error()))
+		return "", domain.Error(domain.ErrValidation, "output path is not a readable directory", slog.String("dir", resolved), slog.String("cause", err.Error()))
 	}
 	if len(entries) > 0 {
 		return "", domain.Error(domain.ErrValidation, "output dir is not empty", slog.String("dir", resolved))
@@ -157,7 +157,7 @@ func checkOutDir(claudeDir, outDir string) (string, error) {
 func resolvePath(path string) (string, error) {
 	existing, err := filepath.Abs(path)
 	if err != nil {
-		return "", domain.Error(domain.ErrInternal, "resolve path failed", slog.String("path", path), slog.String("error", err.Error()))
+		return "", domain.Error(domain.ErrInternal, "resolve path failed", slog.String("path", path), slog.String("cause", err.Error()))
 	}
 	missing := ""
 	for {
@@ -167,7 +167,7 @@ func resolvePath(path string) (string, error) {
 		}
 		parent := filepath.Dir(existing)
 		if parent == existing {
-			return "", domain.Error(domain.ErrValidation, "resolve path failed", slog.String("path", path), slog.String("error", err.Error()))
+			return "", domain.Error(domain.ErrValidation, "resolve path failed", slog.String("path", path), slog.String("cause", err.Error()))
 		}
 		missing = filepath.Join(filepath.Base(existing), missing)
 		existing = parent
@@ -192,8 +192,8 @@ func selectLogs(projects, project string) ([]logFile, error) {
 		}
 		logs = append(logs, log)
 	}
-	if project != "" && len(logs) == 0 {
-		return nil, domain.Error(domain.ErrValidation, "no session logs for project", slog.String("project", project))
+	if len(logs) == 0 {
+		return nil, domain.Error(domain.ErrValidation, "no session logs found", slog.String("path", projects), slog.String("project", project))
 	}
 	slices.SortStableFunc(logs, func(a, b logFile) int { return cmp.Compare(b.size, a.size) })
 	return logs, nil
@@ -203,7 +203,7 @@ func extractLog(ctx context.Context, extractor *sessionextract.Extractor, projec
 	name := filepath.FromSlash(rel)
 	source, err := os.Open(filepath.Join(projects, name))
 	if err != nil {
-		return logResult{done: true, err: domain.Error(domain.ErrInternal, "open session log failed", slog.String("file", rel), slog.String("error", err.Error()))}
+		return logResult{done: true, err: domain.Error(domain.ErrInternal, "open session log failed", slog.String("file", rel), slog.String("cause", err.Error()))}
 	}
 	defer source.Close()
 
@@ -212,7 +212,7 @@ func extractLog(ctx context.Context, extractor *sessionextract.Extractor, projec
 		return logResult{}
 	}
 	if err != nil {
-		return logResult{done: true, err: domain.Error(domain.ErrInternal, "read session log failed", slog.String("file", rel), slog.String("error", err.Error()))}
+		return logResult{done: true, err: domain.Error(domain.ErrInternal, "read session log failed", slog.String("file", rel), slog.String("cause", err.Error()))}
 	}
 	result := logResult{done: true, stats: extract.Stats, dropped: extract.Dropped}
 	if len(extract.Entries) == 0 {
@@ -223,13 +223,13 @@ func extractLog(ctx context.Context, extractor *sessionextract.Extractor, projec
 	encoder := json.NewEncoder(&content)
 	for _, entry := range extract.Entries {
 		if err := encoder.Encode(entry); err != nil {
-			return logResult{done: true, err: domain.Error(domain.ErrInternal, "encode session extract failed", slog.String("file", rel), slog.String("error", err.Error()))}
+			return logResult{done: true, err: domain.Error(domain.ErrInternal, "encode session extract failed", slog.String("file", rel), slog.String("cause", err.Error()))}
 		}
 	}
 	zipper := gzip.NewWriter(&compressed)
 	_, writeErr := zipper.Write(content.Bytes())
 	if err := errors.Join(writeErr, zipper.Close()); err != nil {
-		return logResult{done: true, err: domain.Error(domain.ErrInternal, "compress session extract failed", slog.String("file", rel), slog.String("error", err.Error()))}
+		return logResult{done: true, err: domain.Error(domain.ErrInternal, "compress session extract failed", slog.String("file", rel), slog.String("cause", err.Error()))}
 	}
 
 	target := filepath.Join(outDir, name)
@@ -238,7 +238,7 @@ func extractLog(ctx context.Context, extractor *sessionextract.Extractor, projec
 		err = os.WriteFile(target, content.Bytes(), fileMode)
 	}
 	if err != nil {
-		return logResult{done: true, err: domain.Error(domain.ErrInternal, "write session extract failed", slog.String("file", rel), slog.String("error", err.Error()))}
+		return logResult{done: true, err: domain.Error(domain.ErrInternal, "write session extract failed", slog.String("file", rel), slog.String("cause", err.Error()))}
 	}
 	result.extractBytes = int64(content.Len())
 	result.compressedBytes = int64(compressed.Len())
@@ -299,7 +299,7 @@ func writeDropped(outDir string, logs []logFile, results []logResult) error {
 	for _, i := range order {
 		for _, drop := range results[i].dropped {
 			if err := encoder.Encode(droppedLine{Log: logs[i].rel, Drop: drop}); err != nil {
-				return domain.Error(domain.ErrInternal, "encode dropped entry failed", slog.String("file", logs[i].rel), slog.String("error", err.Error()))
+				return domain.Error(domain.ErrInternal, "encode dropped entry failed", slog.String("file", logs[i].rel), slog.String("cause", err.Error()))
 			}
 		}
 	}
@@ -307,7 +307,7 @@ func writeDropped(outDir string, logs []logFile, results []logResult) error {
 		return nil
 	}
 	if err := os.WriteFile(filepath.Join(outDir, droppedFile), content.Bytes(), fileMode); err != nil {
-		return domain.Error(domain.ErrInternal, "write dropped entries failed", slog.String("dir", outDir), slog.String("error", err.Error()))
+		return domain.Error(domain.ErrInternal, "write dropped entries failed", slog.String("dir", outDir), slog.String("cause", err.Error()))
 	}
 	return nil
 }
