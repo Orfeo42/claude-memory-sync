@@ -1,5 +1,10 @@
 import type {
   Change,
+  ExtractDetail,
+  ExtractEntry,
+  ExtractList,
+  ExtractLog,
+  ExtractSession,
   Flow,
   FlowChart,
   LibraryFile,
@@ -236,5 +241,51 @@ export const makeSyncMachine = (
   unused: 0,
   unused_sample: [],
   access: null,
+  ...overrides,
+});
+
+export const makeExtractSession = (overrides: Partial<ExtractSession> = {}): ExtractSession => ({
+  id: "x1",
+  machine: "alpha-pc",
+  project: "HOME-alpha-project",
+  session: "session-1",
+  title: "Fix the build",
+  first_at: "2026-11-02T09:00:00Z",
+  last_at: "2026-11-02T10:00:00Z",
+  entries: 4,
+  subagents: 0,
+  bytes: 2048,
+  ...overrides,
+});
+
+export const makeExtractList = (overrides: Partial<ExtractList> = {}): ExtractList => ({
+  sessions: [makeExtractSession()],
+  total: 1,
+  projects: [{ project: "HOME-alpha-project", sessions: 3, bytes: 4096 }],
+  machines: ["alpha-pc"],
+  ...overrides,
+});
+
+export const makeExtractLog = (overrides: Partial<ExtractLog> = {}): ExtractLog => ({
+  log: "main",
+  title: "",
+  first_at: "2026-11-02T09:00:00Z",
+  last_at: "2026-11-02T10:00:00Z",
+  entries: 4,
+  dropped: 0,
+  bytes: 2048,
+  ...overrides,
+});
+
+export const makeExtractDetail = (overrides: Partial<ExtractDetail> = {}): ExtractDetail => ({
+  ...makeExtractSession(),
+  logs: [makeExtractLog()],
+  ...overrides,
+});
+
+export const makeExtractEntry = (overrides: Partial<ExtractEntry> = {}): ExtractEntry => ({
+  time: "2026-11-02T09:00:00Z",
+  kind: "user",
+  text: "Please fix the build",
   ...overrides,
 });

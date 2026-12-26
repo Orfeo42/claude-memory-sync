@@ -1,0 +1,192 @@
+import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import * as api from "../api";
+import { makeExtractDetail, makeExtractEntry, makeExtractLog } from "../testData";
+import { testRender } from "../ui/testRender";
+import { SessionDetail } from "./SessionDetail";
+
+vi.mock("../api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../api")>()),
+  deleteExtract: vi.fn(),
+  getExtract: vi.fn(),
+  listExtractEntries: vi.fn(),
+}));
+
+const LONG_OUTPUT = Array.from({ length: 20 }, (_, index) => `line ${String(index)}`).join("\n");
+
+const onDeleted = vi.fn();
+
+const renderDetail = (): HTMLElement =>
+  testRender(<SessionDetail id="x1" onDeleted={onDeleted} />).container;
+
+describe("SessionDetail", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    vi.mocked(api.getExtract).mockResolvedValue(makeExtractDetail());
+    vi.mocked(api.listExtractEntries).mockResolvedValue({
+      entries: [makeExtractEntry()],
+      total: 1,
+    });
+  });
+
+  it("shows the session facts", async () => {
+    renderDetail();
+    expect(await screen.findByRole("heading", { name: "Fix the build" })).toBeInTheDocument();
+    expect(screen.getByText("alpha-project · alpha-pc")).toBeInTheDocument();
+    expect(screen.getByText("session-1").tagName).toBe("CODE");
+    expect(screen.getByText("4 entries · 2.0 KiB")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Log")).toBeNull();
+    expect(screen.queryByText(/left out/)).toBeNull();
+    expect(screen.getByText("Back").closest("a")).toHaveAttribute("href", "#/activity/sessions");
+  });
+
+  it("switches between the main session and a subagent", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.getExtract).mockResolvedValue(
+      makeExtractDetail({
+        logs: [
+          makeExtractLog(),
+          makeExtractLog({ log: "agent-1", title: "Search the code", dropped: 2 }),
+          makeExtractLog({ log: "agent-2" }),
+        ],
+      }),
+    );
+    renderDetail();
+    const select = await screen.findByLabelText("Log");
+    expect(screen.getByRole("option", { name: "Main session" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Subagent: agent-2" })).toBeInTheDocument();
+    await user.selectOptions(select, "Subagent: Search the code");
+    expect(api.listExtractEntries).toHaveBeenLastCalledWith(
+      "x1",
+      { log: "agent-1", offset: 0, limit: 100 },
+      expect.any(AbortSignal),
+    );
+    expect(
+      screen.getByText("2 entries were left out because they still looked like they held a secret."),
+    ).toBeInTheDocument();
+  });
+
+  it("labels and marks the four kinds of entry", async () => {
+    vi.mocked(api.listExtractEntries).mockResolvedValue({
+      entries: [
+        makeExtractEntry(),
+        makeExtractEntry({ kind: "assistant", text: "**Done**" }),
+        makeExtractEntry({ kind: "tool_call", tool: "Bash", text: "make build" }),
+        makeExtractEntry({ kind: "tool_output", tool: "Bash", text: "ok" }),
+      ],
+      total: 4,
+    });
+    renderDetail();
+    expect(await screen.findByText("Tool call: Bash")).toBeInTheDocument();
+    const kinds = screen.getAllByRole("listitem").map((item) => item.dataset.kind);
+    expect(kinds).toEqual(["user", "assistant", "tool_call", "tool_output"]);
+    expect(screen.getByText("User")).toBeInTheDocument();
+    expect(screen.getByText("Assistant")).toBeInTheDocument();
+    expect(screen.getByText("Tool output: Bash")).toBeInTheDocument();
+    expect(screen.getByText("Done").tagName).toBe("STRONG");
+    expect(screen.queryByRole("button", { name: "Show all" })).toBeNull();
+  });
+
+  it("collapses a long tool output until asked", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listExtractEntries).mockResolvedValue({
+      entries: [makeExtractEntry({ kind: "tool_output", text: LONG_OUTPUT })],
+      total: 1,
+    });
+    renderDetail();
+    const button = await screen.findByRole("button", { name: "Show all" });
+    const output = screen.getByText(/line 19/);
+    expect(output).toHaveAttribute("data-collapsed");
+    await user.click(button);
+    expect(output).not.toHaveAttribute("data-collapsed");
+    expect(screen.getByRole("button", { name: "Show less" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+  });
+
+  it("appends the next page of entries", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listExtractEntries).mockImplementation((_, query) =>
+      Promise.resolve({
+        entries: [makeExtractEntry({ text: query.offset === 0 ? "first" : "second" })],
+        total: 2,
+      }),
+    );
+    renderDetail();
+    expect(await screen.findByText("1 of 2 entries")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Load more" }));
+    expect(await screen.findByText("2 of 2 entries")).toBeInTheDocument();
+    expect(screen.getByText("first")).toBeInTheDocument();
+    expect(screen.getByText("second")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
+  });
+
+  it("shows HTML in a message as text", async () => {
+    vi.mocked(api.listExtractEntries).mockResolvedValue({
+      entries: [makeExtractEntry({ text: '<img src="https://example.invalid/a.png">' })],
+      total: 1,
+    });
+    const container = renderDetail();
+    expect(
+      await screen.findByText('<img src="https://example.invalid/a.png">'),
+    ).toBeInTheDocument();
+    expect(container.querySelector("img")).toBeNull();
+  });
+
+  it("shows HTML in a tool output as text", async () => {
+    vi.mocked(api.listExtractEntries).mockResolvedValue({
+      entries: [makeExtractEntry({ kind: "tool_output", text: "<script>x()</script>" })],
+      total: 1,
+    });
+    const container = renderDetail();
+    expect(await screen.findByText("<script>x()</script>")).toBeInTheDocument();
+    expect(container.querySelector("script")).toBeNull();
+  });
+
+  it("does not load an image named in a message", async () => {
+    vi.mocked(api.listExtractEntries).mockResolvedValue({
+      entries: [makeExtractEntry({ text: "![chart](https://example.invalid/a.png)" })],
+      total: 1,
+    });
+    const container = renderDetail();
+    expect(await screen.findByText("[image: chart]")).toBeInTheDocument();
+    expect(container.querySelector("img")).toBeNull();
+  });
+
+  it("deletes the session after a confirmation", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.deleteExtract).mockResolvedValue();
+    renderDetail();
+    await user.click(await screen.findByRole("button", { name: "Delete session" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("does not come back when it is resumed");
+    expect(api.deleteExtract).not.toHaveBeenCalled();
+    await user.click(within(dialog).getByRole("button", { name: "Delete session" }));
+    expect(onDeleted).toHaveBeenCalled();
+  });
+
+  it("shows why the session delete failed", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.deleteExtract).mockRejectedValue(new Error("store busy"));
+    renderDetail();
+    await user.click(await screen.findByRole("button", { name: "Delete session" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Delete session" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("store busy");
+    expect(onDeleted).not.toHaveBeenCalled();
+  });
+
+  it("shows the load error of the session", async () => {
+    vi.mocked(api.getExtract).mockRejectedValue(new api.ApiError("session not found", 404));
+    renderDetail();
+    expect(await screen.findByRole("alert")).toHaveTextContent("session not found");
+  });
+
+  it("shows the load error of the entries", async () => {
+    vi.mocked(api.listExtractEntries).mockRejectedValue(new Error("down"));
+    renderDetail();
+    expect(await screen.findByRole("alert")).toHaveTextContent("down");
+  });
+});

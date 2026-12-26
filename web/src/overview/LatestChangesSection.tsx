@@ -49,7 +49,7 @@ export const LatestChangesSection = ({ changes }: Props): JSX.Element => (
                   </Text>
                 )}
                 <Anchor
-                  href={hrefFor({ section: "activity", id: change.run_id })}
+                  href={hrefFor({ section: "activity", view: "runs", id: change.run_id })}
                   aria-label={`Open run: ${change.summary}`}
                 >
                   Open run

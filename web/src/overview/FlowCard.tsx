@@ -67,7 +67,7 @@ export const FlowCard = ({ flow, onRan }: Props): JSX.Element => {
                 <RelativeTime value={flow.last_run.started_at} />
               </Text>
               <Anchor
-                href={hrefFor({ section: "activity", id: flow.last_run.id })}
+                href={hrefFor({ section: "activity", view: "runs", id: flow.last_run.id })}
                 aria-label={`Open the last ${title} run`}
               >
                 Open

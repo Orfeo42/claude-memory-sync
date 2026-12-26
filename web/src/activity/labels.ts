@@ -113,6 +113,9 @@ const PROJECT_STEPS: readonly string[] = ["condense", "dream", "judge", "topics"
 
 const spaced = (key: string): string => key.replaceAll("_", " ");
 
+export const entryCount = (count: number): string =>
+  count === 1 ? "1 entry" : `${String(count)} entries`;
+
 export const triggerName = (trigger: string): string => TRIGGERS[trigger] ?? keyInWords(trigger);
 
 export const stepName = (

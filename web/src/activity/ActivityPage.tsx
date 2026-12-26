@@ -9,21 +9,26 @@ import type { ChangeFilters } from "./ChangeList";
 import { RunDetail } from "./RunDetail";
 import { RunList } from "./RunList";
 import type { RunFilters } from "./RunList";
+import { SessionDetail } from "./SessionDetail";
+import { SessionList } from "./SessionList";
+import type { SessionFilters } from "./SessionList";
 
 const WIDE_QUERY = "(min-width: 62em)";
 const VIEWS = [
   { value: "runs", label: "Runs" },
   { value: "changes", label: "Changes" },
+  { value: "sessions", label: "Sessions" },
 ] as const;
 
 type View = (typeof VIEWS)[number]["value"];
 
 type Props = {
+  view: "runs" | "sessions";
   id: string | null;
 };
 
-export const ActivityPage = ({ id }: Props): JSX.Element => {
-  const [view, setView] = useState<View>("runs");
+export const ActivityPage = ({ view: routeView, id }: Props): JSX.Element => {
+  const [view, setView] = useState<Exclude<View, "sessions">>("runs");
   const [runFilters, setRunFilters] = useState<RunFilters>({
     flow: "",
     status: "",
@@ -35,8 +40,25 @@ export const ActivityPage = ({ id }: Props): JSX.Element => {
     undone: "all",
     pages: 1,
   });
+  const [sessionFilters, setSessionFilters] = useState<SessionFilters>({
+    project: "",
+    machine: "",
+    pages: 1,
+  });
+  const [sessionRevision, setSessionRevision] = useState(0);
   const listScroll = useRef(0);
-  const shown = id === null ? view : "runs";
+  const runsShown = id === null ? view : "runs";
+  const shown = routeView === "sessions" ? "sessions" : runsShown;
+
+  const keepScroll = (): void => {
+    if (id === null) {
+      listScroll.current = window.scrollY;
+    }
+  };
+
+  const showSessionList = (): void => {
+    window.location.hash = hrefFor({ section: "activity", view: "sessions", id: null });
+  };
 
   useLayoutEffect(() => {
     if (!window.matchMedia(WIDE_QUERY).matches) {
@@ -57,33 +79,64 @@ export const ActivityPage = ({ id }: Props): JSX.Element => {
             value={shown}
             onChange={(value) => {
               const next = VIEWS.find((item) => item.value === value);
-              if (next !== undefined) {
-                setView(next.value);
-                window.location.hash = hrefFor({ section: "activity", id: null });
+              if (next === undefined) {
+                return;
               }
+              listScroll.current = 0;
+              if (next.value === "sessions") {
+                showSessionList();
+                return;
+              }
+              setView(next.value);
+              window.location.hash = hrefFor({ section: "activity", view: "runs", id: null });
             }}
           />
         }
       />
-      {shown === "changes" ? (
-        <ChangeList filters={changeFilters} onFilters={setChangeFilters} />
-      ) : (
+      {shown === "changes" && <ChangeList filters={changeFilters} onFilters={setChangeFilters} />}
+      {shown === "runs" && (
         <div className={id === null ? undefined : classes.split}>
           <Box miw={0} {...(id === null ? {} : { visibleFrom: "md" })}>
             <RunList
               filters={runFilters}
               selected={id}
               onFilters={setRunFilters}
-              onOpen={() => {
-                if (id === null) {
-                  listScroll.current = window.scrollY;
+              onOpen={keepScroll}
+            />
+          </Box>
+          {id !== null && (
+            <Box miw={0} className={classes.panel}>
+              <RunDetail key={id} id={id} />
+            </Box>
+          )}
+        </div>
+      )}
+      {shown === "sessions" && (
+        <div className={id === null ? undefined : classes.split}>
+          <Box miw={0} {...(id === null ? {} : { visibleFrom: "md" })}>
+            <SessionList
+              filters={sessionFilters}
+              selected={id}
+              revision={sessionRevision}
+              onFilters={setSessionFilters}
+              onOpen={keepScroll}
+              onProjectDeleted={() => {
+                if (id !== null) {
+                  showSessionList();
                 }
               }}
             />
           </Box>
           {id !== null && (
             <Box miw={0} className={classes.panel}>
-              <RunDetail key={id} id={id} />
+              <SessionDetail
+                key={id}
+                id={id}
+                onDeleted={() => {
+                  setSessionRevision((current) => current + 1);
+                  showSessionList();
+                }}
+              />
             </Box>
           )}
         </div>

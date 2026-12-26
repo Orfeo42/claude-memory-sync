@@ -78,7 +78,7 @@ export const AttentionSection = ({ attention }: Props): JSX.Element => {
                         </Text>
                       )}
                       <Anchor
-                        href={hrefFor({ section: "activity", id: run.id })}
+                        href={hrefFor({ section: "activity", view: "runs", id: run.id })}
                         aria-label={`Open the unsuccessful ${flowName(run.flow)} run`}
                       >
                         Open run

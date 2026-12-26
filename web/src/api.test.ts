@@ -2,6 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ApiError,
   decideProposal,
+  listExtracts,
+  listExtractEntries,
+  getExtract,
+  deleteExtractProject,
+  deleteExtract,
   getFootprint,
   getGraph,
   getGraphNode,
@@ -27,6 +32,9 @@ import {
 import { makeGraph, makeNodeDetail, makeReport } from "./graphData";
 import {
   makeChange,
+  makeExtractDetail,
+  makeExtractEntry,
+  makeExtractList,
   makeFlow,
   makeProposal,
   makeRun,
@@ -584,5 +592,77 @@ describe("redesign endpoints", () => {
     fetchMock.mockResolvedValue(json({ runs: [] }));
     await listRuns({ hideIdle: true });
     expect(lastCall().url).toBe("/api/runs?hide_idle=true");
+  });
+});
+
+describe("extracts api", () => {
+  beforeEach(() => {
+    fetchMock.mockReset();
+    vi.stubGlobal("fetch", fetchMock);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("lists sessions with filters and paging", async () => {
+    fetchMock.mockResolvedValue(json(makeExtractList()));
+    await expect(
+      listExtracts({ machine: "alpha-pc", project: "HOME-alpha-project", offset: 50, limit: 50 }),
+    ).resolves.toEqual(makeExtractList());
+    expect(lastCall().url).toBe(
+      "/api/extracts?machine=alpha-pc&project=HOME-alpha-project&offset=50&limit=50",
+    );
+  });
+
+  it("rejects a malformed session list", async () => {
+    fetchMock.mockResolvedValue(json({ ...makeExtractList(), machines: [1] }));
+    await expect(listExtracts({ offset: 0, limit: 50 })).rejects.toThrow("Malformed sessions");
+  });
+
+  it("reads a session and encodes the id", async () => {
+    fetchMock.mockResolvedValue(json(makeExtractDetail()));
+    await expect(getExtract("a b")).resolves.toEqual(makeExtractDetail());
+    expect(lastCall().url).toBe("/api/extracts/a%20b");
+  });
+
+  it("rejects a session without logs", async () => {
+    fetchMock.mockResolvedValue(json({ ...makeExtractDetail(), logs: null }));
+    await expect(getExtract("x1")).rejects.toThrow("Malformed session detail");
+  });
+
+  it("reads entries of a log", async () => {
+    const page = { entries: [makeExtractEntry({ cut: 12 })], total: 1 };
+    fetchMock.mockResolvedValue(json(page));
+    await expect(
+      listExtractEntries("x1", { log: "agent-1", offset: 0, limit: 100 }),
+    ).resolves.toEqual(page);
+    expect(lastCall().url).toBe("/api/extracts/x1/entries?log=agent-1&offset=0&limit=100");
+  });
+
+  it("rejects an entry of an unknown kind", async () => {
+    fetchMock.mockResolvedValue(
+      json({ entries: [{ ...makeExtractEntry(), kind: "weird" }], total: 1 }),
+    );
+    await expect(
+      listExtractEntries("x1", { log: "main", offset: 0, limit: 100 }),
+    ).rejects.toThrow("Malformed session entries");
+  });
+
+  it("deletes a session", async () => {
+    fetchMock.mockResolvedValue(new Response(null, { status: 204 }));
+    await deleteExtract("x1");
+    const { url, init } = lastCall();
+    expect(url).toBe("/api/extracts/x1");
+    expect(init.method).toBe("DELETE");
+  });
+
+  it("deletes the sessions of a project", async () => {
+    fetchMock.mockResolvedValue(json({ deleted: 3 }));
+    await expect(deleteExtractProject("HOME-alpha-project")).resolves.toBe(3);
+    const { url, init } = lastCall();
+    expect(url).toBe("/api/extracts/delete-project");
+    expect(init.method).toBe("POST");
+    expect(init.body).toBe('{"project":"HOME-alpha-project"}');
   });
 });

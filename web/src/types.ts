@@ -1172,3 +1172,116 @@ export type Session = {
 
 export const isSession = (value: unknown): value is Session =>
   isRecord(value) && typeof value.logout_url === "string";
+
+export type ExtractSession = {
+  id: string;
+  machine: string;
+  project: string;
+  session: string;
+  title: string;
+  first_at: string;
+  last_at: string;
+  entries: number;
+  subagents: number;
+  bytes: number;
+};
+
+export type ExtractProject = {
+  project: string;
+  sessions: number;
+  bytes: number;
+};
+
+export type ExtractList = {
+  sessions: ExtractSession[];
+  total: number;
+  projects: ExtractProject[];
+  machines: string[];
+};
+
+export type ExtractLog = {
+  log: string;
+  title: string;
+  first_at: string;
+  last_at: string;
+  entries: number;
+  dropped: number;
+  bytes: number;
+};
+
+export type ExtractDetail = ExtractSession & {
+  logs: ExtractLog[];
+};
+
+export type ExtractEntryKind = "user" | "assistant" | "tool_call" | "tool_output";
+
+export type ExtractEntry = {
+  time: string;
+  kind: ExtractEntryKind;
+  tool?: string;
+  text: string;
+  cut?: number;
+};
+
+export type ExtractEntries = {
+  entries: ExtractEntry[];
+  total: number;
+};
+
+export const isExtractSession = (value: unknown): value is ExtractSession =>
+  isRecord(value) &&
+  typeof value.id === "string" &&
+  typeof value.machine === "string" &&
+  typeof value.project === "string" &&
+  typeof value.session === "string" &&
+  typeof value.title === "string" &&
+  typeof value.first_at === "string" &&
+  typeof value.last_at === "string" &&
+  typeof value.entries === "number" &&
+  typeof value.subagents === "number" &&
+  typeof value.bytes === "number";
+
+const isExtractProject = (value: unknown): value is ExtractProject =>
+  isRecord(value) &&
+  typeof value.project === "string" &&
+  typeof value.sessions === "number" &&
+  typeof value.bytes === "number";
+
+export const isExtractList = (value: unknown): value is ExtractList =>
+  isRecord(value) &&
+  isArrayOf(value.sessions, isExtractSession) &&
+  typeof value.total === "number" &&
+  isArrayOf(value.projects, isExtractProject) &&
+  isStringArray(value.machines);
+
+const isExtractLog = (value: unknown): value is ExtractLog =>
+  isRecord(value) &&
+  typeof value.log === "string" &&
+  typeof value.title === "string" &&
+  typeof value.first_at === "string" &&
+  typeof value.last_at === "string" &&
+  typeof value.entries === "number" &&
+  typeof value.dropped === "number" &&
+  typeof value.bytes === "number";
+
+export const isExtractDetail = (value: unknown): value is ExtractDetail =>
+  isRecord(value) && isArrayOf(value.logs, isExtractLog) && isExtractSession(value);
+
+const isExtractEntry = (value: unknown): value is ExtractEntry =>
+  isRecord(value) &&
+  typeof value.time === "string" &&
+  (value.kind === "user" ||
+    value.kind === "assistant" ||
+    value.kind === "tool_call" ||
+    value.kind === "tool_output") &&
+  (value.tool === undefined || typeof value.tool === "string") &&
+  typeof value.text === "string" &&
+  (value.cut === undefined || typeof value.cut === "number");
+
+export const isExtractEntries = (value: unknown): value is ExtractEntries =>
+  isRecord(value) &&
+  isArrayOf(value.entries, isExtractEntry) &&
+  typeof value.total === "number";
+
+export const isExtractDeleted = (value: unknown): value is { deleted: number } =>
+  isRecord(value) && typeof value.deleted === "number";

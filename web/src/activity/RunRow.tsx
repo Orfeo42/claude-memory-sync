@@ -22,7 +22,7 @@ export const RunRow = ({ run, selected, onOpen }: Props): JSX.Element => {
   return (
     <NavLink
       className={classes.row}
-      href={hrefFor({ section: "activity", id: run.id })}
+      href={hrefFor({ section: "activity", view: "runs", id: run.id })}
       active={selected}
       aria-current={selected ? "true" : undefined}
       onClick={onOpen}

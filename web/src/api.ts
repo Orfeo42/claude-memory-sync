@@ -4,6 +4,10 @@ import {
   isChangeList,
   isChatReply,
   isDecideResult,
+  isExtractDeleted,
+  isExtractDetail,
+  isExtractEntries,
+  isExtractList,
   isFlow,
   isFlowChart,
   isFlowList,
@@ -40,6 +44,9 @@ import type {
   ChatTurn,
   DecideResult,
   EdgeKind,
+  ExtractDetail,
+  ExtractEntries,
+  ExtractList,
   Flow,
   FlowChart,
   Footprint,
@@ -678,4 +685,82 @@ export const saveLibraryFile = async (
     throw malformed("save");
   }
   return data.change;
+};
+
+export type ExtractQuery = {
+  machine?: string;
+  project?: string;
+  offset: number;
+  limit: number;
+};
+
+export const listExtracts = async (
+  query: ExtractQuery,
+  signal?: AbortSignal,
+): Promise<ExtractList> => {
+  const params = new URLSearchParams();
+  if (query.machine !== undefined) {
+    params.set("machine", query.machine);
+  }
+  if (query.project !== undefined) {
+    params.set("project", query.project);
+  }
+  params.set("offset", String(query.offset));
+  params.set("limit", String(query.limit));
+  const data = await request("GET", `/extracts?${params.toString()}`, undefined, signal);
+  if (!isExtractList(data)) {
+    throw malformed("sessions");
+  }
+  return data;
+};
+
+export const getExtract = async (
+  id: string,
+  signal?: AbortSignal,
+): Promise<ExtractDetail> => {
+  const data = await request("GET", `/extracts/${enc(id)}`, undefined, signal);
+  if (!isExtractDetail(data)) {
+    throw malformed("session detail");
+  }
+  return data;
+};
+
+export type ExtractEntryQuery = {
+  log: string;
+  offset: number;
+  limit: number;
+};
+
+export const listExtractEntries = async (
+  id: string,
+  query: ExtractEntryQuery,
+  signal?: AbortSignal,
+): Promise<ExtractEntries> => {
+  const params = new URLSearchParams({
+    log: query.log,
+    offset: String(query.offset),
+    limit: String(query.limit),
+  });
+  const data = await request(
+    "GET",
+    `/extracts/${enc(id)}/entries?${params.toString()}`,
+    undefined,
+    signal,
+  );
+  if (!isExtractEntries(data)) {
+    throw malformed("session entries");
+  }
+  return data;
+};
+
+export const deleteExtract = async (id: string): Promise<void> => {
+  await request("DELETE", `/extracts/${enc(id)}`);
+};
+
+export const deleteExtractProject = async (project: string): Promise<number> => {
+  const data = await request("POST", "/extracts/delete-project", { project });
+  if (!isExtractDeleted(data)) {
+    throw malformed("delete");
+  }
+  return data.deleted;
 };

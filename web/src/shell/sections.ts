@@ -24,7 +24,7 @@ export const SECTION_LINKS: readonly SectionLink[] = [
     icon: IconBooks,
     route: { section: "knowledge", page: "files", path: null },
   },
-  { section: "activity", label: "Activity", icon: IconActivity, route: { section: "activity", id: null } },
+  { section: "activity", label: "Activity", icon: IconActivity, route: { section: "activity", view: "runs", id: null } },
   {
     section: "settings",
     label: "Settings",

@@ -19,8 +19,10 @@ const ROUTES: [string, Route][] = [
   ],
   ["#/knowledge/insights", { section: "knowledge", page: "insights" }],
   ["#/knowledge/cost", { section: "knowledge", page: "cost" }],
-  ["#/activity", { section: "activity", id: null }],
-  ["#/activity/run-1", { section: "activity", id: "run-1" }],
+  ["#/activity", { section: "activity", view: "runs", id: null }],
+  ["#/activity/run-1", { section: "activity", view: "runs", id: "run-1" }],
+  ["#/activity/sessions", { section: "activity", view: "sessions", id: null }],
+  ["#/activity/sessions/s%2F1", { section: "activity", view: "sessions", id: "s/1" }],
   ["#/settings/general", { section: "settings", page: "general" }],
   ["#/settings/flows", { section: "settings", page: "flows", flow: null }],
   ["#/settings/flows/dream", { section: "settings", page: "flows", flow: "dream" }],
@@ -83,7 +85,7 @@ describe("route", () => {
     });
     expect(window.location.hash).toBe("#/activity/run-1");
     expect(window.history.length).toBe(length);
-    expect(result.current).toEqual({ section: "activity", id: "run-1" });
+    expect(result.current).toEqual({ section: "activity", view: "runs", id: "run-1" });
   });
 
   it("follows hash changes", () => {

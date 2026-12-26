@@ -49,7 +49,7 @@ describe("ActivityPage", () => {
   });
 
   it("lists runs that did something, newest first, linking to details", async () => {
-    testRender(<ActivityPage id={null} />);
+    testRender(<ActivityPage view="runs" id={null} />);
     expect(await screen.findByText("3 notes applied")).toBeInTheDocument();
     expect(screen.getByText("boom")).toBeInTheDocument();
     expect(runLinks()[0]).toHaveAttribute("href", "#/activity/run-2");
@@ -64,14 +64,14 @@ describe("ActivityPage", () => {
       makeRun({ id: "run-2", trigger: "manual" }),
       makeRun({ id: "run-1" }),
     ]);
-    testRender(<ActivityPage id={null} />);
+    testRender(<ActivityPage view="runs" id={null} />);
     expect(await screen.findByText("Started by hand")).toBeInTheDocument();
     expect(screen.queryByText("On schedule")).toBeNull();
   });
 
   it("sends the filters to the server", async () => {
     const user = userEvent.setup();
-    testRender(<ActivityPage id={null} />);
+    testRender(<ActivityPage view="runs" id={null} />);
     await screen.findByText("3 notes applied");
     await user.selectOptions(screen.getByLabelText("Status"), "failed");
     await user.selectOptions(screen.getByLabelText("Flow"), "dream");
@@ -84,13 +84,13 @@ describe("ActivityPage", () => {
 
   it("shows the empty and error states", async () => {
     vi.mocked(api.listRuns).mockResolvedValueOnce([]);
-    const view = testRender(<ActivityPage id={null} />);
+    const view = testRender(<ActivityPage view="runs" id={null} />);
     expect(
       await screen.findByRole("heading", { name: "No runs to show" }),
     ).toBeInTheDocument();
     view.unmount();
     vi.mocked(api.listRuns).mockRejectedValue(new Error("down"));
-    testRender(<ActivityPage id={null} />);
+    testRender(<ActivityPage view="runs" id={null} />);
     expect(await screen.findByRole("alert")).toHaveTextContent("down");
   });
 
@@ -99,7 +99,7 @@ describe("ActivityPage", () => {
     vi.mocked(api.listRuns).mockImplementation((query) =>
       Promise.resolve(query.before === undefined ? fullPage : [makeRun({ id: "older" })]),
     );
-    testRender(<ActivityPage id={null} />);
+    testRender(<ActivityPage view="runs" id={null} />);
     await user.click(await screen.findByRole("button", { name: "Load older" }));
     expect(api.listRuns).toHaveBeenLastCalledWith(
       { limit: 50, hideIdle: true, before: "2026-11-02T09:00:10Z" },
@@ -111,7 +111,7 @@ describe("ActivityPage", () => {
 
   it("refreshes every 30 seconds and keeps the list when it fails", async () => {
     vi.useFakeTimers();
-    testRender(<ActivityPage id={null} />);
+    testRender(<ActivityPage view="runs" id={null} />);
     await advance(0);
     expect(api.listRuns).toHaveBeenCalledTimes(1);
     vi.mocked(api.listRuns).mockRejectedValueOnce(new Error("offline"));
@@ -124,7 +124,7 @@ describe("ActivityPage", () => {
   it("skips the refresh while hidden and stops on unmount", async () => {
     vi.useFakeTimers();
     const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
-    const view = testRender(<ActivityPage id={null} />);
+    const view = testRender(<ActivityPage view="runs" id={null} />);
     await advance(30_000);
     expect(api.listRuns).toHaveBeenCalledTimes(1);
     visibility.mockReturnValue("visible");
@@ -135,7 +135,7 @@ describe("ActivityPage", () => {
 
   it("shows the selected run beside the list", async () => {
     vi.mocked(api.getRun).mockResolvedValue({ run: makeRun(), steps: [], changes: [] });
-    testRender(<ActivityPage id="run-1" />);
+    testRender(<ActivityPage view="runs" id="run-1" />);
     expect(await screen.findByText("No steps recorded.")).toBeInTheDocument();
     const link = await screen.findByRole("link", { name: /Intake/ });
     expect(link).toHaveAttribute("aria-current", "true");
@@ -143,7 +143,7 @@ describe("ActivityPage", () => {
 
   it("switches to the changes view and back", async () => {
     const user = userEvent.setup();
-    testRender(<ActivityPage id={null} />);
+    testRender(<ActivityPage view="runs" id={null} />);
     const view = screen.getByRole("radiogroup", { name: "View" });
     await user.click(within(view).getByText("Changes"));
     expect(

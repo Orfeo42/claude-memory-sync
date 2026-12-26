@@ -120,7 +120,7 @@ export const FlowCard = ({ flow, nextRun, variant, onChanged }: Props): JSX.Elem
                 <StatusBadge status={lastRun.status} />
                 <RelativeTime value={lastRun.started_at} />
                 <Anchor
-                  href={hrefFor({ section: "activity", id: lastRun.id })}
+                  href={hrefFor({ section: "activity", view: "runs", id: lastRun.id })}
                   aria-label={`Open the last ${name} run`}
                 >
                   Open

@@ -71,7 +71,7 @@ const Page = ({ route }: { route: Route }): JSX.Element => {
     case "inbox":
       return <InboxPage id={route.id} />;
     case "activity":
-      return <ActivityPage id={route.id} />;
+      return <ActivityPage view={route.view} id={route.id} />;
     case "knowledge":
       if (route.page === "files") {
         return <FilesPage path={route.path} />;

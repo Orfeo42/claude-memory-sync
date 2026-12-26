@@ -8,6 +8,7 @@ type Props = {
   message: string;
   confirmLabel?: string;
   danger?: boolean;
+  redTrigger?: boolean;
   disabled?: boolean;
   loading?: boolean;
   onConfirm: () => void;
@@ -19,6 +20,7 @@ export const ConfirmButton = ({
   message,
   confirmLabel = label,
   danger = false,
+  redTrigger = false,
   disabled = false,
   loading = false,
   onConfirm,
@@ -33,7 +35,13 @@ export const ConfirmButton = ({
 
   return (
     <>
-      <Button variant="default" disabled={disabled} loading={loading} onClick={open}>
+      <Button
+        variant={redTrigger ? "filled" : "default"}
+        {...(redTrigger ? { color: "red.9" } : {})}
+        disabled={disabled}
+        loading={loading}
+        onClick={open}
+      >
         {label}
       </Button>
       {opened ? (

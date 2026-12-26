@@ -10,6 +10,14 @@ describe("Markdown", () => {
     expect(screen.getByText("code").tagName).toBe("CODE");
   });
 
+  it("shows an image as text when asked", () => {
+    const { container } = testRender(
+      <Markdown content={"![chart](https://example.invalid/a.png)"} imagesAsText />,
+    );
+    expect(container.querySelector("img")).toBeNull();
+    expect(screen.getByText("[image: chart]")).toBeInTheDocument();
+  });
+
   it("keeps the default soft breaks", () => {
     const { container } = testRender(<Markdown content={"one\ntwo"} />);
     expect(container.querySelector("br")).toBeNull();

@@ -106,7 +106,7 @@ export const ChangeCard = ({ change, showRun }: Props): JSX.Element => {
           </Group>
           <Group gap="md">
             {showRun && change.flow !== LIBRARY_FLOW && (
-              <Anchor size="sm" href={hrefFor({ section: "activity", id: change.run_id })}>
+              <Anchor size="sm" href={hrefFor({ section: "activity", view: "runs", id: change.run_id })}>
                 View run
               </Anchor>
             )}

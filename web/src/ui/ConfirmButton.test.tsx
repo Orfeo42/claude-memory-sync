@@ -19,4 +19,15 @@ describe("ConfirmButton", () => {
     await user.click(within(dialog).getByRole("button", { name: "Revoke" }));
     expect(onConfirm).toHaveBeenCalledOnce();
   });
+
+  it("fills the trigger only when asked for a red one", () => {
+    testRender(
+      <>
+        <ConfirmButton label="Delete all" title="t" message="m" redTrigger onConfirm={vi.fn()} />
+        <ConfirmButton label="Revoke" title="t" message="m" onConfirm={vi.fn()} />
+      </>,
+    );
+    expect(screen.getByRole("button", { name: "Delete all" })).toHaveAttribute("data-variant", "filled");
+    expect(screen.getByRole("button", { name: "Revoke" })).toHaveAttribute("data-variant", "default");
+  });
 });

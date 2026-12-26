@@ -39,7 +39,7 @@ export const RunDetail = ({ id }: Props): JSX.Element => {
   const back = (
     <Button
       component="a"
-      href={hrefFor({ section: "activity", id: null })}
+      href={hrefFor({ section: "activity", view: "runs", id: null })}
       variant="default"
       hiddenFrom="md"
       leftSection={<IconArrowLeft aria-hidden />}

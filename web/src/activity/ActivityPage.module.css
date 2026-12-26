@@ -26,3 +26,42 @@
 .row + .row {
   border-top: 1px solid var(--mantine-color-default-border);
 }
+
+.entry {
+  list-style: none;
+  padding: var(--mantine-spacing-sm);
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-md);
+}
+
+.entry[data-kind="user"] {
+  border-inline-start-width: rem(6px);
+}
+
+.entry[data-kind="assistant"] {
+  border-color: transparent;
+  border-block-end-color: var(--mantine-color-default-border);
+  border-radius: 0;
+}
+
+.entry[data-kind="tool_call"] {
+  border-style: dashed;
+}
+
+.entry[data-kind="tool_output"] {
+  border-style: dotted;
+  border-width: rem(3px);
+}
+
+.output {
+  display: block;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.output[data-collapsed] {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 6;
+  overflow: hidden;
+}

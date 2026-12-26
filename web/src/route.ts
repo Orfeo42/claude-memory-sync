@@ -9,7 +9,8 @@ export type Route =
   | { section: "knowledge"; page: "network"; id: string | null }
   | { section: "knowledge"; page: "insights" }
   | { section: "knowledge"; page: "cost" }
-  | { section: "activity"; id: string | null }
+  | { section: "activity"; view: "runs"; id: string | null }
+  | { section: "activity"; view: "sessions"; id: string | null }
   | { section: "settings"; page: SettingsPageName }
   | { section: "settings"; page: "flows"; flow: string | null }
   | { section: "settings"; page: "prompts"; name: string };
@@ -43,6 +44,13 @@ const parseKnowledge = (parts: readonly string[]): Route => {
     default:
       return { section: "knowledge", page: "network", id: decode(parts) };
   }
+};
+
+const parseActivity = (parts: readonly string[]): Route => {
+  const [first = "", ...rest] = parts;
+  return first === "sessions"
+    ? { section: "activity", view: "sessions", id: decode(rest) }
+    : { section: "activity", view: "runs", id: decode(parts) };
 };
 
 const parsePrompt = (parts: readonly string[]): Route => {
@@ -84,10 +92,11 @@ export const parseRoute = (hash: string): Route => {
     case "footprint":
       return { section: "knowledge", page: "cost" };
     case "activity":
+      return parseActivity(rest);
     case "runs":
-      return { section: "activity", id: decode(rest) };
+      return { section: "activity", view: "runs", id: decode(rest) };
     case "changes":
-      return { section: "activity", id: null };
+      return { section: "activity", view: "runs", id: null };
     case "settings":
       return parseSettings(rest);
     case "prompts":
@@ -107,7 +116,7 @@ export const hrefFor = (route: Route): string => {
     case "inbox":
       return withPart("#/inbox", route.id);
     case "activity":
-      return withPart("#/activity", route.id);
+      return withPart(route.view === "sessions" ? "#/activity/sessions" : "#/activity", route.id);
     case "knowledge":
       if (route.page === "files") {
         return withPart("#/knowledge/files", route.path);
