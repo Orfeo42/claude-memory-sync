@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { JSX } from "react";
 import { notifications } from "@mantine/notifications";
@@ -8,6 +8,7 @@ import { useRoute } from "../../route";
 import { makeChange, makeLibraryFile } from "../../testData";
 import type { GraphNode, NodeDetail } from "../../types";
 import { testRender } from "../../ui/testRender";
+import { endSession } from "../../ui/testSession";
 import { FilesPage } from "./FilesPage";
 
 vi.mock("../../api", async (importOriginal) => ({
@@ -95,6 +96,7 @@ const draftRevision = async (): Promise<ReturnType<typeof userEvent.setup>> => {
 describe("FilesPage file view", () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    window.sessionStorage.clear();
     vi.mocked(api.searchGraph).mockResolvedValue({ total: 0, projects: [], nodes: [] });
     vi.mocked(api.getLibraryFile).mockResolvedValue({ path: PATH, content: CONTENT, sha256: "sha-1", siblings: [] });
     vi.mocked(api.getGraphNode).mockResolvedValue(detail());
@@ -335,5 +337,49 @@ describe("FilesPage file view", () => {
     await user.click(await screen.findByRole("button", { name: "Reload file" }));
     expect(api.getLibraryFile).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole("button", { name: "Reload file" })).toBeNull();
+  });
+
+  it("brings back the edit and the chat after the session ended, against the version they started from", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.chatLibraryFile).mockResolvedValue("Sure.");
+    vi.mocked(api.saveLibraryFile).mockRejectedValue(new api.ApiError("file changed since it was loaded", 409));
+    open();
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    await user.type(screen.getByRole("textbox", { name: "Content" }), "More.");
+    await user.type(screen.getByRole("textbox", { name: "Reason (optional)" }), "add more");
+    await user.click(screen.getByRole("tab", { name: "Improve with chat" }));
+    await user.selectOptions(screen.getByLabelText("Model"), "opus");
+    await user.type(screen.getByRole("textbox", { name: "Message" }), "shorten it{Enter}");
+    await screen.findByText("Sure.");
+    await user.type(screen.getByRole("textbox", { name: "Message" }), "again");
+    await endSession();
+    cleanup();
+
+    vi.mocked(api.getLibraryFile).mockResolvedValue({ path: PATH, content: "other\n", sha256: "sha-2", siblings: [] });
+    open();
+    expect(await screen.findByRole("textbox", { name: "Content" })).toHaveValue(`${CONTENT}More.`);
+    expect(screen.getByRole("textbox", { name: "Reason (optional)" })).toHaveValue("add more");
+    await user.click(screen.getByRole("button", { name: "Preview changes" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(api.saveLibraryFile).toHaveBeenCalledWith(PATH, `${CONTENT}More.`, "sha-1", "add more");
+    expect(await screen.findByRole("alert")).toHaveTextContent("The file changed since you opened it");
+    await user.click(screen.getByRole("tab", { name: "Improve with chat" }));
+    expect(screen.getByText("Sure.")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Message" })).toHaveValue("again");
+    expect(screen.getByLabelText("Model")).toHaveValue("opus");
+    expect(window.sessionStorage.getItem(`session:draft:/ file:${PATH}`)).toBeNull();
+    expect(window.sessionStorage.getItem(`session:draft:/ chat:${PATH}`)).toBeNull();
+  });
+
+  it("drops stored drafts of the wrong shape", async () => {
+    window.sessionStorage.setItem(`session:draft:/ file:${PATH}`, JSON.stringify({ base: { path: PATH }, text: "x" }));
+    window.sessionStorage.setItem(`session:draft:/ chat:${PATH}`, JSON.stringify({ chat: [{ id: "1" }], model: "opus", draft: "x" }));
+    open();
+    expect(await screen.findByRole("button", { name: "Edit" })).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Content" })).toBeNull();
+    await userEvent.click(screen.getByRole("tab", { name: "Improve with chat" }));
+    expect(screen.getByRole("textbox", { name: "Message" })).toHaveValue("");
+    expect(window.sessionStorage.getItem(`session:draft:/ file:${PATH}`)).toBeNull();
+    expect(window.sessionStorage.getItem(`session:draft:/ chat:${PATH}`)).toBeNull();
   });
 });

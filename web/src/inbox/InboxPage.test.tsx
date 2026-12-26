@@ -1,5 +1,5 @@
 import { notifications } from "@mantine/notifications";
-import { screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { JSX } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,6 +8,7 @@ import { useRoute } from "../route";
 import { makeDetail, makeMixedProposal, makeProposal } from "../testData";
 import type { Proposal } from "../types";
 import { testRender } from "../ui/testRender";
+import { endSession } from "../ui/testSession";
 import { InboxPage } from "./InboxPage";
 import { POLL_MS } from "./proposal";
 
@@ -384,5 +385,39 @@ describe("InboxPage", () => {
     expect(screen.queryByRole("list", { name: "Proposals" })).toBeNull();
     await user.click(screen.getByRole("link", { name: /Back to the list/ }));
     expect(await screen.findByRole("list", { name: "Proposals" })).toBeInTheDocument();
+  });
+
+  it("brings back the discussion, the model and the typed message after the session ended", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.chatProposal).mockResolvedValue("because");
+    testRender(<Harness />);
+    await detailOf("deploy-skill");
+    await user.selectOptions(screen.getByLabelText("Model"), "opus");
+    await user.type(screen.getByRole("textbox", { name: "Message" }), "why{Enter}");
+    await screen.findByText("because");
+    await user.type(screen.getByRole("textbox", { name: "Message" }), "and then");
+    await endSession();
+    cleanup();
+
+    testRender(<Harness />);
+    await detailOf("deploy-skill");
+    expect(screen.getByText("because")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Message" })).toHaveValue("and then");
+    expect(screen.getByLabelText("Model")).toHaveValue("opus");
+    expect(api.chatProposal).toHaveBeenCalledOnce();
+    window.sessionStorage.clear();
+  });
+
+  it("drops a stored discussion of the wrong shape", async () => {
+    window.sessionStorage.setItem(
+      "session:draft:/ inbox",
+      JSON.stringify({ chats: { p1: { messages: "no" } }, model: "opus" }),
+    );
+    window.sessionStorage.setItem("session:draft:/ message:p1", "7");
+    testRender(<Harness />);
+    await detailOf("deploy-skill");
+    expect(screen.getByRole("textbox", { name: "Message" })).toHaveValue("");
+    expect(screen.getByLabelText("Model")).toHaveValue("sonnet");
+    expect(window.sessionStorage.getItem("session:draft:/ inbox")).toBeNull();
   });
 });

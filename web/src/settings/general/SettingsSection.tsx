@@ -5,6 +5,7 @@ import type { JSX } from "react";
 import { errorMessage, resetParam, saveParam } from "../../api";
 import type { Param } from "../../types";
 import { LeaveGuard } from "../../ui/LeaveGuard";
+import { useSessionDraft } from "../../ui/useSessionDraft";
 import { ParamField } from "./ParamField";
 
 type Props = {
@@ -24,6 +25,21 @@ export const SettingsSection = ({ title, params, onSaved }: Props): JSX.Element 
   const [drafts, setDrafts] = useState<ReadonlyMap<string, string>>(new Map());
   const [errors, setErrors] = useState<ReadonlyMap<string, string>>(new Map());
   const [busy, setBusy] = useState(false);
+
+  useSessionDraft(`settings:${title}`, drafts.size > 0 ? Object.fromEntries(drafts) : undefined, (stored) => {
+    if (typeof stored !== "object" || stored === null) {
+      return;
+    }
+    const values = new Map<string, unknown>(Object.entries(stored));
+    const restored = new Map<string, string>();
+    for (const param of params) {
+      const value = values.get(param.key);
+      if (typeof value === "string" && value !== param.value) {
+        restored.set(param.key, value);
+      }
+    }
+    setDrafts(restored);
+  });
 
   const change = (param: Param, value: string): void => {
     setErrors((current) => without(current, param.key));

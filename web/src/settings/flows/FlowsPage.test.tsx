@@ -1,11 +1,12 @@
 import { notifications } from "@mantine/notifications";
-import { act, screen, within } from "@testing-library/react";
+import { act, cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../../api";
 import { makeFlow, makePromptSummary, makeRun } from "../../testData";
 import type { Flow } from "../../types";
 import { testRender } from "../../ui/testRender";
+import { endSession } from "../../ui/testSession";
 import { FlowsPage } from "./FlowsPage";
 
 vi.mock("../../api", async (importOriginal) => ({
@@ -223,5 +224,22 @@ describe("FlowsPage", () => {
       "href",
       "#/settings/flows/intake",
     );
+  });
+
+  it("reopens the schedule editor with the draft after the session ended", async () => {
+    const user = userEvent.setup();
+    testRender(<FlowsPage flow={null} />);
+    await user.click(await screen.findByRole("button", { name: "Edit Intake schedule" }));
+    const input = screen.getByLabelText(/Cron expression/);
+    await user.clear(input);
+    await user.type(input, "5 4 * * *");
+    await endSession();
+    cleanup();
+
+    testRender(<FlowsPage flow={null} />);
+    expect(await screen.findByLabelText(/Cron expression/)).toHaveValue("5 4 * * *");
+    expect(screen.getAllByLabelText(/Cron expression/)).toHaveLength(1);
+    expect(api.setSchedule).not.toHaveBeenCalled();
+    window.sessionStorage.clear();
   });
 });

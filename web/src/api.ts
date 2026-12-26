@@ -38,6 +38,7 @@ import {
   isSyncMachines,
   isTokenStatus,
 } from "./types";
+import { checkSession } from "./session";
 import type {
   Change,
   ChangeDetail,
@@ -93,7 +94,7 @@ export const errorMessage = (error: unknown): string =>
 
 const NO_CONTENT = 204;
 const UNAUTHORIZED = 401;
-const SESSION_ENDED = "Your session has ended. Log in again in a new tab, then retry here: reloading loses unsaved changes.";
+const SESSION_ENDED = "Your session has ended. Reload the page to log in again.";
 
 type Method = "GET" | "POST" | "PUT" | "DELETE";
 
@@ -133,7 +134,7 @@ const request = async (
     }
     throw new ApiError("Network error: the server is unreachable", 0);
   }
-  if (response.status === UNAUTHORIZED) {
+  if (response.status === UNAUTHORIZED && (await checkSession()) === "blocked") {
     throw new ApiError(SESSION_ENDED, response.status);
   }
   if (!response.ok) {

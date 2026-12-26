@@ -4,6 +4,7 @@ import { useId, useState } from "react";
 import type { JSX } from "react";
 import { ApiError, errorMessage, resetSchedule, runFlow } from "../../api";
 import { hrefFor } from "../../route";
+import { hasDraft } from "../../session";
 import type { Flow } from "../../types";
 import { ConfirmButton } from "../../ui/ConfirmButton";
 import { RelativeTime } from "../../ui/RelativeTime";
@@ -23,7 +24,7 @@ type Props = {
 
 export const FlowCard = ({ flow, nextRun, variant, onChanged }: Props): JSX.Element => {
   const headingId = useId();
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(() => hasDraft(`schedule:${flow.name}`));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const name = flowName(flow.name);

@@ -11,7 +11,9 @@ import { useEffect, useState } from "react";
 import type { JSX } from "react";
 import { getLibrary } from "../../api";
 import { hrefFor } from "../../route";
+import { hasDraft } from "../../session";
 import { BackLink } from "../../ui/BackLink";
+import { isLibraryContent } from "../../types";
 import type { LibraryContent } from "../../types";
 import { DiscardModal } from "../../ui/DiscardModal";
 import { ErrorState } from "../../ui/ErrorState";
@@ -20,6 +22,7 @@ import { Loading } from "../../ui/Loading";
 import { PageHeader } from "../../ui/PageHeader";
 import { ReloadAlert } from "../../ui/ReloadAlert";
 import { useLoad } from "../../ui/useLoad";
+import { useSessionDraft } from "../../ui/useSessionDraft";
 import { FileContent } from "./FileContent";
 import { FileDetails } from "./FileDetails";
 import { FileEditor } from "./FileEditor";
@@ -43,13 +46,34 @@ type Props = {
 export const FileView = ({ path, onSaved }: Props): JSX.Element => {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [confirming, setConfirming] = useState(false);
-  const [tab, setTab] = useState<string | null>("content");
+  const [tab, setTab] = useState<string | null>(() =>
+    hasDraft(`chat:${path}`) ? "improve" : "content",
+  );
   const loaded = useLoad((signal) => loadFile(path, signal), [path]);
   const library = useLoad(getLibrary, [path]);
 
   useEffect(() => {
     document.documentElement.scrollTop = 0;
   }, []);
+
+  useSessionDraft(
+    `file:${path}`,
+    draft !== null && draft.text !== draft.base.content ? draft : undefined,
+    (stored) => {
+      if (
+        typeof stored === "object" &&
+        stored !== null &&
+        "base" in stored &&
+        "text" in stored &&
+        isLibraryContent(stored.base) &&
+        typeof stored.text === "string"
+      ) {
+        setDraft({ base: stored.base, text: stored.text });
+        setTab("content");
+      }
+    },
+    loaded.status === "ready" && loaded.data.file !== null,
+  );
 
   const back = (
     <Box mb="sm">
@@ -138,7 +162,7 @@ export const FileView = ({ path, onSaved }: Props): JSX.Element => {
       ) : null}
       <Grid gap="xl">
         <Grid.Col span={{ base: 12, lg: 8 }}>
-          <Tabs value={tab} onChange={setTab}>
+          <Tabs value={tab} onChange={setTab} keepMountedMode="display-none">
             {file === null ? null : (
               <Tabs.List mb="md">
                 <Tabs.Tab value="content">Content</Tabs.Tab>

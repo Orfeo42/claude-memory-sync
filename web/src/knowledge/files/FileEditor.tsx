@@ -5,6 +5,7 @@ import { saveLibraryFile } from "../../api";
 import type { LibraryContent } from "../../types";
 import { Diff } from "../../ui/Diff";
 import { textDiff } from "../../ui/textDiff";
+import { useSessionDraft } from "../../ui/useSessionDraft";
 import classes from "./files.module.css";
 import { notifySaved } from "./notifySaved";
 import { toProblem } from "./problem";
@@ -39,6 +40,12 @@ export const FileEditor = ({
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
   const unchanged = text === base.content;
+
+  useSessionDraft(`reason:${base.path}`, unchanged || reason === "" ? undefined : reason, (stored) => {
+    if (typeof stored === "string") {
+      setReason(stored);
+    }
+  });
 
   const save = async (): Promise<void> => {
     setBusy(true);

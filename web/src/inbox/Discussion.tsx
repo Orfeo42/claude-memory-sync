@@ -7,6 +7,7 @@ import { MODELS } from "../types";
 import type { ChatMessage, Model } from "../types";
 import { LeaveGuard } from "../ui/LeaveGuard";
 import { Markdown } from "../ui/Markdown";
+import { useSessionDraft } from "../ui/useSessionDraft";
 import classes from "./Inbox.module.css";
 
 const FILE_MARKER = "===FILE:";
@@ -39,6 +40,12 @@ export const Discussion = ({
   const messages = chat?.messages ?? [];
   const busy = chat?.busy ?? false;
   const lastReply = [...messages].reverse().find((message) => message.role === "assistant");
+
+  useSessionDraft(`message:${proposalId}`, draft.trim() !== "" ? draft : undefined, (stored) => {
+    if (typeof stored === "string") {
+      setDraft(stored);
+    }
+  });
 
   const send = async (): Promise<void> => {
     const content = draft.trim();

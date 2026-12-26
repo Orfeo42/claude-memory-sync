@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "./api";
 import { App } from "./App";
 import { makeChange, makeProposal } from "./testData";
+import { endSession } from "./ui/testSession";
 
 vi.mock("./api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./api")>()),
@@ -313,5 +314,25 @@ describe("leaving an unsaved edit", () => {
     await go(COST);
     await shows("Cost");
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("keeps the warning at session end when the edit cannot be stored", async () => {
+    const user = await openFile();
+    await edit(user);
+    const full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("full", "QuotaExceededError");
+    });
+    await endSession();
+    full.mockRestore();
+    expect(reloadIsBlocked()).toBe(true);
+  });
+
+  it("does not warn about the reload once the edit is stored", async () => {
+    window.sessionStorage.clear();
+    const user = await openFile();
+    await edit(user);
+    await endSession();
+    expect(reloadIsBlocked()).toBe(false);
+    window.sessionStorage.clear();
   });
 });

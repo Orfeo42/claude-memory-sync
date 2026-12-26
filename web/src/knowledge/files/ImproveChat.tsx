@@ -2,11 +2,12 @@ import { Button, Group, NativeSelect, Paper, Stack, Text, Textarea } from "@mant
 import { useRef, useState } from "react";
 import type { JSX } from "react";
 import { chatLibraryFile, reviseLibraryFile, saveLibraryFile } from "../../api";
-import { MODELS } from "../../types";
+import { isChatMessage, MODELS } from "../../types";
 import type { ChatMessage, LibraryRevision, Model } from "../../types";
 import { Diff } from "../../ui/Diff";
 import { LeaveGuard } from "../../ui/LeaveGuard";
 import { Markdown } from "../../ui/Markdown";
+import { useSessionDraft } from "../../ui/useSessionDraft";
 import classes from "./files.module.css";
 import { notifySaved } from "./notifySaved";
 import { toProblem } from "./problem";
@@ -32,6 +33,32 @@ export const ImproveChat = ({ path, onSaved, onReload }: Props): JSX.Element => 
   const [problem, setProblem] = useState<Problem | null>(null);
   const nextId = useRef(1);
   const turns = chat.map(({ role, content }) => ({ role, content }));
+
+  useSessionDraft(
+    `chat:${path}`,
+    chat.length > 0 || draft.trim() !== "" ? { chat, model, draft } : undefined,
+    (stored) => {
+      if (
+        typeof stored !== "object" ||
+        stored === null ||
+        !("chat" in stored && "model" in stored && "draft" in stored)
+      ) {
+        return;
+      }
+      const chosen = MODELS.find((value) => value === stored.model);
+      if (
+        chosen !== undefined &&
+        typeof stored.draft === "string" &&
+        Array.isArray(stored.chat) &&
+        stored.chat.every(isChatMessage)
+      ) {
+        nextId.current = Math.max(0, ...stored.chat.map((message) => message.id)) + 1;
+        setChat(stored.chat);
+        setModel(chosen);
+        setDraft(stored.draft);
+      }
+    },
+  );
 
   const send = async (): Promise<void> => {
     const message = draft.trim();
