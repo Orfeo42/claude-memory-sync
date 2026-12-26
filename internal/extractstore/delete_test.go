@@ -66,6 +66,18 @@ func TestDeleteProject(t *testing.T) {
 func TestExpire(t *testing.T) {
 	ctx := context.Background()
 
+	t.Run("judges an appended log by its latest entry", func(t *testing.T) {
+		store := appended(ctx, t)
+
+		kept, err := store.Expire(ctx, at(12))
+		require.NoError(t, err)
+		removed, err := store.Expire(ctx, at(13))
+		require.NoError(t, err)
+
+		assert.Zero(t, kept)
+		assert.Equal(t, 1, removed)
+	})
+
 	t.Run("removes old sessions without a marker", func(t *testing.T) {
 		store := seeded(ctx, t)
 

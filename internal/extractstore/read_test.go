@@ -31,6 +31,15 @@ func TestList(t *testing.T) {
 		assert.Equal(t, Listing{Sessions: []Session{}, Projects: []ProjectTotal{}, Machines: []string{}}, got)
 	})
 
+	t.Run("lists an appended log", func(t *testing.T) {
+		got := list(t.Context(), t, appended(t.Context(), t), Query{})
+
+		require.Len(t, got.Sessions, 1)
+		assert.Equal(t, 3, got.Sessions[0].Entries)
+		assert.Equal(t, at(12), got.Sessions[0].LastAt)
+		assert.Equal(t, "first title", got.Sessions[0].Title)
+	})
+
 	t.Run("joins logs and sorts newest first", func(t *testing.T) {
 		got := list(t.Context(), t, seeded(t.Context(), t), Query{})
 
@@ -117,6 +126,29 @@ func TestList(t *testing.T) {
 func TestGet(t *testing.T) {
 	ctx := context.Background()
 
+	t.Run("reads an appended log", func(t *testing.T) {
+		got, err := appended(ctx, t).Get(ctx, alphaKey().ID())
+
+		require.NoError(t, err)
+		require.Len(t, got.Logs, 1)
+		assert.Equal(t, "first title", got.Title)
+		assert.Equal(t, 3, got.Entries)
+		assert.Equal(t, at(10), got.FirstAt)
+		assert.Equal(t, at(12), got.LastAt)
+		assert.Equal(t, int64(30), got.Logs[0].Source)
+	})
+
+	t.Run("reads a header written without a position", func(t *testing.T) {
+		store := newStore(t)
+		legacy(t, store, `{"log":"main","title":"old title","entries":1}`)
+
+		got, err := store.Get(ctx, alphaKey().ID())
+
+		require.NoError(t, err)
+		require.Len(t, got.Logs, 1)
+		assert.Zero(t, got.Logs[0].Source)
+	})
+
 	t.Run("orders main first then by time", func(t *testing.T) {
 		got, err := seeded(ctx, t).Get(ctx, alphaKey().ID())
 
@@ -138,6 +170,16 @@ func TestGet(t *testing.T) {
 func TestEntries(t *testing.T) {
 	ctx := context.Background()
 	id := alphaKey().ID()
+
+	t.Run("pages across appended parts", func(t *testing.T) {
+		got, err := appended(ctx, t).Entries(ctx, id, MainLog, 1, 2)
+
+		require.NoError(t, err)
+		assert.Equal(t, 3, got.Total)
+		require.Len(t, got.Entries, 2)
+		assert.Equal(t, "second", got.Entries[0].Text)
+		assert.Equal(t, "third", got.Entries[1].Text)
+	})
 
 	t.Run("returns one page", func(t *testing.T) {
 		got, err := seeded(ctx, t).Entries(ctx, id, "agent-b", 1, 1)
@@ -190,6 +232,18 @@ func TestEntries(t *testing.T) {
 func TestLogs(t *testing.T) {
 	ctx := context.Background()
 	beta := key("beta-pc", "HOME-beta-project", sessionTwo)
+
+	t.Run("lists an appended log once with its file size", func(t *testing.T) {
+		store := appended(t.Context(), t)
+		info, err := os.Stat(filepath.Join(store.sessionDir(alphaKey()), "main.jsonl.gz"))
+		require.NoError(t, err)
+
+		got, err := store.Logs(t.Context())
+
+		require.NoError(t, err)
+		require.Len(t, got, 1)
+		assert.Equal(t, info.Size(), got[0].Size)
+	})
 
 	t.Run("lists every log of every machine sorted", func(t *testing.T) {
 		store := seeded(ctx, t)
@@ -276,6 +330,25 @@ func TestLogs(t *testing.T) {
 
 func TestReadLog(t *testing.T) {
 	ctx := context.Background()
+
+	t.Run("returns the entries of every appended part", func(t *testing.T) {
+		got, err := appended(t.Context(), t).ReadLog(t.Context(), LogRef{Key: alphaKey(), Log: MainLog})
+
+		require.NoError(t, err)
+		require.Len(t, got, 3)
+		assert.Equal(t, "third", got[2].Text)
+	})
+
+	t.Run("reads a log stored without a position", func(t *testing.T) {
+		store := newStore(t)
+		legacy(t, store, `{"log":"main","entries":1}`)
+
+		got, err := store.ReadLog(t.Context(), LogRef{Key: alphaKey(), Log: MainLog})
+
+		require.NoError(t, err)
+		require.Len(t, got, 1)
+		assert.Equal(t, "old entry", got[0].Text)
+	})
 
 	t.Run("returns all entries", func(t *testing.T) {
 		got, err := seeded(ctx, t).ReadLog(ctx, LogRef{Key: alphaKey(), Log: "agent-b"})

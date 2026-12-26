@@ -1,6 +1,7 @@
 package syncer
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -21,13 +22,23 @@ const (
 	tlsHandshakeTimeout   = 10 * time.Second
 	responseHeaderTimeout = 2 * time.Minute
 	requestTimeout        = 5 * time.Minute
+	answerIdleTimeout     = 5 * time.Minute
 	maxResponseBytes      = syncwire.MaxRequestSize
 )
 
 type apiClient struct {
-	baseURL string
-	token   string
-	http    *http.Client
+	baseURL    string
+	token      string
+	http       *http.Client
+	stream     *http.Client
+	answerIdle time.Duration
+	batchLimit int
+}
+
+type extractPart struct {
+	header   syncwire.ExtractHeader
+	content  []byte
+	wireSize int
 }
 
 type missingContentError struct {
@@ -46,9 +57,12 @@ func newAPIClient(cfg Config) *apiClient {
 		ResponseHeaderTimeout: responseHeaderTimeout,
 	}
 	return &apiClient{
-		baseURL: strings.TrimSuffix(cfg.ServerURL, "/"),
-		token:   cfg.Token,
-		http:    &http.Client{Transport: transport, Timeout: requestTimeout},
+		baseURL:    strings.TrimSuffix(cfg.ServerURL, "/"),
+		token:      cfg.Token,
+		http:       &http.Client{Transport: transport, Timeout: requestTimeout},
+		stream:     &http.Client{Transport: transport},
+		answerIdle: answerIdleTimeout,
+		batchLimit: syncwire.MaxExtractBatchSize,
 	}
 }
 
@@ -68,20 +82,70 @@ func (c *apiClient) push(ctx context.Context, req syncwire.PushRequest) (syncwir
 	return resp, nil
 }
 
-func (c *apiClient) extract(ctx context.Context, req syncwire.ExtractRequest) (syncwire.ExtractResponse, error) {
-	body, err := json.Marshal(req)
+func (c *apiClient) extractBatch(ctx context.Context, parts []extractPart) ([]syncwire.ExtractResult, error) {
+	path := syncwire.PathExtractBatch
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	body, writer := io.Pipe()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+path, body)
 	if err != nil {
-		return syncwire.ExtractResponse{}, domain.Error(err, "encode extract request")
+		return nil, domain.Error(err, "build request", slog.String("api_path", path))
 	}
-	data, err := c.do(ctx, http.MethodPost, syncwire.PathExtracts, body)
+	req.Header.Set("Authorization", "Bearer "+c.token)
+	req.Header.Set("Content-Type", "application/octet-stream")
+
+	size := 0
+	for _, part := range parts {
+		size += len(part.content)
+	}
+	go func() {
+		for _, part := range parts {
+			if err := syncwire.WriteExtract(writer, part.header, part.content); err != nil {
+				_ = writer.CloseWithError(err)
+				return
+			}
+		}
+		_ = writer.Close()
+	}()
+
+	idle := time.AfterFunc(c.answerIdle, cancel)
+	defer idle.Stop()
+	resp, err := c.stream.Do(req)
 	if err != nil {
-		return syncwire.ExtractResponse{}, err
+		return nil, domain.Error(&domain.UpstreamUnreachableError{API: apiName, Cause: err}, "send request", slog.String("api_path", path))
 	}
-	var resp syncwire.ExtractResponse
-	if err := json.Unmarshal(data, &resp); err != nil {
-		return syncwire.ExtractResponse{}, domain.Error(domain.ErrUpstream, "decode extract response", slog.String("cause", err.Error()))
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
+		if err != nil {
+			return nil, domain.Error(&domain.UpstreamUnreachableError{API: apiName, Cause: err}, "read response", slog.String("api_path", path))
+		}
+		return nil, statusError(resp.StatusCode, data, path, size)
 	}
-	return resp, nil
+
+	return readResults(resp.Body, idle, c.answerIdle, len(parts))
+}
+
+func readResults(body io.Reader, idle *time.Timer, idleLimit time.Duration, sent int) ([]syncwire.ExtractResult, error) {
+	path := syncwire.PathExtractBatch
+	var results []syncwire.ExtractResult
+	lines := bufio.NewScanner(body)
+	for lines.Scan() {
+		idle.Reset(idleLimit)
+		var result syncwire.ExtractResult
+		if err := json.Unmarshal(lines.Bytes(), &result); err != nil {
+			return results, domain.Error(domain.ErrUpstream, "decode extract result", slog.String("cause", err.Error()))
+		}
+		if len(results) == sent {
+			return results, domain.Error(domain.ErrUpstream, "memory server answered more logs than were sent", slog.String("api_path", path))
+		}
+		results = append(results, result)
+	}
+	if err := lines.Err(); err != nil {
+		return results, domain.Error(&domain.UpstreamUnreachableError{API: apiName, Cause: err}, "read response", slog.String("api_path", path))
+	}
+	return results, nil
 }
 
 func (c *apiClient) manifest(ctx context.Context) (syncwire.ManifestResponse, error) {
@@ -133,17 +197,22 @@ func (c *apiClient) do(ctx context.Context, method, path string, body []byte) ([
 		return nil, domain.Error(&domain.UpstreamUnreachableError{API: apiName, Cause: err}, "read response", slog.String("api_path", path))
 	}
 
-	switch resp.StatusCode {
-	case http.StatusOK:
+	if resp.StatusCode == http.StatusOK {
 		return data, nil
+	}
+	return nil, statusError(resp.StatusCode, data, path, len(body))
+}
+
+func statusError(status int, data []byte, path string, sent int) error {
+	switch status {
 	case http.StatusUnauthorized:
-		return nil, domain.Error(domain.ErrUnauthorized, "memory server rejected the token", slog.String("api_path", path))
+		return domain.Error(domain.ErrUnauthorized, "memory server rejected the token", slog.String("api_path", path))
 	case http.StatusConflict, http.StatusUnprocessableEntity:
-		return nil, rejectionError(resp.StatusCode, data, path)
+		return rejectionError(status, data, path)
 	case http.StatusRequestEntityTooLarge:
-		return nil, domain.Error(domain.ErrValidation, "memory server refused the request as too large", slog.String("api_path", path), slog.Int("bytes", len(body)))
+		return domain.Error(domain.ErrValidation, "memory server refused the request as too large", slog.String("api_path", path), slog.Int("bytes", sent))
 	default:
-		return nil, domain.Error(domain.ErrUpstream, "unexpected memory server status", slog.String("api_path", path), slog.Int("status", resp.StatusCode))
+		return domain.Error(domain.ErrUpstream, "unexpected memory server status", slog.String("api_path", path), slog.Int("status", status))
 	}
 }
 

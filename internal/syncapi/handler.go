@@ -35,9 +35,7 @@ type Handler struct {
 	reposRoot string
 	converter machinestore.Converter
 	extracts  ExtractStore
-	cleaner   extractstore.Cleaner
-
-	extractMu sync.Mutex
+	cleaners  chan extractstore.Cleaner
 
 	mu       sync.Mutex
 	rendered []renderedCommit
@@ -52,8 +50,13 @@ func (e *httpError) Error() string {
 	return http.StatusText(e.status)
 }
 
-func New(auth Authenticator, reposRoot string, converter machinestore.Converter, extracts ExtractStore, cleaner extractstore.Cleaner) *Handler {
-	return &Handler{auth: auth, reposRoot: reposRoot, converter: converter, extracts: extracts, cleaner: cleaner}
+func New(auth Authenticator, reposRoot string, converter machinestore.Converter, extracts ExtractStore, cleaners []extractstore.Cleaner) *Handler {
+	idle := make(chan extractstore.Cleaner, len(cleaners))
+	for _, cleaner := range cleaners {
+		idle <- cleaner
+	}
+
+	return &Handler{auth: auth, reposRoot: reposRoot, converter: converter, extracts: extracts, cleaners: idle}
 }
 
 func reject(status int, code syncwire.Code, paths []string) error {
@@ -65,7 +68,7 @@ func methodFor(path string) string {
 	switch path {
 	case syncwire.PathManifest:
 		return http.MethodGet
-	case syncwire.PathPush, syncwire.PathFiles, syncwire.PathExtracts:
+	case syncwire.PathPush, syncwire.PathFiles, syncwire.PathExtracts, syncwire.PathExtractBatch:
 		return http.MethodPost
 	default:
 		return ""
@@ -106,6 +109,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method != method {
 		w.Header().Set("Allow", method)
 		h.fail(ctx, w, &httpError{status: http.StatusMethodNotAllowed}, slog.String("machine", machine.Name))
+		return
+	}
+
+	if r.URL.Path == syncwire.PathExtractBatch {
+		h.storeExtractBatch(ctx, w, r, machine)
 		return
 	}
 

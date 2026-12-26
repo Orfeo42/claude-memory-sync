@@ -2,11 +2,13 @@ package syncer
 
 import (
 	"bytes"
-	"cmp"
 	"compress/gzip"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"io/fs"
 	"log/slog"
 	"maps"
@@ -28,15 +30,14 @@ const (
 	extractStateVersion      = 2
 	extractStateOlderVersion = 1
 	extractQuietPeriod       = 30 * time.Minute
-	extractSendBudget        = 2 * time.Minute
+	lineSearchChunk          = 64 << 10
 )
 
 type sessionLog struct {
 	sessionextract.Log
-	reader   sessionextract.Reader
-	key      string
-	path     string
-	failedAt time.Time
+	reader sessionextract.Reader
+	key    string
+	path   string
 }
 
 type sessionLogs struct {
@@ -47,7 +48,8 @@ type sessionLogs struct {
 type extractRecord struct {
 	Size     int64     `json:"size"`
 	ModTime  time.Time `json:"mod_time"`
-	FailedAt time.Time `json:"failed_at,omitzero"`
+	Position int64     `json:"position,omitempty"`
+	Sum      string    `json:"sum,omitempty"`
 }
 
 type extractState struct {
@@ -55,17 +57,44 @@ type extractState struct {
 	Logs    map[string]extractRecord `json:"logs"`
 }
 
-type extractContent struct {
-	data    []byte
-	dropped int
+type cleanJob struct {
+	log      sessionLog
+	previous extractRecord
+}
+
+type cleanedLog struct {
+	log     sessionLog
+	part    extractPart
+	record  extractRecord
+	settled bool
+	err     error
+}
+
+type logResume struct {
+	from int64
+	sum  string
+}
+
+type newPart struct {
+	extract sessionextract.Extract
+	from    int64
+	to      int64
+	sum     string
 	changed bool
 }
 
-type extractTally struct {
+type extractCycle struct {
+	moved    []cleanJob
+	readErrs []error
+	unsaved  bool
+	requests int
+	bytes    int
 	sent     int
 	unstored int
 	dropped  int
 	recorded int
+	cleaning time.Duration
+	sending  time.Duration
 }
 
 func (a *Agent) SendExtracts(ctx context.Context) error {
@@ -98,13 +127,17 @@ func (a *Agent) SendExtracts(ctx context.Context) error {
 	if len(due) == 0 {
 		return listErr
 	}
-	tally, err := a.sendLogs(ctx, due, state, start)
-	if tally.sent > 0 {
+	cycle, err := a.sendLogs(ctx, due, state)
+	if cycle.sent > 0 {
 		slog.InfoContext(ctx, "sent session extracts",
-			slog.Int("sent", tally.sent),
-			slog.Int("not_stored", tally.unstored),
-			slog.Int("dropped_entries", tally.dropped),
-			slog.Int("waiting", len(changed)-tally.recorded),
+			slog.Int("sent", cycle.sent),
+			slog.Int("not_stored", cycle.unstored),
+			slog.Int("dropped_entries", cycle.dropped),
+			slog.Int("waiting", len(changed)-cycle.recorded),
+			slog.Int("requests", cycle.requests),
+			slog.Int("bytes", cycle.bytes),
+			slog.Int64("clean_ms", cycle.cleaning.Milliseconds()),
+			slog.Int64("send_ms", cycle.sending.Milliseconds()),
 		)
 	}
 	return errors.Join(listErr, err)
@@ -114,15 +147,12 @@ func changedLogs(selected []sessionLog, state extractState) []sessionLog {
 	var changed []sessionLog
 	for _, log := range selected {
 		record, recorded := state.Logs[log.key]
-		if recorded && record.FailedAt.IsZero() && record.Size == log.Size && record.ModTime.Equal(log.ModTime) {
+		if recorded && record.Size == log.Size && record.ModTime.Equal(log.ModTime) {
 			continue
 		}
-		log.failedAt = record.FailedAt
 		changed = append(changed, log)
 	}
-	slices.SortStableFunc(changed, func(x, y sessionLog) int {
-		return cmp.Or(x.failedAt.Compare(y.failedAt), x.ModTime.Compare(y.ModTime))
-	})
+	slices.SortStableFunc(changed, func(x, y sessionLog) int { return x.ModTime.Compare(y.ModTime) })
 	return changed
 }
 
@@ -216,101 +246,262 @@ func (a *Agent) saveExtractState(state extractState) error {
 	return nil
 }
 
-func (a *Agent) sendLogs(ctx context.Context, due []sessionLog, state extractState, start time.Time) (extractTally, error) {
-	var tally extractTally
-	extractor, err := sessionextract.New([]string{a.cfg.Token})
+func (a *Agent) sendLogs(ctx context.Context, due []sessionLog, state extractState) (extractCycle, error) {
+	var cycle extractCycle
+	if err := a.sendBatch(ctx, nil, state, &cycle); err != nil {
+		return cycle, domain.Error(err, "check the session extract endpoint")
+	}
+	pool, err := sessionextract.NewPool([]string{a.cfg.Token}, len(due))
 	if err != nil {
-		return tally, err
+		return cycle, err
 	}
 
-	var readErrs []error
-	for _, log := range due {
-		if a.now().Sub(start) >= extractSendBudget {
-			break
+	jobs := make([]cleanJob, len(due))
+	for i, log := range due {
+		jobs[i] = cleanJob{log: log, previous: state.Logs[log.key]}
+	}
+	err = a.sendRound(ctx, pool, jobs, state, &cycle)
+	if err == nil && len(cycle.moved) > 0 {
+		again := cycle.moved
+		cycle.moved = nil
+		err = a.sendRound(ctx, pool, again, state, &cycle)
+		for _, job := range cycle.moved {
+			slog.LogAttrs(ctx, slog.LevelWarn, "session extract moved again, trying in a later cycle",
+				slog.String("project", job.log.Project), slog.String("session", job.log.Session), slog.String("log", job.log.Name))
 		}
-		content, err := readExtract(extractor, log)
+	}
+	return cycle, errors.Join(append(cycle.readErrs, err, a.saveChanged(state, &cycle))...)
+}
+
+func (a *Agent) sendRound(ctx context.Context, pool []*sessionextract.Extractor, jobs []cleanJob, state extractState, cycle *extractCycle) error {
+	started := time.Now()
+	cleaned := sessionextract.Each(ctx, pool, jobs, cleanLog)
+	cycle.cleaning += time.Since(started)
+
+	var queued []cleanedLog
+	for _, result := range cleaned {
+		switch {
+		case result.err != nil:
+			cycle.readErrs = append(cycle.readErrs, result.err)
+		case len(result.part.content) > 0:
+			queued = append(queued, result)
+		case result.settled:
+			state.Logs[result.log.key] = result.record
+			cycle.recorded++
+			cycle.unsaved = true
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return domain.Error(err, "clean session logs")
+	}
+
+	for first := 0; first < len(queued); {
+		last, size := first+1, queued[first].part.wireSize
+		for last < len(queued) && size+queued[last].part.wireSize <= a.api.batchLimit {
+			size += queued[last].part.wireSize
+			last++
+		}
+		started := time.Now()
+		cycle.requests++
+		err := a.sendBatch(ctx, queued[first:last], state, cycle)
+		cycle.sending += time.Since(started)
 		if err != nil {
-			readErrs = append(readErrs, err)
-			continue
+			return err
 		}
-		if content.changed {
-			continue
-		}
-		if err := a.sendExtract(ctx, log, content, &tally); err != nil {
-			state.Logs[log.key] = extractRecord{FailedAt: a.now()}
-			return tally, errors.Join(append(readErrs, err, a.saveExtractState(state))...)
-		}
-		state.Logs[log.key] = extractRecord{Size: log.Size, ModTime: log.ModTime}
-		if err := a.saveExtractState(state); err != nil {
-			return tally, errors.Join(append(readErrs, err)...)
-		}
-		tally.recorded++
+		first = last
 	}
-	return tally, errors.Join(readErrs...)
+	return nil
 }
 
-func readExtract(extractor *sessionextract.Extractor, log sessionLog) (extractContent, error) {
+func cleanLog(ctx context.Context, extractor *sessionextract.Extractor, job cleanJob) cleanedLog {
+	log := job.log
+	result := cleanedLog{log: log, record: extractRecord{Size: log.Size, ModTime: log.ModTime}}
 	file := slog.String("file", log.key)
-	source, err := os.Open(log.path)
+	added, err := readNewPart(extractor, log, job.previous)
 	if err != nil {
-		return extractContent{}, domain.Error(domain.ErrInternal, "open session log failed", file, slog.String("cause", err.Error()))
+		result.err = domain.Error(err, "read session log", file)
+		return result
 	}
-	defer source.Close()
-
-	extract, err := extractor.Read(log.reader, source)
-	if err != nil {
-		return extractContent{}, domain.Error(err, "extract session log failed", file)
+	if added.changed {
+		return result
 	}
-	info, err := os.Stat(log.path)
-	if err != nil {
-		return extractContent{}, domain.Error(domain.ErrInternal, "stat session log failed", file, slog.String("cause", err.Error()))
-	}
-	if info.Size() != log.Size || !info.ModTime().Equal(log.ModTime) {
-		return extractContent{changed: true}, nil
-	}
+	extract := added.extract
 	if len(extract.Entries) == 0 {
-		return extractContent{}, nil
+		if added.from > 0 {
+			result.record.Position, result.record.Sum = job.previous.Position, job.previous.Sum
+		}
+		result.settled = true
+		return result
 	}
 
-	var compressed bytes.Buffer
-	zipper := gzip.NewWriter(&compressed)
-	writeErr := sessionextract.WriteEntries(zipper, extract.Entries)
-	if err := errors.Join(writeErr, zipper.Close()); err != nil {
-		return extractContent{}, domain.Error(domain.ErrInternal, "compress session extract failed", file, slog.String("cause", err.Error()))
+	content, err := compressEntries(extract.Entries)
+	if err != nil {
+		result.err = domain.Error(err, "compress session extract", file)
+		return result
 	}
-	dropped := extract.Stats.DroppedSensitive + extract.Stats.DroppedSuspicious
-	return extractContent{data: compressed.Bytes(), dropped: dropped}, nil
-}
-
-func (a *Agent) sendExtract(ctx context.Context, log sessionLog, content extractContent, tally *extractTally) error {
-	if len(content.data) == 0 {
-		return nil
-	}
-	attrs := []slog.Attr{slog.String("project", log.Project), slog.String("session", log.Session), slog.String("log", log.Name)}
-	if len(content.data) > syncwire.MaxExtractSize {
-		slog.LogAttrs(ctx, slog.LevelWarn, "session extract is too large, not sending it", append(attrs, slog.Int("size", len(content.data)))...)
-		return nil
+	if len(content) > syncwire.MaxExtractSize {
+		slog.LogAttrs(ctx, slog.LevelWarn, "session extract is too large, not sending it",
+			slog.String("project", log.Project), slog.String("session", log.Session), slog.String("log", log.Name), slog.Int("size", len(content)))
+		result.settled = true
+		return result
 	}
 
-	resp, err := a.api.extract(ctx, syncwire.ExtractRequest{
+	header := syncwire.ExtractHeader{
 		Tool:    log.reader.Tool(),
 		Project: log.Project,
 		Session: log.Session,
 		Log:     log.Name,
-		Dropped: content.dropped,
-		Content: content.data,
-	})
-	if errors.Is(err, domain.ErrValidation) {
-		domain.LogWarn(ctx, "session extract rejected, not sending it again", err, attrs...)
+		Dropped: extract.Stats.DroppedSensitive + extract.Stats.DroppedSuspicious,
+		From:    added.from,
+		To:      added.to,
+		Size:    int64(len(content)),
+	}
+	line, err := json.Marshal(header)
+	if err != nil {
+		result.err = domain.Error(domain.ErrInternal, "encode extract header failed", file, slog.String("cause", err.Error()))
+		return result
+	}
+	result.part = extractPart{header: header, content: content, wireSize: len(line) + 1 + len(content)}
+	result.record.Position, result.record.Sum = added.to, added.sum
+	return result
+}
+
+func readNewPart(extractor *sessionextract.Extractor, log sessionLog, previous extractRecord) (newPart, error) {
+	source, err := os.Open(log.path)
+	if err != nil {
+		return newPart{}, domain.Error(domain.ErrInternal, "open session log failed", slog.String("cause", err.Error()))
+	}
+	defer source.Close()
+
+	to, err := completeSize(source, log.Size)
+	if err != nil {
+		return newPart{}, err
+	}
+	resume, err := resumePoint(source, to, previous)
+	if err != nil {
+		return newPart{}, err
+	}
+	added := newPart{from: resume.from, to: to, sum: resume.sum}
+	if added.from < to {
+		added.extract, err = extractor.ReadFrom(log.reader, io.NewSectionReader(source, 0, to), added.from)
+		if err != nil {
+			return newPart{}, domain.Error(err, "extract session log failed")
+		}
+	}
+	info, err := os.Stat(log.path)
+	if err != nil {
+		return newPart{}, domain.Error(domain.ErrInternal, "stat session log failed", slog.String("cause", err.Error()))
+	}
+	added.changed = info.Size() != log.Size || !info.ModTime().Equal(log.ModTime)
+	return added, nil
+}
+
+func completeSize(source io.ReaderAt, size int64) (int64, error) {
+	buffer := make([]byte, lineSearchChunk)
+	for end := size; end > 0; end -= lineSearchChunk {
+		offset := max(0, end-lineSearchChunk)
+		read, err := source.ReadAt(buffer[:end-offset], offset)
+		if err != nil && !errors.Is(err, io.EOF) {
+			return 0, domain.Error(domain.ErrInternal, "read session log failed", slog.String("cause", err.Error()))
+		}
+		if newline := bytes.LastIndexByte(buffer[:read], '\n'); newline >= 0 {
+			return offset + int64(newline) + 1, nil
+		}
+	}
+	return 0, nil
+}
+
+func resumePoint(source io.ReaderAt, to int64, previous extractRecord) (logResume, error) {
+	var resume logResume
+	hasher := sha256.New()
+	complete := io.NewSectionReader(source, 0, to)
+	if previous.Position > 0 && previous.Position <= to {
+		if _, err := io.CopyN(hasher, complete, previous.Position); err != nil && !errors.Is(err, io.EOF) {
+			return logResume{}, domain.Error(domain.ErrInternal, "hash session log failed", slog.String("cause", err.Error()))
+		}
+		if hex.EncodeToString(hasher.Sum(nil)) == previous.Sum {
+			resume.from = previous.Position
+		}
+	}
+	if _, err := io.Copy(hasher, complete); err != nil {
+		return logResume{}, domain.Error(domain.ErrInternal, "hash session log failed", slog.String("cause", err.Error()))
+	}
+	resume.sum = hex.EncodeToString(hasher.Sum(nil))
+	return resume, nil
+}
+
+func compressEntries(entries []sessionextract.Entry) ([]byte, error) {
+	var compressed bytes.Buffer
+	zipper := gzip.NewWriter(&compressed)
+	writeErr := sessionextract.WriteEntries(zipper, entries)
+	if err := errors.Join(writeErr, zipper.Close()); err != nil {
+		return nil, domain.Error(domain.ErrInternal, "compress failed", slog.String("cause", err.Error()))
+	}
+	return compressed.Bytes(), nil
+}
+
+func (a *Agent) sendBatch(ctx context.Context, batch []cleanedLog, state extractState, cycle *extractCycle) error {
+	parts := make([]extractPart, len(batch))
+	for i, cleaned := range batch {
+		parts[i] = cleaned.part
+		cycle.bytes += len(cleaned.part.content)
+	}
+	results, sendErr := a.api.extractBatch(ctx, parts)
+
+	answered := make([]bool, len(batch))
+	for _, result := range results {
+		if result.Index < 0 || result.Index >= len(batch) || answered[result.Index] {
+			return domain.Error(domain.ErrUpstream, "memory server answered a log it was not asked about", slog.Int("index", result.Index))
+		}
+		answered[result.Index] = true
+
+		if err := applyResult(ctx, batch[result.Index], result, state, cycle); err != nil {
+			return err
+		}
+	}
+	if sendErr != nil {
+		return domain.Error(sendErr, "send session extracts", slog.Int("logs", len(batch)))
+	}
+	if len(results) < len(batch) {
+		return domain.Error(domain.ErrUpstream, "memory server answer ended early", slog.Int("unanswered", len(batch)-len(results)))
+	}
+	return a.saveChanged(state, cycle)
+}
+
+func applyResult(ctx context.Context, cleaned cleanedLog, result syncwire.ExtractResult, state extractState, cycle *extractCycle) error {
+	attrs := []slog.Attr{slog.String("project", cleaned.log.Project), slog.String("session", cleaned.log.Session), slog.String("log", cleaned.log.Name)}
+	switch result.Status {
+	case syncwire.ExtractStored, syncwire.ExtractIgnored:
+		state.Logs[cleaned.log.key] = cleaned.record
+		cycle.sent++
+		cycle.dropped += result.Dropped
+		if result.Status == syncwire.ExtractIgnored {
+			cycle.unstored++
+		}
+	case syncwire.ExtractRejected:
+		slog.LogAttrs(ctx, slog.LevelWarn, "session extract rejected, not sending it again", attrs...)
+		state.Logs[cleaned.log.key] = extractRecord{Size: cleaned.log.Size, ModTime: cleaned.log.ModTime}
+	case syncwire.ExtractMoved:
+		cycle.moved = append(cycle.moved, cleanJob{log: cleaned.log})
+		return nil
+	case syncwire.ExtractFailed:
+		slog.LogAttrs(ctx, slog.LevelWarn, "memory server failed to store a session extract, trying in a later cycle", attrs...)
+		return nil
+	default:
+		return domain.Error(domain.ErrUpstream, "memory server answered with an unknown status", slog.String("status", string(result.Status)))
+	}
+	cycle.recorded++
+	cycle.unsaved = true
+	return nil
+}
+
+func (a *Agent) saveChanged(state extractState, cycle *extractCycle) error {
+	if !cycle.unsaved {
 		return nil
 	}
-	if err != nil {
-		return domain.Error(err, "send session extract", attrs...)
+	if err := a.saveExtractState(state); err != nil {
+		return err
 	}
-	tally.sent++
-	tally.dropped += resp.Dropped
-	if !resp.Stored {
-		tally.unstored++
-	}
+	cycle.unsaved = false
 	return nil
 }

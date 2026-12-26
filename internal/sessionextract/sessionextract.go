@@ -100,8 +100,13 @@ func (e *Extractor) KnownSecrets() int {
 }
 
 func (e *Extractor) Read(reader Reader, source io.Reader) (Extract, error) {
+	return e.ReadFrom(reader, source, 0)
+}
+
+func (e *Extractor) ReadFrom(reader Reader, source io.Reader, from int64) (Extract, error) {
 	s := &session{
 		extractor: e,
+		from:      from,
 		result:    Extract{Entries: []Entry{}, Dropped: []Drop{}},
 		calls:     map[string]toolCall{},
 	}

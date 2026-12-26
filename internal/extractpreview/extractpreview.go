@@ -13,11 +13,9 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/sessionextract"
@@ -26,7 +24,6 @@ import (
 const (
 	mainLog     = "main"
 	droppedFile = "dropped.jsonl"
-	maxWorkers  = 4
 	dirMode     = 0o700
 	fileMode    = 0o600
 )
@@ -93,15 +90,13 @@ func Run(ctx context.Context, opts Options) (Report, error) {
 		return Report{}, domain.Error(domain.ErrInternal, "create output dir failed", slog.String("dir", outDir), slog.String("cause", err.Error()))
 	}
 
-	extractors := make([]*sessionextract.Extractor, max(1, min(maxWorkers, runtime.NumCPU(), len(logs))))
-	for i := range extractors {
-		extractor, err := sessionextract.New(opts.KnownSecrets)
-		if err != nil {
-			return Report{}, err
-		}
-		extractors[i] = extractor
+	extractors, err := sessionextract.NewPool(opts.KnownSecrets, len(logs))
+	if err != nil {
+		return Report{}, err
 	}
-	results := extractAll(ctx, extractors, outDir, logs)
+	results := sessionextract.Each(ctx, extractors, logs, func(ctx context.Context, extractor *sessionextract.Extractor, log logFile) logResult {
+		return extractLog(ctx, extractor, outDir, log)
+	})
 
 	report, errs := summarize(logs, results)
 	errs = append(errs, listErr)
@@ -113,29 +108,6 @@ func Run(ctx context.Context, opts Options) (Report, error) {
 		errs = append(errs, domain.Error(ctx.Err(), "extract preview interrupted"))
 	}
 	return report, errors.Join(errs...)
-}
-
-func extractAll(ctx context.Context, extractors []*sessionextract.Extractor, outDir string, logs []logFile) []logResult {
-	queue := make(chan int, len(logs))
-	for i := range logs {
-		queue <- i
-	}
-	close(queue)
-
-	results := make([]logResult, len(logs))
-	var workers sync.WaitGroup
-	for _, extractor := range extractors {
-		workers.Go(func() {
-			for i := range queue {
-				if ctx.Err() != nil {
-					return
-				}
-				results[i] = extractLog(ctx, extractor, outDir, logs[i])
-			}
-		})
-	}
-	workers.Wait()
-	return results
 }
 
 func checkOutDir(sources []Source, outDir string) (string, error) {

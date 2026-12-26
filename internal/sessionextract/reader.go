@@ -24,6 +24,7 @@ type Event struct {
 	CallID  string
 	Command string
 	Paths   []string
+	Offset  int64
 }
 
 type Sink interface {

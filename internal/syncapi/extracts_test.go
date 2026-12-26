@@ -3,9 +3,11 @@ package syncapi_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"claude-memory-sync/internal/api"
@@ -33,6 +35,16 @@ func (keepCleaner) CleanEntry(entry sessionextract.Entry) (sessionextract.Entry,
 	return entry, true
 }
 
+type cancelOnRead struct {
+	reader io.Reader
+	cancel context.CancelFunc
+}
+
+func (c cancelOnRead) Read(p []byte) (int, error) {
+	c.cancel()
+	return c.reader.Read(p)
+}
+
 func newExtractEnv(t *testing.T, result extractstore.PutResult, putErr error) (*env, *syncapi.MockExtractStore, *bytes.Buffer) {
 	t.Helper()
 
@@ -46,7 +58,7 @@ func newExtractEnv(t *testing.T, result extractstore.PutResult, putErr error) (*
 		},
 	}
 	e := newEnv(t)
-	e.handler = api.New(syncapi.New(e.store, e.root, machinestore.New(supported.Registry()), store, keepCleaner{}))
+	e.handler = api.New(syncapi.New(e.store, e.root, machinestore.New(supported.Registry()), store, []extractstore.Cleaner{keepCleaner{}}))
 
 	return e, store, received
 }
@@ -160,6 +172,34 @@ func TestStoreExtract(t *testing.T) {
 
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 		assert.Equal(t, syncwire.MaxExtractSize, received.Len())
+	})
+
+	t.Run("stops waiting for a cleaner when the request is cancelled", func(t *testing.T) {
+		started := make(chan struct{})
+		release := make(chan struct{})
+		e, store, _ := newExtractEnv(t, extractstore.PutResult{}, nil)
+		store.PutFunc = func(context.Context, extractstore.Key, extractstore.Upload, extractstore.Cleaner) (extractstore.PutResult, error) {
+			close(started)
+			<-release
+			return extractstore.PutResult{Stored: true}, nil
+		}
+		body, err := json.Marshal(extractRequest([]byte(extractContent)))
+		require.NoError(t, err)
+		done := make(chan int)
+		go func() { done <- e.do(http.MethodPost, syncwire.PathExtracts, e.alphaTok, body).Code }()
+		<-started
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		req := httptest.NewRequestWithContext(ctx, http.MethodPost, syncwire.PathExtracts, cancelOnRead{reader: bytes.NewReader(body), cancel: cancel})
+		req.Header.Set("Authorization", "Bearer "+e.alphaTok)
+		rec := httptest.NewRecorder()
+
+		e.handler.ServeHTTP(rec, req)
+		close(release)
+
+		assert.Equal(t, http.StatusServiceUnavailable, rec.Code)
+		assert.Equal(t, http.StatusOK, <-done)
+		assert.Len(t, store.PutCalls(), 1)
 	})
 
 	t.Run("rejects a request without a token", func(t *testing.T) {

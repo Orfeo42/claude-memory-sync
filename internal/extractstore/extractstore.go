@@ -52,6 +52,7 @@ type LogSummary struct {
 	Entries int       `json:"entries"`
 	Dropped int       `json:"dropped"`
 	Bytes   int64     `json:"bytes"`
+	Source  int64     `json:"source"`
 }
 
 type Session struct {
@@ -109,6 +110,8 @@ type Upload struct {
 	Log     string
 	Tool    string
 	Dropped int
+	From    int64
+	To      int64
 	Content io.Reader
 }
 
@@ -122,11 +125,15 @@ func (u Upload) Validate() error {
 	if u.Dropped < 0 {
 		return domain.Error(domain.ErrValidation, "dropped count is negative", slog.Int("dropped", u.Dropped))
 	}
+	if u.From < 0 || u.To < 0 || u.To < u.From {
+		return domain.Error(domain.ErrValidation, "session log range is not allowed", slog.Int64("from", u.From), slog.Int64("to", u.To))
+	}
 	return nil
 }
 
 type PutResult struct {
 	Stored  bool
+	Moved   bool
 	Entries int
 	Dropped int
 }

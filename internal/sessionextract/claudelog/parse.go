@@ -42,8 +42,10 @@ var (
 )
 
 type scan struct {
-	sink sessionextract.Sink
-	seen map[string]bool
+	sink   sessionextract.Sink
+	seen   map[string]bool
+	offset int64
+	next   int64
 }
 
 type header struct {
@@ -79,6 +81,8 @@ func (r Reader) Read(source io.Reader, sink sessionextract.Sink) error {
 		if err != nil {
 			return domain.Error(domain.ErrInternal, "read session log failed", slog.String("cause", err.Error()))
 		}
+		s.offset = s.next
+		s.next += lines.Consumed()
 		if lines.Oversize() {
 			sink.Skip(sessionextract.SkipOversize)
 			continue
@@ -190,7 +194,7 @@ func (s *scan) handleAssistant(line []byte, at time.Time) {
 		switch b.Type {
 		case blockText:
 			if strings.TrimSpace(b.Text) != "" {
-				s.sink.Event(sessionextract.Event{Time: at, Kind: sessionextract.KindAssistant, Text: b.Text})
+				s.sink.Event(sessionextract.Event{Time: at, Kind: sessionextract.KindAssistant, Text: b.Text, Offset: s.offset})
 			}
 		case blockToolUse:
 			s.addToolCall(at, b)
@@ -236,7 +240,7 @@ func (s *scan) addUser(at time.Time, text string) {
 	if text == "" || injectedTextPattern.MatchString(text) {
 		return
 	}
-	s.sink.Event(sessionextract.Event{Time: at, Kind: sessionextract.KindUser, Text: text})
+	s.sink.Event(sessionextract.Event{Time: at, Kind: sessionextract.KindUser, Text: text, Offset: s.offset})
 }
 
 func (s *scan) addToolOutput(at time.Time, b block) {
@@ -247,7 +251,7 @@ func (s *scan) addToolOutput(at time.Time, b block) {
 			text = inner
 		}
 	}
-	s.sink.Event(sessionextract.Event{Time: at, Kind: sessionextract.KindToolOutput, CallID: b.ToolUseID, Text: text, Failed: b.IsError})
+	s.sink.Event(sessionextract.Event{Time: at, Kind: sessionextract.KindToolOutput, CallID: b.ToolUseID, Text: text, Failed: b.IsError, Offset: s.offset})
 }
 
 func (s *scan) addToolCall(at time.Time, b block) {
@@ -264,6 +268,7 @@ func (s *scan) addToolCall(at time.Time, b block) {
 		Command: command,
 		Paths:   stringFields(input, "file_path", "path", "notebook_path", "glob"),
 		Text:    command,
+		Offset:  s.offset,
 	}
 	if b.Name == shellTool {
 		event.Tool = sessionextract.ToolShell

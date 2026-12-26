@@ -4,11 +4,16 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -36,48 +41,101 @@ const (
 	keyPrefix    = "claude/projects/"
 )
 
+type receivedExtract struct {
+	header  syncwire.ExtractHeader
+	content []byte
+}
+
 type extractServer struct {
-	mu        sync.Mutex
-	server    *httptest.Server
-	requests  []syncwire.ExtractRequest
-	auth      []string
-	statuses  map[string]int
-	response  syncwire.ExtractResponse
-	onRequest func()
+	mu          sync.Mutex
+	server      *httptest.Server
+	batches     [][]receivedExtract
+	probes      int
+	auth        []string
+	probeStatus int
+	batchStatus []int
+	results     map[string][]syncwire.ExtractStatus
+	dropped     int
+	rawAnswer   string
+	answerLimit int
+	linePause   time.Duration
+	stall       bool
+	onRequest   func()
 }
 
 func newExtractServer(t *testing.T) *extractServer {
 	t.Helper()
-	s := &extractServer{statuses: map[string]int{}, response: syncwire.ExtractResponse{Stored: true}}
+	s := &extractServer{results: map[string][]syncwire.ExtractStatus{}, answerLimit: -1}
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST "+syncwire.PathExtracts, func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST "+syncwire.PathExtractBatch, func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		var req syncwire.ExtractRequest
-		assert.NoError(t, json.NewDecoder(r.Body).Decode(&req))
-		s.requests = append(s.requests, req)
-		s.auth = append(s.auth, r.Header.Get("Authorization"))
+		body, err := io.ReadAll(r.Body)
+		assert.NoError(t, err)
+		parts, err := syncwire.ExtractParts(bytes.NewReader(body), int64(len(body)))
+		assert.NoError(t, err)
 		if s.onRequest != nil {
 			s.onRequest()
 		}
-		if status, ok := s.statuses[req.Session]; ok {
-			w.WriteHeader(status)
-			assert.NoError(t, json.NewEncoder(w).Encode(syncwire.Rejection{Code: syncwire.CodeInvalidExtract, Paths: []string{}}))
+		if len(parts) == 0 {
+			s.probes++
+			if s.probeStatus != 0 {
+				w.WriteHeader(s.probeStatus)
+			}
 			return
 		}
-		assert.NoError(t, json.NewEncoder(w).Encode(s.response))
+		batch := make([]receivedExtract, len(parts))
+		for i, part := range parts {
+			batch[i] = receivedExtract{header: part.Header, content: body[part.Offset : part.Offset+part.Header.Size]}
+		}
+		s.batches = append(s.batches, batch)
+		s.auth = append(s.auth, r.Header.Get("Authorization"))
+		if len(s.batchStatus) > 0 {
+			status := s.batchStatus[0]
+			s.batchStatus = s.batchStatus[1:]
+			if status != http.StatusOK {
+				w.WriteHeader(status)
+				assert.NoError(t, json.NewEncoder(w).Encode(syncwire.Rejection{Code: syncwire.CodeInvalidExtract, Paths: []string{}}))
+				return
+			}
+		}
+		if s.rawAnswer != "" {
+			_, err := io.WriteString(w, s.rawAnswer)
+			assert.NoError(t, err)
+			return
+		}
+		for i, part := range batch {
+			if i == s.answerLimit {
+				break
+			}
+			status := syncwire.ExtractStored
+			if queued := s.results[part.header.Session]; len(queued) > 0 {
+				status, s.results[part.header.Session] = queued[0], queued[1:]
+			}
+			time.Sleep(s.linePause)
+			assert.NoError(t, json.NewEncoder(w).Encode(syncwire.ExtractResult{Index: i, Status: status, Entries: 1, Dropped: s.dropped}))
+			assert.NoError(t, http.NewResponseController(w).Flush())
+		}
+		if s.stall {
+			<-r.Context().Done()
+		}
 	})
 	s.server = httptest.NewServer(mux)
 	t.Cleanup(s.server.Close)
 	return s
 }
 
-func (s *extractServer) sessions() []string {
+func (s *extractServer) received() []receivedExtract {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	sessions := make([]string, 0, len(s.requests))
-	for _, req := range s.requests {
-		sessions = append(sessions, req.Session)
+	return slices.Concat(s.batches...)
+}
+
+func (s *extractServer) sessions() []string {
+	received := s.received()
+	sessions := make([]string, 0, len(received))
+	for _, part := range received {
+		sessions = append(sessions, part.header.Session)
 	}
 	return sessions
 }
@@ -128,12 +186,30 @@ func sentTexts(t *testing.T, content []byte) string {
 	return strings.Join(texts, "\n")
 }
 
-func recordedLogs(t *testing.T, cfg Config) []string {
+func recordedState(t *testing.T, cfg Config) extractState {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join(cfg.StateDir, extractStateFile))
 	require.NoError(t, err)
 	var state extractState
 	require.NoError(t, json.Unmarshal(data, &state))
+	return state
+}
+
+func alphaRecord(t *testing.T, cfg Config, session string) extractRecord {
+	t.Helper()
+	record, found := recordedState(t, cfg).Logs[keyPrefix+alphaRel(session)]
+	require.True(t, found, session)
+	return record
+}
+
+func prefixSum(content string) string {
+	sum := sha256.Sum256([]byte(content))
+	return hex.EncodeToString(sum[:])
+}
+
+func recordedLogs(t *testing.T, cfg Config) []string {
+	t.Helper()
+	state := recordedState(t, cfg)
 	assert.Equal(t, extractStateVersion, state.Version)
 	rels := make([]string, 0, len(state.Logs))
 	for key := range state.Logs {
@@ -177,9 +253,10 @@ func TestSendExtracts(t *testing.T) {
 		require.NoError(t, agent.SendExtracts(ctx))
 
 		require.Equal(t, []string{firstUUID}, srv.sessions())
-		assert.Equal(t, alphaKey, srv.requests[0].Project)
-		assert.Equal(t, "main", srv.requests[0].Log)
-		assert.Equal(t, "claude", srv.requests[0].Tool)
+		header := srv.received()[0].header
+		assert.Equal(t, alphaKey, header.Project)
+		assert.Equal(t, "main", header.Log)
+		assert.Equal(t, "claude", header.Tool)
 		assert.Equal(t, []string{"Bearer " + testToken}, srv.auth)
 	})
 
@@ -190,7 +267,7 @@ func TestSendExtracts(t *testing.T) {
 		require.NoError(t, agent.SendExtracts(ctx))
 
 		require.Equal(t, []string{firstUUID}, srv.sessions())
-		assert.Equal(t, "agent-a1_b-2", srv.requests[0].Log)
+		assert.Equal(t, "agent-a1_b-2", srv.received()[0].header.Log)
 	})
 
 	t.Run("ignores foreign path shapes", func(t *testing.T) {
@@ -209,6 +286,7 @@ func TestSendExtracts(t *testing.T) {
 
 		require.NoError(t, agent.SendExtracts(ctx))
 		assert.Empty(t, srv.sessions())
+		assert.Zero(t, srv.probes)
 
 		agent.now = func() time.Time { return time.Now().Add(extractQuietPeriod) }
 		require.NoError(t, agent.SendExtracts(ctx))
@@ -222,8 +300,8 @@ func TestSendExtracts(t *testing.T) {
 
 		require.NoError(t, agent.SendExtracts(ctx))
 
-		require.Len(t, srv.requests, 1)
-		text := sentTexts(t, srv.requests[0].Content)
+		require.Len(t, srv.received(), 1)
+		text := sentTexts(t, srv.received()[0].content)
 		assert.Contains(t, text, "hello from alice")
 		assert.NotContains(t, text, secret)
 	})
@@ -234,8 +312,8 @@ func TestSendExtracts(t *testing.T) {
 
 		require.NoError(t, agent.SendExtracts(ctx))
 
-		require.Len(t, srv.requests, 1)
-		assert.NotContains(t, sentTexts(t, srv.requests[0].Content), testToken)
+		require.Len(t, srv.received(), 1)
+		assert.NotContains(t, sentTexts(t, srv.received()[0].content), testToken)
 	})
 
 	t.Run("does not send an unchanged log again", func(t *testing.T) {
@@ -246,19 +324,130 @@ func TestSendExtracts(t *testing.T) {
 		require.NoError(t, New(cfg).SendExtracts(ctx))
 
 		assert.Len(t, srv.sessions(), 1)
+		assert.Equal(t, 1, srv.probes)
 		assert.Equal(t, []string{alphaMainLog}, recordedLogs(t, cfg))
 	})
 
-	t.Run("sends a grown log again as a whole", func(t *testing.T) {
+	t.Run("sends the first upload of several logs in one request, oldest first", func(t *testing.T) {
+		agent, cfg, srv := newExtractAgent(t, `["*"]`)
+		writeExtractLog(t, cfg, alphaRel(secondUUID), userRecord(t, "second"), oldAge)
+		writeExtractLog(t, cfg, alphaRel(firstUUID), userRecord(t, "first"), olderAge)
+
+		require.NoError(t, agent.SendExtracts(ctx))
+
+		require.Len(t, srv.batches, 1)
+		assert.Equal(t, []string{firstUUID, secondUUID}, srv.sessions())
+		header := srv.batches[0][0].header
+		assert.Equal(t, int64(0), header.From)
+		assert.Equal(t, int64(len(userRecord(t, "first"))), header.To)
+		record := alphaRecord(t, cfg, firstUUID)
+		assert.Equal(t, header.To, record.Position)
+		assert.Equal(t, prefixSum(userRecord(t, "first")), record.Sum)
+	})
+
+	t.Run("sends only the new part of a grown log", func(t *testing.T) {
+		agent, cfg, srv := newExtractAgent(t, `["*"]`)
+		first := userRecord(t, "first")
+		grown := first + userRecord(t, "second")
+		writeExtractLog(t, cfg, alphaMainLog, first, olderAge)
+		require.NoError(t, agent.SendExtracts(ctx))
+		writeExtractLog(t, cfg, alphaMainLog, grown, oldAge)
+
+		require.NoError(t, agent.SendExtracts(ctx))
+
+		require.Len(t, srv.received(), 2)
+		part := srv.received()[1]
+		assert.Equal(t, int64(len(first)), part.header.From)
+		assert.Equal(t, int64(len(grown)), part.header.To)
+		assert.Equal(t, "second", sentTexts(t, part.content))
+		assert.Equal(t, prefixSum(grown), alphaRecord(t, cfg, firstUUID).Sum)
+	})
+
+	t.Run("sends the whole log when its beginning changed", func(t *testing.T) {
 		agent, cfg, srv := newExtractAgent(t, `["*"]`)
 		writeExtractLog(t, cfg, alphaMainLog, userRecord(t, "first"), olderAge)
 		require.NoError(t, agent.SendExtracts(ctx))
-		writeExtractLog(t, cfg, alphaMainLog, userRecord(t, "first")+userRecord(t, "second"), oldAge)
+		writeExtractLog(t, cfg, alphaMainLog, userRecord(t, "other")+userRecord(t, "second"), oldAge)
 
 		require.NoError(t, agent.SendExtracts(ctx))
 
-		require.Len(t, srv.requests, 2)
-		assert.Equal(t, "first\nsecond", sentTexts(t, srv.requests[1].Content))
+		require.Len(t, srv.received(), 2)
+		assert.Equal(t, int64(0), srv.received()[1].header.From)
+		assert.Equal(t, "other\nsecond", sentTexts(t, srv.received()[1].content))
+	})
+
+	t.Run("sends the whole log when it became shorter than the position", func(t *testing.T) {
+		agent, cfg, srv := newExtractAgent(t, `["*"]`)
+		writeExtractLog(t, cfg, alphaMainLog, userRecord(t, "first")+userRecord(t, "second"), olderAge)
+		require.NoError(t, agent.SendExtracts(ctx))
+		writeExtractLog(t, cfg, alphaMainLog, userRecord(t, "first"), oldAge)
+
+		require.NoError(t, agent.SendExtracts(ctx))
+
+		require.Len(t, srv.received(), 2)
+		assert.Equal(t, int64(0), srv.received()[1].header.From)
+		assert.Equal(t, "first", sentTexts(t, srv.received()[1].content))
+	})
+
+	t.Run("leaves an incomplete last line for later", func(t *testing.T) {
+		agent, cfg, srv := newExtractAgent(t, `["*"]`)
+		first := userRecord(t, "first")
+		second := userRecord(t, "second")
+		writeExtractLog(t, cfg, alphaMainLog, first+second[:len(second)-10], olderAge)
+		require.NoError(t, agent.SendExtracts(ctx))
+		writeExtractLog(t, cfg, alphaMainLog, first+second, oldAge)
+
+		require.NoError(t, agent.SendExtracts(ctx))
+
+		require.Len(t, srv.received(), 2)
+		assert.Equal(t, int64(len(first)), srv.received()[0].header.To)
+		assert.Equal(t, "first", sentTexts(t, srv.received()[0].content))
+		assert.Equal(t, int64(len(first)), srv.received()[1].header.From)
+		assert.Equal(t, "second", sentTexts(t, srv.received()[1].content))
+	})
+
+	t.Run("finds the last complete line before a very long incomplete one", func(t *testing.T) {
+		agent, cfg, srv := newExtractAgent(t, `["*"]`)
+		first := userRecord(t, "first")
+		writeExtractLog(t, cfg, alphaMainLog, first+strings.Repeat("a", 3*lineSearchChunk), oldAge)
+
+		require.NoError(t, agent.SendExtracts(ctx))
+
+		require.Len(t, srv.received(), 1)
+		assert.Equal(t, int64(len(first)), srv.received()[0].header.To)
+	})
+
+	t.Run("records a log without a complete line and sends nothing", func(t *testing.T) {
+		agent, cfg, srv := newExtractAgent(t, `["*"]`)
+		writeExtractLog(t, cfg, alphaMainLog, `{"type":"user"`, oldAge)
+
+		require.NoError(t, agent.SendExtracts(ctx))
+
+		assert.Empty(t, srv.sessions())
+		assert.Zero(t, alphaRecord(t, cfg, firstUUID).Position)
+	})
+
+	t.Run("keeps the position when the new part has no entries", func(t *testing.T) {
+		agent, cfg, srv := newExtractAgent(t, `["*"]`)
+		first := userRecord(t, "first")
+		summary := `{"type":"summary"}` + "\n"
+		writeExtractLog(t, cfg, alphaMainLog, first, olderAge)
+		require.NoError(t, agent.SendExtracts(ctx))
+		writeExtractLog(t, cfg, alphaMainLog, first+summary, oldAge+time.Minute)
+		require.NoError(t, agent.SendExtracts(ctx))
+
+		assert.Len(t, srv.received(), 1)
+		record := alphaRecord(t, cfg, firstUUID)
+		assert.Equal(t, int64(len(first)), record.Position)
+		assert.Equal(t, prefixSum(first), record.Sum)
+		assert.Equal(t, int64(len(first+summary)), record.Size)
+
+		writeExtractLog(t, cfg, alphaMainLog, first+summary+userRecord(t, "second"), oldAge)
+		require.NoError(t, agent.SendExtracts(ctx))
+
+		require.Len(t, srv.received(), 2)
+		assert.Equal(t, int64(len(first)), srv.received()[1].header.From)
+		assert.Equal(t, "second", sentTexts(t, srv.received()[1].content))
 	})
 
 	t.Run("records a log without entries and sends nothing", func(t *testing.T) {
@@ -289,7 +478,9 @@ func TestSendExtracts(t *testing.T) {
 		writeExtractLog(t, cfg, alphaRel(firstUUID), userRecord(t, "first"), olderAge)
 		path := writeExtractLog(t, cfg, alphaRel(secondUUID), userRecord(t, "second"), oldAge)
 		srv.onRequest = func() {
-			assert.NoError(t, os.WriteFile(path, []byte(userRecord(t, "second")+userRecord(t, "more")), 0o600))
+			if srv.probes == 0 {
+				assert.NoError(t, os.WriteFile(path, []byte(userRecord(t, "second")+userRecord(t, "more")), 0o600))
+			}
 		}
 
 		require.NoError(t, agent.SendExtracts(ctx))
@@ -298,103 +489,287 @@ func TestSendExtracts(t *testing.T) {
 		assert.Equal(t, []string{alphaRel(firstUUID)}, recordedLogs(t, cfg))
 	})
 
-	t.Run("records a rejected log and goes on", func(t *testing.T) {
+	t.Run("records a rejected log without a position and warns", func(t *testing.T) {
 		agent, cfg, srv := newExtractAgent(t, `["*"]`)
 		writeExtractLog(t, cfg, alphaRel(firstUUID), userRecord(t, "first"), olderAge)
 		writeExtractLog(t, cfg, alphaRel(secondUUID), userRecord(t, "second"), oldAge)
-		srv.statuses[firstUUID] = http.StatusUnprocessableEntity
+		srv.results[firstUUID] = []syncwire.ExtractStatus{syncwire.ExtractRejected}
 		logs := captureLogs(t)
 
 		require.NoError(t, agent.SendExtracts(ctx))
 		require.NoError(t, agent.SendExtracts(ctx))
 
 		assert.Equal(t, []string{firstUUID, secondUUID}, srv.sessions())
-		assert.ElementsMatch(t, []string{alphaRel(firstUUID), alphaRel(secondUUID)}, recordedLogs(t, cfg))
+		assert.Zero(t, alphaRecord(t, cfg, firstUUID).Position)
+		assert.Empty(t, alphaRecord(t, cfg, firstUUID).Sum)
+		assert.NotZero(t, alphaRecord(t, cfg, secondUUID).Position)
 		assert.Contains(t, logs.String(), "session extract rejected")
+		assert.Contains(t, logs.String(), "session="+firstUUID+" log=main")
+		assert.NotContains(t, logs.String(), "msg=first")
 	})
 
-	t.Run("records a log refused as too large and goes on", func(t *testing.T) {
+	t.Run("records nothing when the server refuses the request as too large", func(t *testing.T) {
 		agent, cfg, srv := newExtractAgent(t, `["*"]`)
-		writeExtractLog(t, cfg, alphaRel(firstUUID), userRecord(t, "first"), olderAge)
-		writeExtractLog(t, cfg, alphaRel(secondUUID), userRecord(t, "second"), oldAge)
-		srv.statuses[firstUUID] = http.StatusRequestEntityTooLarge
+		writeExtractLog(t, cfg, alphaMainLog, userRecord(t, "first"), oldAge)
+		srv.batchStatus = []int{http.StatusRequestEntityTooLarge}
 
-		require.NoError(t, agent.SendExtracts(ctx))
+		err := agent.SendExtracts(ctx)
 
-		assert.Equal(t, []string{firstUUID, secondUUID}, srv.sessions())
-		assert.ElementsMatch(t, []string{alphaRel(firstUUID), alphaRel(secondUUID)}, recordedLogs(t, cfg))
+		require.ErrorIs(t, err, domain.ErrValidation)
+		assert.NoFileExists(t, filepath.Join(cfg.StateDir, extractStateFile))
+	})
+
+	t.Run("fails when the server rejects the token", func(t *testing.T) {
+		agent, cfg, srv := newExtractAgent(t, `["*"]`)
+		writeExtractLog(t, cfg, alphaMainLog, userRecord(t, "first"), oldAge)
+		srv.probeStatus = http.StatusUnauthorized
+
+		require.ErrorIs(t, agent.SendExtracts(ctx), domain.ErrUnauthorized)
+
+		assert.Empty(t, srv.sessions())
 	})
 
 	t.Run("stops on a server error and keeps the state", func(t *testing.T) {
 		agent, cfg, srv := newExtractAgent(t, `["*"]`)
+		agent.api.batchLimit = 1
 		writeExtractLog(t, cfg, alphaRel(firstUUID), userRecord(t, "first"), olderAge)
-		require.NoError(t, agent.SendExtracts(ctx))
-		writeExtractLog(t, cfg, alphaRel(secondUUID), userRecord(t, "second"), olderAge)
+		writeExtractLog(t, cfg, alphaRel(secondUUID), userRecord(t, "second"), oldAge+time.Minute)
 		writeExtractLog(t, cfg, alphaRel(thirdUUID), userRecord(t, "third"), oldAge)
-		srv.statuses[secondUUID] = http.StatusInternalServerError
+		srv.batchStatus = []int{http.StatusOK, http.StatusInternalServerError}
 
 		err := agent.SendExtracts(ctx)
 
 		require.ErrorIs(t, err, domain.ErrUpstream)
 		assert.Equal(t, []string{firstUUID, secondUUID}, srv.sessions())
-		assert.ElementsMatch(t, []string{alphaRel(firstUUID), alphaRel(secondUUID)}, recordedLogs(t, cfg))
+		assert.Equal(t, []string{alphaRel(firstUUID)}, recordedLogs(t, cfg))
 	})
 
-	t.Run("stops on a 404 from an older server", func(t *testing.T) {
+	t.Run("cleans nothing for an older server without the endpoint", func(t *testing.T) {
 		agent, cfg, srv := newExtractAgent(t, `["*"]`)
-		writeExtractLog(t, cfg, alphaRel(firstUUID), userRecord(t, "first"), olderAge)
-		writeExtractLog(t, cfg, alphaRel(secondUUID), userRecord(t, "second"), oldAge)
-		srv.statuses[firstUUID] = http.StatusNotFound
+		locked := writeExtractLog(t, cfg, alphaMainLog, userRecord(t, "first"), oldAge)
+		require.NoError(t, os.Chmod(locked, 0o000))
+		srv.probeStatus = http.StatusNotFound
 
 		err := agent.SendExtracts(ctx)
 
 		require.ErrorIs(t, err, domain.ErrUpstream)
-		assert.Equal(t, []string{firstUUID}, srv.sessions())
-		assert.Equal(t, []string{alphaRel(firstUUID)}, recordedLogs(t, cfg))
+		require.NotErrorIs(t, err, domain.ErrInternal)
+		assert.Equal(t, 1, srv.probes)
+		assert.Empty(t, srv.sessions())
+		assert.NoFileExists(t, filepath.Join(cfg.StateDir, extractStateFile))
 	})
 
-	t.Run("sends the next log when the oldest one always fails", func(t *testing.T) {
+	t.Run("sends a failed log again in the next cycle", func(t *testing.T) {
 		agent, cfg, srv := newExtractAgent(t, `["*"]`)
 		writeExtractLog(t, cfg, alphaRel(firstUUID), userRecord(t, "first"), olderAge)
 		writeExtractLog(t, cfg, alphaRel(secondUUID), userRecord(t, "second"), oldAge)
-		srv.statuses[firstUUID] = http.StatusInternalServerError
+		srv.results[firstUUID] = []syncwire.ExtractStatus{syncwire.ExtractFailed}
+		logs := captureLogs(t)
 
-		require.ErrorIs(t, agent.SendExtracts(ctx), domain.ErrUpstream)
-		require.ErrorIs(t, agent.SendExtracts(ctx), domain.ErrUpstream)
+		require.NoError(t, agent.SendExtracts(ctx))
+
+		assert.Equal(t, []string{alphaRel(secondUUID)}, recordedLogs(t, cfg))
+		assert.Contains(t, logs.String(), "failed to store a session extract")
+
+		require.NoError(t, agent.SendExtracts(ctx))
 
 		assert.Equal(t, []string{firstUUID, secondUUID, firstUUID}, srv.sessions())
+		assert.ElementsMatch(t, []string{alphaRel(firstUUID), alphaRel(secondUUID)}, recordedLogs(t, cfg))
 	})
 
-	t.Run("takes failing logs in turn and lets a healthy one through", func(t *testing.T) {
+	t.Run("sends a moved log again as a whole in the same cycle", func(t *testing.T) {
+		agent, cfg, srv := newExtractAgent(t, `["*"]`)
+		first := userRecord(t, "first")
+		writeExtractLog(t, cfg, alphaRel(firstUUID), first, olderAge)
+		require.NoError(t, agent.SendExtracts(ctx))
+		writeExtractLog(t, cfg, alphaRel(firstUUID), first+userRecord(t, "second"), oldAge+time.Minute)
+		writeExtractLog(t, cfg, alphaRel(secondUUID), userRecord(t, "third"), oldAge)
+		srv.results[firstUUID] = []syncwire.ExtractStatus{syncwire.ExtractMoved}
+
+		require.NoError(t, agent.SendExtracts(ctx))
+
+		require.Len(t, srv.batches, 3)
+		require.Len(t, srv.batches[1], 2)
+		assert.Equal(t, int64(len(first)), srv.batches[1][0].header.From)
+		require.Len(t, srv.batches[2], 1)
+		assert.Equal(t, int64(0), srv.batches[2][0].header.From)
+		assert.Equal(t, "first\nsecond", sentTexts(t, srv.batches[2][0].content))
+		assert.Equal(t, srv.batches[2][0].header.To, alphaRecord(t, cfg, firstUUID).Position)
+	})
+
+	t.Run("warns and records nothing when a log moves twice", func(t *testing.T) {
+		agent, cfg, srv := newExtractAgent(t, `["*"]`)
+		writeExtractLog(t, cfg, alphaMainLog, userRecord(t, "first"), oldAge)
+		srv.results[firstUUID] = []syncwire.ExtractStatus{syncwire.ExtractMoved, syncwire.ExtractMoved, syncwire.ExtractMoved}
+		logs := captureLogs(t)
+
+		require.NoError(t, agent.SendExtracts(ctx))
+
+		assert.Len(t, srv.batches, 2)
+		assert.Contains(t, logs.String(), "session extract moved again")
+		assert.NoFileExists(t, filepath.Join(cfg.StateDir, extractStateFile))
+	})
+
+	t.Run("records an ignored log as sent", func(t *testing.T) {
+		agent, cfg, srv := newExtractAgent(t, `["*"]`)
+		writeExtractLog(t, cfg, alphaMainLog, userRecord(t, "hello"), oldAge)
+		srv.results[firstUUID] = []syncwire.ExtractStatus{syncwire.ExtractIgnored}
+		srv.dropped = 3
+		logs := captureLogs(t)
+
+		require.NoError(t, agent.SendExtracts(ctx))
+
+		assert.NotZero(t, alphaRecord(t, cfg, firstUUID).Position)
+		assert.Contains(t, logs.String(), "sent=1 not_stored=1 dropped_entries=3 waiting=0 requests=1 bytes="+strconv.Itoa(len(srv.received()[0].content))+" clean_ms=")
+		assert.Contains(t, logs.String(), "send_ms=")
+	})
+
+	t.Run("keeps what a short answer confirmed", func(t *testing.T) {
+		agent, cfg, srv := newExtractAgent(t, `["*"]`)
+		writeExtractLog(t, cfg, alphaRel(firstUUID), userRecord(t, "first"), olderAge)
+		writeExtractLog(t, cfg, alphaRel(secondUUID), userRecord(t, "second"), oldAge)
+		srv.answerLimit = 1
+
+		err := agent.SendExtracts(ctx)
+
+		require.ErrorIs(t, err, domain.ErrUpstream)
+		assert.Equal(t, []string{alphaRel(firstUUID)}, recordedLogs(t, cfg))
+	})
+
+	t.Run("sends no further request after a short answer", func(t *testing.T) {
+		agent, cfg, srv := newExtractAgent(t, `["*"]`)
+		agent.api.batchLimit = 1
+		writeExtractLog(t, cfg, alphaRel(firstUUID), userRecord(t, "first"), olderAge)
+		writeExtractLog(t, cfg, alphaRel(secondUUID), userRecord(t, "second"), oldAge)
+		srv.answerLimit = 0
+
+		require.ErrorIs(t, agent.SendExtracts(ctx), domain.ErrUpstream)
+
+		assert.Len(t, srv.batches, 1)
+	})
+
+	t.Run("fails on an unreadable answer line", func(t *testing.T) {
+		agent, cfg, srv := newExtractAgent(t, `["*"]`)
+		writeExtractLog(t, cfg, alphaMainLog, userRecord(t, "first"), oldAge)
+		srv.rawAnswer = "{\n"
+
+		require.ErrorIs(t, agent.SendExtracts(ctx), domain.ErrUpstream)
+
+		assert.NoFileExists(t, filepath.Join(cfg.StateDir, extractStateFile))
+	})
+
+	t.Run("fails on an index out of range", func(t *testing.T) {
+		agent, cfg, srv := newExtractAgent(t, `["*"]`)
+		writeExtractLog(t, cfg, alphaMainLog, userRecord(t, "first"), oldAge)
+		srv.rawAnswer = `{"index":1,"status":"stored"}` + "\n"
+
+		require.ErrorIs(t, agent.SendExtracts(ctx), domain.ErrUpstream)
+
+		assert.NoFileExists(t, filepath.Join(cfg.StateDir, extractStateFile))
+	})
+
+	t.Run("fails on a repeated index and keeps the first answer", func(t *testing.T) {
+		agent, cfg, srv := newExtractAgent(t, `["*"]`)
+		writeExtractLog(t, cfg, alphaRel(firstUUID), userRecord(t, "first"), olderAge)
+		writeExtractLog(t, cfg, alphaRel(secondUUID), userRecord(t, "second"), oldAge)
+		srv.rawAnswer = `{"index":0,"status":"stored"}` + "\n" + `{"index":0,"status":"stored"}` + "\n"
+
+		require.ErrorIs(t, agent.SendExtracts(ctx), domain.ErrUpstream)
+
+		assert.Equal(t, []string{alphaRel(firstUUID)}, recordedLogs(t, cfg))
+	})
+
+	t.Run("fails on an unknown status", func(t *testing.T) {
+		agent, cfg, srv := newExtractAgent(t, `["*"]`)
+		writeExtractLog(t, cfg, alphaMainLog, userRecord(t, "first"), oldAge)
+		srv.rawAnswer = `{"index":0,"status":"kept"}` + "\n"
+
+		require.ErrorIs(t, agent.SendExtracts(ctx), domain.ErrUpstream)
+
+		assert.NoFileExists(t, filepath.Join(cfg.StateDir, extractStateFile))
+	})
+
+	t.Run("gives up when no further answer line arrives", func(t *testing.T) {
+		agent, cfg, srv := newExtractAgent(t, `["*"]`)
+		agent.api.answerIdle = time.Second
+		writeExtractLog(t, cfg, alphaRel(firstUUID), userRecord(t, "first"), olderAge)
+		writeExtractLog(t, cfg, alphaRel(secondUUID), userRecord(t, "second"), oldAge)
+		srv.answerLimit = 1
+		srv.stall = true
+
+		err := agent.SendExtracts(ctx)
+
+		require.ErrorIs(t, err, domain.ErrUpstream)
+		assert.Equal(t, []string{alphaRel(firstUUID)}, recordedLogs(t, cfg))
+	})
+
+	t.Run("goes on while answer lines keep arriving", func(t *testing.T) {
+		agent, cfg, srv := newExtractAgent(t, `["*"]`)
+		agent.api.answerIdle = time.Second
+		writeExtractLog(t, cfg, alphaRel(firstUUID), userRecord(t, "first"), olderAge)
+		writeExtractLog(t, cfg, alphaRel(secondUUID), userRecord(t, "second"), oldAge+time.Minute)
+		writeExtractLog(t, cfg, alphaRel(thirdUUID), userRecord(t, "third"), oldAge)
+		srv.linePause = 450 * time.Millisecond
+
+		require.NoError(t, agent.SendExtracts(ctx))
+
+		assert.Len(t, recordedLogs(t, cfg), 3)
+	})
+
+	t.Run("splits what is above the batch size into several requests", func(t *testing.T) {
 		agent, cfg, srv := newExtractAgent(t, `["*"]`)
 		writeExtractLog(t, cfg, alphaRel(firstUUID), userRecord(t, "first"), olderAge)
 		writeExtractLog(t, cfg, alphaRel(secondUUID), userRecord(t, "second"), oldAge+time.Minute)
 		writeExtractLog(t, cfg, alphaRel(thirdUUID), userRecord(t, "third"), oldAge)
-		srv.statuses[firstUUID] = http.StatusInternalServerError
-		srv.statuses[secondUUID] = http.StatusInternalServerError
+		agent.api.batchLimit = 600
+		logs := captureLogs(t)
 
-		require.Error(t, agent.SendExtracts(ctx))
-		require.Error(t, agent.SendExtracts(ctx))
-		require.Error(t, agent.SendExtracts(ctx))
-		require.Error(t, agent.SendExtracts(ctx))
+		require.NoError(t, agent.SendExtracts(ctx))
 
-		assert.Equal(t, []string{firstUUID, secondUUID, thirdUUID, firstUUID, secondUUID}, srv.sessions())
+		require.Len(t, srv.batches, 2)
+		assert.Len(t, srv.batches[0], 2)
+		assert.Len(t, srv.batches[1], 1)
+		assert.Equal(t, []string{firstUUID, secondUUID, thirdUUID}, srv.sessions())
+		assert.Contains(t, logs.String(), "requests=2")
 	})
 
-	t.Run("forgets the failure after a success", func(t *testing.T) {
+	t.Run("sends a log above the batch size on its own", func(t *testing.T) {
 		agent, cfg, srv := newExtractAgent(t, `["*"]`)
-		writeExtractLog(t, cfg, alphaMainLog, userRecord(t, "hello"), oldAge)
-		srv.statuses[firstUUID] = http.StatusInternalServerError
-		require.Error(t, agent.SendExtracts(ctx))
-		delete(srv.statuses, firstUUID)
+		writeExtractLog(t, cfg, alphaRel(firstUUID), userRecord(t, "first"), olderAge)
+		writeExtractLog(t, cfg, alphaRel(secondUUID), userRecord(t, "second"), oldAge)
+		agent.api.batchLimit = 1
 
 		require.NoError(t, agent.SendExtracts(ctx))
-		require.NoError(t, agent.SendExtracts(ctx))
 
-		assert.Equal(t, []string{firstUUID, firstUUID}, srv.sessions())
-		data, err := os.ReadFile(filepath.Join(cfg.StateDir, extractStateFile))
+		assert.Len(t, srv.batches, 2)
+		assert.Len(t, recordedLogs(t, cfg), 2)
+	})
+
+	t.Run("reads a state written before positions", func(t *testing.T) {
+		agent, cfg, srv := newExtractAgent(t, `["*"]`)
+		path := writeExtractLog(t, cfg, alphaRel(firstUUID), userRecord(t, "first"), olderAge)
+		writeExtractLog(t, cfg, alphaRel(secondUUID), userRecord(t, "second"), oldAge)
+		info, err := os.Stat(path)
 		require.NoError(t, err)
-		assert.NotContains(t, string(data), "failed_at")
+		stamp, err := info.ModTime().MarshalText()
+		require.NoError(t, err)
+		old := `{"version":2,"logs":{"` + keyPrefix + alphaRel(firstUUID) + `":{"size":` + strconv.FormatInt(info.Size(), 10) + `,"mod_time":"` + string(stamp) + `"},"` +
+			keyPrefix + alphaRel(secondUUID) + `":{"size":0,"mod_time":"0001-01-01T00:00:00Z","failed_at":"2026-01-02T03:04:05Z"}}}`
+		require.NoError(t, os.WriteFile(filepath.Join(cfg.StateDir, extractStateFile), []byte(old), 0o600))
+		logs := captureLogs(t)
+
+		require.NoError(t, agent.SendExtracts(ctx))
+
+		assert.Equal(t, []string{secondUUID}, srv.sessions())
+		assert.Equal(t, int64(0), srv.received()[0].header.From)
+		assert.NotContains(t, logs.String(), "extract state is")
+
+		writeExtractLog(t, cfg, alphaRel(firstUUID), userRecord(t, "first")+userRecord(t, "more"), oldAge)
+		require.NoError(t, agent.SendExtracts(ctx))
+
+		require.Len(t, srv.received(), 2)
+		assert.Equal(t, int64(0), srv.received()[1].header.From)
+		assert.Equal(t, "first\nmore", sentTexts(t, srv.received()[1].content))
 	})
 
 	t.Run("reports the entries the agent left out", func(t *testing.T) {
@@ -405,8 +780,8 @@ func TestSendExtracts(t *testing.T) {
 
 		require.NoError(t, agent.SendExtracts(ctx))
 
-		require.Len(t, srv.requests, 1)
-		assert.Equal(t, 1, srv.requests[0].Dropped)
+		require.Len(t, srv.received(), 1)
+		assert.Equal(t, 1, srv.received()[0].header.Dropped)
 	})
 
 	t.Run("goes on after a log that cannot be read", func(t *testing.T) {
@@ -432,25 +807,6 @@ func TestSendExtracts(t *testing.T) {
 		require.NoError(t, agent.SendExtracts(ctx))
 
 		assert.Equal(t, []string{alphaRel(secondUUID)}, recordedLogs(t, cfg))
-	})
-
-	t.Run("starts no new log after the budget and sends the rest later", func(t *testing.T) {
-		agent, cfg, srv := newExtractAgent(t, `["*"]`)
-		writeExtractLog(t, cfg, alphaRel(secondUUID), userRecord(t, "second"), oldAge)
-		writeExtractLog(t, cfg, alphaRel(firstUUID), userRecord(t, "first"), olderAge)
-		clock := time.Now()
-		agent.now = func() time.Time { return clock }
-		srv.onRequest = func() { clock = clock.Add(extractSendBudget) }
-		srv.response = syncwire.ExtractResponse{Stored: false, Entries: 1, Dropped: 3}
-		logs := captureLogs(t)
-
-		require.NoError(t, agent.SendExtracts(ctx))
-
-		assert.Equal(t, []string{firstUUID}, srv.sessions())
-		assert.Contains(t, logs.String(), "sent=1 not_stored=1 dropped_entries=3 waiting=1")
-
-		require.NoError(t, agent.SendExtracts(ctx))
-		assert.Equal(t, []string{firstUUID, secondUUID}, srv.sessions())
 	})
 
 	t.Run("starts empty on a corrupt state file", func(t *testing.T) {
@@ -667,28 +1023,62 @@ func TestListSessionLogs(t *testing.T) {
 	})
 }
 
-func TestAPIClientExtract(t *testing.T) {
+func TestAPIClientExtractBatch(t *testing.T) {
 	ctx := context.Background()
+	part := extractPart{header: syncwire.ExtractHeader{Session: firstUUID}, content: []byte("content")}
 
-	t.Run("returns the response", func(t *testing.T) {
+	t.Run("streams the parts and returns the results", func(t *testing.T) {
 		srv := newExtractServer(t)
-		srv.response = syncwire.ExtractResponse{Stored: true, Entries: 2, Dropped: 1}
 		client := newAPIClient(Config{ServerURL: srv.server.URL, Token: testToken})
 
-		got, err := client.extract(ctx, syncwire.ExtractRequest{Session: firstUUID})
+		got, err := client.extractBatch(ctx, []extractPart{part})
 
 		require.NoError(t, err)
-		assert.Equal(t, srv.response, got)
+		require.Len(t, got, 1)
+		assert.Equal(t, syncwire.ExtractStored, got[0].Status)
+		require.Len(t, srv.received(), 1)
+		assert.Equal(t, []byte("content"), srv.received()[0].content)
+		assert.Equal(t, []string{"Bearer " + testToken}, srv.auth)
+	})
+
+	t.Run("stops at more answers than parts", func(t *testing.T) {
+		srv := newExtractServer(t)
+		srv.rawAnswer = `{"index":0,"status":"stored"}` + "\n" + `{"index":1,"status":"stored"}` + "\n"
+		client := newAPIClient(Config{ServerURL: srv.server.URL, Token: testToken})
+
+		got, err := client.extractBatch(ctx, []extractPart{part})
+
+		require.ErrorIs(t, err, domain.ErrUpstream)
+		assert.Len(t, got, 1)
 	})
 
 	t.Run("maps a rejection to a validation error", func(t *testing.T) {
 		srv := newExtractServer(t)
-		srv.statuses[firstUUID] = http.StatusUnprocessableEntity
+		srv.batchStatus = []int{http.StatusUnprocessableEntity}
 		client := newAPIClient(Config{ServerURL: srv.server.URL, Token: testToken})
 
-		_, err := client.extract(ctx, syncwire.ExtractRequest{Session: firstUUID})
+		_, err := client.extractBatch(ctx, []extractPart{part})
 
 		assert.ErrorIs(t, err, domain.ErrValidation)
+	})
+
+	t.Run("reports a server that is away", func(t *testing.T) {
+		srv := newExtractServer(t)
+		srv.server.Close()
+		client := newAPIClient(Config{ServerURL: srv.server.URL, Token: testToken})
+
+		_, err := client.extractBatch(ctx, []extractPart{part})
+
+		assert.ErrorIs(t, err, domain.ErrUpstream)
+	})
+
+	t.Run("has no total time limit", func(t *testing.T) {
+		client := newAPIClient(Config{})
+
+		assert.Zero(t, client.stream.Timeout)
+		assert.Same(t, client.http.Transport, client.stream.Transport)
+		assert.Equal(t, answerIdleTimeout, client.answerIdle)
+		assert.Equal(t, syncwire.MaxExtractBatchSize, client.batchLimit)
 	})
 }
 

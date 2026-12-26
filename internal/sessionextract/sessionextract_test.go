@@ -525,6 +525,92 @@ func TestReadRandomValues(t *testing.T) {
 	})
 }
 
+func readFrom(t *testing.T, extractor *sessionextract.Extractor, log string, from int) sessionextract.Extract {
+	t.Helper()
+	got, err := extractor.ReadFrom(claude(), strings.NewReader(log), int64(from))
+	require.NoError(t, err)
+	return got
+}
+
+func TestReadFrom(t *testing.T) {
+	extractor, err := sessionextract.New(nil)
+	require.NoError(t, err)
+	password := "Zq8vN3kL" + "p2Xr7Tb9"
+	before := []string{
+		userLine(t, "u1", "password="+password),
+		useLine(t, "plain", "Bash", map[string]any{"command": "ls alpha-project"}),
+		useLine(t, "secret", "Bash", map[string]any{"command": "printenv"}),
+		useLine(t, "file", "Read", map[string]any{"file_path": "/x/.env"}),
+	}
+	after := []string{
+		assistantLine(t, "a1", map[string]any{"type": "text", "text": "password=" + password}),
+		resultLine(t, "plain", "one two"),
+		resultLine(t, "secret", "HOME=/home/alice"),
+		resultLine(t, "file", "three"),
+		useLine(t, "failed", "Bash", map[string]any{"command": "false"}),
+		userLine(t, "r-failed", []any{map[string]any{"type": "tool_result", "tool_use_id": "failed", "content": "boom", "is_error": true}}),
+	}
+	head := strings.Join(before, "\n") + "\n"
+	log := head + strings.Join(after, "\n") + "\n"
+	whole, err := extractor.Read(claude(), strings.NewReader(log))
+	require.NoError(t, err)
+
+	t.Run("from zero equals read", func(t *testing.T) {
+		assert.Equal(t, whole, readFrom(t, extractor, log, 0))
+	})
+
+	t.Run("continues the entries of the part before every line boundary", func(t *testing.T) {
+		for end := 0; end <= len(log); end++ {
+			if end > 0 && log[end-1] != '\n' {
+				continue
+			}
+			first, err := extractor.Read(claude(), strings.NewReader(log[:end]))
+			require.NoError(t, err)
+			rest := readFrom(t, extractor, log, end)
+
+			assert.Equal(t, whole.Entries, append(first.Entries, rest.Entries...), "boundary %d", end)
+			assert.Equal(t, whole.Dropped, append(first.Dropped, rest.Dropped...), "boundary %d", end)
+		}
+	})
+
+	t.Run("returns and counts nothing from before the position", func(t *testing.T) {
+		got := readFrom(t, extractor, head, len(head))
+
+		assert.Empty(t, got.Entries)
+		assert.Empty(t, got.Dropped)
+		assert.Equal(t, sessionextract.Stats{}, got.Stats)
+	})
+
+	t.Run("finds the call of an output and continues its number", func(t *testing.T) {
+		got := readFrom(t, extractor, log, len(head))
+
+		require.Len(t, got.Entries, 4)
+		assert.Equal(t, "one two", got.Entries[1].Text)
+		assert.Equal(t, sessionextract.ToolShell, got.Entries[1].Tool)
+		assert.Equal(t, 1, got.Entries[1].Call)
+		assert.Equal(t, 4, got.Entries[2].Call)
+		assert.True(t, got.Entries[3].Failed)
+	})
+
+	t.Run("leaves out the output of a secret call from before the position", func(t *testing.T) {
+		got := readFrom(t, extractor, log, len(head))
+
+		require.Len(t, got.Dropped, 2)
+		assert.Equal(t, sessionextract.ReasonEnvironment, got.Dropped[0].Reason)
+		assert.Equal(t, sessionextract.ReasonSecretFile, got.Dropped[1].Reason)
+		assert.Equal(t, 2, got.Stats.DroppedSensitive)
+		assert.Equal(t, 1, got.Stats.Redacted)
+	})
+
+	t.Run("counts skipped lines of the whole log", func(t *testing.T) {
+		skipped := "{not json\n"
+
+		got := readFrom(t, extractor, skipped+log, len(skipped)+len(head))
+
+		assert.Equal(t, 1, got.Stats.SkippedUnreadable)
+	})
+}
+
 func TestReadOtherTool(t *testing.T) {
 	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 

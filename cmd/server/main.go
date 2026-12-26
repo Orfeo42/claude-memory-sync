@@ -26,6 +26,7 @@ const (
 	stateDirName      = "state"
 	machinesFileName  = "machines.json"
 	extractsDirName   = "extracts"
+	extractCleaners   = 2
 )
 
 func main() {
@@ -55,14 +56,18 @@ func main() {
 		os.Exit(1)
 	}
 
-	cleaner, err := sessionextract.New(nil)
+	pool, err := sessionextract.NewPool(nil, extractCleaners)
 	if err != nil {
-		slog.ErrorContext(ctx, "failed to initialize extract cleaner", slog.String("error", err.Error()))
+		slog.ErrorContext(ctx, "failed to initialize extract cleaners", slog.String("error", err.Error()))
 		os.Exit(1)
+	}
+	cleaners := make([]extractstore.Cleaner, 0, len(pool))
+	for _, extractor := range pool {
+		cleaners = append(cleaners, extractor)
 	}
 
 	extracts := extractstore.Store{Dir: filepath.Join(storageDir, extractsDirName)}
-	syncHandler := syncapi.New(machines.Store{Path: machinesFile}, reposRoot, machinestore.New(supported.Registry()), extracts, cleaner)
+	syncHandler := syncapi.New(machines.Store{Path: machinesFile}, reposRoot, machinestore.New(supported.Registry()), extracts, cleaners)
 	handler := api.New(syncHandler)
 	addr := ":" + port
 

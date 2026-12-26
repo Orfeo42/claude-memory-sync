@@ -11,6 +11,7 @@ type session struct {
 	result    Extract
 	calls     map[string]toolCall
 	numbered  int
+	from      int64
 }
 
 type toolCall struct {
@@ -21,6 +22,9 @@ type toolCall struct {
 }
 
 func (s *session) Event(event Event) {
+	if event.Offset < s.from && event.Kind != KindToolCall {
+		return
+	}
 	entry := Entry{Time: event.Time, Kind: event.Kind, Tool: event.Tool, Text: event.Text, Failed: event.Failed}
 	switch event.Kind {
 	case KindToolCall:
@@ -74,6 +78,9 @@ func (s *session) addToolCall(entry Entry, event Event) {
 	}
 	if event.CallID != "" {
 		s.calls[event.CallID] = call
+	}
+	if event.Offset < s.from {
+		return
 	}
 
 	if secretPath != "" {

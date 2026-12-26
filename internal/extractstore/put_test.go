@@ -3,9 +3,11 @@ package extractstore
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -299,5 +301,228 @@ func TestPut(t *testing.T) {
 
 		require.ErrorIs(t, err, context.Canceled)
 		assert.Empty(t, temps(t, store))
+	})
+
+	t.Run("records the covered position of a whole log", func(t *testing.T) {
+		store := newStore(t)
+
+		putRange(ctx, t, store, 0, 40, user(10, "a"))
+
+		detail, err := store.Get(ctx, alphaKey().ID())
+		require.NoError(t, err)
+		require.Len(t, detail.Logs, 1)
+		assert.Equal(t, int64(40), detail.Logs[0].Source)
+	})
+
+	t.Run("appends the new part and merges the summary", func(t *testing.T) {
+		store := newStore(t)
+		_, err := store.Put(ctx, alphaKey(), Upload{Log: MainLog, To: 10, Dropped: 1, Content: content(t, user(11, "first title"), user(12, "secretive"))}, fakeCleaner{refuse: "secretive"})
+		require.NoError(t, err)
+
+		result, err := store.Put(ctx, alphaKey(), Upload{Log: MainLog, From: 10, To: 25, Dropped: 3, Content: content(t, user(9, "later title"), user(14, "orchid"), user(15, "secretive"))}, fakeCleaner{refuse: "secretive"})
+
+		require.NoError(t, err)
+		assert.Equal(t, PutResult{Stored: true, Entries: 2, Dropped: 1}, result)
+		detail, err := store.Get(ctx, alphaKey().ID())
+		require.NoError(t, err)
+		require.Len(t, detail.Logs, 1)
+		assert.Equal(t, "first title", detail.Logs[0].Title)
+		assert.Equal(t, at(9), detail.Logs[0].FirstAt)
+		assert.Equal(t, at(14), detail.Logs[0].LastAt)
+		assert.Equal(t, 3, detail.Logs[0].Entries)
+		assert.Equal(t, 6, detail.Logs[0].Dropped)
+		assert.Equal(t, int64(25), detail.Logs[0].Source)
+		page, err := store.Entries(ctx, detail.ID, MainLog, 0, 0)
+		require.NoError(t, err)
+		require.Len(t, page.Entries, 3)
+		assert.Equal(t, "first title", page.Entries[0].Text)
+		assert.Equal(t, "[x]", page.Entries[2].Text)
+		assert.Empty(t, temps(t, store))
+	})
+
+	t.Run("takes the title of the new part when the stored one is empty", func(t *testing.T) {
+		store := newStore(t)
+		putRange(ctx, t, store, 0, 10, sessionextract.Entry{Time: at(9), Kind: sessionextract.KindAssistant, Text: "reply"})
+
+		putRange(ctx, t, store, 10, 20, user(10, "late title"))
+
+		detail, err := store.Get(ctx, alphaKey().ID())
+		require.NoError(t, err)
+		assert.Equal(t, "late title", detail.Title)
+	})
+
+	t.Run("moves the position when nothing of the new part is kept", func(t *testing.T) {
+		store := newStore(t)
+		putRange(ctx, t, store, 0, 10, user(10, "a"))
+
+		result, err := store.Put(ctx, alphaKey(), Upload{Log: MainLog, From: 10, To: 20, Dropped: 2, Content: content(t, user(11, "secretive"))}, fakeCleaner{refuse: "secretive"})
+
+		require.NoError(t, err)
+		assert.Equal(t, PutResult{Stored: true, Dropped: 1}, result)
+		detail, err := store.Get(ctx, alphaKey().ID())
+		require.NoError(t, err)
+		require.Len(t, detail.Logs, 1)
+		assert.Equal(t, int64(20), detail.Logs[0].Source)
+		assert.Equal(t, 3, detail.Logs[0].Dropped)
+		assert.Equal(t, at(10), detail.LastAt)
+		page, err := store.Entries(ctx, detail.ID, MainLog, 0, 0)
+		require.NoError(t, err)
+		assert.Equal(t, 1, page.Total)
+		require.Len(t, page.Entries, 1)
+		assert.Empty(t, temps(t, store))
+	})
+
+	t.Run("reports moved without a stored log", func(t *testing.T) {
+		store := newStore(t)
+
+		result := putRange(ctx, t, store, 10, 20, user(10, "a"))
+
+		assert.Equal(t, PutResult{Moved: true}, result)
+		assert.NoDirExists(t, store.sessionDir(alphaKey()))
+		assert.Empty(t, temps(t, store))
+	})
+
+	t.Run("reports moved for another position and changes nothing", func(t *testing.T) {
+		store := newStore(t)
+		putRange(ctx, t, store, 0, 10, user(10, "a"))
+		path := filepath.Join(store.sessionDir(alphaKey()), "main.jsonl.gz")
+		before, err := os.ReadFile(path)
+		require.NoError(t, err)
+
+		result := putRange(ctx, t, store, 11, 20, user(11, "b"))
+
+		assert.Equal(t, PutResult{Moved: true}, result)
+		after, err := os.ReadFile(path)
+		require.NoError(t, err)
+		assert.Equal(t, before, after)
+		assert.Empty(t, temps(t, store))
+	})
+
+	t.Run("reports moved for another tool", func(t *testing.T) {
+		store := newStore(t)
+		putRange(ctx, t, store, 0, 10, user(10, "a"))
+
+		result, err := store.Put(ctx, alphaKey(), Upload{Log: MainLog, Tool: "beta-tool", From: 10, To: 20, Content: content(t, user(11, "b"))}, fakeCleaner{})
+
+		require.NoError(t, err)
+		assert.Equal(t, PutResult{Moved: true}, result)
+		assert.Empty(t, temps(t, store))
+	})
+
+	t.Run("reports moved for an unreadable header", func(t *testing.T) {
+		store := newStore(t)
+		putRange(ctx, t, store, 0, 10, user(10, "a"))
+		path := filepath.Join(store.sessionDir(alphaKey()), "main.jsonl.gz")
+		require.NoError(t, os.WriteFile(path, []byte("broken"), 0o600))
+
+		result := putRange(ctx, t, store, 10, 20, user(11, "b"))
+
+		assert.Equal(t, PutResult{Moved: true}, result)
+		kept, err := os.ReadFile(path)
+		require.NoError(t, err)
+		assert.Equal(t, "broken", string(kept))
+		assert.Empty(t, temps(t, store))
+	})
+
+	t.Run("reports moved for a log stored without a position", func(t *testing.T) {
+		store := newStore(t)
+		legacy(t, store, `{"log":"main","title":"old title","entries":1}`)
+
+		result := putRange(ctx, t, store, 10, 20, user(11, "b"))
+
+		assert.Equal(t, PutResult{Moved: true}, result)
+	})
+
+	t.Run("ignores an appended part of a deleted session", func(t *testing.T) {
+		store := newStore(t)
+		putRange(ctx, t, store, 0, 10, user(10, "a"))
+		require.NoError(t, store.Delete(ctx, alphaKey().ID()))
+
+		result := putRange(ctx, t, store, 10, 20, user(11, "b"))
+
+		assert.Equal(t, PutResult{}, result)
+		assert.NoDirExists(t, store.sessionDir(alphaKey()))
+		assert.Empty(t, temps(t, store))
+	})
+
+	t.Run("does not append to a session deleted while cleaning", func(t *testing.T) {
+		store := newStore(t)
+		putRange(ctx, t, store, 0, 10, user(10, "a"))
+
+		result, err := store.Put(ctx, alphaKey(), Upload{Log: MainLog, From: 10, To: 20, Content: content(t, user(11, "b"))}, fakeCleaner{deleteIn: &store, deleteID: alphaKey().ID()})
+
+		require.NoError(t, err)
+		assert.Equal(t, PutResult{}, result)
+		assert.NoDirExists(t, store.sessionDir(alphaKey()))
+		assert.Empty(t, temps(t, store))
+	})
+
+	t.Run("puts several logs of one session at once", func(t *testing.T) {
+		store := newStore(t)
+		logs := []string{MainLog, "agent-a", "agent-b", "agent-c", "agent-d", "agent-e"}
+		first := make([]error, len(logs))
+		second := make([]error, len(logs))
+		results := make([]PutResult, len(logs))
+		bodies := make([]*bytes.Buffer, len(logs))
+		parts := make([]*bytes.Buffer, len(logs))
+		for i := range logs {
+			bodies[i] = content(t, user(10, "a"))
+			parts[i] = content(t, user(11, "b"))
+		}
+		var group sync.WaitGroup
+
+		for i, log := range logs {
+			group.Go(func() {
+				_, first[i] = store.Put(ctx, alphaKey(), Upload{Log: log, To: 10, Content: bodies[i]}, fakeCleaner{})
+				results[i], second[i] = store.Put(ctx, alphaKey(), Upload{Log: log, From: 10, To: 20, Content: parts[i]}, fakeCleaner{})
+			})
+		}
+		group.Wait()
+
+		require.NoError(t, errors.Join(first...))
+		require.NoError(t, errors.Join(second...))
+		assert.NotContains(t, results, PutResult{Moved: true})
+		detail, err := store.Get(ctx, alphaKey().ID())
+		require.NoError(t, err)
+		assert.Len(t, detail.Logs, len(logs))
+		assert.Equal(t, 2*len(logs), detail.Entries)
+		assert.Empty(t, temps(t, store))
+	})
+
+	t.Run("appends a part sent twice at once only once", func(t *testing.T) {
+		store := newStore(t)
+		putRange(ctx, t, store, 0, 10, user(10, "a"))
+		results := make([]PutResult, 2)
+		failures := make([]error, len(results))
+		parts := []*bytes.Buffer{content(t, user(11, "b")), content(t, user(11, "b"))}
+		var group sync.WaitGroup
+
+		for i := range results {
+			group.Go(func() {
+				results[i], failures[i] = store.Put(ctx, alphaKey(), Upload{Log: MainLog, From: 10, To: 20, Content: parts[i]}, fakeCleaner{})
+			})
+		}
+		group.Wait()
+
+		require.NoError(t, errors.Join(failures...))
+		assert.ElementsMatch(t, []PutResult{{Stored: true, Entries: 1}, {Moved: true}}, results)
+		page, err := store.Entries(ctx, alphaKey().ID(), MainLog, 0, 0)
+		require.NoError(t, err)
+		assert.Equal(t, 2, page.Total)
+		assert.Len(t, page.Entries, 2)
+	})
+}
+
+func TestSpool(t *testing.T) {
+	t.Run("creates the store dir and a file the clean-up finds", func(t *testing.T) {
+		store := Store{Dir: filepath.Join(t.TempDir(), "extracts")}
+
+		spool, err := store.Spool()
+		require.NoError(t, err)
+		require.NoError(t, spool.Close())
+
+		temps, err := filepath.Glob(filepath.Join(store.Dir, tempPattern))
+		require.NoError(t, err)
+		assert.Equal(t, []string{spool.Name()}, temps)
 	})
 }

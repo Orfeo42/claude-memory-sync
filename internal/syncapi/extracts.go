@@ -8,6 +8,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"os"
 
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/extractstore"
@@ -20,6 +21,7 @@ const extractFieldsOverhead = 4 << 10
 //go:generate go tool moq -out extracts_mock.go . ExtractStore:MockExtractStore
 
 type ExtractStore interface {
+	Spool() (*os.File, error)
 	Put(ctx context.Context, key extractstore.Key, upload extractstore.Upload, cleaner extractstore.Cleaner) (extractstore.PutResult, error)
 }
 
@@ -40,10 +42,13 @@ func (h *Handler) storeExtract(ctx context.Context, w http.ResponseWriter, r *ht
 		return nil, reject(http.StatusUnprocessableEntity, syncwire.CodeInvalidExtract, nil)
 	}
 
-	h.extractMu.Lock()
-	defer h.extractMu.Unlock()
+	cleaner, ok := h.borrowCleaner(ctx)
+	if !ok {
+		return nil, &httpError{status: http.StatusServiceUnavailable}
+	}
+	defer func() { h.cleaners <- cleaner }()
 
-	result, err := h.extracts.Put(ctx, key, upload, h.cleaner)
+	result, err := h.extracts.Put(ctx, key, upload, cleaner)
 	if errors.Is(err, domain.ErrValidation) {
 		return nil, reject(http.StatusUnprocessableEntity, syncwire.CodeInvalidExtract, nil)
 	}
@@ -60,4 +65,17 @@ func (h *Handler) storeExtract(ctx context.Context, w http.ResponseWriter, r *ht
 	}
 
 	return json.Marshal(syncwire.ExtractResponse{Stored: result.Stored, Entries: result.Entries, Dropped: result.Dropped})
+}
+
+func (h *Handler) borrowCleaner(ctx context.Context) (extractstore.Cleaner, bool) {
+	select {
+	case <-ctx.Done():
+		return nil, false
+	case cleaner := <-h.cleaners:
+		if ctx.Err() != nil {
+			h.cleaners <- cleaner
+			return nil, false
+		}
+		return cleaner, true
+	}
 }

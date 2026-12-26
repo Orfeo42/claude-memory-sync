@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -78,6 +79,29 @@ func put(ctx context.Context, t *testing.T, store Store, k Key, log string, entr
 	result, err := store.Put(ctx, k, Upload{Log: log, Content: content(t, entries...)}, fakeCleaner{})
 	require.NoError(t, err)
 	require.True(t, result.Stored)
+}
+
+func putRange(ctx context.Context, t *testing.T, store Store, from, to int64, entries ...sessionextract.Entry) PutResult {
+	t.Helper()
+	result, err := store.Put(ctx, alphaKey(), Upload{Log: MainLog, From: from, To: to, Content: content(t, entries...)}, fakeCleaner{})
+	require.NoError(t, err)
+	return result
+}
+
+func appended(ctx context.Context, t *testing.T) Store {
+	t.Helper()
+	store := newStore(t)
+	putRange(ctx, t, store, 0, 10, user(10, "first title"))
+	putRange(ctx, t, store, 10, 20, user(11, "second"))
+	putRange(ctx, t, store, 20, 30, user(12, "third"))
+	return store
+}
+
+func legacy(t *testing.T, store Store, header string) {
+	t.Helper()
+	require.NoError(t, os.MkdirAll(store.sessionDir(alphaKey()), 0o700))
+	data := append(gz(t, header).Bytes(), content(t, user(10, "old entry")).Bytes()...)
+	require.NoError(t, os.WriteFile(filepath.Join(store.sessionDir(alphaKey()), "main.jsonl.gz"), data, 0o600))
 }
 
 func newStore(t *testing.T) Store {
@@ -194,5 +218,25 @@ func TestUploadValidate(t *testing.T) {
 
 	t.Run("rejects a negative dropped count", func(t *testing.T) {
 		assert.ErrorIs(t, Upload{Log: MainLog, Dropped: -1}.Validate(), domain.ErrValidation)
+	})
+
+	t.Run("accepts a range", func(t *testing.T) {
+		assert.NoError(t, Upload{Log: MainLog, From: 10, To: 20}.Validate())
+	})
+
+	t.Run("accepts an empty range", func(t *testing.T) {
+		assert.NoError(t, Upload{Log: MainLog, From: 10, To: 10}.Validate())
+	})
+
+	t.Run("rejects a negative start", func(t *testing.T) {
+		assert.ErrorIs(t, Upload{Log: MainLog, From: -1}.Validate(), domain.ErrValidation)
+	})
+
+	t.Run("rejects a negative end", func(t *testing.T) {
+		assert.ErrorIs(t, Upload{Log: MainLog, To: -1}.Validate(), domain.ErrValidation)
+	})
+
+	t.Run("rejects an end before the start", func(t *testing.T) {
+		assert.ErrorIs(t, Upload{Log: MainLog, From: 20, To: 10}.Validate(), domain.ErrValidation)
 	})
 }

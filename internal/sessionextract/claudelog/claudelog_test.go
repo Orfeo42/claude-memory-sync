@@ -78,6 +78,18 @@ func texts(got recorder) []string {
 	return out
 }
 
+func offsetAfter(lines ...string) int64 {
+	return int64(len(strings.Join(lines, "\n") + "\n"))
+}
+
+func offsets(got recorder) []int64 {
+	out := make([]int64, 0, len(got.events))
+	for _, event := range got.events {
+		out = append(out, event.Offset)
+	}
+	return out
+}
+
 func stampTime(t *testing.T) time.Time {
 	t.Helper()
 	at, err := time.Parse(time.RFC3339, stamp)
@@ -93,21 +105,54 @@ func TestTool(t *testing.T) {
 
 func TestRead(t *testing.T) {
 	t.Run("maps user, assistant, tool call and tool output records in order", func(t *testing.T) {
-		got := read(t,
+		lines := []string{
 			userLine(t, "u1", "hello"),
 			assistantLine(t, "a1", map[string]any{"type": "thinking", "thinking": "hidden"}, textBlock("hi alice")),
 			useLine(t, "t1", "Bash", map[string]any{"command": "ls alpha-project", "description": "list"}),
 			resultLine(t, "t1", []any{textBlock("one"), map[string]any{"type": "image"}, textBlock("two")}),
-		)
+		}
+		got := read(t, lines...)
 
 		at := stampTime(t)
 		assert.Equal(t, []sessionextract.Event{
 			{Time: at, Kind: sessionextract.KindUser, Text: "hello"},
-			{Time: at, Kind: sessionextract.KindAssistant, Text: "hi alice"},
-			{Time: at, Kind: sessionextract.KindToolCall, Tool: sessionextract.ToolShell, CallID: "t1", Command: "ls alpha-project", Paths: []string{}, Text: "ls alpha-project"},
-			{Time: at, Kind: sessionextract.KindToolOutput, CallID: "t1", Text: "one\ntwo"},
+			{Time: at, Kind: sessionextract.KindAssistant, Text: "hi alice", Offset: offsetAfter(lines[:1]...)},
+			{Time: at, Kind: sessionextract.KindToolCall, Tool: sessionextract.ToolShell, CallID: "t1", Command: "ls alpha-project", Paths: []string{}, Text: "ls alpha-project", Offset: offsetAfter(lines[:2]...)},
+			{Time: at, Kind: sessionextract.KindToolOutput, CallID: "t1", Text: "one\ntwo", Offset: offsetAfter(lines[:3]...)},
 		}, got.events)
 		assert.Empty(t, got.skips)
+	})
+
+	t.Run("counts skipped, ignored and oversize lines into the offset", func(t *testing.T) {
+		lines := []string{
+			userLine(t, "u1", "first"),
+			"{not json",
+			`{"type":"summary"}`,
+			userLine(t, "u2", strings.Repeat("x", jsonl.MaxLineBytes)),
+			userLine(t, "u1", "first"),
+			userLine(t, "u3", "last"),
+		}
+
+		got := read(t, lines...)
+
+		assert.Equal(t, []int64{0, offsetAfter(lines[:5]...)}, offsets(got))
+	})
+
+	t.Run("gives every event of a line the offset of the line", func(t *testing.T) {
+		first := userLine(t, "u1", "first")
+
+		got := read(t, first, assistantLine(t, "a1", textBlock("one"), textBlock("two")))
+
+		assert.Equal(t, []int64{0, offsetAfter(first), offsetAfter(first)}, offsets(got))
+	})
+
+	t.Run("gives a queued message the offset of its line", func(t *testing.T) {
+		first := userLine(t, "u1", "first")
+		queued := encode(t, map[string]any{"type": "attachment", "uuid": "q1", "timestamp": stamp, "attachment": map[string]any{"type": "queued_command", "prompt": "also this", "origin": map[string]any{"kind": "human"}}})
+
+		got := read(t, first, queued)
+
+		assert.Equal(t, []int64{0, offsetAfter(first)}, offsets(got))
 	})
 
 	t.Run("keeps the name of another tool", func(t *testing.T) {

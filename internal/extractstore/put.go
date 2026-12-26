@@ -1,6 +1,8 @@
 package extractstore
 
 import (
+	"bufio"
+	"cmp"
 	"compress/gzip"
 	"context"
 	"encoding/json"
@@ -8,6 +10,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -26,6 +29,17 @@ type tally struct {
 	titled  bool
 }
 
+func (s Store) Spool() (*os.File, error) {
+	if err := os.MkdirAll(s.Dir, dirPerm); err != nil {
+		return nil, domain.Error(err, "create extract store dir failed", slog.String("path", s.Dir))
+	}
+	spool, err := os.CreateTemp(s.Dir, tempPattern)
+	if err != nil {
+		return nil, domain.Error(err, "create temp file failed")
+	}
+	return spool, nil
+}
+
 func (s Store) Put(ctx context.Context, key Key, upload Upload, cleaner Cleaner) (PutResult, error) {
 	if err := key.Validate(); err != nil {
 		return PutResult{}, err
@@ -37,12 +51,9 @@ func (s Store) Put(ctx context.Context, key Key, upload Upload, cleaner Cleaner)
 	if err != nil || deleted {
 		return PutResult{}, err
 	}
-	if err := os.MkdirAll(s.Dir, dirPerm); err != nil {
-		return PutResult{}, domain.Error(err, "create extract store dir failed", slog.String("path", s.Dir))
-	}
-	body, err := os.CreateTemp(s.Dir, tempPattern)
+	body, err := s.Spool()
 	if err != nil {
-		return PutResult{}, domain.Error(err, "create temp file failed")
+		return PutResult{}, err
 	}
 	defer func() {
 		_ = body.Close()
@@ -55,13 +66,21 @@ func (s Store) Put(ctx context.Context, key Key, upload Upload, cleaner Cleaner)
 	}
 	summary.Log = upload.Log
 	summary.Tool = upload.Tool
+	summary.Source = upload.To
 	dropped := summary.Dropped
 	summary.Dropped += upload.Dropped
+	packed := io.NewSectionReader(body, 0, math.MaxInt64)
+	if upload.From > 0 {
+		return s.extend(ctx, key, upload.From, summary, packed, dropped)
+	}
+	return s.replace(key, summary, packed, dropped)
+}
+
+func (s Store) replace(key Key, summary LogSummary, content io.Reader, dropped int) (PutResult, error) {
 	if summary.Entries == 0 {
 		return s.publish(key, summary, "", dropped)
 	}
-
-	staged, err := s.stage(summary, body)
+	staged, err := s.stage(summary, content)
 	if err != nil {
 		return PutResult{}, err
 	}
@@ -149,12 +168,12 @@ func latest(current, candidate time.Time) time.Time {
 	return current
 }
 
-func (s Store) stage(summary LogSummary, body *os.File) (string, error) {
+func (s Store) stage(summary LogSummary, content io.Reader) (string, error) {
 	staged, err := os.CreateTemp(s.Dir, tempPattern)
 	if err != nil {
 		return "", domain.Error(err, "create temp file failed")
 	}
-	err = writeLog(staged, summary, body)
+	err = writeLog(staged, summary, content)
 	if closeErr := staged.Close(); err == nil && closeErr != nil {
 		err = domain.Error(closeErr, "close session log failed")
 	}
@@ -165,7 +184,7 @@ func (s Store) stage(summary LogSummary, body *os.File) (string, error) {
 	return staged.Name(), nil
 }
 
-func writeLog(staged *os.File, summary LogSummary, body *os.File) error {
+func writeLog(staged *os.File, summary LogSummary, content io.Reader) error {
 	header := gzip.NewWriter(staged)
 	if err := json.NewEncoder(header).Encode(summary); err != nil {
 		return domain.Error(err, "write session log header failed")
@@ -173,10 +192,7 @@ func writeLog(staged *os.File, summary LogSummary, body *os.File) error {
 	if err := header.Close(); err != nil {
 		return domain.Error(err, "write session log header failed")
 	}
-	if _, err := body.Seek(0, io.SeekStart); err != nil {
-		return domain.Error(err, "rewind session entries failed")
-	}
-	if _, err := io.Copy(staged, body); err != nil {
+	if _, err := io.Copy(staged, content); err != nil {
 		return domain.Error(err, "write session entries failed")
 	}
 	if err := staged.Sync(); err != nil {
@@ -212,6 +228,59 @@ func (s Store) publish(key Key, summary LogSummary, staged string, dropped int) 
 		return nil
 	})
 	return result, err
+}
+
+func (s Store) extend(ctx context.Context, key Key, from int64, part LogSummary, content io.Reader, dropped int) (PutResult, error) {
+	var result PutResult
+	err := gitutil.WithFileLock(s.lockPath(key.Machine), func() error {
+		var err error
+		result, err = s.appendLocked(ctx, key, from, part, content, dropped)
+		return err
+	})
+	return result, err
+}
+
+func (s Store) appendLocked(ctx context.Context, key Key, from int64, part LogSummary, content io.Reader, dropped int) (PutResult, error) {
+	deleted, err := s.deleted(key)
+	if err != nil || deleted {
+		return PutResult{}, err
+	}
+	target := filepath.Join(s.sessionDir(key), part.Log+logSuffix)
+	file, err := os.Open(target)
+	if errors.Is(err, fs.ErrNotExist) {
+		return PutResult{Moved: true}, nil
+	}
+	if err != nil {
+		return PutResult{}, domain.Error(err, "open session log failed", slog.String("path", target))
+	}
+	defer func() { _ = file.Close() }()
+
+	stored := bufio.NewReader(file)
+	merged, err := readHeader(stored)
+	if err != nil {
+		domain.LogWarn(ctx, "not appending to unreadable session log", err,
+			slog.String("machine", key.Machine), slog.String("project", key.Project),
+			slog.String("session", key.Session), slog.String("log", part.Log))
+	}
+	if merged.Source != from || merged.Tool != part.Tool {
+		return PutResult{Moved: true}, nil
+	}
+	merged.Title = cmp.Or(merged.Title, part.Title)
+	merged.FirstAt = earliest(merged.FirstAt, part.FirstAt)
+	merged.LastAt = latest(merged.LastAt, part.LastAt)
+	merged.Entries += part.Entries
+	merged.Dropped += part.Dropped
+	merged.Source = part.Source
+
+	staged, err := s.stage(merged, io.MultiReader(stored, content))
+	if err != nil {
+		return PutResult{}, err
+	}
+	defer func() { _ = os.Remove(staged) }()
+	if err := os.Rename(staged, target); err != nil {
+		return PutResult{}, domain.Error(err, "store session log failed", slog.String("path", target))
+	}
+	return PutResult{Stored: true, Entries: part.Entries, Dropped: dropped}, nil
 }
 
 func (s Store) lockPath(machine string) string {
