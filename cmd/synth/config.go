@@ -21,6 +21,7 @@ type config struct {
 	oauthToken string
 	graphFile  string
 	machines   string
+	extracts   string
 	logoutURL  string
 }
 
@@ -38,6 +39,7 @@ func loadConfig() (config, error) {
 		logoutURL:  os.Getenv("SYNTH_LOGOUT_URL"),
 	}
 	cfg.machines = envOr("MEMORY_MACHINES_FILE", filepath.Join(filepath.Dir(cfg.reposDir), "state", "machines.json"))
+	cfg.extracts = envOr("MEMORY_EXTRACTS_DIR", filepath.Join(filepath.Dir(cfg.reposDir), "extracts"))
 	if cfg.pipeline == "" {
 		return config{}, domain.Error(domain.ErrValidation, "missing required env var", slog.String("var", "PIPELINE_URL"))
 	}

@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"strconv"
 	"sync"
+	"time"
 
 	"github.com/go-co-op/gocron/v2"
 	"github.com/google/uuid"
@@ -12,16 +14,20 @@ import (
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/flows"
 	"claude-memory-sync/internal/runs"
+	"claude-memory-sync/internal/synthsettings"
 )
 
 const (
 	pruneName      = "prune-runs"
 	pruneCron      = "30 2 * * *"
 	pruneRetention = 90
+	expireName     = "expire-extracts"
+	expireCron     = "45 2 * * *"
 )
 
 type Settings interface {
 	Schedule(ctx context.Context, flow flows.Name) (string, error)
+	Param(ctx context.Context, key string) (string, error)
 }
 
 type Runner interface {
@@ -33,19 +39,24 @@ type Runs interface {
 	PruneRuns(ctx context.Context, olderThanDays int) (int, error)
 }
 
-//go:generate go tool moq -out synthsched_mock.go . Settings:MockSettings Runner:MockRunner Runs:MockRuns
+type Extracts interface {
+	Expire(ctx context.Context, before time.Time) (int, error)
+}
+
+//go:generate go tool moq -out synthsched_mock.go . Settings:MockSettings Runner:MockRunner Runs:MockRuns Extracts:MockExtracts
 
 type Scheduler struct {
 	settings  Settings
 	runner    Runner
 	runs      Runs
+	extracts  Extracts
 	scheduler gocron.Scheduler
 
 	mu   sync.Mutex
 	jobs map[flows.Name]uuid.UUID
 }
 
-func New(settings Settings, runner Runner, runs Runs) (*Scheduler, error) {
+func New(settings Settings, runner Runner, runs Runs, extracts Extracts) (*Scheduler, error) {
 	scheduler, err := gocron.NewScheduler()
 	if err != nil {
 		return nil, domain.Error(err, "create scheduler")
@@ -54,6 +65,7 @@ func New(settings Settings, runner Runner, runs Runs) (*Scheduler, error) {
 		settings:  settings,
 		runner:    runner,
 		runs:      runs,
+		extracts:  extracts,
 		scheduler: scheduler,
 		jobs:      make(map[flows.Name]uuid.UUID),
 	}, nil
@@ -82,6 +94,16 @@ func (s *Scheduler) Start(ctx context.Context) error {
 	)
 	if err != nil {
 		return domain.Error(err, "register prune job")
+	}
+	_, err = s.scheduler.NewJob(
+		gocron.CronJob(expireCron, false),
+		gocron.NewTask(s.expireExtracts, context.WithoutCancel(ctx)),
+		gocron.WithName(expireName),
+		gocron.WithTags(expireName),
+		gocron.WithSingletonMode(gocron.LimitModeReschedule),
+	)
+	if err != nil {
+		return domain.Error(err, "register expire extracts job")
 	}
 	s.scheduler.Start()
 	return nil
@@ -153,5 +175,26 @@ func (s *Scheduler) prune(ctx context.Context) {
 	}
 	if deleted > 0 {
 		slog.InfoContext(ctx, "pruned runs", slog.Int("deleted", deleted))
+	}
+}
+
+func (s *Scheduler) expireExtracts(ctx context.Context) {
+	value, err := s.settings.Param(ctx, synthsettings.ParamExtractRetentionDays)
+	if err != nil {
+		domain.LogError(ctx, "expire extracts failed", err)
+		return
+	}
+	days, err := strconv.ParseUint(value, 10, 32)
+	if err != nil || days == 0 {
+		domain.LogError(ctx, "expire extracts failed", domain.Error(domain.ErrValidation, "invalid retention days"))
+		return
+	}
+	deleted, err := s.extracts.Expire(ctx, time.Now().AddDate(0, 0, -int(days)))
+	if err != nil {
+		domain.LogError(ctx, "expire extracts failed", err)
+		return
+	}
+	if deleted > 0 {
+		slog.InfoContext(ctx, "expired extracts", slog.Int("deleted", deleted))
 	}
 }

@@ -15,6 +15,7 @@ import (
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/flows"
 	"claude-memory-sync/internal/runs"
+	"claude-memory-sync/internal/synthsettings"
 )
 
 type testError string
@@ -75,7 +76,7 @@ func newRuns() *MockRuns {
 
 func newStarted(t *testing.T, settings *MockSettings, runner *MockRunner, runRepo *MockRuns) *Scheduler {
 	t.Helper()
-	s, err := New(settings, runner, runRepo)
+	s, err := New(settings, runner, runRepo, &MockExtracts{})
 	require.NoError(t, err)
 	require.NoError(t, s.Start(context.Background()))
 	t.Cleanup(func() { assert.NoError(t, s.Shutdown()) })
@@ -84,7 +85,7 @@ func newStarted(t *testing.T, settings *MockSettings, runner *MockRunner, runRep
 
 func TestNew(t *testing.T) {
 	t.Run("creates a scheduler", func(t *testing.T) {
-		s, err := New(newSettings(nil), &MockRunner{}, newRuns())
+		s, err := New(newSettings(nil), &MockRunner{}, newRuns(), &MockExtracts{})
 		require.NoError(t, err)
 		require.NotNil(t, s)
 		require.NoError(t, s.Shutdown())
@@ -92,7 +93,7 @@ func TestNew(t *testing.T) {
 }
 
 func TestStart(t *testing.T) {
-	t.Run("interrupts stale runs first and registers flows plus prune", func(t *testing.T) {
+	t.Run("interrupts stale runs first and registers flows plus maintenance jobs", func(t *testing.T) {
 		settings := newSettings(defaultSchedules())
 		runRepo := newRuns()
 		s := newStarted(t, settings, &MockRunner{}, runRepo)
@@ -100,17 +101,18 @@ func TestStart(t *testing.T) {
 		require.Len(t, runRepo.InterruptRunsCalls(), 1)
 		assert.Empty(t, runRepo.InterruptRunsCalls()[0].Flow)
 		jobs := s.scheduler.Jobs()
-		assert.Len(t, jobs, 4)
+		assert.Len(t, jobs, 5)
 		names := make([]string, 0, len(jobs))
 		for _, job := range jobs {
 			names = append(names, job.Name())
 			assert.Equal(t, []string{job.Name()}, job.Tags())
 		}
-		assert.ElementsMatch(t, []string{"intake", "dream", "proposal-apply", pruneName}, names)
+		assert.ElementsMatch(t, []string{"intake", "dream", "proposal-apply", pruneName, expireName}, names)
 		for flow, expr := range defaultSchedules() {
 			assertNextRun(t, s, string(flow), expr)
 		}
 		assertNextRun(t, s, pruneName, pruneCron)
+		assertNextRun(t, s, expireName, expireCron)
 	})
 
 	t.Run("logs the interrupted count", func(t *testing.T) {
@@ -126,7 +128,7 @@ func TestStart(t *testing.T) {
 	t.Run("returns the interrupt error", func(t *testing.T) {
 		runRepo := newRuns()
 		runRepo.InterruptRunsFunc = func(context.Context, string) (int, error) { return 0, errTest }
-		s, err := New(newSettings(defaultSchedules()), &MockRunner{}, runRepo)
+		s, err := New(newSettings(defaultSchedules()), &MockRunner{}, runRepo, &MockExtracts{})
 		require.NoError(t, err)
 		t.Cleanup(func() { assert.NoError(t, s.Shutdown()) })
 
@@ -137,7 +139,7 @@ func TestStart(t *testing.T) {
 	t.Run("returns a schedule read error", func(t *testing.T) {
 		settings := newSettings(defaultSchedules())
 		settings.ScheduleFunc = func(context.Context, flows.Name) (string, error) { return "", errTest }
-		s, err := New(settings, &MockRunner{}, newRuns())
+		s, err := New(settings, &MockRunner{}, newRuns(), &MockExtracts{})
 		require.NoError(t, err)
 		t.Cleanup(func() { assert.NoError(t, s.Shutdown()) })
 
@@ -147,7 +149,7 @@ func TestStart(t *testing.T) {
 	t.Run("returns an error for an invalid cron", func(t *testing.T) {
 		schedules := defaultSchedules()
 		schedules[flows.ProposalApply] = "not a cron"
-		s, err := New(newSettings(schedules), &MockRunner{}, newRuns())
+		s, err := New(newSettings(schedules), &MockRunner{}, newRuns(), &MockExtracts{})
 		require.NoError(t, err)
 		t.Cleanup(func() { assert.NoError(t, s.Shutdown()) })
 
@@ -165,7 +167,7 @@ func TestReload(t *testing.T) {
 		schedules[flows.Intake] = "*/5 * * * *"
 		require.NoError(t, s.Reload(context.Background(), flows.Intake))
 
-		assert.Len(t, s.scheduler.Jobs(), 4)
+		assert.Len(t, s.scheduler.Jobs(), 5)
 		assertNextRun(t, s, "intake", "*/5 * * * *")
 		assert.NotEqual(t, previous, s.jobs[flows.Intake])
 		assert.Equal(t, other, s.jobs[flows.ProposalApply])
@@ -175,7 +177,7 @@ func TestReload(t *testing.T) {
 		s := newStarted(t, newSettings(defaultSchedules()), &MockRunner{}, newRuns())
 
 		require.ErrorIs(t, s.Reload(context.Background(), flows.Name("nope")), domain.ErrValidation)
-		assert.Len(t, s.scheduler.Jobs(), 4)
+		assert.Len(t, s.scheduler.Jobs(), 5)
 	})
 
 	t.Run("keeps the old job on an invalid cron", func(t *testing.T) {
@@ -185,7 +187,7 @@ func TestReload(t *testing.T) {
 		schedules[flows.Intake] = "bad"
 		require.Error(t, s.Reload(context.Background(), flows.Intake))
 
-		assert.Len(t, s.scheduler.Jobs(), 4)
+		assert.Len(t, s.scheduler.Jobs(), 5)
 		assertNextRun(t, s, "intake", "*/45 * * * *")
 	})
 
@@ -200,7 +202,7 @@ func TestReload(t *testing.T) {
 
 func TestShutdown(t *testing.T) {
 	t.Run("stops a started scheduler", func(t *testing.T) {
-		s, err := New(newSettings(defaultSchedules()), &MockRunner{}, newRuns())
+		s, err := New(newSettings(defaultSchedules()), &MockRunner{}, newRuns(), &MockExtracts{})
 		require.NoError(t, err)
 		require.NoError(t, s.Start(context.Background()))
 
@@ -287,5 +289,91 @@ func TestPrune(t *testing.T) {
 		s.prune(context.Background())
 
 		assert.Contains(t, buf.String(), "level=ERROR")
+	})
+}
+
+func newExpiring(t *testing.T, days string, extracts *MockExtracts) (*Scheduler, *MockSettings) {
+	t.Helper()
+	settings := newSettings(defaultSchedules())
+	settings.ParamFunc = func(context.Context, string) (string, error) { return days, nil }
+	s, err := New(settings, &MockRunner{}, newRuns(), extracts)
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, s.Shutdown()) })
+	return s, settings
+}
+
+func expiring(deleted int, err error) *MockExtracts {
+	return &MockExtracts{ExpireFunc: func(context.Context, time.Time) (int, error) { return deleted, err }}
+}
+
+func TestExpireExtracts(t *testing.T) {
+	t.Run("computes the cutoff from the param and logs the count", func(t *testing.T) {
+		buf := captureLogs(t)
+		extracts := expiring(3, nil)
+		s, settings := newExpiring(t, "30", extracts)
+
+		earliest := time.Now().AddDate(0, 0, -30)
+		s.expireExtracts(context.Background())
+		latest := time.Now().AddDate(0, 0, -30)
+
+		require.Len(t, settings.ParamCalls(), 1)
+		assert.Equal(t, synthsettings.ParamExtractRetentionDays, settings.ParamCalls()[0].Key)
+		require.Len(t, extracts.ExpireCalls(), 1)
+		assert.WithinRange(t, extracts.ExpireCalls()[0].Before, earliest, latest)
+		assert.Contains(t, buf.String(), "deleted=3")
+	})
+
+	t.Run("logs nothing when nothing expired", func(t *testing.T) {
+		buf := captureLogs(t)
+		s, _ := newExpiring(t, "30", expiring(0, nil))
+
+		s.expireExtracts(context.Background())
+
+		assert.Empty(t, buf.String())
+	})
+
+	t.Run("a text param deletes nothing", func(t *testing.T) {
+		buf := captureLogs(t)
+		extracts := expiring(0, nil)
+		s, _ := newExpiring(t, "month", extracts)
+
+		s.expireExtracts(context.Background())
+
+		assert.Empty(t, extracts.ExpireCalls())
+		assert.Contains(t, buf.String(), "level=ERROR")
+	})
+
+	t.Run("a zero param deletes nothing", func(t *testing.T) {
+		buf := captureLogs(t)
+		extracts := expiring(0, nil)
+		s, _ := newExpiring(t, "0", extracts)
+
+		s.expireExtracts(context.Background())
+
+		assert.Empty(t, extracts.ExpireCalls())
+		assert.Contains(t, buf.String(), "level=ERROR")
+	})
+
+	t.Run("a param read error deletes nothing", func(t *testing.T) {
+		buf := captureLogs(t)
+		extracts := expiring(0, nil)
+		s, settings := newExpiring(t, "30", extracts)
+		settings.ParamFunc = func(context.Context, string) (string, error) { return "", errTest }
+
+		s.expireExtracts(context.Background())
+
+		assert.Empty(t, extracts.ExpireCalls())
+		assert.Contains(t, buf.String(), "level=ERROR")
+	})
+
+	t.Run("logs a store error and keeps the scheduler running", func(t *testing.T) {
+		buf := captureLogs(t)
+		s, _ := newExpiring(t, "30", expiring(0, errTest))
+		require.NoError(t, s.Start(context.Background()))
+
+		s.expireExtracts(context.Background())
+
+		assert.Contains(t, buf.String(), "level=ERROR")
+		assert.Len(t, s.scheduler.Jobs(), 5)
 	})
 }

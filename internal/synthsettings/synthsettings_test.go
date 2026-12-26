@@ -349,6 +349,12 @@ func TestServiceParam(t *testing.T) {
 		assert.Equal(t, "20", got)
 	})
 
+	t.Run("sessions are kept 90 days by default", func(t *testing.T) {
+		got, err := New(notFoundStore(), "").Param(context.Background(), ParamExtractRetentionDays)
+		require.NoError(t, err)
+		assert.Equal(t, "90", got)
+	})
+
 	t.Run("unknown key is validation", func(t *testing.T) {
 		_, err := New(notFoundStore(), "").Param(context.Background(), "nope")
 		require.ErrorIs(t, err, domain.ErrValidation)
@@ -370,7 +376,7 @@ func TestServiceParams(t *testing.T) {
 		require.NoError(t, err)
 		assert.Len(t, store.ListSettingsCalls(), 1)
 		assert.Empty(t, store.GetSettingCalls())
-		require.Len(t, got, 7)
+		require.Len(t, got, 8)
 		assert.Equal(t, flows.ParamSynthModel, got[0].Key)
 		assert.Equal(t, flows.ParamFidelityModel, got[1].Key)
 		assert.Equal(t, flows.ParamDreamArchiveMaxPercent, got[2].Key)
@@ -382,6 +388,11 @@ func TestServiceParams(t *testing.T) {
 		assert.Equal(t, flows.ParamNotifyURL, got[4].Key)
 		assert.Equal(t, KindURL, got[4].Kind)
 		assert.Empty(t, got[4].Default)
+		assert.Equal(t, ParamExtractRetentionDays, got[7].Key)
+		assert.Equal(t, "Sessions", got[7].Section)
+		assert.Equal(t, "Keep sessions for (days)", got[7].Title)
+		assert.Equal(t, KindInt, got[7].Kind)
+		assert.Equal(t, "90", got[7].Default)
 		assert.Equal(t, "opus", got[1].Value)
 		assert.Equal(t, "haiku", got[1].Default)
 		assert.True(t, got[1].Overridden)
@@ -396,7 +407,7 @@ func TestServiceParams(t *testing.T) {
 		}
 		got, err := New(store, "").Params(context.Background())
 		require.NoError(t, err)
-		require.Len(t, got, 7)
+		require.Len(t, got, 8)
 		for _, param := range got {
 			assert.False(t, param.Overridden, param.Key)
 		}
@@ -411,7 +422,7 @@ func TestServiceParams(t *testing.T) {
 			assert.NotEmpty(t, param.Section, param.Key)
 			sections = append(sections, param.Section)
 		}
-		assert.Equal(t, []string{"Models", "Dream", "Notifications", "Sync"}, slices.Compact(sections))
+		assert.Equal(t, []string{"Models", "Dream", "Notifications", "Sync", "Sessions"}, slices.Compact(sections))
 	})
 
 	t.Run("store error propagates", func(t *testing.T) {
@@ -542,6 +553,22 @@ func TestServiceSetParam(t *testing.T) {
 	t.Run("store error propagates", func(t *testing.T) {
 		_, err := New(failingStore(), "").SetParam(context.Background(), flows.ParamSynthModel, "opus")
 		require.ErrorIs(t, err, errStore)
+	})
+
+	t.Run("accepts a retention in days", func(t *testing.T) {
+		got, err := New(notFoundStore(), "").SetParam(context.Background(), ParamExtractRetentionDays, "30")
+		require.NoError(t, err)
+		assert.Equal(t, "30", got.Value)
+	})
+
+	t.Run("rejects a retention of zero days", func(t *testing.T) {
+		_, err := New(notFoundStore(), "").SetParam(context.Background(), ParamExtractRetentionDays, "0")
+		require.ErrorIs(t, err, domain.ErrValidation)
+	})
+
+	t.Run("rejects a retention that is text", func(t *testing.T) {
+		_, err := New(notFoundStore(), "").SetParam(context.Background(), ParamExtractRetentionDays, "month")
+		require.ErrorIs(t, err, domain.ErrValidation)
 	})
 }
 

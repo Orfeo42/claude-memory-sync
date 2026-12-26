@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"reflect"
 	"time"
 
 	"claude-memory-sync/internal/changes"
 	"claude-memory-sync/internal/domain"
+	"claude-memory-sync/internal/extractstore"
 	"claude-memory-sync/internal/flows"
 	"claude-memory-sync/internal/footprint"
 	"claude-memory-sync/internal/knowgraph"
@@ -17,6 +19,7 @@ import (
 	"claude-memory-sync/internal/pipeline"
 	"claude-memory-sync/internal/pipeline/client"
 	"claude-memory-sync/internal/runs"
+	"claude-memory-sync/internal/sessionextract"
 	"claude-memory-sync/internal/synthsettings"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -29,7 +32,7 @@ const (
 	apiPrefix  = "/api/"
 )
 
-//go:generate go tool moq -out synthapi_mock.go . Pipeline:MockPipeline Settings:MockSettings Flows:MockFlows Scheduler:MockScheduler LLM:MockLLM Graph:MockGraph Changes:MockChanges ChangeUndo:MockChangeUndo Library:MockLibrary SyncStatus:MockSyncStatus MachineRegistry:MockMachineRegistry Overview:MockOverview
+//go:generate go tool moq -out synthapi_mock.go . Pipeline:MockPipeline Settings:MockSettings Flows:MockFlows Scheduler:MockScheduler LLM:MockLLM Graph:MockGraph Changes:MockChanges ChangeUndo:MockChangeUndo Library:MockLibrary SyncStatus:MockSyncStatus MachineRegistry:MockMachineRegistry Overview:MockOverview Extracts:MockExtracts
 
 type Pipeline interface {
 	List(ctx context.Context, params client.ListParams) ([]pipeline.Proposal, error)
@@ -133,6 +136,7 @@ type Deps struct {
 	Overview   Overview
 	Sync       SyncStatus
 	Registry   MachineRegistry
+	Extracts   Extracts
 	WorkDir    string
 	WebDir     string
 	LogoutURL  string
@@ -152,6 +156,13 @@ func New(deps Deps) http.Handler {
 	config.DocsPath = ""
 	config.SchemasPath = "/api/schemas"
 	config.CreateHooks = nil
+	config.Components.Schemas = huma.NewMapRegistry("#/components/schemas/", func(t reflect.Type, hint string) string {
+		name := huma.DefaultSchemaNamer(t, hint)
+		if t.PkgPath() == reflect.TypeFor[extractstore.Listing]().PkgPath() || t.PkgPath() == reflect.TypeFor[sessionextract.Entry]().PkgPath() {
+			return "Extract" + name
+		}
+		return name
+	})
 	humaAPI := humago.New(mux, config)
 
 	s := &server{Deps: deps}
@@ -167,6 +178,7 @@ func New(deps Deps) http.Handler {
 	s.registerSync(humaAPI)
 	s.registerOverview(humaAPI)
 	s.registerSession(humaAPI)
+	s.registerExtracts(humaAPI)
 
 	mux.Handle(apiPrefix, http.NotFoundHandler())
 	mux.Handle("/", spaHandler(deps.WebDir))

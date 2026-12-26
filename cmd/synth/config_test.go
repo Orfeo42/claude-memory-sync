@@ -27,6 +27,7 @@ func TestLoadConfig(t *testing.T) {
 			lock:      "/data/state/canonical.lock",
 			graphFile: "/data/state/graph.json",
 			machines:  "/data/state/machines.json",
+			extracts:  "/data/extracts",
 		}, cfg)
 	})
 
@@ -41,6 +42,17 @@ func TestLoadConfig(t *testing.T) {
 		assert.Equal(t, "/srv/data/state/machines.json", cfg.machines)
 	})
 
+	t.Run("extracts directory defaults next to the repos directory", func(t *testing.T) {
+		t.Setenv("PIPELINE_URL", "http://p")
+		t.Setenv("PIPELINE_TOKEN", "admin")
+		t.Setenv("MEMORY_REPOS_DIR", "/srv/data/repos")
+
+		cfg, err := loadConfig()
+
+		require.NoError(t, err)
+		assert.Equal(t, "/srv/data/extracts", cfg.extracts)
+	})
+
 	t.Run("overrides are read", func(t *testing.T) {
 		t.Setenv("PIPELINE_URL", "http://p")
 		t.Setenv("PIPELINE_TOKEN", "admin")
@@ -52,11 +64,12 @@ func TestLoadConfig(t *testing.T) {
 		t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "bootstrap")
 		t.Setenv("SYNTH_GRAPH_FILE", "/g.json")
 		t.Setenv("MEMORY_MACHINES_FILE", "/m.json")
+		t.Setenv("MEMORY_EXTRACTS_DIR", "/e")
 
 		cfg, err := loadConfig()
 
 		require.NoError(t, err)
-		assert.Equal(t, config{addr: ":9000", webDir: "/web", pipeline: "http://p", token: "admin", reposDir: "/r", workDir: "/w", lock: "/l", oauthToken: "bootstrap", graphFile: "/g.json", machines: "/m.json"}, cfg)
+		assert.Equal(t, config{addr: ":9000", webDir: "/web", pipeline: "http://p", token: "admin", reposDir: "/r", workDir: "/w", lock: "/l", oauthToken: "bootstrap", graphFile: "/g.json", machines: "/m.json", extracts: "/e"}, cfg)
 	})
 
 	t.Run("missing pipeline url is a validation error", func(t *testing.T) {

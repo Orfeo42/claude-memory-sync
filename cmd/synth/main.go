@@ -12,6 +12,7 @@ import (
 
 	"claude-memory-sync/internal/changeundo"
 	"claude-memory-sync/internal/domain"
+	"claude-memory-sync/internal/extractstore"
 	"claude-memory-sync/internal/flows"
 	"claude-memory-sync/internal/footprint"
 	"claude-memory-sync/internal/knowgraph"
@@ -75,17 +76,13 @@ func run(ctx context.Context) error {
 		flows.Deps{LLM: runner, Recorder: recorder{store: pipe}, Settings: settings, Pipeline: pipe, Notifier: notify.NewSender(), Graph: graph},
 	)
 
-	sched, err := synthsched.New(settings, flowRunner, pipe)
+	extracts := extractstore.Store{Dir: cfg.extracts}
+	sched, err := synthsched.New(settings, flowRunner, pipe, extracts)
 	if err != nil {
 		return err
 	}
 	if err := sched.Start(ctx); err != nil {
 		return err
-	}
-	lib := library.Service{
-		Pipeline: pipe,
-		Usage:    usage.Source{ReposDir: cfg.reposDir, Converter: converter},
-		Options:  library.Options{WorkDir: cfg.workDir, ReposDir: cfg.reposDir, Lock: cfg.lock},
 	}
 	registry := machines.Store{Path: cfg.machines}
 	syncStatus := syncstatus.Source{ReposDir: cfg.reposDir, Registry: registry}
@@ -102,10 +99,11 @@ func run(ctx context.Context) error {
 			Usage:      usage.Source{ReposDir: cfg.reposDir, Converter: converter},
 			Changes:    pipe,
 			ChangeUndo: changeundo.Service{Pipeline: pipe, Options: changeundo.Options{WorkDir: cfg.workDir, ReposDir: cfg.reposDir, Lock: cfg.lock}},
-			Library:    lib,
+			Library:    library.Service{Pipeline: pipe, Usage: usage.Source{ReposDir: cfg.reposDir, Converter: converter}, Options: library.Options{WorkDir: cfg.workDir, ReposDir: cfg.reposDir, Lock: cfg.lock}},
 			Overview:   overview.Service{Pipeline: pipe, Settings: settings, Flows: flowRunner, Graph: graph, Sync: syncStatus, WorkDir: cfg.workDir, ReposDir: cfg.reposDir},
 			Sync:       syncStatus,
 			Registry:   registry,
+			Extracts:   extracts,
 			WorkDir:    cfg.workDir,
 			WebDir:     cfg.webDir,
 			LogoutURL:  cfg.logoutURL,
