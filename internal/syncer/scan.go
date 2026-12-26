@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"claude-memory-sync/internal/manifest"
+	"claude-memory-sync/internal/projectslug"
 	"claude-memory-sync/internal/synclist"
 )
 
@@ -92,7 +93,7 @@ func (s *scanner) visitDir(rel string) error {
 	if !isProjectDir || strings.Contains(slug, "/") {
 		return nil
 	}
-	if _, ok := canonicalKey(slug, s.slugPrefix); !ok {
+	if _, ok := projectslug.Key(slug, s.slugPrefix); !ok {
 		slog.Warn("skipping project slug not matching prefix",
 			slog.String("slug", slug),
 			slog.String("prefix", s.slugPrefix),

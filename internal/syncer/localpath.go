@@ -5,6 +5,8 @@ import (
 	"io/fs"
 	"path/filepath"
 	"strings"
+
+	"claude-memory-sync/internal/projectslug"
 )
 
 const (
@@ -23,7 +25,7 @@ func namespacePath(rel, slugPrefix string) (string, bool) {
 		return globalPrefix + rel, true
 	}
 
-	key, ok := canonicalKey(slug, slugPrefix)
+	key, ok := projectslug.Key(slug, slugPrefix)
 	if !ok {
 		return "", false
 	}
@@ -48,7 +50,7 @@ func localRel(nsPath, slugPrefix string) (string, error) {
 		return "", fmt.Errorf("%w: %s", errInvalidNamespacePath, nsPath)
 	}
 
-	slug, ok := reverseSlug(key, slugPrefix)
+	slug, ok := projectslug.Slug(key, slugPrefix)
 	if !ok {
 		return "", fmt.Errorf("%w: %s", errUnknownCanonicalKey, key)
 	}

@@ -37,6 +37,8 @@ type Entry struct {
 	Tool string    `json:"tool,omitempty"`
 	Text string    `json:"text"`
 	Cut  int       `json:"cut,omitempty"`
+
+	Failed bool `json:"failed,omitempty"`
 }
 
 type Stats struct {
@@ -98,7 +100,7 @@ func (e *Extractor) KnownSecrets() int {
 	return e.accepted
 }
 
-func (e *Extractor) Read(r io.Reader) (Extract, error) {
+func (e *Extractor) Read(_ Reader, r io.Reader) (Extract, error) {
 	s := &session{
 		extractor: e,
 		result:    Extract{Entries: []Entry{}, Dropped: []Drop{}},

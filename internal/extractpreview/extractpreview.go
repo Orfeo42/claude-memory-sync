@@ -207,7 +207,7 @@ func extractLog(ctx context.Context, extractor *sessionextract.Extractor, projec
 	}
 	defer source.Close()
 
-	extract, err := extractor.Read(cancelReader{done: ctx.Done(), reader: source})
+	extract, err := extractor.Read(nil, cancelReader{done: ctx.Done(), reader: source})
 	if ctx.Err() != nil {
 		return logResult{}
 	}

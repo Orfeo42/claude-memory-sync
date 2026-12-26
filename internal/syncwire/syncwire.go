@@ -92,6 +92,7 @@ type FilesResponse struct {
 }
 
 type ExtractRequest struct {
+	Tool    string `json:"tool,omitempty"`
 	Project string `json:"project"`
 	Session string `json:"session"`
 	Log     string `json:"log"`

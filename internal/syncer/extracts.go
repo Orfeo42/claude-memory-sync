@@ -20,6 +20,7 @@ import (
 	"github.com/google/uuid"
 
 	"claude-memory-sync/internal/domain"
+	"claude-memory-sync/internal/projectslug"
 	"claude-memory-sync/internal/sessionextract"
 	"claude-memory-sync/internal/synclist"
 	"claude-memory-sync/internal/syncwire"
@@ -210,7 +211,7 @@ func (a *Agent) changedLogs(projects string, extracts synclist.Extracts, rels []
 		if !ok {
 			continue
 		}
-		log.project, ok = canonicalKey(log.slug, a.cfg.SlugPrefix)
+		log.project, ok = projectslug.Key(log.slug, a.cfg.SlugPrefix)
 		if !ok || !extracts.Match(log.project) {
 			continue
 		}
@@ -276,7 +277,7 @@ func readExtract(extractor *sessionextract.Extractor, projects string, log sessi
 	}
 	defer source.Close()
 
-	extract, err := extractor.Read(source)
+	extract, err := extractor.Read(nil, source)
 	if err != nil {
 		return extractContent{}, domain.Error(err, "extract session log failed", file)
 	}

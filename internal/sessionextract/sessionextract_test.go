@@ -54,7 +54,7 @@ func read(t *testing.T, known []string, lines ...string) Extract {
 	t.Helper()
 	extractor, err := New(known)
 	require.NoError(t, err)
-	got, err := extractor.Read(strings.NewReader(strings.Join(lines, "\n") + "\n"))
+	got, err := extractor.Read(nil, strings.NewReader(strings.Join(lines, "\n") + "\n"))
 	require.NoError(t, err)
 	return got
 }
@@ -199,9 +199,9 @@ func TestRead(t *testing.T) {
 		first := useLine(t, "1", "Bash", map[string]any{"command": "ls"}) + "\n"
 		second := resultLine(t, "1", "output") + "\n" + userLine(t, "a-1", "same uuid") + "\n"
 
-		_, err = extractor.Read(strings.NewReader(first))
+		_, err = extractor.Read(nil, strings.NewReader(first))
 		require.NoError(t, err)
-		got, err := extractor.Read(strings.NewReader(second))
+		got, err := extractor.Read(nil, strings.NewReader(second))
 		require.NoError(t, err)
 
 		assert.Equal(t, []string{"same uuid"}, texts(got))
@@ -212,7 +212,7 @@ func TestRead(t *testing.T) {
 		extractor, err := New(nil)
 		require.NoError(t, err)
 
-		_, err = extractor.Read(iotest.ErrReader(errors.New("disk gone")))
+		_, err = extractor.Read(nil, iotest.ErrReader(errors.New("disk gone")))
 
 		require.ErrorIs(t, err, domain.ErrInternal)
 		attrs := domain.ErrorAttrs(err)
