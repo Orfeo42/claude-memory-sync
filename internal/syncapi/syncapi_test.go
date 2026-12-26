@@ -66,7 +66,7 @@ func newEnv(t *testing.T) *env {
 		t:         t,
 		root:      reposRoot,
 		store:     store,
-		handler:   api.New(syncapi.New(store, reposRoot, machinestore.New(supported.Registry()))),
+		handler:   api.New(syncapi.New(store, reposRoot, machinestore.New(supported.Registry()), nil, nil)),
 		alphaTok:  alpha.Token,
 		betaTok:   beta.Token,
 		alphaDir:  gitserver.ClientDir(reposRoot, alphaName),

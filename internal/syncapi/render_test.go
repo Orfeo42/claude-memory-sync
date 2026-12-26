@@ -21,7 +21,7 @@ func TestRender(t *testing.T) {
 		t.Helper()
 		reposRoot := filepath.Join(t.TempDir(), "repos")
 		require.NoError(t, gitserver.EnsureCanonical(t.Context(), reposRoot))
-		return New(nil, reposRoot, machinestore.New(supported.Registry())), gitserver.CanonicalDir(reposRoot)
+		return New(nil, reposRoot, machinestore.New(supported.Registry()), nil, nil), gitserver.CanonicalDir(reposRoot)
 	}
 
 	t.Run("an unmigrated commit is refused and not cached", func(t *testing.T) {

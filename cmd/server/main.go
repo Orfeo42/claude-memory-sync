@@ -9,9 +9,11 @@ import (
 	"time"
 
 	"claude-memory-sync/internal/api"
+	"claude-memory-sync/internal/extractstore"
 	"claude-memory-sync/internal/gitserver"
 	"claude-memory-sync/internal/machines"
 	"claude-memory-sync/internal/machinestore"
+	"claude-memory-sync/internal/sessionextract"
 	"claude-memory-sync/internal/syncapi"
 	"claude-memory-sync/internal/tooladapter/supported"
 )
@@ -23,6 +25,7 @@ const (
 	reposDirName      = "repos"
 	stateDirName      = "state"
 	machinesFileName  = "machines.json"
+	extractsDirName   = "extracts"
 )
 
 func main() {
@@ -52,7 +55,14 @@ func main() {
 		os.Exit(1)
 	}
 
-	syncHandler := syncapi.New(machines.Store{Path: machinesFile}, reposRoot, machinestore.New(supported.Registry()))
+	cleaner, err := sessionextract.New(nil)
+	if err != nil {
+		slog.ErrorContext(ctx, "failed to initialize extract cleaner", slog.String("error", err.Error()))
+		os.Exit(1)
+	}
+
+	extracts := extractstore.Store{Dir: filepath.Join(storageDir, extractsDirName)}
+	syncHandler := syncapi.New(machines.Store{Path: machinesFile}, reposRoot, machinestore.New(supported.Registry()), extracts, cleaner)
 	handler := api.New(syncHandler)
 	addr := ":" + port
 

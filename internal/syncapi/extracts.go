@@ -1,0 +1,63 @@
+package syncapi
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+
+	"claude-memory-sync/internal/domain"
+	"claude-memory-sync/internal/extractstore"
+	"claude-memory-sync/internal/machines"
+	"claude-memory-sync/internal/syncwire"
+)
+
+const extractFieldsOverhead = 4 << 10
+
+//go:generate go tool moq -out extracts_mock.go . ExtractStore:MockExtractStore
+
+type ExtractStore interface {
+	Put(ctx context.Context, key extractstore.Key, log string, content io.Reader, cleaner extractstore.Cleaner) (extractstore.PutResult, error)
+}
+
+func (h *Handler) storeExtract(ctx context.Context, w http.ResponseWriter, r *http.Request, machine machines.Machine) ([]byte, error) {
+	limit := base64.StdEncoding.EncodedLen(syncwire.MaxExtractSize) + extractFieldsOverhead
+	r.Body = http.MaxBytesReader(w, r.Body, int64(limit))
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+
+	var req syncwire.ExtractRequest
+	if err := decoder.Decode(&req); err != nil {
+		return nil, decodeError(err)
+	}
+
+	key := extractstore.Key{Machine: machine.Name, Project: req.Project, Session: req.Session}
+	if len(req.Content) == 0 || len(req.Content) > syncwire.MaxExtractSize || key.Validate() != nil || !extractstore.ValidLog(req.Log) {
+		return nil, reject(http.StatusUnprocessableEntity, syncwire.CodeInvalidExtract, nil)
+	}
+
+	h.extractMu.Lock()
+	defer h.extractMu.Unlock()
+
+	result, err := h.extracts.Put(ctx, key, req.Log, bytes.NewReader(req.Content), h.cleaner)
+	if errors.Is(err, domain.ErrValidation) {
+		return nil, reject(http.StatusUnprocessableEntity, syncwire.CodeInvalidExtract, nil)
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	if result.Dropped > 0 {
+		slog.InfoContext(ctx, "extract entries dropped",
+			slog.String("machine", machine.Name),
+			slog.String("project", req.Project),
+			slog.String("log", req.Log),
+			slog.Int("dropped", result.Dropped))
+	}
+
+	return json.Marshal(syncwire.ExtractResponse{Stored: result.Stored, Entries: result.Entries, Dropped: result.Dropped})
+}

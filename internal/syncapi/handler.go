@@ -12,6 +12,7 @@ import (
 	"sync"
 
 	"claude-memory-sync/internal/domain"
+	"claude-memory-sync/internal/extractstore"
 	"claude-memory-sync/internal/machines"
 	"claude-memory-sync/internal/machinestore"
 	"claude-memory-sync/internal/syncwire"
@@ -33,6 +34,10 @@ type Handler struct {
 	auth      Authenticator
 	reposRoot string
 	converter machinestore.Converter
+	extracts  ExtractStore
+	cleaner   extractstore.Cleaner
+
+	extractMu sync.Mutex
 
 	mu       sync.Mutex
 	rendered []renderedCommit
@@ -47,8 +52,8 @@ func (e *httpError) Error() string {
 	return http.StatusText(e.status)
 }
 
-func New(auth Authenticator, reposRoot string, converter machinestore.Converter) *Handler {
-	return &Handler{auth: auth, reposRoot: reposRoot, converter: converter}
+func New(auth Authenticator, reposRoot string, converter machinestore.Converter, extracts ExtractStore, cleaner extractstore.Cleaner) *Handler {
+	return &Handler{auth: auth, reposRoot: reposRoot, converter: converter, extracts: extracts, cleaner: cleaner}
 }
 
 func reject(status int, code syncwire.Code, paths []string) error {
@@ -60,7 +65,7 @@ func methodFor(path string) string {
 	switch path {
 	case syncwire.PathManifest:
 		return http.MethodGet
-	case syncwire.PathPush, syncwire.PathFiles:
+	case syncwire.PathPush, syncwire.PathFiles, syncwire.PathExtracts:
 		return http.MethodPost
 	default:
 		return ""
@@ -110,6 +115,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		payload, err = h.push(ctx, w, r, machine)
 	case syncwire.PathManifest:
 		payload, err = h.manifest(ctx, machine)
+	case syncwire.PathExtracts:
+		payload, err = h.storeExtract(ctx, w, r, machine)
 	default:
 		payload, err = h.files(ctx, w, r, machine)
 	}

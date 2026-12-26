@@ -1,0 +1,225 @@
+package syncapi_test
+
+import (
+	"bytes"
+	"context"
+	"io"
+	"log/slog"
+	"net/http"
+	"testing"
+
+	"claude-memory-sync/internal/api"
+	"claude-memory-sync/internal/domain"
+	"claude-memory-sync/internal/extractstore"
+	"claude-memory-sync/internal/machinestore"
+	"claude-memory-sync/internal/sessionextract"
+	"claude-memory-sync/internal/syncapi"
+	"claude-memory-sync/internal/syncwire"
+	"claude-memory-sync/internal/tooladapter/supported"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+const (
+	extractProject = "HOME-alpha-project"
+	extractSession = "00000000-0000-4000-8000-000000000001"
+	extractContent = "fake extract line"
+)
+
+type keepCleaner struct{}
+
+func (keepCleaner) CleanEntry(entry sessionextract.Entry) (sessionextract.Entry, bool) {
+	return entry, true
+}
+
+func newExtractEnv(t *testing.T, result extractstore.PutResult, putErr error) (*env, *syncapi.MockExtractStore, *bytes.Buffer) {
+	t.Helper()
+
+	received := &bytes.Buffer{}
+	store := &syncapi.MockExtractStore{
+		PutFunc: func(_ context.Context, _ extractstore.Key, _ string, content io.Reader, _ extractstore.Cleaner) (extractstore.PutResult, error) {
+			if _, err := io.Copy(received, content); err != nil {
+				return extractstore.PutResult{}, err
+			}
+			return result, putErr
+		},
+	}
+	e := newEnv(t)
+	e.handler = api.New(syncapi.New(e.store, e.root, machinestore.New(supported.Registry()), store, keepCleaner{}))
+
+	return e, store, received
+}
+
+func extractRequest(content []byte) syncwire.ExtractRequest {
+	return syncwire.ExtractRequest{Project: extractProject, Session: extractSession, Log: extractstore.MainLog, Content: content}
+}
+
+func captureLogs(t *testing.T) *bytes.Buffer {
+	t.Helper()
+
+	previous := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	logs := &bytes.Buffer{}
+	slog.SetDefault(slog.New(slog.NewJSONHandler(logs, nil)))
+
+	return logs
+}
+
+func TestStoreExtract(t *testing.T) {
+	t.Run("passes the token machine name and the request to the store", func(t *testing.T) {
+		e, store, received := newExtractEnv(t, extractstore.PutResult{Stored: true, Entries: 3}, nil)
+
+		rec := e.post(syncwire.PathExtracts, e.alphaTok, extractRequest([]byte(extractContent)))
+
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		assert.Equal(t, syncwire.ExtractResponse{Stored: true, Entries: 3}, decode[syncwire.ExtractResponse](t, rec))
+		require.Len(t, store.PutCalls(), 1)
+		call := store.PutCalls()[0]
+		assert.Equal(t, extractstore.Key{Machine: alphaName, Project: extractProject, Session: extractSession}, call.Key)
+		assert.Equal(t, extractstore.MainLog, call.Log)
+		assert.Equal(t, keepCleaner{}, call.Cleaner)
+		assert.Equal(t, extractContent, received.String())
+	})
+
+	t.Run("passes on a session that was not stored", func(t *testing.T) {
+		e, _, _ := newExtractEnv(t, extractstore.PutResult{}, nil)
+
+		rec := e.post(syncwire.PathExtracts, e.alphaTok, extractRequest([]byte(extractContent)))
+
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		assert.JSONEq(t, `{"stored":false,"entries":0,"dropped":0}`, rec.Body.String())
+	})
+
+	t.Run("logs the dropped count without any text", func(t *testing.T) {
+		e, _, _ := newExtractEnv(t, extractstore.PutResult{Stored: true, Entries: 1, Dropped: 2}, nil)
+		logs := captureLogs(t)
+
+		rec := e.post(syncwire.PathExtracts, e.alphaTok, extractRequest([]byte(extractContent)))
+
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		assert.Contains(t, logs.String(), `"dropped":2`)
+		assert.Contains(t, logs.String(), `"machine":"alpha-pc"`)
+		assert.NotContains(t, logs.String(), extractContent)
+	})
+
+	t.Run("accepts content of exactly the limit", func(t *testing.T) {
+		e, _, received := newExtractEnv(t, extractstore.PutResult{Stored: true}, nil)
+
+		rec := e.post(syncwire.PathExtracts, e.alphaTok, extractRequest(bytes.Repeat([]byte("a"), syncwire.MaxExtractSize)))
+
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		assert.Equal(t, syncwire.MaxExtractSize, received.Len())
+	})
+
+	t.Run("rejects a request without a token", func(t *testing.T) {
+		e, store, _ := newExtractEnv(t, extractstore.PutResult{}, nil)
+
+		rec := e.post(syncwire.PathExtracts, "", extractRequest([]byte(extractContent)))
+
+		assert.Equal(t, http.StatusUnauthorized, rec.Code)
+		assert.Empty(t, store.PutCalls())
+	})
+
+	t.Run("rejects GET", func(t *testing.T) {
+		e, _, _ := newExtractEnv(t, extractstore.PutResult{}, nil)
+
+		rec := e.do(http.MethodGet, syncwire.PathExtracts, e.alphaTok, nil)
+
+		assert.Equal(t, http.StatusMethodNotAllowed, rec.Code)
+		assert.Equal(t, http.MethodPost, rec.Header().Get("Allow"))
+	})
+
+	t.Run("rejects an unknown field", func(t *testing.T) {
+		e, store, _ := newExtractEnv(t, extractstore.PutResult{}, nil)
+
+		rec := e.do(http.MethodPost, syncwire.PathExtracts, e.alphaTok, []byte(`{"machine":"beta-laptop"}`))
+
+		assert.Equal(t, http.StatusBadRequest, rec.Code)
+		assert.Empty(t, store.PutCalls())
+	})
+
+	t.Run("rejects empty content", func(t *testing.T) {
+		e, store, _ := newExtractEnv(t, extractstore.PutResult{}, nil)
+
+		rec := e.post(syncwire.PathExtracts, e.alphaTok, extractRequest(nil))
+
+		assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
+		assert.JSONEq(t, `{"code":"invalid_extract","paths":[]}`, rec.Body.String())
+		assert.Empty(t, store.PutCalls())
+	})
+
+	t.Run("rejects content over the limit", func(t *testing.T) {
+		e, store, _ := newExtractEnv(t, extractstore.PutResult{}, nil)
+
+		rec := e.post(syncwire.PathExtracts, e.alphaTok, extractRequest(bytes.Repeat([]byte("a"), syncwire.MaxExtractSize+1)))
+
+		assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
+		assert.JSONEq(t, `{"code":"invalid_extract","paths":[]}`, rec.Body.String())
+		assert.Empty(t, store.PutCalls())
+	})
+
+	t.Run("rejects a body over the limit", func(t *testing.T) {
+		e, store, _ := newExtractEnv(t, extractstore.PutResult{}, nil)
+
+		rec := e.post(syncwire.PathExtracts, e.alphaTok, extractRequest(bytes.Repeat([]byte("a"), syncwire.MaxExtractSize+64<<10)))
+
+		assert.Equal(t, http.StatusRequestEntityTooLarge, rec.Code)
+		assert.Empty(t, store.PutCalls())
+	})
+
+	t.Run("rejects an invalid project", func(t *testing.T) {
+		e, store, _ := newExtractEnv(t, extractstore.PutResult{}, nil)
+		req := extractRequest([]byte(extractContent))
+		req.Project = "../escape"
+
+		rec := e.post(syncwire.PathExtracts, e.alphaTok, req)
+
+		assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
+		assert.JSONEq(t, `{"code":"invalid_extract","paths":[]}`, rec.Body.String())
+		assert.Empty(t, store.PutCalls())
+	})
+
+	t.Run("rejects an invalid session", func(t *testing.T) {
+		e, store, _ := newExtractEnv(t, extractstore.PutResult{}, nil)
+		req := extractRequest([]byte(extractContent))
+		req.Session = "../escape"
+
+		rec := e.post(syncwire.PathExtracts, e.alphaTok, req)
+
+		assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
+		assert.Empty(t, store.PutCalls())
+	})
+
+	t.Run("rejects an invalid log", func(t *testing.T) {
+		e, store, _ := newExtractEnv(t, extractstore.PutResult{}, nil)
+		req := extractRequest([]byte(extractContent))
+		req.Log = "../escape"
+
+		rec := e.post(syncwire.PathExtracts, e.alphaTok, req)
+
+		assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
+		assert.Empty(t, store.PutCalls())
+	})
+
+	t.Run("maps a store validation error to invalid_extract", func(t *testing.T) {
+		e, _, _ := newExtractEnv(t, extractstore.PutResult{}, domain.Error(domain.ErrValidation, "fake invalid extract"))
+
+		rec := e.post(syncwire.PathExtracts, e.alphaTok, extractRequest([]byte(extractContent)))
+
+		assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
+		assert.JSONEq(t, `{"code":"invalid_extract","paths":[]}`, rec.Body.String())
+	})
+
+	t.Run("answers a store failure with a static body and logs no content", func(t *testing.T) {
+		e, _, _ := newExtractEnv(t, extractstore.PutResult{}, domain.Error(domain.ErrInternal, "fake store failure"))
+		logs := captureLogs(t)
+
+		rec := e.post(syncwire.PathExtracts, e.alphaTok, extractRequest([]byte(extractContent)))
+
+		assert.Equal(t, http.StatusInternalServerError, rec.Code)
+		assert.JSONEq(t, `{"error":"Internal Server Error"}`, rec.Body.String())
+		assert.Contains(t, logs.String(), "sync request failed")
+		assert.NotContains(t, logs.String(), extractContent)
+	})
+}
