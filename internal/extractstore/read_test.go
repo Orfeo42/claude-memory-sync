@@ -1,0 +1,169 @@
+package extractstore
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"claude-memory-sync/internal/domain"
+)
+
+func seeded(ctx context.Context, t *testing.T) Store {
+	t.Helper()
+	store := newStore(t)
+	put(ctx, t, store, alphaKey(), MainLog, user(10, "first title"))
+	put(ctx, t, store, alphaKey(), "agent-b", user(12, "sub b"), user(13, "sub b2"))
+	put(ctx, t, store, alphaKey(), "agent-a", user(9, "sub a"))
+	put(ctx, t, store, key("beta-pc", "HOME-beta-project", sessionTwo), MainLog, user(15, "second title"))
+	return store
+}
+
+func TestList(t *testing.T) {
+	t.Run("is empty and not nil without a directory", func(t *testing.T) {
+		got := list(t.Context(), t, newStore(t), Query{})
+
+		assert.Equal(t, Listing{Sessions: []Session{}, Projects: []ProjectTotal{}, Machines: []string{}}, got)
+	})
+
+	t.Run("joins logs and sorts newest first", func(t *testing.T) {
+		got := list(t.Context(), t, seeded(t.Context(), t), Query{})
+
+		require.Len(t, got.Sessions, 2)
+		assert.Equal(t, "second title", got.Sessions[0].Title)
+		alpha := got.Sessions[1]
+		assert.Equal(t, "first title", alpha.Title)
+		assert.Equal(t, at(9), alpha.FirstAt)
+		assert.Equal(t, at(13), alpha.LastAt)
+		assert.Equal(t, 4, alpha.Entries)
+		assert.Equal(t, 2, alpha.Subagents)
+		assert.Equal(t, []string{"alpha-pc", "beta-pc"}, got.Machines)
+		require.Len(t, got.Projects, 2)
+		assert.Equal(t, ProjectTotal{Project: "HOME-alpha-project", Sessions: 1, Bytes: alpha.Bytes}, got.Projects[0])
+	})
+
+	t.Run("filters by machine and keeps all totals", func(t *testing.T) {
+		got := list(t.Context(), t, seeded(t.Context(), t), Query{Machine: "alpha-pc"})
+
+		assert.Equal(t, 1, got.Total)
+		assert.Equal(t, "alpha-pc", got.Sessions[0].Machine)
+		assert.Len(t, got.Projects, 2)
+		assert.Len(t, got.Machines, 2)
+	})
+
+	t.Run("filters by project", func(t *testing.T) {
+		got := list(t.Context(), t, seeded(t.Context(), t), Query{Project: "HOME-beta-project"})
+
+		require.Len(t, got.Sessions, 1)
+		assert.Equal(t, "beta-pc", got.Sessions[0].Machine)
+	})
+
+	t.Run("pages the matches", func(t *testing.T) {
+		got := list(t.Context(), t, seeded(t.Context(), t), Query{Offset: 1, Limit: 5})
+
+		assert.Equal(t, 2, got.Total)
+		require.Len(t, got.Sessions, 1)
+		assert.Equal(t, "alpha-pc", got.Sessions[0].Machine)
+	})
+
+	t.Run("returns no sessions past the end", func(t *testing.T) {
+		got := list(t.Context(), t, seeded(t.Context(), t), Query{Offset: 9})
+
+		assert.NotNil(t, got.Sessions)
+		assert.Empty(t, got.Sessions)
+	})
+
+	t.Run("skips an unreadable log", func(t *testing.T) {
+		store := seeded(t.Context(), t)
+		require.NoError(t, os.WriteFile(filepath.Join(store.sessionDir(alphaKey()), "agent-b.jsonl.gz"), []byte("broken"), 0o600))
+
+		got := list(t.Context(), t, store, Query{Machine: "alpha-pc"})
+
+		require.Len(t, got.Sessions, 1)
+		assert.Equal(t, 1, got.Sessions[0].Subagents)
+		assert.Equal(t, 2, got.Sessions[0].Entries)
+	})
+
+	t.Run("ignores leftover temp files", func(t *testing.T) {
+		store := seeded(t.Context(), t)
+		require.NoError(t, os.WriteFile(filepath.Join(store.Dir, ".put-1.tmp"), []byte("x"), 0o600))
+
+		assert.Equal(t, 2, list(t.Context(), t, store, Query{}).Total)
+	})
+}
+
+func TestGet(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("orders main first then by time", func(t *testing.T) {
+		got, err := seeded(ctx, t).Get(ctx, alphaKey().ID())
+
+		require.NoError(t, err)
+		require.Len(t, got.Logs, 3)
+		assert.Equal(t, MainLog, got.Logs[0].Log)
+		assert.Equal(t, "agent-a", got.Logs[1].Log)
+		assert.Equal(t, "agent-b", got.Logs[2].Log)
+		assert.Equal(t, got.Bytes, got.Logs[0].Bytes+got.Logs[1].Bytes+got.Logs[2].Bytes)
+	})
+
+	t.Run("reports an unknown id", func(t *testing.T) {
+		_, err := seeded(ctx, t).Get(ctx, "../../etc")
+
+		require.ErrorIs(t, err, domain.ErrNotFound)
+	})
+}
+
+func TestEntries(t *testing.T) {
+	ctx := context.Background()
+	id := alphaKey().ID()
+
+	t.Run("returns one page", func(t *testing.T) {
+		got, err := seeded(ctx, t).Entries(ctx, id, "agent-b", 1, 1)
+
+		require.NoError(t, err)
+		assert.Equal(t, 2, got.Total)
+		require.Len(t, got.Entries, 1)
+		assert.Equal(t, "sub b2", got.Entries[0].Text)
+	})
+
+	t.Run("is empty and not nil past the end", func(t *testing.T) {
+		got, err := seeded(ctx, t).Entries(ctx, id, MainLog, 5, 1)
+
+		require.NoError(t, err)
+		assert.NotNil(t, got.Entries)
+		assert.Empty(t, got.Entries)
+	})
+
+	t.Run("reports an unknown log", func(t *testing.T) {
+		_, err := seeded(ctx, t).Entries(ctx, id, "agent-none", 0, 1)
+
+		require.ErrorIs(t, err, domain.ErrNotFound)
+	})
+
+	t.Run("reports an unknown id", func(t *testing.T) {
+		_, err := seeded(ctx, t).Entries(ctx, "nope", MainLog, 0, 1)
+
+		require.ErrorIs(t, err, domain.ErrNotFound)
+	})
+
+	t.Run("rejects an invalid log name", func(t *testing.T) {
+		_, err := seeded(ctx, t).Entries(ctx, id, "../main", 0, 1)
+
+		require.ErrorIs(t, err, domain.ErrValidation)
+	})
+
+	t.Run("rejects a negative offset", func(t *testing.T) {
+		_, err := seeded(ctx, t).Entries(ctx, id, MainLog, -1, 1)
+
+		require.ErrorIs(t, err, domain.ErrValidation)
+	})
+
+	t.Run("rejects a negative limit", func(t *testing.T) {
+		_, err := seeded(ctx, t).Entries(ctx, id, MainLog, 0, -1)
+
+		require.ErrorIs(t, err, domain.ErrValidation)
+	})
+}

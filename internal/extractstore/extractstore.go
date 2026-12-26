@@ -1,15 +1,39 @@
 package extractstore
 
 import (
-	"context"
-	"io"
+	"crypto/sha256"
+	"encoding/hex"
+	"log/slog"
+	"regexp"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"claude-memory-sync/internal/domain"
+	"claude-memory-sync/internal/machines"
 	"claude-memory-sync/internal/sessionextract"
+	"claude-memory-sync/internal/usage"
 )
 
 const MainLog = "main"
+
+const (
+	idSeparator     = "\x00"
+	idLength        = 32
+	maxNameBytes    = 255
+	maxMachineBytes = maxNameBytes - len(lockSuffix)
+	lockSuffix      = ".lock"
+	markerSuffix    = ".deleted"
+	logSuffix       = ".jsonl.gz"
+	tempPattern     = ".put-*.tmp"
+	dirPerm         = 0o700
+	filePerm        = 0o600
+)
+
+var (
+	sessionPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+	logPattern     = regexp.MustCompile(`^(main|agent-[A-Za-z0-9_-]{1,64})$`)
+)
 
 type Key struct {
 	Machine string
@@ -84,46 +108,29 @@ type Store struct {
 	Dir string
 }
 
-func notImplemented() error {
-	return domain.Error(domain.ErrInternal, "not implemented")
-}
-
 func (k Key) ID() string {
-	return ""
+	sum := sha256.Sum256([]byte(strings.Join([]string{k.Machine, k.Project, k.Session}, idSeparator)))
+	return hex.EncodeToString(sum[:])[:idLength]
 }
 
 func (k Key) Validate() error {
-	return notImplemented()
+	if !machines.ValidName(k.Machine) || len(k.Machine) > maxMachineBytes {
+		return domain.Error(domain.ErrValidation, "machine name is not allowed", slog.String("machine", k.Machine))
+	}
+	if !validProject(k.Project) {
+		return domain.Error(domain.ErrValidation, "project name is not allowed", slog.String("project", k.Project))
+	}
+	if !sessionPattern.MatchString(k.Session) {
+		return domain.Error(domain.ErrValidation, "session id is not a lowercase uuid", slog.String("session", k.Session))
+	}
+	return nil
 }
 
 func ValidLog(log string) bool {
-	return log == MainLog
+	return logPattern.MatchString(log)
 }
 
-func (s Store) Put(ctx context.Context, key Key, log string, content io.Reader, cleaner Cleaner) (PutResult, error) {
-	return PutResult{}, notImplemented()
-}
-
-func (s Store) List(ctx context.Context, query Query) (Listing, error) {
-	return Listing{}, notImplemented()
-}
-
-func (s Store) Get(ctx context.Context, id string) (SessionDetail, error) {
-	return SessionDetail{}, notImplemented()
-}
-
-func (s Store) Entries(ctx context.Context, id, log string, offset, limit int) (EntryPage, error) {
-	return EntryPage{}, notImplemented()
-}
-
-func (s Store) Delete(ctx context.Context, id string) error {
-	return notImplemented()
-}
-
-func (s Store) DeleteProject(ctx context.Context, project string) (int, error) {
-	return 0, notImplemented()
-}
-
-func (s Store) Expire(ctx context.Context, before time.Time) (int, error) {
-	return 0, notImplemented()
+func validProject(project string) bool {
+	return usage.ValidProject(project) && project != "." && project != ".." &&
+		len(project) <= maxNameBytes && utf8.ValidString(project)
 }

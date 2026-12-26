@@ -1,0 +1,176 @@
+package extractstore
+
+import (
+	"bytes"
+	"compress/gzip"
+	"context"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"claude-memory-sync/internal/domain"
+	"claude-memory-sync/internal/sessionextract"
+)
+
+const (
+	sessionOne = "11111111-1111-1111-1111-111111111111"
+	sessionTwo = "22222222-2222-2222-2222-222222222222"
+)
+
+type fakeCleaner struct {
+	refuse   string
+	deleteIn *Store
+	deleteID string
+}
+
+func (f fakeCleaner) CleanEntry(entry sessionextract.Entry) (sessionextract.Entry, bool) {
+	if f.deleteIn != nil {
+		if err := f.deleteIn.Delete(context.Background(), f.deleteID); err != nil {
+			return sessionextract.Entry{}, false
+		}
+	}
+	if f.refuse != "" && strings.Contains(entry.Text, f.refuse) {
+		return sessionextract.Entry{}, false
+	}
+	entry.Text = strings.ReplaceAll(entry.Text, "orchid", "[x]")
+	return entry, true
+}
+
+func key(machine, project, session string) Key {
+	return Key{Machine: machine, Project: project, Session: session}
+}
+
+func alphaKey() Key {
+	return key("alpha-pc", "HOME-alpha-project", sessionOne)
+}
+
+func at(hour int) time.Time {
+	return time.Date(2026, 12, 1, hour, 0, 0, 0, time.UTC)
+}
+
+func user(hour int, text string) sessionextract.Entry {
+	return sessionextract.Entry{Time: at(hour), Kind: sessionextract.KindUser, Text: text}
+}
+
+func gz(t *testing.T, plain string) *bytes.Buffer {
+	t.Helper()
+	var buffer bytes.Buffer
+	writer := gzip.NewWriter(&buffer)
+	_, err := writer.Write([]byte(plain))
+	require.NoError(t, err)
+	require.NoError(t, writer.Close())
+	return &buffer
+}
+
+func content(t *testing.T, entries ...sessionextract.Entry) *bytes.Buffer {
+	t.Helper()
+	var plain bytes.Buffer
+	require.NoError(t, sessionextract.WriteEntries(&plain, entries))
+	return gz(t, plain.String())
+}
+
+func put(ctx context.Context, t *testing.T, store Store, k Key, log string, entries ...sessionextract.Entry) {
+	t.Helper()
+	result, err := store.Put(ctx, k, log, content(t, entries...), fakeCleaner{})
+	require.NoError(t, err)
+	require.True(t, result.Stored)
+}
+
+func newStore(t *testing.T) Store {
+	t.Helper()
+	return Store{Dir: filepath.Join(t.TempDir(), "extracts")}
+}
+
+func temps(t *testing.T, store Store) []string {
+	t.Helper()
+	found, err := filepath.Glob(filepath.Join(store.Dir, ".put-*"))
+	require.NoError(t, err)
+	return found
+}
+
+func list(ctx context.Context, t *testing.T, store Store, query Query) Listing {
+	t.Helper()
+	listing, err := store.List(ctx, query)
+	require.NoError(t, err)
+	return listing
+}
+
+func TestKeyID(t *testing.T) {
+	t.Run("is 32 hex characters and stable", func(t *testing.T) {
+		assert.Regexp(t, "^[0-9a-f]{32}$", alphaKey().ID())
+		first := alphaKey().ID()
+		assert.Equal(t, first, key("alpha-pc", "HOME-alpha-project", sessionOne).ID())
+	})
+
+	t.Run("separates the parts", func(t *testing.T) {
+		assert.NotEqual(t, key("ab", "c", sessionOne).ID(), key("a", "bc", sessionOne).ID())
+	})
+}
+
+func TestKeyValidate(t *testing.T) {
+	t.Run("accepts a normal key", func(t *testing.T) {
+		require.NoError(t, alphaKey().Validate())
+	})
+
+	t.Run("accepts a project ending in lock", func(t *testing.T) {
+		require.NoError(t, key("alpha-pc", "x.lock", sessionOne).Validate())
+	})
+
+	t.Run("rejects a dot machine", func(t *testing.T) {
+		require.ErrorIs(t, key("..", "p", sessionOne).Validate(), domain.ErrValidation)
+	})
+
+	t.Run("rejects a too long machine", func(t *testing.T) {
+		require.ErrorIs(t, key(strings.Repeat("a", 251), "p", sessionOne).Validate(), domain.ErrValidation)
+	})
+
+	t.Run("rejects a dot project", func(t *testing.T) {
+		require.ErrorIs(t, key("alpha-pc", ".", sessionOne).Validate(), domain.ErrValidation)
+	})
+
+	t.Run("rejects a parent project", func(t *testing.T) {
+		require.ErrorIs(t, key("alpha-pc", "..", sessionOne).Validate(), domain.ErrValidation)
+	})
+
+	t.Run("rejects a slash project", func(t *testing.T) {
+		require.ErrorIs(t, key("alpha-pc", "a/b", sessionOne).Validate(), domain.ErrValidation)
+	})
+
+	t.Run("rejects a project over the file name limit", func(t *testing.T) {
+		require.ErrorIs(t, key("alpha-pc", strings.Repeat("é", 150), sessionOne).Validate(), domain.ErrValidation)
+	})
+
+	t.Run("rejects an uppercase session", func(t *testing.T) {
+		require.ErrorIs(t, key("alpha-pc", "p", "AAAAAAAA-1111-1111-1111-111111111111").Validate(), domain.ErrValidation)
+	})
+
+	t.Run("rejects a session path", func(t *testing.T) {
+		require.ErrorIs(t, key("alpha-pc", "p", "../x").Validate(), domain.ErrValidation)
+	})
+}
+
+func TestValidLog(t *testing.T) {
+	t.Run("accepts main", func(t *testing.T) {
+		assert.True(t, ValidLog("main"))
+	})
+
+	t.Run("accepts an agent log", func(t *testing.T) {
+		assert.True(t, ValidLog("agent-"+strings.Repeat("a", 64)))
+	})
+
+	t.Run("rejects an empty agent name", func(t *testing.T) {
+		assert.False(t, ValidLog("agent-"))
+	})
+
+	t.Run("rejects a long agent name", func(t *testing.T) {
+		assert.False(t, ValidLog("agent-"+strings.Repeat("a", 65)))
+	})
+
+	t.Run("rejects a path", func(t *testing.T) {
+		assert.False(t, ValidLog("agent-../x"))
+	})
+}
