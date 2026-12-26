@@ -2,11 +2,13 @@ import { Button, Group, NativeSelect, Paper, Stack, Text, Textarea } from "@mant
 import { useRef, useState } from "react";
 import type { JSX } from "react";
 import { chatLibraryFile, reviseLibraryFile, saveLibraryFile } from "../../api";
-import { MODELS } from "../../types";
+import { returnUnanswered } from "../../session";
+import { isChatMessage, isLibraryRevision, MODELS } from "../../types";
 import type { ChatMessage, LibraryRevision, Model } from "../../types";
 import { Diff } from "../../ui/Diff";
 import { LeaveGuard } from "../../ui/LeaveGuard";
 import { Markdown } from "../../ui/Markdown";
+import { useSessionDraft } from "../../ui/useSessionDraft";
 import classes from "./files.module.css";
 import { notifySaved } from "./notifySaved";
 import { toProblem } from "./problem";
@@ -32,6 +34,35 @@ export const ImproveChat = ({ path, onSaved, onReload }: Props): JSX.Element => 
   const [problem, setProblem] = useState<Problem | null>(null);
   const nextId = useRef(1);
   const turns = chat.map(({ role, content }) => ({ role, content }));
+
+  useSessionDraft(
+    `chat:${path}`,
+    chat.length > 0 || draft.trim() !== "" ? { chat, model, draft, revision } : undefined,
+    (stored) => {
+      if (
+        typeof stored !== "object" ||
+        stored === null ||
+        !("chat" in stored && "model" in stored && "draft" in stored && "revision" in stored)
+      ) {
+        return;
+      }
+      const chosen = MODELS.find((value) => value === stored.model);
+      if (
+        chosen !== undefined &&
+        typeof stored.draft === "string" &&
+        Array.isArray(stored.chat) &&
+        stored.chat.every(isChatMessage) &&
+        (stored.revision === null || isLibraryRevision(stored.revision))
+      ) {
+        const restored = returnUnanswered(stored.chat, stored.draft);
+        nextId.current = Math.max(0, ...restored.messages.map((message) => message.id)) + 1;
+        setChat(restored.messages);
+        setModel(chosen);
+        setDraft(restored.draft);
+        setRevision(stored.revision);
+      }
+    },
+  );
 
   const send = async (): Promise<void> => {
     const message = draft.trim();

@@ -273,14 +273,25 @@ describe("api", () => {
       ["a problem", new Response(JSON.stringify({ detail: "no token" }), { status: 401 })],
       ["plain text", new Response("Unauthorized", { status: 401 })],
       ["an empty body", new Response(null, { status: 401 })],
-    ])("says the session has ended on a 401 with %s", async (_, response) => {
-      fetchMock.mockResolvedValue(response);
+    ])("says the session has ended on a 401 with %s when a reload just failed to help", async (_, response) => {
+      window.sessionStorage.setItem("session:reloaded", String(Date.now()));
+      fetchMock.mockImplementation((url) =>
+        Promise.resolve(url === "/oauth2/auth" ? new Response(null, { status: 401 }) : response),
+      );
       const error = await listFlows().catch((caught: unknown) => caught);
+      window.sessionStorage.clear();
       expect(error).toBeInstanceOf(ApiError);
       expect(error).toMatchObject({
         message: "Your session has ended. Log in again in a new tab, then retry here: reloading loses unsaved changes.",
         status: 401,
       });
+    });
+
+    it("uses the problem message on a 401 while the proxy session is valid", async () => {
+      fetchMock.mockImplementation((url) =>
+        Promise.resolve(url === "/oauth2/auth" ? new Response(null, { status: 202 }) : json({ detail: "no token" }, 401)),
+      );
+      await expect(listFlows()).rejects.toMatchObject({ message: "no token", status: 401 });
     });
 
     it("reports a network failure", async () => {

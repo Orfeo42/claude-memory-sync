@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import type { JSX } from "react";
 import { listProposals } from "../api";
 import { hrefFor } from "../route";
+import { returnUnanswered } from "../session";
 import { EmptyState } from "../ui/EmptyState";
 import { ErrorState } from "../ui/ErrorState";
 import { Loading } from "../ui/Loading";
@@ -13,13 +14,15 @@ import { PageHeader } from "../ui/PageHeader";
 import { ReloadAlert } from "../ui/ReloadAlert";
 import { useAutoReload } from "../ui/useAutoReload";
 import { useLoad } from "../ui/useLoad";
-import type { Chats } from "./Discussion";
+import { useSessionDraft } from "../ui/useSessionDraft";
+import type { Chat, Chats } from "./Discussion";
 import { FILTERS } from "./filters";
 import type { Filter } from "./filters";
 import classes from "./Inbox.module.css";
 import { isRunning, POLL_MS } from "./proposal";
 import { ProposalList } from "./ProposalList";
 import { ProposalView } from "./ProposalView";
+import { isChatMessage, MODELS } from "../types";
 import type { Model } from "../types";
 
 const NARROW_QUERY = "(max-width: 56.25em)";
@@ -41,6 +44,37 @@ export const InboxPage = ({ id }: Props): JSX.Element => {
   const list = useLoad(
     (signal) => listProposals(filter === "open" ? undefined : filter, signal),
     [filter],
+  );
+
+  useSessionDraft(
+    "inbox",
+    Object.keys(chats).length > 0 || model !== "sonnet" ? { chats, model } : undefined,
+    (stored) => {
+      if (typeof stored !== "object" || stored === null || !("chats" in stored && "model" in stored)) {
+        return;
+      }
+      const chosen = MODELS.find((value) => value === stored.model);
+      if (chosen === undefined || typeof stored.chats !== "object" || stored.chats === null) {
+        return;
+      }
+      const restored: Record<string, Chat> = {};
+      for (const [proposalId, chat] of new Map<string, unknown>(Object.entries(stored.chats))) {
+        if (
+          typeof chat !== "object" ||
+          chat === null ||
+          !("messages" in chat) ||
+          !Array.isArray(chat.messages) ||
+          !chat.messages.every(isChatMessage)
+        ) {
+          return;
+        }
+        const returned = "returned" in chat && typeof chat.returned === "string" ? chat.returned : "";
+        const { messages, draft } = returnUnanswered(chat.messages, returned);
+        restored[proposalId] = { messages, busy: false, returned: draft === "" ? undefined : draft };
+      }
+      setChats(restored);
+      setModel(chosen);
+    },
   );
 
   const proposals = list.status === "ready" ? list.data : [];

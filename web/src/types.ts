@@ -637,6 +637,12 @@ export const isProposalList = (
 ): value is { proposals: Proposal[] } =>
   isRecord(value) && isArrayOf(value.proposals, isProposal);
 
+export const isChatMessage = (value: unknown): value is ChatMessage =>
+  isRecord(value) &&
+  typeof value.id === "number" &&
+  (value.role === "user" || value.role === "assistant") &&
+  typeof value.content === "string";
+
 export const isProposalDetail = (value: unknown): value is ProposalDetail =>
   isRecord(value) &&
   isProposalRecord(value.proposal) &&

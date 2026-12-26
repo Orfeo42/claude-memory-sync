@@ -2,6 +2,7 @@ import { Alert, Button, Stack, Text } from "@mantine/core";
 import { IconAlertCircle } from "@tabler/icons-react";
 import { Component } from "react";
 import type { ReactNode } from "react";
+import { checkSession } from "../session";
 
 type Props = {
   resetKey: string;
@@ -17,6 +18,10 @@ export class PageBoundary extends Component<Props, State> {
 
   static getDerivedStateFromError(): State {
     return { failed: true };
+  }
+
+  override componentDidCatch(): void {
+    void checkSession();
   }
 
   override componentDidUpdate(previous: Props, previousState: State): void {
