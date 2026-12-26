@@ -95,6 +95,13 @@ type EntryPage struct {
 	Total   int                    `json:"total"`
 }
 
+type LogRef struct {
+	Key     Key
+	Log     string
+	Size    int64
+	ModTime time.Time
+}
+
 type Upload struct {
 	Log     string
 	Dropped int
