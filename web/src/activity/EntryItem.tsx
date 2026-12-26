@@ -1,5 +1,5 @@
 import { Box, Button, Code, Group, Stack, Text } from "@mantine/core";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { JSX } from "react";
 import { formatTime } from "../format";
 import type { ExtractEntry, ExtractEntryKind } from "../types";
@@ -18,10 +18,12 @@ const KIND_LABELS: Record<ExtractEntryKind, string> = {
 
 type Props = {
   entry: ExtractEntry;
+  marked: boolean;
 };
 
-export const EntryItem = ({ entry }: Props): JSX.Element => {
+export const EntryItem = ({ entry, marked }: Props): JSX.Element => {
   const [expanded, setExpanded] = useState(false);
+  const item = useRef<HTMLLIElement>(null);
   const { kind, text, tool, time } = entry;
   const fromTool = kind === "tool_call" || kind === "tool_output";
   const long =
@@ -29,8 +31,20 @@ export const EntryItem = ({ entry }: Props): JSX.Element => {
     (text.split("\n").length > COLLAPSED_LINES || text.length > COLLAPSED_CHARACTERS);
   const label = tool === undefined ? KIND_LABELS[kind] : `${KIND_LABELS[kind]}: ${tool}`;
 
+  useEffect(() => {
+    if (marked) {
+      item.current?.scrollIntoView({ block: "center" });
+    }
+  }, [marked]);
+
   return (
-    <Box component="li" className={classes.entry} data-kind={kind}>
+    <Box
+      component="li"
+      ref={item}
+      className={classes.entry}
+      data-kind={kind}
+      aria-current={marked ? "true" : undefined}
+    >
       <Stack gap={4}>
         <Group justify="space-between" gap="sm">
           <Text fw={600}>{label}</Text>

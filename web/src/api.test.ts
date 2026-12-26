@@ -3,6 +3,10 @@ import {
   ApiError,
   decideProposal,
   listExtracts,
+  listRepeats,
+  getRepeat,
+  dismissRepeat,
+  restoreRepeat,
   listExtractEntries,
   getExtract,
   deleteExtractProject,
@@ -33,6 +37,9 @@ import { makeGraph, makeNodeDetail, makeReport } from "./graphData";
 import {
   makeChange,
   makeExtractDetail,
+  makeRepeatDetail,
+  makeRepeatList,
+  makeRepeatPlace,
   makeExtractEntry,
   makeExtractList,
   makeFlow,
@@ -664,5 +671,57 @@ describe("extracts api", () => {
     expect(url).toBe("/api/extracts/delete-project");
     expect(init.method).toBe("POST");
     expect(init.body).toBe('{"project":"HOME-alpha-project"}');
+  });
+});
+
+describe("repeats api", () => {
+  beforeEach(() => {
+    fetchMock.mockReset();
+    vi.stubGlobal("fetch", fetchMock);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("lists with filters and paging", async () => {
+    fetchMock.mockImplementation(() => Promise.resolve(json(makeRepeatList())));
+    await expect(
+      listRepeats({ kind: "error", project: "HOME-alpha-project", dismissed: true, offset: 50, limit: 50 }),
+    ).resolves.toEqual(makeRepeatList());
+    expect(lastCall().url).toBe(
+      "/api/repeats?kind=error&project=HOME-alpha-project&dismissed=true&offset=50&limit=50",
+    );
+    await listRepeats({ dismissed: false, offset: 0, limit: 50 });
+    expect(lastCall().url).toBe("/api/repeats?dismissed=false&offset=0&limit=50");
+  });
+
+  it("rejects a malformed list", async () => {
+    fetchMock.mockResolvedValue(json({ ...makeRepeatList(), min_sessions: "3" }));
+    await expect(listRepeats({ dismissed: false, offset: 0, limit: 50 })).rejects.toThrow(
+      "Malformed repeats",
+    );
+  });
+
+  it("reads one and encodes the id", async () => {
+    fetchMock.mockResolvedValue(json(makeRepeatDetail()));
+    await expect(getRepeat("a b")).resolves.toEqual(makeRepeatDetail());
+    expect(lastCall().url).toBe("/api/repeats/a%20b");
+  });
+
+  it("rejects a malformed place", async () => {
+    fetchMock.mockResolvedValue(
+      json({ ...makeRepeatDetail(), places: [{ ...makeRepeatPlace(), entry: "1" }] }),
+    );
+    await expect(getRepeat("r1")).rejects.toThrow("Malformed repeat detail");
+  });
+
+  it("dismisses and restores", async () => {
+    fetchMock.mockImplementation(() => Promise.resolve(new Response(null, { status: 204 })));
+    await dismissRepeat("r1");
+    expect(lastCall().url).toBe("/api/repeats/r1/dismiss");
+    expect(lastCall().init.method).toBe("POST");
+    await restoreRepeat("r1");
+    expect(lastCall().url).toBe("/api/repeats/r1/restore");
   });
 });

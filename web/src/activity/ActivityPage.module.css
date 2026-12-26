@@ -65,3 +65,9 @@
   -webkit-line-clamp: 6;
   overflow: hidden;
 }
+
+.entry[aria-current="true"] {
+  outline: rem(3px) solid var(--mantine-primary-color-filled);
+  outline-offset: rem(2px);
+  background-color: var(--mantine-primary-color-light);
+}

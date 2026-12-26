@@ -28,6 +28,8 @@ import {
   isPromptList,
   isProposalDetail,
   isProposalList,
+  isRepeatDetail,
+  isRepeatList,
   isRevisionResult,
   isRunDetail,
   isRunList,
@@ -66,6 +68,9 @@ import type {
   Proposal,
   ProposalDetail,
   ProposalStatus,
+  RepeatDetail,
+  RepeatKind,
+  RepeatList,
   RevisionResult,
   Run,
   RunDetail,
@@ -763,4 +768,52 @@ export const deleteExtractProject = async (project: string): Promise<number> => 
     throw malformed("delete");
   }
   return data.deleted;
+};
+
+export type RepeatQuery = {
+  kind?: RepeatKind;
+  project?: string;
+  dismissed: boolean;
+  offset: number;
+  limit: number;
+};
+
+export const listRepeats = async (
+  query: RepeatQuery,
+  signal?: AbortSignal,
+): Promise<RepeatList> => {
+  const params = new URLSearchParams();
+  if (query.kind !== undefined) {
+    params.set("kind", query.kind);
+  }
+  if (query.project !== undefined) {
+    params.set("project", query.project);
+  }
+  params.set("dismissed", String(query.dismissed));
+  params.set("offset", String(query.offset));
+  params.set("limit", String(query.limit));
+  const data = await request("GET", `/repeats?${params.toString()}`, undefined, signal);
+  if (!isRepeatList(data)) {
+    throw malformed("repeats");
+  }
+  return data;
+};
+
+export const getRepeat = async (
+  id: string,
+  signal?: AbortSignal,
+): Promise<RepeatDetail> => {
+  const data = await request("GET", `/repeats/${enc(id)}`, undefined, signal);
+  if (!isRepeatDetail(data)) {
+    throw malformed("repeat detail");
+  }
+  return data;
+};
+
+export const dismissRepeat = async (id: string): Promise<void> => {
+  await request("POST", `/repeats/${enc(id)}/dismiss`);
+};
+
+export const restoreRepeat = async (id: string): Promise<void> => {
+  await request("POST", `/repeats/${enc(id)}/restore`);
 };

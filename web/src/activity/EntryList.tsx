@@ -9,26 +9,29 @@ import { useLoad } from "../ui/useLoad";
 import { EntryItem } from "./EntryItem";
 
 const PAGE_SIZE = 100;
+const CONTEXT_BEFORE = 5;
 
 type Props = {
   id: string;
   log: string;
+  mark: number | null;
 };
 
-export const EntryList = ({ id, log }: Props): JSX.Element => {
+export const EntryList = ({ id, log, mark }: Props): JSX.Element => {
   const [pages, setPages] = useState(1);
+  const start = mark === null ? 0 : Math.max(0, mark - CONTEXT_BEFORE);
   const state = useLoad(
     async (signal) => {
       const query = { log, limit: PAGE_SIZE };
-      let batch = await listExtractEntries(id, { ...query, offset: 0 }, signal);
+      let batch = await listExtractEntries(id, { ...query, offset: start }, signal);
       const entries = [...batch.entries];
-      for (let page = 1; page < pages && entries.length < batch.total; page += 1) {
-        batch = await listExtractEntries(id, { ...query, offset: entries.length }, signal);
+      for (let page = 1; page < pages && start + entries.length < batch.total; page += 1) {
+        batch = await listExtractEntries(id, { ...query, offset: start + entries.length }, signal);
         entries.push(...batch.entries);
       }
       return { entries, total: batch.total };
     },
-    [id, log],
+    [id, log, start],
   );
 
   if (state.status === "loading") {
@@ -47,16 +50,18 @@ export const EntryList = ({ id, log }: Props): JSX.Element => {
       {entries.length > 0 && (
         <Stack gap="xs" component="ol" m={0} p={0}>
           {entries.map((entry, index) => (
-            <EntryItem key={String(index)} entry={entry} />
+            <EntryItem key={String(index)} entry={entry} marked={start + index === mark} />
           ))}
         </Stack>
       )}
       {entries.length > 0 && (
         <Text c="dimmed" role="status">
-          {String(entries.length)} of {String(total)} entries
+          {start === 0
+            ? `${String(entries.length)} of ${String(total)} entries`
+            : `entries ${String(start + 1)} to ${String(start + entries.length)} of ${String(total)}`}
         </Text>
       )}
-      {entries.length < total && (
+      {start + entries.length < total && (
         <Button
           variant="default"
           loading={state.reloading}

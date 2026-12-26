@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 
 export type SettingsPageName = "general" | "machines";
 
+export type SessionPlace = { log: string; entry: number };
+
 export type Route =
   | { section: "overview" }
   | { section: "inbox"; id: string | null }
@@ -10,12 +12,15 @@ export type Route =
   | { section: "knowledge"; page: "insights" }
   | { section: "knowledge"; page: "cost" }
   | { section: "activity"; view: "runs"; id: string | null }
-  | { section: "activity"; view: "sessions"; id: string | null }
+  | { section: "activity"; view: "sessions"; id: string | null; place?: SessionPlace }
+  | { section: "activity"; view: "repeated"; id: string | null }
   | { section: "settings"; page: SettingsPageName }
   | { section: "settings"; page: "flows"; flow: string | null }
   | { section: "settings"; page: "prompts"; name: string };
 
 export type Section = Route["section"];
+
+const ENTRY_NUMBER = /^\d+$/;
 
 const decode = (parts: readonly string[]): string | null => {
   const raw = parts.join("/");
@@ -48,9 +53,22 @@ const parseKnowledge = (parts: readonly string[]): Route => {
 
 const parseActivity = (parts: readonly string[]): Route => {
   const [first = "", ...rest] = parts;
-  return first === "sessions"
-    ? { section: "activity", view: "sessions", id: decode(rest) }
-    : { section: "activity", view: "runs", id: decode(parts) };
+  if (first === "repeated") {
+    return { section: "activity", view: "repeated", id: decode(rest) };
+  }
+  if (first !== "sessions") {
+    return { section: "activity", view: "runs", id: decode(parts) };
+  }
+  const [session = "", log = "", entry = ""] = rest;
+  const route = { section: "activity", view: "sessions", id: decode([session]) } as const;
+  const logName = decode([log]);
+  const valid =
+    rest.length === 3 &&
+    route.id !== null &&
+    logName !== null &&
+    ENTRY_NUMBER.test(entry) &&
+    Number.isSafeInteger(Number(entry));
+  return valid ? { ...route, place: { log: logName, entry: Number(entry) } } : route;
 };
 
 const parsePrompt = (parts: readonly string[]): Route => {
@@ -115,8 +133,18 @@ export const hrefFor = (route: Route): string => {
       return "#/overview";
     case "inbox":
       return withPart("#/inbox", route.id);
-    case "activity":
-      return withPart(route.view === "sessions" ? "#/activity/sessions" : "#/activity", route.id);
+    case "activity": {
+      if (route.view === "runs") {
+        return withPart("#/activity", route.id);
+      }
+      if (route.view === "repeated") {
+        return withPart("#/activity/repeated", route.id);
+      }
+      const session = withPart("#/activity/sessions", route.id);
+      return route.id === null || route.place === undefined
+        ? session
+        : withPart(withPart(session, route.place.log), String(route.place.entry));
+    }
     case "knowledge":
       if (route.page === "files") {
         return withPart("#/knowledge/files", route.path);

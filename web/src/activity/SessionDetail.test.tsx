@@ -1,6 +1,6 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../api";
 import { makeExtractDetail, makeExtractEntry, makeExtractLog } from "../testData";
 import { testRender } from "../ui/testRender";
@@ -198,5 +198,91 @@ describe("SessionDetail", () => {
     vi.mocked(api.listExtractEntries).mockRejectedValue(new Error("down"));
     renderDetail();
     expect(await screen.findByRole("alert")).toHaveTextContent("down");
+  });
+});
+
+describe("SessionDetail at a place", () => {
+  const scrollIntoView = vi.fn();
+
+  const renderAt = (log: string, entry: number): ReturnType<typeof testRender> =>
+    testRender(<SessionDetail id="x1" place={{ log, entry }} onDeleted={onDeleted} />);
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    window.HTMLElement.prototype.scrollIntoView = scrollIntoView;
+    window.location.hash = "#/activity/sessions/x1/agent-1/100";
+    vi.mocked(api.getExtract).mockResolvedValue(
+      makeExtractDetail({ logs: [makeExtractLog(), makeExtractLog({ log: "agent-1" })] }),
+    );
+    vi.mocked(api.listExtractEntries).mockImplementation((_, query) =>
+      Promise.resolve({
+        entries: Array.from({ length: query.limit }, (__, index) =>
+          makeExtractEntry({ text: `entry ${String(query.offset + index)}` }),
+        ),
+        total: 7636,
+      }),
+    );
+  });
+
+  afterEach(() => {
+    window.location.hash = "";
+  });
+
+  it("loads the log from before the entry and marks it", async () => {
+    renderAt("agent-1", 100);
+    expect(await screen.findByText("entries 96 to 195 of 7636")).toBeInTheDocument();
+    expect(screen.getByLabelText("Log")).toHaveValue("agent-1");
+    expect(api.listExtractEntries).toHaveBeenCalledWith(
+      "x1",
+      { log: "agent-1", offset: 95, limit: 100 },
+      expect.any(AbortSignal),
+    );
+    const marked = screen.getAllByRole("listitem").filter((item) => item.ariaCurrent === "true");
+    expect(marked).toHaveLength(1);
+    expect(marked[0]).toHaveTextContent("entry 100");
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+  });
+
+  it("continues after the loaded entries", async () => {
+    const user = userEvent.setup();
+    renderAt("agent-1", 100);
+    await user.click(await screen.findByRole("button", { name: "Load more" }));
+    expect(await screen.findByText("entries 96 to 295 of 7636")).toBeInTheDocument();
+    expect(api.listExtractEntries).toHaveBeenLastCalledWith(
+      "x1",
+      { log: "agent-1", offset: 195, limit: 100 },
+      expect.any(AbortSignal),
+    );
+  });
+
+  it("takes a new place in the same session", async () => {
+    const view = renderAt("agent-1", 100);
+    await screen.findByText("entries 96 to 195 of 7636");
+    view.rerender(<SessionDetail id="x1" place={{ log: "main", entry: 2 }} onDeleted={onDeleted} />);
+    expect(await screen.findByText("100 of 7636 entries")).toBeInTheDocument();
+    expect(screen.getByLabelText("Log")).toHaveValue("main");
+    expect(screen.getByText("entry 2").closest("li")).toHaveAttribute("aria-current", "true");
+  });
+
+  it("shows the log from the beginning", async () => {
+    const user = userEvent.setup();
+    const view = renderAt("agent-1", 100);
+    await user.click(await screen.findByRole("button", { name: "Show from the beginning" }));
+    expect(window.location.hash).toBe("#/activity/sessions/x1");
+    view.rerender(<SessionDetail id="x1" onDeleted={onDeleted} />);
+    expect(await screen.findByText("100 of 7636 entries")).toBeInTheDocument();
+    expect(screen.getByLabelText("Log")).toHaveValue("agent-1");
+    expect(screen.getAllByRole("listitem").some((item) => item.ariaCurrent === "true")).toBe(false);
+    expect(screen.queryByRole("button", { name: "Show from the beginning" })).toBeNull();
+  });
+
+  it("drops the place when another log is chosen", async () => {
+    const user = userEvent.setup();
+    const view = renderAt("agent-1", 100);
+    await user.selectOptions(await screen.findByLabelText("Log"), "Main session");
+    expect(window.location.hash).toBe("#/activity/sessions/x1");
+    view.rerender(<SessionDetail id="x1" onDeleted={onDeleted} />);
+    expect(screen.getByLabelText("Log")).toHaveValue("main");
+    expect(await screen.findByText("100 of 7636 entries")).toBeInTheDocument();
   });
 });

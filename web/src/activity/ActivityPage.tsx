@@ -2,10 +2,14 @@ import { Box, SegmentedControl } from "@mantine/core";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { JSX } from "react";
 import { hrefFor } from "../route";
+import type { SessionPlace } from "../route";
 import { PageHeader } from "../ui/PageHeader";
 import classes from "./ActivityPage.module.css";
 import { ChangeList } from "./ChangeList";
 import type { ChangeFilters } from "./ChangeList";
+import { RepeatDetail } from "./RepeatDetail";
+import { RepeatList } from "./RepeatList";
+import type { RepeatFilters } from "./RepeatList";
 import { RunDetail } from "./RunDetail";
 import { RunList } from "./RunList";
 import type { RunFilters } from "./RunList";
@@ -18,17 +22,19 @@ const VIEWS = [
   { value: "runs", label: "Runs" },
   { value: "changes", label: "Changes" },
   { value: "sessions", label: "Sessions" },
+  { value: "repeated", label: "Repeated" },
 ] as const;
 
 type View = (typeof VIEWS)[number]["value"];
 
 type Props = {
-  view: "runs" | "sessions";
+  view: "runs" | "sessions" | "repeated";
   id: string | null;
+  place?: SessionPlace | undefined;
 };
 
-export const ActivityPage = ({ view: routeView, id }: Props): JSX.Element => {
-  const [view, setView] = useState<Exclude<View, "sessions">>("runs");
+export const ActivityPage = ({ view: routeView, id, place }: Props): JSX.Element => {
+  const [view, setView] = useState<Exclude<View, "sessions" | "repeated">>("runs");
   const [runFilters, setRunFilters] = useState<RunFilters>({
     flow: "",
     status: "",
@@ -46,9 +52,16 @@ export const ActivityPage = ({ view: routeView, id }: Props): JSX.Element => {
     pages: 1,
   });
   const [sessionRevision, setSessionRevision] = useState(0);
+  const [repeatFilters, setRepeatFilters] = useState<RepeatFilters>({
+    kind: "",
+    project: "",
+    show: "current",
+    pages: 1,
+  });
+  const [repeatRevision, setRepeatRevision] = useState(0);
   const listScroll = useRef(0);
   const runsShown = id === null ? view : "runs";
-  const shown = routeView === "sessions" ? "sessions" : runsShown;
+  const shown = routeView === "runs" ? runsShown : routeView;
 
   const keepScroll = (): void => {
     if (id === null) {
@@ -58,6 +71,10 @@ export const ActivityPage = ({ view: routeView, id }: Props): JSX.Element => {
 
   const showSessionList = (): void => {
     window.location.hash = hrefFor({ section: "activity", view: "sessions", id: null });
+  };
+
+  const showRepeatList = (): void => {
+    window.location.hash = hrefFor({ section: "activity", view: "repeated", id: null });
   };
 
   useLayoutEffect(() => {
@@ -85,6 +102,10 @@ export const ActivityPage = ({ view: routeView, id }: Props): JSX.Element => {
               listScroll.current = 0;
               if (next.value === "sessions") {
                 showSessionList();
+                return;
+              }
+              if (next.value === "repeated") {
+                showRepeatList();
                 return;
               }
               setView(next.value);
@@ -132,9 +153,35 @@ export const ActivityPage = ({ view: routeView, id }: Props): JSX.Element => {
               <SessionDetail
                 key={id}
                 id={id}
+                place={place}
                 onDeleted={() => {
                   setSessionRevision((current) => current + 1);
                   showSessionList();
+                }}
+              />
+            </Box>
+          )}
+        </div>
+      )}
+      {shown === "repeated" && (
+        <div className={id === null ? undefined : classes.split}>
+          <Box miw={0} {...(id === null ? {} : { visibleFrom: "md" })}>
+            <RepeatList
+              filters={repeatFilters}
+              selected={id}
+              revision={repeatRevision}
+              onFilters={setRepeatFilters}
+              onOpen={keepScroll}
+            />
+          </Box>
+          {id !== null && (
+            <Box miw={0} className={classes.panel}>
+              <RepeatDetail
+                key={id}
+                id={id}
+                onChanged={() => {
+                  setRepeatRevision((current) => current + 1);
+                  showRepeatList();
                 }}
               />
             </Box>

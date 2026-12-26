@@ -5,6 +5,10 @@ import type {
   ExtractList,
   ExtractLog,
   ExtractSession,
+  RepeatCandidate,
+  RepeatDetail,
+  RepeatList,
+  RepeatPlace,
   Flow,
   FlowChart,
   LibraryFile,
@@ -287,5 +291,47 @@ export const makeExtractEntry = (overrides: Partial<ExtractEntry> = {}): Extract
   time: "2026-11-02T09:00:00Z",
   kind: "user",
   text: "Please fix the build",
+  ...overrides,
+});
+
+export const makeRepeatCandidate = (overrides: Partial<RepeatCandidate> = {}): RepeatCandidate => ({
+  id: "r1",
+  kind: "error",
+  pattern: "make: *** [<path>] Error <n>",
+  example: "make: *** [build] Error 2",
+  count: 76,
+  sessions: 20,
+  projects: ["HOME-alpha-project", "HOME-beta-project"],
+  machines: ["alpha-pc"],
+  first_at: "2026-11-01T09:00:00Z",
+  last_at: "2026-11-02T10:00:00Z",
+  dismissed: false,
+  ...overrides,
+});
+
+export const makeRepeatList = (overrides: Partial<RepeatList> = {}): RepeatList => ({
+  candidates: [makeRepeatCandidate()],
+  total: 1,
+  projects: ["HOME-alpha-project"],
+  sessions_read: 40,
+  min_sessions: 3,
+  ...overrides,
+});
+
+export const makeRepeatPlace = (overrides: Partial<RepeatPlace> = {}): RepeatPlace => ({
+  session_id: "x1",
+  machine: "alpha-pc",
+  project: "HOME-alpha-project",
+  log: "main",
+  entry: 100,
+  time: "2026-11-02T10:00:00Z",
+  text: "make: *** [build] Error 2",
+  command: "make build",
+  ...overrides,
+});
+
+export const makeRepeatDetail = (overrides: Partial<RepeatDetail> = {}): RepeatDetail => ({
+  ...makeRepeatCandidate(),
+  places: [makeRepeatPlace()],
   ...overrides,
 });
