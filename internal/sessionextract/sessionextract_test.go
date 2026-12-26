@@ -352,7 +352,7 @@ func TestRead(t *testing.T) {
 	})
 
 	t.Run("drops an entry gitleaks still flags", func(t *testing.T) {
-		leftover := "shp" + "at_" + "9f3a1c7e5b2d8046" + "c1e7a9f4b6d20385"
+		leftover := "hooks.slack.com/services/" + "OrchidLantern/MeadowHarbor/CopperWillowSummit"
 
 		got := read(t, nil, userLine(t, "u1", "use "+leftover+" now"))
 
@@ -406,16 +406,6 @@ func assertReason(t *testing.T, command, reason string) {
 	assert.Equal(t, reason, dropped[0].Reason)
 	assert.Equal(t, command, dropped[0].Call)
 	assert.Equal(t, KindToolOutput, dropped[0].Kind)
-}
-
-func followUp(t *testing.T, first, output string, input map[string]any) Extract {
-	t.Helper()
-	return read(t, nil,
-		useLine(t, "1", "Bash", map[string]any{"command": first}),
-		resultLine(t, "1", output),
-		useLine(t, "2", "Bash", input),
-		resultLine(t, "2", "later output"),
-	)
 }
 
 func TestReadSecretSources(t *testing.T) {
@@ -560,93 +550,42 @@ func TestReadSecretSources(t *testing.T) {
 	})
 }
 
-func TestReadFollowsDroppedOutput(t *testing.T) {
-	t.Run("saved output path", func(t *testing.T) {
-		got := followUp(t, "printenv", "Output saved to: /x/tool-results/abc.txt.", map[string]any{"command": "wc /x/tool-results/abc.txt"})
+func TestReadRandomValues(t *testing.T) {
+	value := "Zq8vN3kL" + "p2Xr7Tb9"
 
-		require.Len(t, got.Dropped, 2)
-		assert.Equal(t, reasonFollows, got.Dropped[1].Reason)
-	})
-
-	t.Run("background task id", func(t *testing.T) {
-		got := followUp(t, "printenv", "Running in background with ID: bx12q", map[string]any{"task_id": "bx12q"})
-
-		require.Len(t, got.Dropped, 2)
-		assert.Equal(t, reasonFollows, got.Dropped[1].Reason)
-	})
-
-	t.Run("written files transitively", func(t *testing.T) {
+	t.Run("removes a value printed bare by a dropped command and used later", func(t *testing.T) {
 		got := read(t, nil,
-			useLine(t, "1", "Bash", map[string]any{"command": "printenv > ./first.txt"}),
-			useLine(t, "2", "Bash", map[string]any{"command": "cat first.txt | tee -a second.txt"}),
-			useLine(t, "3", "Bash", map[string]any{"command": "sort -o third.txt second.txt"}),
-			useLine(t, "4", "Bash", map[string]any{"command": "wc third.txt"}),
-			resultLine(t, "4", "later output"),
-		)
-
-		require.Len(t, got.Dropped, 1)
-		assert.Equal(t, reasonFollows, got.Dropped[0].Reason)
-		assert.Len(t, got.Entries, 4)
-	})
-
-	t.Run("null device and short names are ignored", func(t *testing.T) {
-		got := followUp(t, "printenv > /dev/null 2> ab", "x", map[string]any{"command": "ls /dev/null ab"})
-
-		assert.Len(t, got.Dropped, 1)
-	})
-
-	t.Run("output format is not a file", func(t *testing.T) {
-		got := followUp(t, "kubectl get secret -o yaml", "x", map[string]any{"command": "kubectl get pods -o yaml"})
-
-		assert.Len(t, got.Dropped, 1)
-	})
-
-	t.Run("targets of a harmless command are not followed", func(t *testing.T) {
-		got := followUp(t, "ls > list.txt", "ID: abcd", map[string]any{"command": "cat list.txt abcd"})
-
-		assert.Empty(t, got.Dropped)
-	})
-}
-
-func TestReadLearnedValues(t *testing.T) {
-	t.Run("removes a value learned later from earlier entries", func(t *testing.T) {
-		password := "Zq8vN3kL" + "p2Xr7Tb9"
-
-		got := read(t, nil,
-			userLine(t, "u1", "try "+password+" now"),
 			useLine(t, "1", "Bash", map[string]any{"command": "printenv"}),
-			resultLine(t, "1", "password: "+password),
+			resultLine(t, "1", value),
+			useLine(t, "2", "Bash", map[string]any{"command": "login " + value}),
 		)
 
-		require.NotEmpty(t, got.Entries)
-		assert.Equal(t, "try "+githook.RedactedMarker+" now", got.Entries[0].Text)
+		assert.Equal(t, []string{"printenv", "login " + githook.RedactedMarker}, texts(got))
 	})
 
-	t.Run("redacts a word-like value in place without removing it elsewhere", func(t *testing.T) {
+	t.Run("removes a value from a copy of a secret file read later", func(t *testing.T) {
 		got := read(t, nil,
-			userLine(t, "u1", "use the billing-token here"),
-			userLine(t, "u2", "token=billing-token"),
+			useLine(t, "1", "Bash", map[string]any{"command": "cp .env /tmp/copy"}),
+			useLine(t, "2", "Bash", map[string]any{"command": "cat /tmp/copy"}),
+			resultLine(t, "2", value),
 		)
 
-		assert.Equal(t, []string{"use the billing-token here", "token=" + githook.RedactedMarker}, texts(got))
+		assert.Equal(t, []string{"cp .env /tmp/copy", "cat /tmp/copy", githook.RedactedMarker}, texts(got))
 	})
 
-	t.Run("does not remove a learned path elsewhere", func(t *testing.T) {
+	t.Run("removes the value of a named manifest variable", func(t *testing.T) {
 		got := read(t, nil,
-			userLine(t, "u1", "open conf/app/token first"),
-			userLine(t, "u2", "token=conf/app/token"),
+			useLine(t, "1", "Bash", map[string]any{"command": "cat deploy.yaml"}),
+			resultLine(t, "1", "- name: DB_PASSWORD\n  value: "+value),
 		)
 
-		assert.Equal(t, "open conf/app/token first", texts(got)[0])
+		assert.Equal(t, []string{"cat deploy.yaml", "- name: DB_PASSWORD\n  value: " + githook.RedactedMarker}, texts(got))
 	})
 
-	t.Run("does not remove a learned version elsewhere", func(t *testing.T) {
-		got := read(t, nil,
-			userLine(t, "u1", "release 1.22.0-rc1 is out"),
-			userLine(t, "u2", "secret=1.22.0-rc1"),
-		)
+	t.Run("removes a value written to the secret store", func(t *testing.T) {
+		got := read(t, nil, useLine(t, "1", "Bash", map[string]any{"command": "bao kv put kv/alpha-project value=" + value}))
 
-		assert.Equal(t, "release 1.22.0-rc1 is out", texts(got)[0])
+		assert.Equal(t, []string{"bao kv put kv/alpha-project value=" + githook.RedactedMarker}, texts(got))
 	})
 }
 
@@ -725,7 +664,7 @@ func TestReadDropped(t *testing.T) {
 	})
 
 	t.Run("names the gitleaks rule and the call of the output", func(t *testing.T) {
-		leftover := "shp" + "at_" + "9f3a1c7e5b2d8046" + "c1e7a9f4b6d20385"
+		leftover := "hooks.slack.com/services/" + "OrchidLantern/MeadowHarbor/CopperWillowSummit"
 
 		got := read(t, nil, useLine(t, "1", "Bash", map[string]any{"command": "ls"}), resultLine(t, "1", "use "+leftover+" now"))
 
@@ -735,7 +674,7 @@ func TestReadDropped(t *testing.T) {
 	})
 
 	t.Run("leaves the call empty when gitleaks drops the call itself", func(t *testing.T) {
-		leftover := "shp" + "at_" + "9f3a1c7e5b2d8046" + "c1e7a9f4b6d20385"
+		leftover := "hooks.slack.com/services/" + "OrchidLantern/MeadowHarbor/CopperWillowSummit"
 
 		got := read(t, nil, useLine(t, "1", "Bash", map[string]any{"command": "use " + leftover}))
 

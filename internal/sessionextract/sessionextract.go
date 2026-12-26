@@ -12,6 +12,7 @@ import (
 	"github.com/zricethezav/gitleaks/v8/detect"
 
 	"claude-memory-sync/internal/domain"
+	"claude-memory-sync/internal/githook"
 	"claude-memory-sync/internal/jsonl"
 )
 
@@ -59,8 +60,8 @@ type Extract struct {
 }
 
 type Extractor struct {
-	knownSecrets []string
-	detector     *detect.Detector
+	known    *strings.Replacer
+	detector *detect.Detector
 }
 
 func New(knownSecrets []string) (*Extractor, error) {
@@ -80,7 +81,12 @@ func New(knownSecrets []string) (*Extractor, error) {
 	}
 	slices.SortFunc(known, func(a, b string) int { return cmp.Compare(len(b), len(a)) })
 
-	return &Extractor{knownSecrets: known, detector: detector}, nil
+	pairs := make([]string, 0, replacerPairSize*len(known))
+	for _, secret := range known {
+		pairs = append(pairs, secret, githook.RedactedMarker)
+	}
+
+	return &Extractor{known: strings.NewReplacer(pairs...), detector: detector}, nil
 }
 
 func (e *Extractor) Read(r io.Reader) (Extract, error) {
@@ -89,13 +95,12 @@ func (e *Extractor) Read(r io.Reader) (Extract, error) {
 		result:    Extract{Entries: []Entry{}, Dropped: []Drop{}},
 		seen:      map[string]bool{},
 		calls:     map[string]toolCall{},
-		learned:   map[string]bool{},
 	}
 	reader := jsonl.NewReader(r)
 	for {
 		err := reader.Next()
 		if errors.Is(err, io.EOF) {
-			s.finish()
+			s.result.Stats.Entries = len(s.result.Entries)
 			return s.result, nil
 		}
 		if err != nil {

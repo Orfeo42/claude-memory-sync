@@ -1,6 +1,6 @@
 package githook
 
-func (p *strictPass) replaceKeyBlocks(data []byte) []byte {
+func replaceKeyBlocks(data []byte) []byte {
 	var out []byte
 
 	copied, next := 0, 0
@@ -23,7 +23,6 @@ func (p *strictPass) replaceKeyBlocks(data []byte) []byte {
 			end += lines[1]
 		}
 
-		p.keep(data[header[0]:end])
 		out = append(append(out, data[copied:header[0]]...), RedactedMarker...)
 		copied = end
 	}

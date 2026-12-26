@@ -2,89 +2,66 @@ package githook
 
 import (
 	"bytes"
-	"cmp"
 	"regexp"
 	"slices"
 )
 
-type strictPass struct {
-	found [][]byte
-	seen  map[string]bool
+type secretRule struct {
+	pattern  *regexp.Regexp
+	kind     valueKind
+	required []string
 }
 
 func RedactStrict(data []byte) []byte {
-	pass := strictPass{seen: map[string]bool{}}
+	folded := bytes.ToLower(bytes.ToUpper(data))
+	out := data
 
-	return pass.redact(data)
+	if containsAny(folded, "private key") {
+		out = replaceKeyBlocks(out)
+	}
+
+	out = applyRules(out, folded, []secretRule{{base64KeyRegexp, anyValue, []string{"ls0tls1crudjti"}}})
+
+	if containsAny(folded, "private key", "secret", "password", "token", "apikey", "api_key", "api-key", "ghp_", "sk-", "akia") {
+		out = Redact(out)
+	}
+
+	out = applyRules(out, folded, tokenRules())
+
+	if containsAny(folded, curlCommand) {
+		out = logicalLineRegexp.ReplaceAllFunc(out, redactCurlLine)
+	}
+
+	return applyRules(out, folded, valueRules())
 }
 
-func StrictSecrets(data []byte) [][]byte {
-	pass := strictPass{seen: map[string]bool{}}
-	pass.redact(data)
+func applyRules(data, folded []byte, rules []secretRule) []byte {
+	for _, rule := range rules {
+		if containsAny(folded, rule.required...) {
+			data = replaceSecrets(data, rule.pattern, rule.kind)
+		}
+	}
 
-	slices.SortStableFunc(pass.found, func(a, b []byte) int {
-		return cmp.Compare(bytes.Index(data, a), bytes.Index(data, b))
-	})
-
-	return pass.found
+	return data
 }
 
-func (p *strictPass) redact(data []byte) []byte {
-	out := p.replaceKeyBlocks(data)
-	out = p.replaceSecrets(out, base64KeyRegexp, anyValue)
-	out = p.redactNotes(out)
-
-	for _, pattern := range []*regexp.Regexp{jwtRegexp, prefixRegexp, vaultRegexp, schemeRegexp, urlPasswordRegexp, urlSlashPassRegexp} {
-		out = p.replaceSecrets(out, pattern, anyValue)
-	}
-
-	out = logicalLineRegexp.ReplaceAllFunc(out, p.redactCurlLine)
-
-	for _, pattern := range []*regexp.Regexp{
-		sqlEscapedRegexp, sqlDoubleRegexp, sqlSingleRegexp,
-		toolEscapedRegexp, toolDoubleRegexp, toolSingleRegexp, toolBareRegexp,
-		netrcRegexp,
-	} {
-		out = p.replaceSecrets(out, pattern, argumentValue)
-	}
-
-	out = p.replaceSecrets(out, dbLineRegexp, dbLineValue)
-
-	for _, pattern := range []*regexp.Regexp{escapedQuotedRegexp, doubleQuotedRegexp, singleQuotedRegexp} {
-		out = p.replaceSecrets(out, pattern, quotedValue)
-	}
-
-	out = p.replaceSecrets(out, backQuotedRegexp, backQuotedValue)
-	out = p.replaceSecrets(out, tightValueRegexp, tightValue)
-
-	return p.replaceSecrets(out, bareValueRegexp, bareValue)
+func containsAny(data []byte, words ...string) bool {
+	return slices.ContainsFunc(words, func(word string) bool { return bytes.Contains(data, []byte(word)) })
 }
 
-func (p *strictPass) redactNotes(data []byte) []byte {
-	for _, match := range keyValueRedactPattern.FindAllSubmatch(data, -1) {
-		p.keep(match[0][len(match[1]):])
-	}
-
-	for _, match := range tokenRedactPattern.FindAll(data, -1) {
-		p.keep(match)
-	}
-
-	return Redact(data)
-}
-
-func (p *strictPass) redactCurlLine(line []byte) []byte {
+func redactCurlLine(line []byte) []byte {
 	if !bytes.Contains(line, []byte(curlCommand)) {
 		return line
 	}
 
 	for _, pattern := range []*regexp.Regexp{curlDoubleRegexp, curlSingleRegexp, curlBareRegexp} {
-		line = p.replaceSecrets(line, pattern, anyValue)
+		line = replaceSecrets(line, pattern, anyValue)
 	}
 
 	return line
 }
 
-func (p *strictPass) replaceSecrets(data []byte, pattern *regexp.Regexp, kind valueKind) []byte {
+func replaceSecrets(data []byte, pattern *regexp.Regexp, kind valueKind) []byte {
 	var out []byte
 
 	copied, offset := 0, 0
@@ -120,19 +97,9 @@ func (p *strictPass) replaceSecrets(data []byte, pattern *regexp.Regexp, kind va
 			continue
 		}
 
-		p.keep(data[start:end])
 		out = append(append(out, data[copied:start]...), RedactedMarker...)
 		copied, offset = end, end
 	}
 
 	return append(out, data[copied:]...)
-}
-
-func (p *strictPass) keep(value []byte) {
-	if bytes.Contains(value, []byte(RedactedMarker)) || p.seen[string(value)] {
-		return
-	}
-
-	p.seen[string(value)] = true
-	p.found = append(p.found, bytes.Clone(value))
 }

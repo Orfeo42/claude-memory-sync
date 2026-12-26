@@ -109,3 +109,43 @@ var (
 	tightValueRegexp    = regexp.MustCompile(caseInsensitive + tightValuePattern)
 	bareValueRegexp     = regexp.MustCompile(caseInsensitive + bareValuePattern)
 )
+
+func tokenRules() []secretRule {
+	urlWords := []string{":/", `:\/`}
+
+	return []secretRule{
+		{jwtRegexp, anyValue, []string{"eyj"}},
+		{prefixRegexp, anyValue, []string{
+			"gho_", "ghp_", "ghu_", "ghs_", "ghr_", "github_pat_", "glpat-", "xox", "hvs.", "hvb.",
+			"sk-", "k_live_", "k_test_", "whsec_", "npm_", "age-secret-key-",
+		}},
+		{vaultRegexp, anyValue, []string{"s."}},
+		{schemeRegexp, anyValue, []string{"bearer", "basic", "token"}},
+		{urlPasswordRegexp, anyValue, urlWords},
+		{urlSlashPassRegexp, anyValue, urlWords},
+	}
+}
+
+func valueRules() []secretRule {
+	sqlWords := []string{"password", "identified"}
+	toolWords := []string{"mysql", "mariadb", "sshpass", "redis-cli", "login"}
+	nameWords := []string{"pass", "pwd", "pw", "secret", "token", "api_key", "api-key", "apikey", "access_key", "private_key", "credential"}
+
+	return []secretRule{
+		{sqlEscapedRegexp, argumentValue, sqlWords},
+		{sqlDoubleRegexp, argumentValue, sqlWords},
+		{sqlSingleRegexp, argumentValue, sqlWords},
+		{toolEscapedRegexp, argumentValue, toolWords},
+		{toolDoubleRegexp, argumentValue, toolWords},
+		{toolSingleRegexp, argumentValue, toolWords},
+		{toolBareRegexp, argumentValue, toolWords},
+		{netrcRegexp, argumentValue, []string{"machine"}},
+		{dbLineRegexp, dbLineValue, []string{":"}},
+		{escapedQuotedRegexp, quotedValue, nameWords},
+		{doubleQuotedRegexp, quotedValue, nameWords},
+		{singleQuotedRegexp, quotedValue, nameWords},
+		{backQuotedRegexp, backQuotedValue, nameWords},
+		{tightValueRegexp, tightValue, nameWords},
+		{bareValueRegexp, bareValue, nameWords},
+	}
+}

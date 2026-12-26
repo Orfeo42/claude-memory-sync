@@ -36,15 +36,6 @@ type session struct {
 	result    Extract
 	seen      map[string]bool
 	calls     map[string]toolCall
-	pending   []pending
-	followed  []string
-	learned   map[string]bool
-}
-
-type pending struct {
-	entry  Entry
-	reason string
-	call   string
 }
 
 type toolCall struct {
@@ -158,7 +149,7 @@ func (s *session) handleAssistant(line []byte, at time.Time) {
 		switch b.Type {
 		case blockText:
 			if strings.TrimSpace(b.Text) != "" {
-				s.add(pending{entry: Entry{Time: at, Kind: KindAssistant, Text: b.Text}})
+				s.add(Entry{Time: at, Kind: KindAssistant, Text: b.Text}, "")
 			}
 		case blockToolUse:
 			s.addToolCall(at, b)
@@ -199,17 +190,11 @@ func (s *session) addUser(at time.Time, text string) {
 	if text == "" || injectedTextPattern.MatchString(text) {
 		return
 	}
-	s.add(pending{entry: Entry{Time: at, Kind: KindUser, Text: text}})
-}
-
-func (s *session) add(item pending) {
-	s.learn(item.entry.Text)
-	s.pending = append(s.pending, item)
+	s.add(Entry{Time: at, Kind: KindUser, Text: text}, "")
 }
 
 func (s *session) addToolOutput(at time.Time, b block) {
-	raw := joinText(contentBlocks(b.Content))
-	text := systemReminderPattern.ReplaceAllLiteralString(raw, "")
+	text := systemReminderPattern.ReplaceAllLiteralString(joinText(contentBlocks(b.Content)), "")
 	if strings.TrimSpace(text) == "" {
 		return
 	}
@@ -219,13 +204,11 @@ func (s *session) addToolOutput(at time.Time, b block) {
 		call.reason = reasonUnknownCall
 	}
 	if call.reason == "" {
-		s.add(pending{entry: entry, call: call.label})
+		s.add(entry, call.label)
 		return
 	}
-	s.learn(raw)
-	s.followOutput(text)
-	entry.Text = ""
-	s.pending = append(s.pending, pending{entry: entry, reason: call.reason, call: call.label})
+	s.result.Stats.DroppedSensitive++
+	s.drop(entry, call.reason, call.label)
 }
 
 func (s *session) addToolCall(at time.Time, b block) {
@@ -235,12 +218,8 @@ func (s *session) addToolCall(at time.Time, b block) {
 	}
 	command, hasCommand := stringValue(input[inputCommand])
 	paths := stringFields(input, "file_path", "path", "notebook_path", "glob")
-	ids := stringFields(input, "task_id", "bash_id", "shell_id")
 
 	call := toolCall{name: b.Name, label: command, reason: secretReason(command, paths)}
-	if call.reason == "" && s.follows(append(append([]string{command}, paths...), ids...)) {
-		call.reason = reasonFollows
-	}
 	secretPath := ""
 	if index := slices.IndexFunc(paths, namesSecretFile); index >= 0 {
 		secretPath = paths[index]
@@ -248,24 +227,20 @@ func (s *session) addToolCall(at time.Time, b block) {
 	if call.label == "" {
 		call.label = cmp.Or(append([]string{secretPath}, paths...)...)
 	}
-	if call.reason != "" {
-		s.followTargets(command)
-	}
 	if b.ID != "" {
 		s.calls[b.ID] = call
 	}
 
 	entry := Entry{Time: at, Kind: KindToolCall, Tool: b.Name, Text: command}
 	if secretPath != "" {
-		s.learn(inputText(input))
-		entry.Text = ""
-		s.pending = append(s.pending, pending{entry: entry, reason: reasonSecretFile, call: call.label})
+		s.result.Stats.DroppedSensitive++
+		s.drop(entry, reasonSecretFile, call.label)
 		return
 	}
 	if !hasCommand {
 		entry.Text = inputText(input)
 	}
-	s.add(pending{entry: entry})
+	s.add(entry, "")
 }
 
 func stringFields(input map[string]json.RawMessage, names ...string) []string {

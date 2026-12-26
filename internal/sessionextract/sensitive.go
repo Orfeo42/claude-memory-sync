@@ -10,7 +10,6 @@ const (
 	reasonSecretFile  = "secret file"
 	reasonSecretStore = "secret store"
 	reasonEnvironment = "environment"
-	reasonFollows     = "follows a dropped output"
 	reasonUnknownCall = "unknown call"
 )
 
