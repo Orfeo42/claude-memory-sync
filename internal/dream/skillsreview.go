@@ -7,6 +7,7 @@ import (
 	"os"
 	"time"
 
+	"claude-memory-sync/internal/atomicfile"
 	"claude-memory-sync/internal/domain"
 )
 
@@ -37,5 +38,5 @@ func SaveSkillsReview(path string, at time.Time) error {
 	if err != nil {
 		return domain.Error(err, "encode skills review file failed")
 	}
-	return writeAtomic(path, data)
+	return atomicfile.Write(path, data)
 }
