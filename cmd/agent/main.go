@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -150,6 +151,17 @@ func logPreviewFailures(ctx context.Context, err error) {
 	}
 }
 
+func knownSecretsLine(accepted int, token string) string {
+	line := "Known secret values loaded: " + strconv.Itoa(accepted)
+	switch {
+	case token == "":
+		return line + " (MEMORY_TOKEN is not set, the service has it)"
+	case accepted == 0:
+		return line + " (MEMORY_TOKEN is shorter than 8 characters and is not used)"
+	}
+	return line
+}
+
 func runExtractPreview(ctx context.Context, outDir, project string, stdout, stderr io.Writer) int {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(stderr, nil)))
 
@@ -185,11 +197,7 @@ func runExtractPreview(ctx context.Context, outDir, project string, stdout, stde
 			domain.LogError(ctx, previewFailed, err)
 			return 1
 		}
-		known := "Known secret values loaded: 1"
-		if token == "" {
-			known = "Known secret values loaded: 0 (MEMORY_TOKEN is not set, the service has it)"
-		}
-		fmt.Fprintln(stdout, known)
+		fmt.Fprintln(stdout, knownSecretsLine(report.KnownSecrets, token))
 	}
 	if runErr != nil {
 		logPreviewFailures(ctx, runErr)

@@ -222,6 +222,7 @@ func TestRun(t *testing.T) {
 
 		require.NoError(t, err)
 		assert.Equal(t, 2, report.Total().Stats.Redacted)
+		assert.Equal(t, 1, report.KnownSecrets)
 		files := filesUnder(t, out)
 		require.Len(t, files, 2)
 		first, err := os.ReadFile(filepath.Join(out, files[0]))
@@ -229,6 +230,13 @@ func TestRun(t *testing.T) {
 		second, err := os.ReadFile(filepath.Join(out, files[1]))
 		require.NoError(t, err)
 		assert.NotContains(t, string(first)+string(second), secret)
+	})
+
+	t.Run("counts the accepted known secrets without any log", func(t *testing.T) {
+		report, err := Run(ctx, Options{ClaudeDir: t.TempDir(), OutDir: t.TempDir(), KnownSecrets: []string{"plainword" + "marker", "short"}})
+
+		require.NoError(t, err)
+		assert.Equal(t, 1, report.KnownSecrets)
 	})
 
 	t.Run("stops on a cancelled context", func(t *testing.T) {

@@ -56,7 +56,7 @@ roots:
 
 ## Preview session extracts
 
-`claude-memory-agent -extract-preview DIR` cleans the local Claude Code session logs and writes the result to `DIR`, so you can read what a later version would send to the server. Add `-extract-project SLUG` to limit it to one folder of `projects/`. Run it as the user whose sessions you want to read; the logs are read from `MEMORY_CLAUDE_DIR`, else `~/.claude`. Nothing is sent, and no server variable or config file is needed. When `MEMORY_TOKEN` is set, its value is also removed from the text. Random-looking strings, including git hashes and ids, are replaced by `[REDACTED]`.
+`claude-memory-agent -extract-preview DIR` cleans the local Claude Code session logs and writes the result to `DIR`, so you can read what a later version would send to the server. Add `-extract-project SLUG` to limit it to one folder of `projects/`. Run it as the user whose sessions you want to read; the logs are read from `MEMORY_CLAUDE_DIR`, else `~/.claude`. Nothing is sent, and no server variable or config file is needed. When `MEMORY_TOKEN` is set and has at least 8 characters, its value is also removed from the text. Random-looking strings, including git hashes and ids, are replaced by `[REDACTED]`.
 
 `DIR` must be missing or empty and outside the Claude directory. It receives one extract per session, at the same relative path as the log (one JSON entry per line), and `dropped.jsonl`, one line per removed entry with the log, time, kind, tool, reason and the start of the cleaned command or path (no file when nothing was removed). The command prints counts and sizes per project and a count per reason.
 

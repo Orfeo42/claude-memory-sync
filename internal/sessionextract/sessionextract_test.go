@@ -2,14 +2,17 @@ package sessionextract
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/githook"
 	"claude-memory-sync/internal/jsonl"
 )
@@ -205,6 +208,18 @@ func TestRead(t *testing.T) {
 		assert.Equal(t, Stats{Entries: 1, DroppedSensitive: 1}, got.Stats)
 	})
 
+	t.Run("keeps the cause of a read failure", func(t *testing.T) {
+		extractor, err := New(nil)
+		require.NoError(t, err)
+
+		_, err = extractor.Read(iotest.ErrReader(errors.New("disk gone")))
+
+		require.ErrorIs(t, err, domain.ErrInternal)
+		attrs := domain.ErrorAttrs(err)
+		require.NotEmpty(t, attrs)
+		assert.Equal(t, "disk gone", attrs[0].Value.String())
+	})
+
 	t.Run("drops output of an unknown tool call", func(t *testing.T) {
 		got := read(t, nil, resultLine(t, "missing", "output"))
 
@@ -361,7 +376,7 @@ func TestRead(t *testing.T) {
 	})
 
 	t.Run("cuts long text on rune boundaries after counting", func(t *testing.T) {
-		text := strings.Repeat("é", 2500) + strings.Repeat("m", 700) + strings.Repeat("ü", 1500)
+		text := strings.Repeat("é", 2500) + strings.Repeat("a", 700) + strings.Repeat("ü", 1500)
 
 		got := read(t, nil, userLine(t, "u1", text))
 
@@ -680,5 +695,14 @@ func TestReadDropped(t *testing.T) {
 
 		require.Len(t, got.Dropped, 1)
 		assert.Empty(t, got.Dropped[0].Call)
+	})
+}
+
+func TestKnownSecrets(t *testing.T) {
+	t.Run("counts the accepted values", func(t *testing.T) {
+		extractor, err := New([]string{"orchid-" + "lantern", " alice ", ""})
+		require.NoError(t, err)
+
+		assert.Equal(t, 1, extractor.KnownSecrets())
 	})
 }

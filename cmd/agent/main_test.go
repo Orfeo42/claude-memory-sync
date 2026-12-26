@@ -202,6 +202,16 @@ func TestRunExtractPreview(t *testing.T) {
 		assert.NotContains(t, stdout.String()+stderr.String(), token)
 	})
 
+	t.Run("says that a short MEMORY_TOKEN is not used", func(t *testing.T) {
+		setup(t, "hello")
+		t.Setenv("MEMORY_TOKEN", "short")
+		var stdout, stderr bytes.Buffer
+
+		require.Zero(t, runExtractPreview(context.Background(), filepath.Join(t.TempDir(), "out"), "", &stdout, &stderr))
+
+		assert.Contains(t, stdout.String(), "Known secret values loaded: 0 (MEMORY_TOKEN is shorter than 8 characters and is not used)\n")
+	})
+
 	t.Run("fails for a project given without a preview dir", func(t *testing.T) {
 		setup(t, "hello")
 		var stdout, stderr bytes.Buffer

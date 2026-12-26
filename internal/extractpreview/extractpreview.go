@@ -84,12 +84,18 @@ func Run(ctx context.Context, opts Options) (Report, error) {
 		return Report{}, domain.Error(domain.ErrInternal, "create output dir failed", slog.String("dir", outDir), slog.String("error", err.Error()))
 	}
 
-	results, err := extractAll(ctx, opts.KnownSecrets, projects, outDir, logs)
-	if err != nil {
-		return Report{}, err
+	extractors := make([]*sessionextract.Extractor, max(1, min(maxWorkers, runtime.NumCPU(), len(logs))))
+	for i := range extractors {
+		extractor, err := sessionextract.New(opts.KnownSecrets)
+		if err != nil {
+			return Report{}, err
+		}
+		extractors[i] = extractor
 	}
+	results := extractAll(ctx, extractors, projects, outDir, logs)
 
 	report, errs := summarize(logs, results)
+	report.KnownSecrets = extractors[0].KnownSecrets()
 	if err := writeDropped(outDir, logs, results); err != nil {
 		errs = append(errs, err)
 	}
@@ -99,16 +105,7 @@ func Run(ctx context.Context, opts Options) (Report, error) {
 	return report, errors.Join(errs...)
 }
 
-func extractAll(ctx context.Context, knownSecrets []string, projects, outDir string, logs []logFile) ([]logResult, error) {
-	extractors := make([]*sessionextract.Extractor, min(maxWorkers, runtime.NumCPU(), len(logs)))
-	for i := range extractors {
-		extractor, err := sessionextract.New(knownSecrets)
-		if err != nil {
-			return nil, err
-		}
-		extractors[i] = extractor
-	}
-
+func extractAll(ctx context.Context, extractors []*sessionextract.Extractor, projects, outDir string, logs []logFile) []logResult {
 	queue := make(chan int, len(logs))
 	for i := range logs {
 		queue <- i
@@ -128,7 +125,7 @@ func extractAll(ctx context.Context, knownSecrets []string, projects, outDir str
 		})
 	}
 	workers.Wait()
-	return results, nil
+	return results
 }
 
 func checkOutDir(claudeDir, outDir string) (string, error) {

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"io"
+	"log/slog"
 	"slices"
 	"strings"
 	"time"
@@ -61,13 +62,14 @@ type Extract struct {
 
 type Extractor struct {
 	known    *strings.Replacer
+	accepted int
 	detector *detect.Detector
 }
 
 func New(knownSecrets []string) (*Extractor, error) {
 	detector, err := detect.NewDetectorDefaultConfig()
 	if err != nil {
-		return nil, domain.Error(domain.ErrInternal, "load secret detection rules failed")
+		return nil, domain.Error(domain.ErrInternal, "load secret detection rules failed", slog.String("error", err.Error()))
 	}
 	detector.MaxDecodeDepth = maxDecodeDepth
 	detector.IgnoreGitleaksAllow = true
@@ -86,7 +88,11 @@ func New(knownSecrets []string) (*Extractor, error) {
 		pairs = append(pairs, secret, githook.RedactedMarker)
 	}
 
-	return &Extractor{known: strings.NewReplacer(pairs...), detector: detector}, nil
+	return &Extractor{known: strings.NewReplacer(pairs...), accepted: len(known), detector: detector}, nil
+}
+
+func (e *Extractor) KnownSecrets() int {
+	return e.accepted
 }
 
 func (e *Extractor) Read(r io.Reader) (Extract, error) {
@@ -104,7 +110,7 @@ func (e *Extractor) Read(r io.Reader) (Extract, error) {
 			return s.result, nil
 		}
 		if err != nil {
-			return Extract{}, domain.Error(domain.ErrInternal, "read session log failed")
+			return Extract{}, domain.Error(domain.ErrInternal, "read session log failed", slog.String("error", err.Error()))
 		}
 		if !reader.Oversize() {
 			s.handleLine(reader.Line())

@@ -35,8 +35,9 @@ type ProjectReport struct {
 }
 
 type Report struct {
-	Projects []ProjectReport
-	Reasons  map[string]int
+	Projects     []ProjectReport
+	Reasons      map[string]int
+	KnownSecrets int
 }
 
 func (p *ProjectReport) add(other ProjectReport) {
