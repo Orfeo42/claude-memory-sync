@@ -63,7 +63,17 @@ describe("SessionDetail", () => {
       expect.any(AbortSignal),
     );
     expect(
-      screen.getByText("2 entries were left out because they still looked like they held a secret."),
+      screen.getByText("2 entries were left out because they held or could hold a secret."),
+    ).toBeInTheDocument();
+  });
+
+  it("says that one entry was left out", async () => {
+    vi.mocked(api.getExtract).mockResolvedValue(
+      makeExtractDetail({ logs: [makeExtractLog({ dropped: 1 })] }),
+    );
+    renderDetail();
+    expect(
+      await screen.findByText("1 entry was left out because it held or could hold a secret."),
     ).toBeInTheDocument();
   });
 

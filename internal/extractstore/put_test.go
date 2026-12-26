@@ -24,7 +24,7 @@ func TestPut(t *testing.T) {
 		reply := sessionextract.Entry{Time: at(9), Kind: sessionextract.KindAssistant, Text: "earlier"}
 		title := "  " + strings.Repeat("é", 200) + "  "
 
-		result, err := store.Put(ctx, alphaKey(), MainLog, content(t, reply, user(10, "\n \n"+title+"\nrest orchid"), user(11, "secretive")), fakeCleaner{refuse: "secretive"})
+		result, err := store.Put(ctx, alphaKey(), Upload{Log: MainLog, Content: content(t, reply, user(10, "\n \n"+title+"\nrest orchid"), user(11, "secretive"))}, fakeCleaner{refuse: "secretive"})
 
 		require.NoError(t, err)
 		assert.Equal(t, PutResult{Stored: true, Entries: 2, Dropped: 1}, result)
@@ -41,6 +41,29 @@ func TestPut(t *testing.T) {
 		require.Len(t, page.Entries, 1)
 		assert.Contains(t, page.Entries[0].Text, "rest [x]")
 		assert.Empty(t, temps(t, store))
+	})
+
+	t.Run("adds the count the agent left out to the summary", func(t *testing.T) {
+		store := newStore(t)
+		upload := Upload{Log: MainLog, Dropped: 2, Content: content(t, user(10, "a"), user(11, "secretive"))}
+
+		result, err := store.Put(ctx, alphaKey(), upload, fakeCleaner{refuse: "secretive"})
+
+		require.NoError(t, err)
+		assert.Equal(t, PutResult{Stored: true, Entries: 1, Dropped: 1}, result)
+		detail, err := store.Get(ctx, alphaKey().ID())
+		require.NoError(t, err)
+		require.Len(t, detail.Logs, 1)
+		assert.Equal(t, 3, detail.Logs[0].Dropped)
+	})
+
+	t.Run("rejects a negative dropped count", func(t *testing.T) {
+		store := newStore(t)
+
+		_, err := store.Put(ctx, alphaKey(), Upload{Log: MainLog, Dropped: -1, Content: content(t, user(10, "a"))}, fakeCleaner{})
+
+		require.ErrorIs(t, err, domain.ErrValidation)
+		assert.NoDirExists(t, store.Dir)
 	})
 
 	t.Run("uses private permissions", func(t *testing.T) {
@@ -72,7 +95,7 @@ func TestPut(t *testing.T) {
 		store := newStore(t)
 		put(ctx, t, store, alphaKey(), MainLog, user(10, "old"))
 
-		result, err := store.Put(ctx, alphaKey(), MainLog, content(t, user(10, "secretive")), fakeCleaner{refuse: "secretive"})
+		result, err := store.Put(ctx, alphaKey(), Upload{Log: MainLog, Content: content(t, user(10, "secretive"))}, fakeCleaner{refuse: "secretive"})
 
 		require.NoError(t, err)
 		assert.Equal(t, PutResult{Dropped: 1}, result)
@@ -85,7 +108,7 @@ func TestPut(t *testing.T) {
 		put(ctx, t, store, alphaKey(), MainLog, user(10, "a"))
 		require.NoError(t, store.Delete(ctx, alphaKey().ID()))
 
-		result, err := store.Put(ctx, alphaKey(), MainLog, content(t, user(10, "a")), fakeCleaner{})
+		result, err := store.Put(ctx, alphaKey(), Upload{Log: MainLog, Content: content(t, user(10, "a"))}, fakeCleaner{})
 
 		require.NoError(t, err)
 		assert.Equal(t, PutResult{}, result)
@@ -97,7 +120,7 @@ func TestPut(t *testing.T) {
 		store := newStore(t)
 		put(ctx, t, store, alphaKey(), MainLog, user(10, "a"))
 
-		result, err := store.Put(ctx, alphaKey(), "agent-b", content(t, user(10, "a")), fakeCleaner{deleteIn: &store, deleteID: alphaKey().ID()})
+		result, err := store.Put(ctx, alphaKey(), Upload{Log: "agent-b", Content: content(t, user(10, "a"))}, fakeCleaner{deleteIn: &store, deleteID: alphaKey().ID()})
 
 		require.NoError(t, err)
 		assert.Equal(t, PutResult{}, result)
@@ -108,7 +131,7 @@ func TestPut(t *testing.T) {
 	t.Run("rejects content that is not gzip", func(t *testing.T) {
 		store := newStore(t)
 
-		_, err := store.Put(ctx, alphaKey(), MainLog, strings.NewReader("plain"), fakeCleaner{})
+		_, err := store.Put(ctx, alphaKey(), Upload{Log: MainLog, Content: strings.NewReader("plain")}, fakeCleaner{})
 
 		require.ErrorIs(t, err, domain.ErrValidation)
 		assert.Empty(t, temps(t, store))
@@ -118,7 +141,7 @@ func TestPut(t *testing.T) {
 		store := newStore(t)
 		whole := content(t, user(10, "a")).Bytes()
 
-		_, err := store.Put(ctx, alphaKey(), MainLog, bytes.NewReader(whole[:len(whole)-4]), fakeCleaner{})
+		_, err := store.Put(ctx, alphaKey(), Upload{Log: MainLog, Content: bytes.NewReader(whole[:len(whole)-4])}, fakeCleaner{})
 
 		require.ErrorIs(t, err, domain.ErrValidation)
 		assert.Empty(t, temps(t, store))
@@ -128,7 +151,7 @@ func TestPut(t *testing.T) {
 	t.Run("rejects broken JSON", func(t *testing.T) {
 		store := newStore(t)
 
-		_, err := store.Put(ctx, alphaKey(), MainLog, gz(t, `{"kind":"user","text":"a"}`+"\n{bad"), fakeCleaner{})
+		_, err := store.Put(ctx, alphaKey(), Upload{Log: MainLog, Content: gz(t, `{"kind":"user","text":"a"}`+"\n{bad")}, fakeCleaner{})
 
 		require.ErrorIs(t, err, domain.ErrValidation)
 		assert.Empty(t, temps(t, store))
@@ -137,7 +160,7 @@ func TestPut(t *testing.T) {
 	t.Run("rejects an unknown kind", func(t *testing.T) {
 		store := newStore(t)
 
-		_, err := store.Put(ctx, alphaKey(), MainLog, gz(t, `{"kind":"other","text":"a"}`), fakeCleaner{})
+		_, err := store.Put(ctx, alphaKey(), Upload{Log: MainLog, Content: gz(t, `{"kind":"other","text":"a"}`)}, fakeCleaner{})
 
 		require.ErrorIs(t, err, domain.ErrValidation)
 		assert.Empty(t, temps(t, store))
@@ -147,7 +170,7 @@ func TestPut(t *testing.T) {
 		store := newStore(t)
 		line := `{"kind":"user","text":"` + strings.Repeat("a", 1<<20) + `"}` + "\n"
 
-		_, err := store.Put(ctx, alphaKey(), MainLog, gz(t, strings.Repeat(line, syncwire.MaxExtractContentSize/len(line)+1)), fakeCleaner{})
+		_, err := store.Put(ctx, alphaKey(), Upload{Log: MainLog, Content: gz(t, strings.Repeat(line, syncwire.MaxExtractContentSize/len(line)+1))}, fakeCleaner{})
 
 		require.ErrorIs(t, err, domain.ErrValidation)
 		assert.Contains(t, err.Error(), "too large")
@@ -157,7 +180,7 @@ func TestPut(t *testing.T) {
 	t.Run("rejects an escaping project", func(t *testing.T) {
 		store := newStore(t)
 
-		_, err := store.Put(ctx, key("alpha-pc", "..", sessionOne), MainLog, content(t, user(10, "a")), fakeCleaner{})
+		_, err := store.Put(ctx, key("alpha-pc", "..", sessionOne), Upload{Log: MainLog, Content: content(t, user(10, "a"))}, fakeCleaner{})
 
 		require.ErrorIs(t, err, domain.ErrValidation)
 		assert.NoDirExists(t, store.Dir)
@@ -166,7 +189,7 @@ func TestPut(t *testing.T) {
 	t.Run("rejects an escaping log name", func(t *testing.T) {
 		store := newStore(t)
 
-		_, err := store.Put(ctx, alphaKey(), "../main", content(t, user(10, "a")), fakeCleaner{})
+		_, err := store.Put(ctx, alphaKey(), Upload{Log: "../main", Content: content(t, user(10, "a"))}, fakeCleaner{})
 
 		require.ErrorIs(t, err, domain.ErrValidation)
 		assert.NoDirExists(t, store.Dir)
@@ -177,7 +200,7 @@ func TestPut(t *testing.T) {
 		canceled, cancel := context.WithCancel(ctx)
 		cancel()
 
-		_, err := store.Put(canceled, alphaKey(), MainLog, content(t, user(10, "a")), fakeCleaner{})
+		_, err := store.Put(canceled, alphaKey(), Upload{Log: MainLog, Content: content(t, user(10, "a"))}, fakeCleaner{})
 
 		require.ErrorIs(t, err, context.Canceled)
 		assert.Empty(t, temps(t, store))

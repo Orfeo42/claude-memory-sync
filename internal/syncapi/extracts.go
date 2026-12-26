@@ -6,7 +6,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"io"
 	"log/slog"
 	"net/http"
 
@@ -21,7 +20,7 @@ const extractFieldsOverhead = 4 << 10
 //go:generate go tool moq -out extracts_mock.go . ExtractStore:MockExtractStore
 
 type ExtractStore interface {
-	Put(ctx context.Context, key extractstore.Key, log string, content io.Reader, cleaner extractstore.Cleaner) (extractstore.PutResult, error)
+	Put(ctx context.Context, key extractstore.Key, upload extractstore.Upload, cleaner extractstore.Cleaner) (extractstore.PutResult, error)
 }
 
 func (h *Handler) storeExtract(ctx context.Context, w http.ResponseWriter, r *http.Request, machine machines.Machine) ([]byte, error) {
@@ -36,14 +35,15 @@ func (h *Handler) storeExtract(ctx context.Context, w http.ResponseWriter, r *ht
 	}
 
 	key := extractstore.Key{Machine: machine.Name, Project: req.Project, Session: req.Session}
-	if len(req.Content) == 0 || len(req.Content) > syncwire.MaxExtractSize || key.Validate() != nil || !extractstore.ValidLog(req.Log) {
+	upload := extractstore.Upload{Log: req.Log, Dropped: req.Dropped, Content: bytes.NewReader(req.Content)}
+	if len(req.Content) == 0 || len(req.Content) > syncwire.MaxExtractSize || key.Validate() != nil || upload.Validate() != nil {
 		return nil, reject(http.StatusUnprocessableEntity, syncwire.CodeInvalidExtract, nil)
 	}
 
 	h.extractMu.Lock()
 	defer h.extractMu.Unlock()
 
-	result, err := h.extracts.Put(ctx, key, req.Log, bytes.NewReader(req.Content), h.cleaner)
+	result, err := h.extracts.Put(ctx, key, upload, h.cleaner)
 	if errors.Is(err, domain.ErrValidation) {
 		return nil, reject(http.StatusUnprocessableEntity, syncwire.CodeInvalidExtract, nil)
 	}

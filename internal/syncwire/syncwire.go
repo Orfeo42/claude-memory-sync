@@ -95,6 +95,7 @@ type ExtractRequest struct {
 	Project string `json:"project"`
 	Session string `json:"session"`
 	Log     string `json:"log"`
+	Dropped int    `json:"dropped"`
 	Content []byte `json:"content"`
 }
 

@@ -129,8 +129,8 @@ export const SessionDetail = ({ id, onDeleted }: Props): JSX.Element => {
         {log !== undefined && log.dropped > 0 && (
           <Text>
             {log.dropped === 1
-              ? "1 entry was left out because it still looked like it held a secret."
-              : `${String(log.dropped)} entries were left out because they still looked like they held a secret.`}
+              ? "1 entry was left out because it held or could hold a secret."
+              : `${String(log.dropped)} entries were left out because they held or could hold a secret.`}
           </Text>
         )}
         {log === undefined ? (

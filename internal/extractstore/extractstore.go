@@ -3,6 +3,7 @@ package extractstore
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"io"
 	"log/slog"
 	"regexp"
 	"strings"
@@ -92,6 +93,22 @@ type Listing struct {
 type EntryPage struct {
 	Entries []sessionextract.Entry `json:"entries"`
 	Total   int                    `json:"total"`
+}
+
+type Upload struct {
+	Log     string
+	Dropped int
+	Content io.Reader
+}
+
+func (u Upload) Validate() error {
+	if !ValidLog(u.Log) {
+		return domain.Error(domain.ErrValidation, "session log name is not allowed", slog.String("log", u.Log))
+	}
+	if u.Dropped < 0 {
+		return domain.Error(domain.ErrValidation, "dropped count is negative", slog.Int("dropped", u.Dropped))
+	}
+	return nil
 }
 
 type PutResult struct {

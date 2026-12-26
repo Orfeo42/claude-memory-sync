@@ -38,8 +38,8 @@ func newExtractEnv(t *testing.T, result extractstore.PutResult, putErr error) (*
 
 	received := &bytes.Buffer{}
 	store := &syncapi.MockExtractStore{
-		PutFunc: func(_ context.Context, _ extractstore.Key, _ string, content io.Reader, _ extractstore.Cleaner) (extractstore.PutResult, error) {
-			if _, err := io.Copy(received, content); err != nil {
+		PutFunc: func(_ context.Context, _ extractstore.Key, upload extractstore.Upload, _ extractstore.Cleaner) (extractstore.PutResult, error) {
+			if _, err := io.Copy(received, upload.Content); err != nil {
 				return extractstore.PutResult{}, err
 			}
 			return result, putErr
@@ -70,14 +70,18 @@ func TestStoreExtract(t *testing.T) {
 	t.Run("passes the token machine name and the request to the store", func(t *testing.T) {
 		e, store, received := newExtractEnv(t, extractstore.PutResult{Stored: true, Entries: 3}, nil)
 
-		rec := e.post(syncwire.PathExtracts, e.alphaTok, extractRequest([]byte(extractContent)))
+		req := extractRequest([]byte(extractContent))
+		req.Dropped = 4
+
+		rec := e.post(syncwire.PathExtracts, e.alphaTok, req)
 
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 		assert.Equal(t, syncwire.ExtractResponse{Stored: true, Entries: 3}, decode[syncwire.ExtractResponse](t, rec))
 		require.Len(t, store.PutCalls(), 1)
 		call := store.PutCalls()[0]
 		assert.Equal(t, extractstore.Key{Machine: alphaName, Project: extractProject, Session: extractSession}, call.Key)
-		assert.Equal(t, extractstore.MainLog, call.Log)
+		assert.Equal(t, extractstore.MainLog, call.Upload.Log)
+		assert.Equal(t, 4, call.Upload.Dropped)
 		assert.Equal(t, keepCleaner{}, call.Cleaner)
 		assert.Equal(t, extractContent, received.String())
 	})
@@ -195,6 +199,17 @@ func TestStoreExtract(t *testing.T) {
 		e, store, _ := newExtractEnv(t, extractstore.PutResult{}, nil)
 		req := extractRequest([]byte(extractContent))
 		req.Log = "../escape"
+
+		rec := e.post(syncwire.PathExtracts, e.alphaTok, req)
+
+		assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
+		assert.Empty(t, store.PutCalls())
+	})
+
+	t.Run("rejects a negative dropped count", func(t *testing.T) {
+		e, store, _ := newExtractEnv(t, extractstore.PutResult{}, nil)
+		req := extractRequest([]byte(extractContent))
+		req.Dropped = -1
 
 		rec := e.post(syncwire.PathExtracts, e.alphaTok, req)
 

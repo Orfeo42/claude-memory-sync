@@ -75,7 +75,7 @@ func content(t *testing.T, entries ...sessionextract.Entry) *bytes.Buffer {
 
 func put(ctx context.Context, t *testing.T, store Store, k Key, log string, entries ...sessionextract.Entry) {
 	t.Helper()
-	result, err := store.Put(ctx, k, log, content(t, entries...), fakeCleaner{})
+	result, err := store.Put(ctx, k, Upload{Log: log, Content: content(t, entries...)}, fakeCleaner{})
 	require.NoError(t, err)
 	require.True(t, result.Stored)
 }
@@ -172,5 +172,19 @@ func TestValidLog(t *testing.T) {
 
 	t.Run("rejects a path", func(t *testing.T) {
 		assert.False(t, ValidLog("agent-../x"))
+	})
+}
+
+func TestUploadValidate(t *testing.T) {
+	t.Run("accepts an allowed log and count", func(t *testing.T) {
+		assert.NoError(t, Upload{Log: MainLog, Dropped: 2}.Validate())
+	})
+
+	t.Run("rejects an escaping log name", func(t *testing.T) {
+		assert.ErrorIs(t, Upload{Log: "../main"}.Validate(), domain.ErrValidation)
+	})
+
+	t.Run("rejects a negative dropped count", func(t *testing.T) {
+		assert.ErrorIs(t, Upload{Log: MainLog, Dropped: -1}.Validate(), domain.ErrValidation)
 	})
 }

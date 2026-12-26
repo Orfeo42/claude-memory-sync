@@ -26,12 +26,12 @@ type tally struct {
 	titled  bool
 }
 
-func (s Store) Put(ctx context.Context, key Key, log string, content io.Reader, cleaner Cleaner) (PutResult, error) {
+func (s Store) Put(ctx context.Context, key Key, upload Upload, cleaner Cleaner) (PutResult, error) {
 	if err := key.Validate(); err != nil {
 		return PutResult{}, err
 	}
-	if !ValidLog(log) {
-		return PutResult{}, domain.Error(domain.ErrValidation, "session log name is not allowed", slog.String("log", log))
+	if err := upload.Validate(); err != nil {
+		return PutResult{}, err
 	}
 	deleted, err := s.deleted(key)
 	if err != nil || deleted {
@@ -49,13 +49,15 @@ func (s Store) Put(ctx context.Context, key Key, log string, content io.Reader, 
 		_ = os.Remove(body.Name())
 	}()
 
-	summary, err := writeBody(ctx, body, content, cleaner)
+	summary, err := writeBody(ctx, body, upload.Content, cleaner)
 	if err != nil {
-		return PutResult{}, domain.WrapError(err, slog.String("machine", key.Machine), slog.String("session", key.Session), slog.String("log", log))
+		return PutResult{}, domain.WrapError(err, slog.String("machine", key.Machine), slog.String("session", key.Session), slog.String("log", upload.Log))
 	}
-	summary.Log = log
+	summary.Log = upload.Log
+	dropped := summary.Dropped
+	summary.Dropped += upload.Dropped
 	if summary.Entries == 0 {
-		return s.publish(key, summary, "")
+		return s.publish(key, summary, "", dropped)
 	}
 
 	staged, err := s.stage(summary, body)
@@ -63,7 +65,7 @@ func (s Store) Put(ctx context.Context, key Key, log string, content io.Reader, 
 		return PutResult{}, err
 	}
 	defer func() { _ = os.Remove(staged) }()
-	return s.publish(key, summary, staged)
+	return s.publish(key, summary, staged, dropped)
 }
 
 func writeBody(ctx context.Context, body io.Writer, content io.Reader, cleaner Cleaner) (LogSummary, error) {
@@ -182,7 +184,7 @@ func writeLog(staged *os.File, summary LogSummary, body *os.File) error {
 	return nil
 }
 
-func (s Store) publish(key Key, summary LogSummary, staged string) (PutResult, error) {
+func (s Store) publish(key Key, summary LogSummary, staged string, dropped int) (PutResult, error) {
 	var result PutResult
 	err := gitutil.WithFileLock(s.lockPath(key.Machine), func() error {
 		deleted, err := s.deleted(key)
@@ -196,7 +198,7 @@ func (s Store) publish(key Key, summary LogSummary, staged string) (PutResult, e
 				return domain.Error(err, "remove session log failed", slog.String("path", target))
 			}
 			_ = os.Remove(dir)
-			result = PutResult{Dropped: summary.Dropped}
+			result = PutResult{Dropped: dropped}
 			return nil
 		}
 		if err := os.MkdirAll(dir, dirPerm); err != nil {
@@ -205,7 +207,7 @@ func (s Store) publish(key Key, summary LogSummary, staged string) (PutResult, e
 		if err := os.Rename(staged, target); err != nil {
 			return domain.Error(err, "store session log failed", slog.String("path", target))
 		}
-		result = PutResult{Stored: true, Entries: summary.Entries, Dropped: summary.Dropped}
+		result = PutResult{Stored: true, Entries: summary.Entries, Dropped: dropped}
 		return nil
 	})
 	return result, err
