@@ -30,7 +30,7 @@ type target struct {
 	rel  string
 }
 
-func resolveRootPath(name, rootPath string) (string, error) {
+func ResolveRootPath(name, rootPath string) (string, error) {
 	expanded := rootPath
 	if rootPath == homeToken || strings.HasPrefix(rootPath, homePrefix) {
 		home, err := os.UserHomeDir()
@@ -48,7 +48,7 @@ func resolveRootPath(name, rootPath string) (string, error) {
 func resolveRoots(client synclist.Client, slugPrefix string) (rootSet, error) {
 	paths := make(map[string]string, len(client.Roots))
 	for _, name := range client.RootNames() {
-		resolved, err := resolveRootPath(name, client.Roots[name].Path)
+		resolved, err := ResolveRootPath(name, client.Roots[name].Path)
 		if err != nil {
 			return rootSet{}, err
 		}

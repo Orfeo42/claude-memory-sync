@@ -13,13 +13,16 @@ import (
 	"claude-memory-sync/internal/githook"
 )
 
+const stamp = "2026-12-01T10:00:00.000Z"
+
 func TestWriteEntries(t *testing.T) {
 	t.Run("round trips through ReadEntries", func(t *testing.T) {
 		at, err := time.Parse(time.RFC3339, stamp)
 		require.NoError(t, err)
 		want := []Entry{
 			{Time: at, Kind: KindUser, Text: "hello\nalpha-pc"},
-			{Time: at, Kind: KindToolCall, Tool: "Bash", Text: "ls", Cut: 3},
+			{Time: at, Kind: KindToolCall, Tool: ToolShell, Text: "ls", Cut: 3},
+			{Time: at, Kind: KindToolOutput, Tool: ToolShell, Text: "no such file", Failed: true},
 		}
 		var buffer bytes.Buffer
 
@@ -72,7 +75,7 @@ func TestCleanEntry(t *testing.T) {
 	t.Run("keeps clean text unchanged", func(t *testing.T) {
 		extractor, err := New(nil)
 		require.NoError(t, err)
-		entry := Entry{Kind: KindUser, Tool: "Bash", Text: "list alpha-project", Cut: 2}
+		entry := Entry{Kind: KindUser, Tool: ToolShell, Text: "list alpha-project", Cut: 2}
 
 		got, ok := extractor.CleanEntry(entry)
 

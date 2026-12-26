@@ -19,6 +19,7 @@ import (
 
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/sessionextract"
+	"claude-memory-sync/internal/synclist"
 	"claude-memory-sync/internal/syncwire"
 )
 
@@ -32,6 +33,7 @@ const (
 	olderAge     = 3 * time.Hour
 	youngAge     = 5 * time.Minute
 	alphaMainLog = alphaSlug + "/" + firstUUID + ".jsonl"
+	keyPrefix    = "claude/projects/"
 )
 
 type extractServer struct {
@@ -81,7 +83,7 @@ func (s *extractServer) sessions() []string {
 }
 
 func extractsConfig(cfg Config, patterns string) string {
-	return claudeConfig(cfg, "local", defaultIncludes, defaultIncludes) + "extracts:\n  projects: " + patterns + "\n"
+	return claudeConfig(cfg, "local", defaultIncludes, defaultIncludes) + "    sessions:\n      include: " + patterns + "\n"
 }
 
 func newExtractAgent(t *testing.T, patterns string) (*Agent, Config, *extractServer) {
@@ -134,7 +136,9 @@ func recordedLogs(t *testing.T, cfg Config) []string {
 	require.NoError(t, json.Unmarshal(data, &state))
 	assert.Equal(t, extractStateVersion, state.Version)
 	rels := make([]string, 0, len(state.Logs))
-	for rel := range state.Logs {
+	for key := range state.Logs {
+		rel, found := strings.CutPrefix(key, keyPrefix)
+		assert.True(t, found, key)
 		rels = append(rels, rel)
 	}
 	return rels
@@ -157,7 +161,7 @@ func TestSendExtracts(t *testing.T) {
 
 	t.Run("does nothing without a claude root", func(t *testing.T) {
 		agent, cfg, srv := newExtractAgent(t, `["*"]`)
-		writeConfig(t, cfg, "roots: {}\nextracts:\n  projects: [\"*\"]\n")
+		writeConfig(t, cfg, "roots: {}\n")
 
 		require.NoError(t, agent.SendExtracts(ctx))
 
@@ -175,6 +179,7 @@ func TestSendExtracts(t *testing.T) {
 		require.Equal(t, []string{firstUUID}, srv.sessions())
 		assert.Equal(t, alphaKey, srv.requests[0].Project)
 		assert.Equal(t, "main", srv.requests[0].Log)
+		assert.Equal(t, "claude", srv.requests[0].Tool)
 		assert.Equal(t, []string{"Bearer " + testToken}, srv.auth)
 	})
 
@@ -461,61 +466,147 @@ func TestSendExtracts(t *testing.T) {
 		assert.Equal(t, []string{alphaMainLog}, recordedLogs(t, cfg))
 	})
 
-	t.Run("starts empty on another state version", func(t *testing.T) {
+	t.Run("starts empty on a state of version 1", func(t *testing.T) {
 		agent, cfg, srv := newExtractAgent(t, `["*"]`)
-		writeExtractLog(t, cfg, alphaMainLog, userRecord(t, "hello"), oldAge)
-		require.NoError(t, os.WriteFile(filepath.Join(cfg.StateDir, extractStateFile), []byte(`{"version":2,"logs":{}}`), 0o600))
+		path := writeExtractLog(t, cfg, alphaMainLog, userRecord(t, "hello"), oldAge)
+		info, err := os.Stat(path)
+		require.NoError(t, err)
+		old, err := json.Marshal(extractState{Version: 1, Logs: map[string]extractRecord{keyPrefix + alphaMainLog: {Size: info.Size(), ModTime: info.ModTime()}}})
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(filepath.Join(cfg.StateDir, extractStateFile), old, 0o600))
 
 		require.NoError(t, agent.SendExtracts(ctx))
 
 		assert.Len(t, srv.sessions(), 1)
+		assert.Equal(t, []string{alphaMainLog}, recordedLogs(t, cfg))
+	})
+
+	t.Run("does not send a project the lists exclude", func(t *testing.T) {
+		agent, cfg, srv := newExtractAgent(t, "[\"*\"]\n      exclude: [HOME-beta]")
+		writeExtractLog(t, cfg, alphaMainLog, userRecord(t, "hello"), oldAge)
+		writeExtractLog(t, cfg, "-home-alice-beta/"+secondUUID+".jsonl", userRecord(t, "other"), oldAge)
+
+		require.NoError(t, agent.SendExtracts(ctx))
+
+		assert.Equal(t, []string{firstUUID}, srv.sessions())
+	})
+
+	t.Run("fails on the old extracts key", func(t *testing.T) {
+		agent, cfg, srv := newExtractAgent(t, `["*"]`)
+		writeConfig(t, cfg, "extracts:\n  projects: [\"*\"]\n")
+		writeExtractLog(t, cfg, alphaMainLog, userRecord(t, "hello"), oldAge)
+
+		err := agent.SendExtracts(ctx)
+
+		require.ErrorIs(t, err, domain.ErrValidation)
+		require.ErrorContains(t, err, "moved to sessions")
+		assert.Empty(t, srv.sessions())
+	})
+
+	t.Run("keeps the records of a root without session patterns", func(t *testing.T) {
+		agent, cfg, srv := newExtractAgent(t, `["*"]`)
+		writeExtractLog(t, cfg, alphaMainLog, userRecord(t, "hello"), oldAge)
+		require.NoError(t, agent.SendExtracts(ctx))
+		writeConfig(t, cfg, extractsConfig(cfg, "[]"))
+		require.NoError(t, agent.SendExtracts(ctx))
+		writeConfig(t, cfg, extractsConfig(cfg, `["*"]`))
+
+		require.NoError(t, agent.SendExtracts(ctx))
+
+		assert.Len(t, srv.sessions(), 1)
+		assert.Equal(t, []string{alphaMainLog}, recordedLogs(t, cfg))
+	})
+
+	t.Run("keeps the records when the logs cannot be listed", func(t *testing.T) {
+		agent, cfg, _ := newExtractAgent(t, `["*"]`)
+		writeExtractLog(t, cfg, alphaMainLog, userRecord(t, "hello"), oldAge)
+		require.NoError(t, agent.SendExtracts(ctx))
+		projects := filepath.Join(cfg.ClaudeDir, "projects")
+		require.NoError(t, os.Chmod(projects, 0o000))
+		t.Cleanup(func() { assert.NoError(t, os.Chmod(projects, 0o700)) })
+
+		require.Error(t, agent.SendExtracts(ctx))
+
+		assert.Equal(t, []string{alphaMainLog}, recordedLogs(t, cfg))
 	})
 }
 
-func TestParseSessionLog(t *testing.T) {
-	t.Run("main log", func(t *testing.T) {
-		got, ok := parseSessionLog(alphaMainLog)
-		require.True(t, ok)
-		assert.Equal(t, sessionLog{rel: alphaMainLog, slug: alphaSlug, session: firstUUID, name: "main"}, got)
+func TestListSessionLogs(t *testing.T) {
+	ctx := context.Background()
+	everything := synclist.Rules{Include: []string{"*"}}
+
+	t.Run("lists every root with patterns under its own name", func(t *testing.T) {
+		cfg, _ := newTestConfig(t, "-home-alice")
+		other := Config{ClaudeDir: t.TempDir()}
+		writeExtractLog(t, cfg, alphaMainLog, userRecord(t, "one"), oldAge)
+		writeExtractLog(t, other, alphaRel(secondUUID), userRecord(t, "two"), oldAge)
+		roots := rootSet{
+			client: synclist.Client{Roots: map[string]synclist.Root{
+				"claude": {Kind: synclist.KindClaude, Sessions: everything},
+				"second": {Kind: synclist.KindClaude, Sessions: everything},
+			}},
+			paths: map[string]string{"claude": cfg.ClaudeDir, "second": other.ClaudeDir},
+		}
+
+		got, err := New(cfg).listSessionLogs(ctx, roots)
+
+		require.NoError(t, err)
+		require.Len(t, got.selected, 2)
+		assert.Equal(t, keyPrefix+alphaMainLog, got.selected[0].key)
+		assert.Equal(t, "second/projects/"+alphaRel(secondUUID), got.selected[1].key)
+		assert.Equal(t, filepath.Join(other.ClaudeDir, "projects", filepath.FromSlash(alphaRel(secondUUID))), got.selected[1].path)
+		assert.Len(t, got.listed, 2)
 	})
 
-	t.Run("subagent log", func(t *testing.T) {
-		got, ok := parseSessionLog(alphaSlug + "/" + firstUUID + "/subagents/agent-x.jsonl")
-		require.True(t, ok)
-		assert.Equal(t, firstUUID, got.session)
-		assert.Equal(t, "agent-x", got.name)
+	t.Run("does not list a root without session patterns", func(t *testing.T) {
+		cfg, _ := newTestConfig(t, "-home-alice")
+		writeExtractLog(t, cfg, alphaMainLog, userRecord(t, "one"), oldAge)
+		roots := rootSet{
+			client: synclist.Client{Roots: map[string]synclist.Root{"claude": {Kind: synclist.KindClaude}}},
+			paths:  map[string]string{"claude": cfg.ClaudeDir},
+		}
+
+		got, err := New(cfg).listSessionLogs(ctx, roots)
+
+		require.NoError(t, err)
+		assert.Empty(t, got.selected)
+		assert.Empty(t, got.listed)
 	})
 
-	t.Run("subagent log in nested folders", func(t *testing.T) {
-		rel := alphaSlug + "/" + firstUUID + "/subagents/workflows/run-1/agent-x.jsonl"
-		got, ok := parseSessionLog(rel)
-		require.True(t, ok)
-		assert.Equal(t, sessionLog{rel: rel, slug: alphaSlug, session: firstUUID, name: "agent-x"}, got)
+	t.Run("lists but does not select an excluded project", func(t *testing.T) {
+		cfg, _ := newTestConfig(t, "-home-alice")
+		writeExtractLog(t, cfg, alphaMainLog, userRecord(t, "one"), oldAge)
+		sessions := synclist.Rules{Include: []string{"*"}, Exclude: []string{alphaKey}}
+		roots := rootSet{
+			client: synclist.Client{Roots: map[string]synclist.Root{"claude": {Kind: synclist.KindClaude, Sessions: sessions}}},
+			paths:  map[string]string{"claude": cfg.ClaudeDir},
+		}
+
+		got, err := New(cfg).listSessionLogs(ctx, roots)
+
+		require.NoError(t, err)
+		assert.Empty(t, got.selected)
+		assert.Equal(t, map[string]bool{keyPrefix + alphaMainLog: true}, got.listed["claude"])
 	})
 
-	t.Run("nested folders outside subagents", func(t *testing.T) {
-		_, ok := parseSessionLog(alphaSlug + "/" + firstUUID + "/other/subagents/agent-x.jsonl")
-		assert.False(t, ok)
-	})
+	t.Run("warns for a tool without a reader and goes on", func(t *testing.T) {
+		cfg, _ := newTestConfig(t, "-home-alice")
+		writeExtractLog(t, cfg, alphaMainLog, userRecord(t, "one"), oldAge)
+		roots := rootSet{
+			client: synclist.Client{Roots: map[string]synclist.Root{
+				"another": {Kind: synclist.KindPlain, Sessions: everything},
+				"claude":  {Kind: synclist.KindClaude, Sessions: everything},
+			}},
+			paths: map[string]string{"another": t.TempDir(), "claude": cfg.ClaudeDir},
+		}
+		logs := captureLogs(t)
 
-	t.Run("session that is not a uuid", func(t *testing.T) {
-		_, ok := parseSessionLog(alphaSlug + "/s1.jsonl")
-		assert.False(t, ok)
-	})
+		got, err := New(cfg).listSessionLogs(ctx, roots)
 
-	t.Run("subagent id too long", func(t *testing.T) {
-		_, ok := parseSessionLog(alphaSlug + "/" + firstUUID + "/subagents/agent-" + strings.Repeat("a", 65) + ".jsonl")
-		assert.False(t, ok)
-	})
-
-	t.Run("subagent file without prefix", func(t *testing.T) {
-		_, ok := parseSessionLog(alphaSlug + "/" + firstUUID + "/subagents/x.jsonl")
-		assert.False(t, ok)
-	})
-
-	t.Run("file at the projects root", func(t *testing.T) {
-		_, ok := parseSessionLog(firstUUID + ".jsonl")
-		assert.False(t, ok)
+		require.NoError(t, err)
+		assert.Len(t, got.selected, 1)
+		assert.Contains(t, logs.String(), "no session reader for this tool, sending nothing")
+		assert.Contains(t, logs.String(), "root=another kind=plain")
 	})
 }
 
@@ -544,15 +635,15 @@ func TestAPIClientExtract(t *testing.T) {
 	})
 }
 
-func TestRunCyclePushedListWithoutExtracts(t *testing.T) {
-	t.Run("never pushes the extracts section", func(t *testing.T) {
+func TestRunCyclePushedListWithoutSessions(t *testing.T) {
+	t.Run("never pushes the sessions section", func(t *testing.T) {
 		cfg, srv := newTestConfig(t, "-home-alice")
 		writeConfig(t, cfg, extractsConfig(cfg, "[HOME-alpha-project]"))
 
 		require.NoError(t, New(cfg).RunCycle(context.Background()))
 
 		assert.Contains(t, srv.lists, "roots:")
-		assert.NotContains(t, srv.lists, "extracts:")
+		assert.NotContains(t, srv.lists, "sessions:")
 		assert.NotContains(t, srv.lists, alphaKey)
 	})
 }

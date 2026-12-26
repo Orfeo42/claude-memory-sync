@@ -42,20 +42,16 @@ const DefaultRootName = "claude"
 var rootNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
 
 type Root struct {
-	Path    string `json:"path"    yaml:"path"`
-	Kind    Kind   `json:"kind"    yaml:"kind"`
-	Send    Rules  `json:"send"    yaml:"send"`
-	Receive Rules  `json:"receive" yaml:"receive"`
-}
-
-type Extracts struct {
-	Projects []string `json:"projects" yaml:"projects"`
+	Path     string `json:"path"     yaml:"path"`
+	Kind     Kind   `json:"kind"     yaml:"kind"`
+	Send     Rules  `json:"send"     yaml:"send"`
+	Receive  Rules  `json:"receive"  yaml:"receive"`
+	Sessions Rules  `json:"sessions" yaml:"sessions,omitempty"`
 }
 
 type Client struct {
 	Conflict Conflict        `json:"conflict" yaml:"conflict"`
 	Roots    map[string]Root `json:"roots"    yaml:"roots"`
-	Extracts Extracts        `json:"extracts" yaml:"extracts,omitempty"`
 }
 
 type Location struct {
@@ -69,33 +65,17 @@ type rawRules struct {
 }
 
 type rawRoot struct {
-	Path    *string  `yaml:"path"`
-	Kind    *string  `yaml:"kind"`
-	Send    rawRules `yaml:"send"`
-	Receive rawRules `yaml:"receive"`
+	Path     *string  `yaml:"path"`
+	Kind     *string  `yaml:"kind"`
+	Send     rawRules `yaml:"send"`
+	Receive  rawRules `yaml:"receive"`
+	Sessions rawRules `yaml:"sessions"`
 }
 
 type rawClient struct {
 	Conflict *string             `yaml:"conflict"`
 	Roots    *map[string]rawRoot `yaml:"roots"`
-	Extracts Extracts            `yaml:"extracts"`
-}
-
-func (e Extracts) Match(project string) bool {
-	return slices.ContainsFunc(e.Projects, func(pattern string) bool {
-		ok, err := path.Match(pattern, project)
-		return err == nil && ok
-	})
-}
-
-func (e Extracts) Validate() error {
-	for _, pattern := range e.Projects {
-		_, err := path.Match(pattern, "")
-		if strings.TrimSpace(pattern) == "" || strings.Contains(pattern, "/") || errors.Is(err, path.ErrBadPattern) {
-			return domain.Error(domain.ErrValidation, "invalid extracts project pattern", slog.String("pattern", pattern))
-		}
-	}
-	return nil
+	Extracts yaml.Node           `yaml:"extracts"`
 }
 
 func normalise(pattern string) string {
@@ -249,6 +229,21 @@ func (c Client) RootNames() []string {
 	return names
 }
 
+func (r Root) validateSessions() error {
+	if err := r.Sessions.Validate(); err != nil {
+		return err
+	}
+	for _, pattern := range slices.Concat(r.Sessions.Include, r.Sessions.Exclude) {
+		if strings.Contains(pattern, "/") {
+			return domain.Error(domain.ErrValidation, "invalid session project pattern", slog.String("pattern", pattern))
+		}
+	}
+	if r.Kind == KindPlain && len(r.Sessions.Include) > 0 {
+		return domain.Error(domain.ErrValidation, "sessions need a root of a tool")
+	}
+	return nil
+}
+
 func parseRoot(name string, raw rawRoot) (Root, error) {
 	if !rootNamePattern.MatchString(name) {
 		return Root{}, domain.Error(domain.ErrValidation, "invalid sync root name", slog.String("root", name))
@@ -257,10 +252,11 @@ func parseRoot(name string, raw rawRoot) (Root, error) {
 		return Root{}, domain.Error(domain.ErrValidation, "sync root path is required", slog.String("root", name))
 	}
 	root := Root{
-		Path:    *raw.Path,
-		Kind:    KindPlain,
-		Send:    resolveRules(raw.Send, Rules{Include: []string{}, Exclude: []string{}}),
-		Receive: resolveRules(raw.Receive, Rules{Include: []string{}, Exclude: []string{}}),
+		Path:     *raw.Path,
+		Kind:     KindPlain,
+		Send:     resolveRules(raw.Send, Rules{Include: []string{}, Exclude: []string{}}),
+		Receive:  resolveRules(raw.Receive, Rules{Include: []string{}, Exclude: []string{}}),
+		Sessions: resolveRules(raw.Sessions, Rules{}),
 	}
 	if raw.Kind != nil {
 		root.Kind = Kind(*raw.Kind)
@@ -274,6 +270,9 @@ func parseRoot(name string, raw rawRoot) (Root, error) {
 	if err := root.Receive.Validate(); err != nil {
 		return Root{}, domain.WrapError(err, slog.String("root", name), slog.String("section", "receive"))
 	}
+	if err := root.validateSessions(); err != nil {
+		return Root{}, domain.WrapError(err, slog.String("root", name), slog.String("section", "sessions"))
+	}
 	return root, nil
 }
 
@@ -282,6 +281,9 @@ func ParseClient(data []byte) (Client, error) {
 	if err := decode(data, &raw); err != nil {
 		return Client{}, err
 	}
+	if !raw.Extracts.IsZero() {
+		return Client{}, domain.Error(domain.ErrValidation, "the top-level key extracts moved to sessions under the root of the tool")
+	}
 	client := DefaultClient()
 	if raw.Conflict != nil {
 		client.Conflict = Conflict(*raw.Conflict)
@@ -289,10 +291,6 @@ func ParseClient(data []byte) (Client, error) {
 	if client.Conflict != ConflictLocal && client.Conflict != ConflictRemote {
 		return Client{}, domain.Error(domain.ErrValidation, "invalid sync conflict", slog.String("conflict", string(client.Conflict)))
 	}
-	if err := raw.Extracts.Validate(); err != nil {
-		return Client{}, domain.WrapError(err, slog.String("section", "extracts"))
-	}
-	client.Extracts = raw.Extracts
 	if raw.Roots == nil {
 		return client, nil
 	}
@@ -332,6 +330,16 @@ func nonNil(values []string) []string {
 
 func explicit(r Rules) Rules {
 	return Rules{Include: nonNil(r.Include), Exclude: nonNil(r.Exclude)}
+}
+
+func (c Client) WithoutSessions() Client {
+	roots := make(map[string]Root, len(c.Roots))
+	for name, root := range c.Roots {
+		root.Sessions = Rules{}
+		roots[name] = root
+	}
+	c.Roots = roots
+	return c
 }
 
 func (c Client) Marshal() ([]byte, error) {

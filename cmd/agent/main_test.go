@@ -21,6 +21,12 @@ import (
 	"claude-memory-sync/internal/syncwire"
 )
 
+const (
+	firstSession  = "11111111-1111-4111-8111-111111111111"
+	secondSession = "22222222-2222-4222-8222-222222222222"
+	thirdSession  = "33333333-3333-4333-8333-333333333333"
+)
+
 func TestRunOnceEnabled(t *testing.T) {
 	t.Run("true when MEMORY_RUN_ONCE is true", func(t *testing.T) {
 		t.Setenv("MEMORY_RUN_ONCE", "true")
@@ -158,12 +164,13 @@ func TestRunExtractPreview(t *testing.T) {
 		t.Setenv("MEMORY_SERVER_URL", "")
 		t.Setenv("MEMORY_TOKEN", "")
 		t.Setenv("MEMORY_SLUG_PREFIX", "")
-		t.Setenv("MEMORY_CONFIG", "")
+		t.Setenv("MEMORY_CONFIG", filepath.Join(t.TempDir(), "config.yaml"))
 		t.Setenv("MEMORY_CLAUDE_DIR", claude)
-		dir := filepath.Join(claude, "projects", "alpha-project")
+		t.Setenv("HOME", "/home/alice")
+		dir := filepath.Join(claude, "projects", "-home-alice-alpha-project")
 		require.NoError(t, os.MkdirAll(dir, 0o700))
 		line := `{"type":"user","uuid":"u1","timestamp":"2026-01-02T03:04:05Z","message":{"content":"` + text + `"}}`
-		require.NoError(t, os.WriteFile(filepath.Join(dir, "s1.jsonl"), []byte(line+"\n"), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, firstSession+".jsonl"), []byte(line+"\n"), 0o600))
 		return claude
 	}
 
@@ -176,10 +183,10 @@ func TestRunExtractPreview(t *testing.T) {
 
 		assert.Zero(t, code)
 		assert.Empty(t, stderr.String())
-		assert.Contains(t, stdout.String(), "alpha-project")
+		assert.Contains(t, stdout.String(), "HOME-alpha-project")
 		assert.Contains(t, stdout.String(), "Known secret values loaded: 0 (MEMORY_TOKEN is not set, the service has it)\n")
 		assert.Contains(t, stdout.String(), "Nothing was sent. Extracts written to "+out+"\n")
-		assert.FileExists(t, filepath.Join(out, "alpha-project", "s1.jsonl"))
+		assert.FileExists(t, filepath.Join(out, "projects", "-home-alice-alpha-project", firstSession+".jsonl"))
 	})
 
 	t.Run("reads ~/.claude when MEMORY_CLAUDE_DIR is unset", func(t *testing.T) {
@@ -187,13 +194,14 @@ func TestRunExtractPreview(t *testing.T) {
 		home := t.TempDir()
 		require.NoError(t, os.Rename(claude, filepath.Join(home, ".claude")))
 		t.Setenv("HOME", home)
+		t.Setenv("MEMORY_SLUG_PREFIX", "-home-alice")
 		t.Setenv("MEMORY_CLAUDE_DIR", "")
 		var stdout, stderr bytes.Buffer
 
 		code := runExtractPreview(context.Background(), filepath.Join(t.TempDir(), "out"), "", &stdout, &stderr)
 
 		assert.Zero(t, code)
-		assert.Contains(t, stdout.String(), "alpha-project")
+		assert.Contains(t, stdout.String(), "HOME-alpha-project")
 	})
 
 	t.Run("redacts the value of MEMORY_TOKEN", func(t *testing.T) {
@@ -205,7 +213,7 @@ func TestRunExtractPreview(t *testing.T) {
 
 		require.Zero(t, runExtractPreview(context.Background(), out, "", &stdout, &stderr))
 
-		data, err := os.ReadFile(filepath.Join(out, "alpha-project", "s1.jsonl"))
+		data, err := os.ReadFile(filepath.Join(out, "projects", "-home-alice-alpha-project", firstSession+".jsonl"))
 		require.NoError(t, err)
 		assert.NotContains(t, string(data), token)
 		assert.Contains(t, stdout.String(), "Known secret values loaded: 1\n")
@@ -246,7 +254,7 @@ func TestRunExtractPreview(t *testing.T) {
 
 	t.Run("prints the table before the error when one log is unreadable", func(t *testing.T) {
 		claude := setup(t, "hello")
-		locked := filepath.Join(claude, "projects", "alpha-project", "s2.jsonl")
+		locked := filepath.Join(claude, "projects", "-home-alice-alpha-project", secondSession+".jsonl")
 		require.NoError(t, os.WriteFile(locked, []byte("{}\n"), 0o000))
 		var stdout, stderr bytes.Buffer
 
@@ -255,21 +263,21 @@ func TestRunExtractPreview(t *testing.T) {
 		assert.Equal(t, 1, code)
 		assert.Contains(t, stdout.String(), "failed: 1")
 		assert.NotContains(t, stdout.String(), "Nothing was sent")
-		assert.Contains(t, stderr.String(), `"file":"alpha-project/s2.jsonl"`)
+		assert.Contains(t, stderr.String(), `"file":"projects/-home-alice-alpha-project/`+secondSession+`.jsonl"`)
 	})
 
 	t.Run("logs every failed log with its own file", func(t *testing.T) {
 		claude := setup(t, "hello")
-		for _, name := range []string{"s2.jsonl", "s3.jsonl"} {
-			require.NoError(t, os.WriteFile(filepath.Join(claude, "projects", "alpha-project", name), []byte("{}\n"), 0o000))
+		for _, name := range []string{secondSession, thirdSession} {
+			require.NoError(t, os.WriteFile(filepath.Join(claude, "projects", "-home-alice-alpha-project", name+".jsonl"), []byte("{}\n"), 0o000))
 		}
 		var stdout, stderr bytes.Buffer
 
 		code := runExtractPreview(context.Background(), filepath.Join(t.TempDir(), "out"), "", &stdout, &stderr)
 
 		assert.Equal(t, 1, code)
-		assert.Contains(t, stderr.String(), `"file":"alpha-project/s2.jsonl"`)
-		assert.Contains(t, stderr.String(), `"file":"alpha-project/s3.jsonl"`)
+		assert.Contains(t, stderr.String(), `"file":"projects/-home-alice-alpha-project/`+secondSession+`.jsonl"`)
+		assert.Contains(t, stderr.String(), `"file":"projects/-home-alice-alpha-project/`+thirdSession+`.jsonl"`)
 	})
 
 	t.Run("logs the output dir that is refused", func(t *testing.T) {
@@ -281,6 +289,80 @@ func TestRunExtractPreview(t *testing.T) {
 		assert.Equal(t, 1, code)
 		assert.Contains(t, stderr.String(), `"dir":"`)
 		assert.Contains(t, stderr.String(), "preview")
+	})
+
+	t.Run("limits the preview to one project key", func(t *testing.T) {
+		claude := setup(t, "hello")
+		other := filepath.Join(claude, "projects", "-home-alice-beta")
+		require.NoError(t, os.MkdirAll(other, 0o700))
+		line := `{"type":"user","uuid":"u2","timestamp":"2026-01-02T03:04:05Z","message":{"content":"other"}}`
+		require.NoError(t, os.WriteFile(filepath.Join(other, secondSession+".jsonl"), []byte(line+"\n"), 0o600))
+		var stdout, stderr bytes.Buffer
+
+		code := runExtractPreview(context.Background(), filepath.Join(t.TempDir(), "out"), "HOME-alpha-project", &stdout, &stderr)
+
+		assert.Zero(t, code)
+		assert.Contains(t, stdout.String(), "HOME-alpha-project")
+		assert.NotContains(t, stdout.String(), "HOME-beta")
+	})
+
+	t.Run("does not create the missing config file", func(t *testing.T) {
+		setup(t, "hello")
+		var stdout, stderr bytes.Buffer
+
+		require.Zero(t, runExtractPreview(context.Background(), filepath.Join(t.TempDir(), "out"), "", &stdout, &stderr))
+
+		assert.NoFileExists(t, os.Getenv("MEMORY_CONFIG"))
+	})
+
+	t.Run("reads the roots of the config file, whatever sessions lists", func(t *testing.T) {
+		claude := setup(t, "hello")
+		config := "roots:\n  claude:\n    path: " + claude + "\n    kind: claude\n  notes:\n    path: " + t.TempDir() + "\n"
+		require.NoError(t, os.WriteFile(os.Getenv("MEMORY_CONFIG"), []byte(config), 0o600))
+		t.Setenv("MEMORY_CLAUDE_DIR", t.TempDir())
+		var stdout, stderr bytes.Buffer
+
+		code := runExtractPreview(context.Background(), filepath.Join(t.TempDir(), "out"), "", &stdout, &stderr)
+
+		assert.Zero(t, code)
+		assert.Contains(t, stdout.String(), "HOME-alpha-project")
+	})
+
+	t.Run("derives the slug prefix from every character of the home dir", func(t *testing.T) {
+		claude := setup(t, "hello")
+		t.Setenv("HOME", "/home/al.ice_1")
+		projects := filepath.Join(claude, "projects")
+		require.NoError(t, os.Rename(filepath.Join(projects, "-home-alice-alpha-project"), filepath.Join(projects, "-home-al-ice-1-alpha-project")))
+		var stdout, stderr bytes.Buffer
+
+		code := runExtractPreview(context.Background(), filepath.Join(t.TempDir(), "out"), "", &stdout, &stderr)
+
+		assert.Zero(t, code)
+		assert.Contains(t, stdout.String(), "HOME-alpha-project")
+	})
+
+	t.Run("prefers MEMORY_SLUG_PREFIX over the home dir", func(t *testing.T) {
+		setup(t, "hello")
+		t.Setenv("HOME", "/home/bob")
+		t.Setenv("MEMORY_SLUG_PREFIX", "-home-alice")
+		var stdout, stderr bytes.Buffer
+
+		code := runExtractPreview(context.Background(), filepath.Join(t.TempDir(), "out"), "", &stdout, &stderr)
+
+		assert.Zero(t, code)
+		assert.Contains(t, stdout.String(), "HOME-alpha-project")
+	})
+
+	t.Run("fails on a config file with the old extracts key", func(t *testing.T) {
+		setup(t, "hello")
+		require.NoError(t, os.WriteFile(os.Getenv("MEMORY_CONFIG"), []byte("extracts:\n  projects: [\"*\"]\n"), 0o600))
+		var stdout, stderr bytes.Buffer
+
+		code := runExtractPreview(context.Background(), filepath.Join(t.TempDir(), "out"), "", &stdout, &stderr)
+
+		assert.Equal(t, 1, code)
+		assert.Empty(t, stdout.String())
+		assert.Contains(t, stderr.String(), "moved to sessions")
 	})
 }
 
@@ -352,7 +434,7 @@ func TestRunCycle(t *testing.T) {
 
 		claude := t.TempDir()
 		config := filepath.Join(t.TempDir(), "config.yaml")
-		require.NoError(t, os.WriteFile(config, []byte("roots:\n  claude:\n    path: "+claude+"\n    kind: claude\nextracts:\n  projects: [HOME-alpha-project]\n"), 0o600))
+		require.NoError(t, os.WriteFile(config, []byte("roots:\n  claude:\n    path: "+claude+"\n    kind: claude\n    sessions:\n      include: [HOME-alpha-project]\n"), 0o600))
 		dir := filepath.Join(claude, "projects", "-home-alice-alpha-project")
 		require.NoError(t, os.MkdirAll(dir, 0o700))
 		log := filepath.Join(dir, "11111111-1111-4111-8111-111111111111.jsonl")

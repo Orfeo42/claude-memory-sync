@@ -1,11 +1,10 @@
-package sessionextract
+package sessionextract_test
 
 import (
 	"encoding/json"
-	"errors"
+	"io"
 	"strings"
 	"testing"
-	"testing/iotest"
 	"time"
 	"unicode/utf8"
 
@@ -14,10 +13,9 @@ import (
 
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/githook"
-	"claude-memory-sync/internal/jsonl"
+	"claude-memory-sync/internal/sessionextract"
+	"claude-memory-sync/internal/sessionextract/claudelog"
 )
-
-const stamp = "2026-12-01T10:00:00.000Z"
 
 func encode(t *testing.T, value any) string {
 	t.Helper()
@@ -36,10 +34,6 @@ func assistantLine(t *testing.T, uuid string, blocks ...any) string {
 	return encode(t, map[string]any{"type": "assistant", "uuid": uuid, "timestamp": stamp, "message": map[string]any{"content": blocks}})
 }
 
-func textBlock(text string) map[string]any {
-	return map[string]any{"type": "text", "text": text}
-}
-
 func useLine(t *testing.T, id, name string, input map[string]any) string {
 	t.Helper()
 	return assistantLine(t, "a-"+id, map[string]any{"type": "tool_use", "id": id, "name": name, "input": input})
@@ -50,16 +44,55 @@ func resultLine(t *testing.T, id string, content any) string {
 	return userLine(t, "r-"+id, []any{map[string]any{"type": "tool_result", "tool_use_id": id, "content": content}})
 }
 
-func read(t *testing.T, known []string, lines ...string) Extract {
+const stamp = "2026-12-01T10:00:00.000Z"
+
+func claude() sessionextract.Reader {
+	return claudelog.New("-home-alice")
+}
+
+func read(t *testing.T, known []string, lines ...string) sessionextract.Extract {
 	t.Helper()
-	extractor, err := New(known)
+	extractor, err := sessionextract.New(known)
 	require.NoError(t, err)
-	got, err := extractor.Read(nil, strings.NewReader(strings.Join(lines, "\n") + "\n"))
+	got, err := extractor.Read(claude(), strings.NewReader(strings.Join(lines, "\n")+"\n"))
 	require.NoError(t, err)
 	return got
 }
 
-func texts(extract Extract) []string {
+type otherTool struct {
+	events []sessionextract.Event
+	skips  []sessionextract.SkipReason
+	err    error
+}
+
+func (o otherTool) Tool() string {
+	return "other"
+}
+
+func (o otherTool) Logs(_ string) ([]sessionextract.Log, error) {
+	return nil, nil
+}
+
+func (o otherTool) Read(_ io.Reader, sink sessionextract.Sink) error {
+	for _, event := range o.events {
+		sink.Event(event)
+	}
+	for _, reason := range o.skips {
+		sink.Skip(reason)
+	}
+	return o.err
+}
+
+func readOther(t *testing.T, reader otherTool) sessionextract.Extract {
+	t.Helper()
+	extractor, err := sessionextract.New(nil)
+	require.NoError(t, err)
+	got, err := extractor.Read(reader, strings.NewReader(""))
+	require.NoError(t, err)
+	return got
+}
+
+func texts(extract sessionextract.Extract) []string {
 	out := make([]string, 0, len(extract.Entries))
 	for _, e := range extract.Entries {
 		out = append(out, e.Text)
@@ -86,37 +119,6 @@ func assertPlainOutput(t *testing.T, command string) {
 func TestRead(t *testing.T) {
 	password := "Zq8vN3kL" + "p2Xr7Tb9"
 
-	t.Run("maps user, assistant, tool call and tool output records in order", func(t *testing.T) {
-		got := read(t, nil,
-			userLine(t, "u1", "hello"),
-			assistantLine(t, "a1", map[string]any{"type": "thinking", "thinking": "hidden"}, textBlock("hi alice")),
-			useLine(t, "t1", "Bash", map[string]any{"command": "ls alpha-project", "description": "list"}),
-			resultLine(t, "t1", []any{textBlock("one"), map[string]any{"type": "image"}, textBlock("two")}),
-		)
-
-		at, err := time.Parse(time.RFC3339, stamp)
-		require.NoError(t, err)
-		assert.Equal(t, []Entry{
-			{Time: at, Kind: KindUser, Text: "hello"},
-			{Time: at, Kind: KindAssistant, Text: "hi alice"},
-			{Time: at, Kind: KindToolCall, Tool: "Bash", Text: "ls alpha-project"},
-			{Time: at, Kind: KindToolOutput, Tool: "Bash", Text: "one\ntwo"},
-		}, got.Entries)
-		assert.Equal(t, Stats{Entries: 4}, got.Stats)
-	})
-
-	t.Run("takes user text blocks", func(t *testing.T) {
-		got := read(t, nil, userLine(t, "u1", []any{textBlock("first"), textBlock("second")}))
-
-		assert.Equal(t, []string{"first", "second"}, texts(got))
-	})
-
-	t.Run("lists tool input fields sorted by name without a command", func(t *testing.T) {
-		got := read(t, nil, useLine(t, "1", "Edit", map[string]any{"new": "b c", "count": 2, "all": []any{"x", true}}))
-
-		assert.Equal(t, []string{"all: [\"x\",true]\ncount: 2\nnew: b c"}, texts(got))
-	})
-
 	t.Run("skips empty tool results", func(t *testing.T) {
 		got := read(t, nil, useLine(t, "1", "Bash", map[string]any{"command": "true"}), resultLine(t, "1", ""))
 
@@ -124,100 +126,19 @@ func TestRead(t *testing.T) {
 		assert.Zero(t, got.Stats.DroppedSensitive)
 	})
 
-	t.Run("skips meta user records", func(t *testing.T) {
-		line := encode(t, map[string]any{"type": "user", "isMeta": true, "timestamp": stamp, "message": map[string]any{"content": "meta"}})
-
-		assert.Empty(t, read(t, nil, line).Entries)
-	})
-
-	t.Run("ignores api-request-blob and other types", func(t *testing.T) {
-		blob := encode(t, map[string]any{"type": "api-request-blob", "timestamp": stamp, "message": map[string]any{"content": "repeated"}})
-		summary := encode(t, map[string]any{"type": "summary", "timestamp": stamp, "message": map[string]any{"content": "summary"}})
-
-		assert.Empty(t, read(t, nil, blob, summary).Entries)
-	})
-
-	t.Run("removes system reminders", func(t *testing.T) {
-		got := read(t, nil,
-			userLine(t, "u1", "<system-reminder>\nnoise\n</system-reminder>\nkeep<system-reminder>more</system-reminder>"),
-			userLine(t, "u2", "<system-reminder>only</system-reminder>"),
-		)
-
-		assert.Equal(t, []string{"keep"}, texts(got))
-	})
-
-	t.Run("skips injected user text", func(t *testing.T) {
-		got := read(t, nil,
-			userLine(t, "u1", "<task-notification>x"),
-			userLine(t, "u2", "<agent-message from=\"b\">x"),
-			userLine(t, "u3", "<command-name>/clear</command-name>"),
-			userLine(t, "u4", "<local-command-stdout>x"),
-			userLine(t, "u5", "<bash-stdout>x"),
-			userLine(t, "u6", "<bash-stderr>x"),
-		)
-
-		assert.Empty(t, got.Entries)
-	})
-
-	t.Run("takes a queued human message", func(t *testing.T) {
-		plain := encode(t, map[string]any{"type": "attachment", "uuid": "q1", "timestamp": stamp, "attachment": map[string]any{"type": "queued_command", "prompt": "also this", "origin": map[string]any{"kind": "human"}}})
-		blocks := encode(t, map[string]any{"type": "attachment", "uuid": "q2", "timestamp": stamp, "attachment": map[string]any{"type": "queued_command", "prompt": []any{textBlock("and"), textBlock("that")}, "origin": map[string]any{"kind": "human"}}})
-
-		got := read(t, nil, plain, blocks)
-
-		assert.Equal(t, []string{"also this", "and\nthat"}, texts(got))
-		assert.Equal(t, KindUser, got.Entries[0].Kind)
-	})
-
-	t.Run("skips queued messages not from a human", func(t *testing.T) {
-		line := encode(t, map[string]any{"type": "attachment", "timestamp": stamp, "attachment": map[string]any{"type": "queued_command", "prompt": "done", "origin": map[string]any{"kind": "task"}}})
-
-		assert.Empty(t, read(t, nil, line).Entries)
-	})
-
-	t.Run("emits each uuid once", func(t *testing.T) {
-		got := read(t, nil, userLine(t, "u1", "once"), userLine(t, "u1", "once"))
-
-		assert.Equal(t, []string{"once"}, texts(got))
-	})
-
-	t.Run("skips invalid, timestampless and oversize lines", func(t *testing.T) {
-		got := read(t, nil,
-			userLine(t, "u1", "before"),
-			"{not json",
-			`{"type":"user","message":{"content":"no time"}}`,
-			userLine(t, "u2", strings.Repeat("x", jsonl.MaxLineBytes)),
-			userLine(t, "u3", "after"),
-		)
-
-		assert.Equal(t, []string{"before", "after"}, texts(got))
-	})
-
 	t.Run("reuses an extractor without carrying state", func(t *testing.T) {
-		extractor, err := New(nil)
+		extractor, err := sessionextract.New(nil)
 		require.NoError(t, err)
 		first := useLine(t, "1", "Bash", map[string]any{"command": "ls"}) + "\n"
 		second := resultLine(t, "1", "output") + "\n" + userLine(t, "a-1", "same uuid") + "\n"
 
-		_, err = extractor.Read(nil, strings.NewReader(first))
+		_, err = extractor.Read(claude(), strings.NewReader(first))
 		require.NoError(t, err)
-		got, err := extractor.Read(nil, strings.NewReader(second))
+		got, err := extractor.Read(claude(), strings.NewReader(second))
 		require.NoError(t, err)
 
 		assert.Equal(t, []string{"same uuid"}, texts(got))
-		assert.Equal(t, Stats{Entries: 1, DroppedSensitive: 1}, got.Stats)
-	})
-
-	t.Run("keeps the cause of a read failure", func(t *testing.T) {
-		extractor, err := New(nil)
-		require.NoError(t, err)
-
-		_, err = extractor.Read(nil, iotest.ErrReader(errors.New("disk gone")))
-
-		require.ErrorIs(t, err, domain.ErrInternal)
-		attrs := domain.ErrorAttrs(err)
-		require.NotEmpty(t, attrs)
-		assert.Equal(t, "disk gone", attrs[0].Value.String())
+		assert.Equal(t, sessionextract.Stats{Entries: 1, DroppedSensitive: 1}, got.Stats)
 	})
 
 	t.Run("drops output of an unknown tool call", func(t *testing.T) {
@@ -372,7 +293,7 @@ func TestRead(t *testing.T) {
 		got := read(t, nil, userLine(t, "u1", "use "+leftover+" now"))
 
 		assert.Empty(t, got.Entries)
-		assert.Equal(t, Stats{DroppedSuspicious: 1}, got.Stats)
+		assert.Equal(t, sessionextract.Stats{DroppedSuspicious: 1}, got.Stats)
 	})
 
 	t.Run("cuts long text on rune boundaries after counting", func(t *testing.T) {
@@ -407,7 +328,7 @@ func TestRead(t *testing.T) {
 	})
 }
 
-func outputDrop(t *testing.T, name string, input map[string]any) []Drop {
+func outputDrop(t *testing.T, name string, input map[string]any) []sessionextract.Drop {
 	t.Helper()
 	got := read(t, nil, useLine(t, "1", name, input), resultLine(t, "1", "some output"))
 	return got.Dropped
@@ -420,40 +341,40 @@ func assertReason(t *testing.T, command, reason string) {
 	require.Len(t, dropped, 1)
 	assert.Equal(t, reason, dropped[0].Reason)
 	assert.Equal(t, command, dropped[0].Call)
-	assert.Equal(t, KindToolOutput, dropped[0].Kind)
+	assert.Equal(t, sessionextract.KindToolOutput, dropped[0].Kind)
 }
 
 func TestReadSecretSources(t *testing.T) {
 	t.Run("secret file read by any program", func(t *testing.T) {
-		assertReason(t, "python3 load.py --config=.env", reasonSecretFile)
+		assertReason(t, "python3 load.py --config=.env", sessionextract.ReasonSecretFile)
 	})
 
 	t.Run("secret file after a revision colon", func(t *testing.T) {
-		assertReason(t, "git show HEAD:.env", reasonSecretFile)
+		assertReason(t, "git show HEAD:.env", sessionextract.ReasonSecretFile)
 	})
 
 	t.Run("env glob", func(t *testing.T) {
-		assertReason(t, "cp deploy/.env* /tmp/x", reasonSecretFile)
+		assertReason(t, "cp deploy/.env* /tmp/x", sessionextract.ReasonSecretFile)
 	})
 
 	t.Run("envrc", func(t *testing.T) {
-		assertReason(t, "source .envrc", reasonSecretFile)
+		assertReason(t, "source .envrc", sessionextract.ReasonSecretFile)
 	})
 
 	t.Run("aws directory", func(t *testing.T) {
-		assertReason(t, "cp ~/.aws/config /tmp/x", reasonSecretFile)
+		assertReason(t, "cp ~/.aws/config /tmp/x", sessionextract.ReasonSecretFile)
 	})
 
 	t.Run("kube config", func(t *testing.T) {
-		assertReason(t, "nl ~/.kube/config", reasonSecretFile)
+		assertReason(t, "nl ~/.kube/config", sessionextract.ReasonSecretFile)
 	})
 
 	t.Run("docker config", func(t *testing.T) {
-		assertReason(t, "jq . ~/.docker/config.json", reasonSecretFile)
+		assertReason(t, "jq . ~/.docker/config.json", sessionextract.ReasonSecretFile)
 	})
 
 	t.Run("git credentials", func(t *testing.T) {
-		assertReason(t, "xxd ~/.git-credentials", reasonSecretFile)
+		assertReason(t, "xxd ~/.git-credentials", sessionextract.ReasonSecretFile)
 	})
 
 	t.Run("code property is not a file", func(t *testing.T) {
@@ -472,16 +393,16 @@ func TestReadSecretSources(t *testing.T) {
 		got := read(t, nil, useLine(t, "1", "Grep", map[string]any{"pattern": "A", "glob": "**/*.env"}))
 
 		require.Len(t, got.Dropped, 1)
-		assert.Equal(t, KindToolCall, got.Dropped[0].Kind)
+		assert.Equal(t, sessionextract.KindToolCall, got.Dropped[0].Kind)
 		assert.Equal(t, "**/*.env", got.Dropped[0].Call)
 	})
 
 	t.Run("vault program after a path", func(t *testing.T) {
-		assertReason(t, "cd x && /usr/bin/vault list kv", reasonSecretStore)
+		assertReason(t, "cd x && /usr/bin/vault list kv", sessionextract.ReasonSecretStore)
 	})
 
 	t.Run("sops in a substitution", func(t *testing.T) {
-		assertReason(t, "echo $(sops values.yaml)", reasonSecretStore)
+		assertReason(t, "echo $(sops values.yaml)", sessionextract.ReasonSecretStore)
 	})
 
 	t.Run("vault directory is not the store", func(t *testing.T) {
@@ -489,15 +410,15 @@ func TestReadSecretSources(t *testing.T) {
 	})
 
 	t.Run("op read", func(t *testing.T) {
-		assertReason(t, "op read op://a/b", reasonSecretStore)
+		assertReason(t, "op read op://a/b", sessionextract.ReasonSecretStore)
 	})
 
 	t.Run("pass show", func(t *testing.T) {
-		assertReason(t, "pass show alpha", reasonSecretStore)
+		assertReason(t, "pass show alpha", sessionextract.ReasonSecretStore)
 	})
 
 	t.Run("kubectl alias with template", func(t *testing.T) {
-		assertReason(t, "k get secrets --template='{{.data}}'", reasonSecretStore)
+		assertReason(t, "k get secrets --template='{{.data}}'", sessionextract.ReasonSecretStore)
 	})
 
 	t.Run("kubectl describe is kept", func(t *testing.T) {
@@ -505,7 +426,7 @@ func TestReadSecretSources(t *testing.T) {
 	})
 
 	t.Run("raw kube config view", func(t *testing.T) {
-		assertReason(t, "kubectl config view --raw", reasonSecretStore)
+		assertReason(t, "kubectl config view --raw", sessionextract.ReasonSecretStore)
 	})
 
 	t.Run("plain kube config view is kept", func(t *testing.T) {
@@ -513,43 +434,43 @@ func TestReadSecretSources(t *testing.T) {
 	})
 
 	t.Run("tofu output", func(t *testing.T) {
-		assertReason(t, "tofu output -json", reasonSecretStore)
+		assertReason(t, "tofu output -json", sessionextract.ReasonSecretStore)
 	})
 
 	t.Run("gcloud token", func(t *testing.T) {
-		assertReason(t, "gcloud auth print-access-token", reasonSecretStore)
+		assertReason(t, "gcloud auth print-access-token", sessionextract.ReasonSecretStore)
 	})
 
 	t.Run("podman inspect", func(t *testing.T) {
-		assertReason(t, "podman inspect app", reasonSecretStore)
+		assertReason(t, "podman inspect app", sessionextract.ReasonSecretStore)
 	})
 
 	t.Run("env without a command", func(t *testing.T) {
-		assertReason(t, "env -u HOME", reasonEnvironment)
+		assertReason(t, "env -u HOME", sessionextract.ReasonEnvironment)
 	})
 
 	t.Run("env over ssh", func(t *testing.T) {
-		assertReason(t, "ssh host 'env'", reasonEnvironment)
+		assertReason(t, "ssh host 'env'", sessionextract.ReasonEnvironment)
 	})
 
 	t.Run("bare set", func(t *testing.T) {
-		assertReason(t, "set | grep A", reasonEnvironment)
+		assertReason(t, "set | grep A", sessionextract.ReasonEnvironment)
 	})
 
 	t.Run("export listing", func(t *testing.T) {
-		assertReason(t, "export -p", reasonEnvironment)
+		assertReason(t, "export -p", sessionextract.ReasonEnvironment)
 	})
 
 	t.Run("declare listing", func(t *testing.T) {
-		assertReason(t, "declare -x", reasonEnvironment)
+		assertReason(t, "declare -x", sessionextract.ReasonEnvironment)
 	})
 
 	t.Run("process environ", func(t *testing.T) {
-		assertReason(t, "tr '\\0' '\\n' < /proc/1/environ", reasonEnvironment)
+		assertReason(t, "tr '\\0' '\\n' < /proc/1/environ", sessionextract.ReasonEnvironment)
 	})
 
 	t.Run("service manager environment", func(t *testing.T) {
-		assertReason(t, "systemctl --user show-environment", reasonEnvironment)
+		assertReason(t, "systemctl --user show-environment", sessionextract.ReasonEnvironment)
 	})
 
 	t.Run("virtualenv named env is kept", func(t *testing.T) {
@@ -604,39 +525,75 @@ func TestReadRandomValues(t *testing.T) {
 	})
 }
 
-func TestReadInjectedText(t *testing.T) {
-	t.Run("removes system reminders from tool output", func(t *testing.T) {
-		got := read(t, nil,
-			useLine(t, "1", "Bash", map[string]any{"command": "ls"}),
-			resultLine(t, "1", "kept<system-reminder>noise</system-reminder>"),
-		)
+func TestReadOtherTool(t *testing.T) {
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 
-		assert.Equal(t, []string{"ls", "kept"}, texts(got))
+	t.Run("turns events into entries", func(t *testing.T) {
+		got := readOther(t, otherTool{events: []sessionextract.Event{
+			{Time: at, Kind: sessionextract.KindUser, Text: "hello"},
+			{Time: at, Kind: sessionextract.KindAssistant, Text: "hi alice"},
+			{Time: at, Kind: sessionextract.KindToolCall, Tool: sessionextract.ToolShell, CallID: "1", Command: "ls", Text: "ls"},
+			{Time: at, Kind: sessionextract.KindToolOutput, CallID: "1", Text: "no such file", Failed: true},
+		}})
+
+		assert.Equal(t, []sessionextract.Entry{
+			{Time: at, Kind: sessionextract.KindUser, Text: "hello"},
+			{Time: at, Kind: sessionextract.KindAssistant, Text: "hi alice"},
+			{Time: at, Kind: sessionextract.KindToolCall, Tool: sessionextract.ToolShell, Text: "ls"},
+			{Time: at, Kind: sessionextract.KindToolOutput, Tool: sessionextract.ToolShell, Text: "no such file", Failed: true},
+		}, got.Entries)
+		assert.Equal(t, sessionextract.Stats{Entries: 4}, got.Stats)
 	})
 
+	t.Run("applies the secret rules to the command of an event", func(t *testing.T) {
+		got := readOther(t, otherTool{events: []sessionextract.Event{
+			{Time: at, Kind: sessionextract.KindToolCall, Tool: sessionextract.ToolShell, CallID: "1", Command: "printenv", Text: "printenv"},
+			{Time: at, Kind: sessionextract.KindToolOutput, CallID: "1", Text: "A=1", Failed: true},
+		}})
+
+		assert.Equal(t, []string{"printenv"}, texts(got))
+		assert.Equal(t, []sessionextract.Drop{
+			{Time: at, Kind: sessionextract.KindToolOutput, Tool: sessionextract.ToolShell, Reason: sessionextract.ReasonEnvironment, Call: "printenv"},
+		}, got.Dropped)
+	})
+
+	t.Run("drops a call that names a secret file in its paths", func(t *testing.T) {
+		got := readOther(t, otherTool{events: []sessionextract.Event{
+			{Time: at, Kind: sessionextract.KindToolCall, Tool: "open", CallID: "1", Paths: []string{"/x/.env"}, Text: "path: /x/.env"},
+		}})
+
+		assert.Empty(t, got.Entries)
+		assert.Equal(t, 1, got.Stats.DroppedSensitive)
+	})
+
+	t.Run("counts every skip reason", func(t *testing.T) {
+		got := readOther(t, otherTool{skips: []sessionextract.SkipReason{
+			sessionextract.SkipOversize,
+			sessionextract.SkipUnreadable, sessionextract.SkipUnreadable,
+			sessionextract.SkipHeadless, sessionextract.SkipHeadless, sessionextract.SkipHeadless,
+		}})
+
+		assert.Equal(t, sessionextract.Stats{SkippedOversize: 1, SkippedUnreadable: 2, SkippedHeadless: 3}, got.Stats)
+	})
+
+	t.Run("returns the error of the reader without an extract", func(t *testing.T) {
+		extractor, err := sessionextract.New(nil)
+		require.NoError(t, err)
+		reader := otherTool{events: []sessionextract.Event{{Kind: sessionextract.KindUser, Text: "hello"}}, err: domain.ErrInternal}
+
+		got, err := extractor.Read(reader, strings.NewReader(""))
+
+		require.ErrorIs(t, err, domain.ErrInternal)
+		assert.Equal(t, sessionextract.Extract{}, got)
+	})
+}
+
+func TestReadInjectedText(t *testing.T) {
 	t.Run("skips output that is only a reminder", func(t *testing.T) {
 		got := read(t, nil, resultLine(t, "1", "<system-reminder>noise</system-reminder>\n"))
 
 		assert.Empty(t, got.Entries)
 		assert.Empty(t, got.Dropped)
-	})
-
-	t.Run("skips compact summaries", func(t *testing.T) {
-		line := encode(t, map[string]any{"type": "user", "isCompactSummary": true, "timestamp": stamp, "message": map[string]any{"content": "summary"}})
-
-		assert.Empty(t, read(t, nil, line).Entries)
-	})
-
-	t.Run("keeps a slash command with arguments", func(t *testing.T) {
-		got := read(t, nil, userLine(t, "u1", "<command-message>review</command-message>\n<command-name>/review</command-name>\n<command-args>alpha-project</command-args>"))
-
-		assert.Equal(t, []string{"/review alpha-project"}, texts(got))
-	})
-
-	t.Run("skips a slash command without arguments", func(t *testing.T) {
-		got := read(t, nil, userLine(t, "u1", "<command-name>/clear</command-name>\n<command-args></command-args>"))
-
-		assert.Empty(t, got.Entries)
 	})
 }
 
@@ -653,9 +610,9 @@ func TestReadDropped(t *testing.T) {
 
 		at, err := time.Parse(time.RFC3339, stamp)
 		require.NoError(t, err)
-		assert.Equal(t, []Drop{
-			{Time: at, Kind: KindToolCall, Tool: "Write", Reason: reasonSecretFile, Call: "/x/.env"},
-			{Time: at, Kind: KindToolOutput, Tool: "Write", Reason: reasonSecretFile, Call: "/x/.env"},
+		assert.Equal(t, []sessionextract.Drop{
+			{Time: at, Kind: sessionextract.KindToolCall, Tool: "Write", Reason: sessionextract.ReasonSecretFile, Call: "/x/.env"},
+			{Time: at, Kind: sessionextract.KindToolOutput, Tool: "Write", Reason: sessionextract.ReasonSecretFile, Call: "/x/.env"},
 		}, got.Dropped)
 	})
 
@@ -663,7 +620,7 @@ func TestReadDropped(t *testing.T) {
 		got := read(t, nil, resultLine(t, "missing", "output"))
 
 		require.Len(t, got.Dropped, 1)
-		assert.Equal(t, reasonUnknownCall, got.Dropped[0].Reason)
+		assert.Equal(t, sessionextract.ReasonUnknownCall, got.Dropped[0].Reason)
 		assert.Empty(t, got.Dropped[0].Call)
 	})
 
@@ -674,7 +631,7 @@ func TestReadDropped(t *testing.T) {
 		got := read(t, []string{known}, useLine(t, "1", "Bash", map[string]any{"command": command}), resultLine(t, "1", "x"))
 
 		require.Len(t, got.Dropped, 1)
-		assert.Equal(t, maxCallRunes, utf8.RuneCountInString(got.Dropped[0].Call))
+		assert.Equal(t, sessionextract.MaxCallRunes, utf8.RuneCountInString(got.Dropped[0].Call))
 		assert.NotContains(t, got.Dropped[0].Call, known)
 	})
 
@@ -700,81 +657,9 @@ func TestReadDropped(t *testing.T) {
 
 func TestKnownSecrets(t *testing.T) {
 	t.Run("counts the accepted values", func(t *testing.T) {
-		extractor, err := New([]string{"orchid-" + "lantern", " alice ", ""})
+		extractor, err := sessionextract.New([]string{"orchid-" + "lantern", " alice ", ""})
 		require.NoError(t, err)
 
 		assert.Equal(t, 1, extractor.KnownSecrets())
-	})
-}
-
-func TestReadSkipped(t *testing.T) {
-	t.Run("counts an oversize line", func(t *testing.T) {
-		got := read(t, nil, userLine(t, "u1", strings.Repeat("x", jsonl.MaxLineBytes)))
-
-		assert.Equal(t, Stats{SkippedOversize: 1}, got.Stats)
-	})
-
-	t.Run("counts an unreadable header", func(t *testing.T) {
-		got := read(t, nil, "{not json")
-
-		assert.Equal(t, Stats{SkippedUnreadable: 1}, got.Stats)
-	})
-
-	t.Run("counts an unreadable timestamp", func(t *testing.T) {
-		got := read(t, nil, `{"type":"user","message":{"content":"no time"}}`)
-
-		assert.Equal(t, Stats{SkippedUnreadable: 1}, got.Stats)
-	})
-
-	t.Run("counts unreadable message content", func(t *testing.T) {
-		got := read(t, nil, userLine(t, "u1", 7))
-
-		assert.Equal(t, Stats{SkippedUnreadable: 1}, got.Stats)
-	})
-
-	t.Run("counts an unreadable message", func(t *testing.T) {
-		got := read(t, nil, `{"type":"assistant","timestamp":"`+stamp+`","message":7}`)
-
-		assert.Equal(t, Stats{SkippedUnreadable: 1}, got.Stats)
-	})
-
-	t.Run("counts an unreadable queued prompt", func(t *testing.T) {
-		line := encode(t, map[string]any{"type": "attachment", "timestamp": stamp, "attachment": map[string]any{"type": "queued_command", "prompt": 7, "origin": map[string]any{"kind": "human"}}})
-
-		assert.Equal(t, Stats{SkippedUnreadable: 1}, read(t, nil, line).Stats)
-	})
-
-	t.Run("does not count an ignored record type", func(t *testing.T) {
-		got := read(t, nil, `{"type":"summary"}`)
-
-		assert.Equal(t, Stats{}, got.Stats)
-	})
-}
-
-func TestReadHeadless(t *testing.T) {
-	line := func(t *testing.T, uuid, entrypoint, text string) string {
-		t.Helper()
-		return encode(t, map[string]any{"type": "user", "uuid": uuid, "timestamp": stamp, "entrypoint": entrypoint, "message": map[string]any{"content": text}})
-	}
-
-	t.Run("skips and counts headless records", func(t *testing.T) {
-		got := read(t, nil, line(t, "u1", "sdk-cli", "first"), line(t, "u2", "sdk-cli", "second"))
-
-		assert.Empty(t, got.Entries)
-		assert.Equal(t, Stats{SkippedHeadless: 2}, got.Stats)
-	})
-
-	t.Run("keeps the interactive records of a mixed log", func(t *testing.T) {
-		got := read(t, nil, line(t, "u1", "sdk-cli", "headless"), line(t, "u2", "cli", "typed"))
-
-		assert.Equal(t, []string{"typed"}, texts(got))
-		assert.Equal(t, Stats{Entries: 1, SkippedHeadless: 1}, got.Stats)
-	})
-
-	t.Run("keeps a record without an entrypoint", func(t *testing.T) {
-		got := read(t, nil, userLine(t, "u1", "plain"))
-
-		assert.Equal(t, []string{"plain"}, texts(got))
-		assert.Zero(t, got.Stats.SkippedHeadless)
 	})
 }

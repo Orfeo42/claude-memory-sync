@@ -58,8 +58,7 @@ func (a *Agent) RunCycle(ctx context.Context) error {
 		return domain.Error(err, "scan local")
 	}
 
-	client.Extracts = synclist.Extracts{}
-	syncContent, err := client.Marshal()
+	syncContent, err := client.WithoutSessions().Marshal()
 	if err != nil {
 		return domain.Error(err, "marshal sync list")
 	}

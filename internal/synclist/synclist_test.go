@@ -247,21 +247,62 @@ func TestParseClient(t *testing.T) {
 		assert.ErrorIs(t, err, domain.ErrValidation)
 	})
 
-	t.Run("extracts projects keep the default roots", func(t *testing.T) {
-		got, err := synclist.ParseClient([]byte("extracts:\n  projects:\n    - HOME-alpha-project\n"))
+	t.Run("sessions under the claude root", func(t *testing.T) {
+		got, err := synclist.ParseClient([]byte("roots:\n  claude:\n    path: ~/.claude\n    kind: claude\n    sessions:\n      include: [HOME-alpha-project]\n      exclude: [HOME-beta]\n"))
 		require.NoError(t, err)
-		assert.Equal(t, []string{"HOME-alpha-project"}, got.Extracts.Projects)
-		assert.Equal(t, defaults.Roots, got.Roots)
+		assert.Equal(t, synclist.Rules{Include: []string{"HOME-alpha-project"}, Exclude: []string{"HOME-beta"}}, got.Roots["claude"].Sessions)
 	})
 
-	t.Run("unknown extracts key", func(t *testing.T) {
-		_, err := synclist.ParseClient([]byte("extracts:\n  bogus: []\n"))
+	t.Run("no session is selected without the section", func(t *testing.T) {
+		got, err := synclist.ParseClient([]byte("roots:\n  claude:\n    path: ~/.claude\n    kind: claude\n"))
+		require.NoError(t, err)
+		assert.Empty(t, got.Roots["claude"].Sessions.Include)
+		assert.False(t, got.Roots["claude"].Sessions.Match("HOME"))
+	})
+
+	t.Run("exclude wins over a session include", func(t *testing.T) {
+		got, err := synclist.ParseClient([]byte("roots:\n  claude:\n    path: ~/.claude\n    kind: claude\n    sessions:\n      include: [\"*\"]\n      exclude: [HOME-beta]\n"))
+		require.NoError(t, err)
+		assert.True(t, got.Roots["claude"].Sessions.Match("HOME-alpha-project"))
+		assert.False(t, got.Roots["claude"].Sessions.Match("HOME-beta"))
+	})
+
+	t.Run("unknown sessions key", func(t *testing.T) {
+		_, err := synclist.ParseClient([]byte("roots:\n  claude:\n    path: ~/.claude\n    kind: claude\n    sessions:\n      projects: []\n"))
 		assert.ErrorIs(t, err, domain.ErrValidation)
 	})
 
-	t.Run("bad extracts pattern", func(t *testing.T) {
-		_, err := synclist.ParseClient([]byte("extracts:\n  projects: [a/b]\n"))
+	t.Run("session pattern with a slash", func(t *testing.T) {
+		_, err := synclist.ParseClient([]byte("roots:\n  claude:\n    path: ~/.claude\n    kind: claude\n    sessions:\n      include: [a/b]\n"))
 		assert.ErrorIs(t, err, domain.ErrValidation)
+	})
+
+	t.Run("session exclude pattern with a trailing slash", func(t *testing.T) {
+		_, err := synclist.ParseClient([]byte("roots:\n  claude:\n    path: ~/.claude\n    kind: claude\n    sessions:\n      exclude: [HOME/]\n"))
+		assert.ErrorIs(t, err, domain.ErrValidation)
+	})
+
+	t.Run("bad session pattern", func(t *testing.T) {
+		_, err := synclist.ParseClient([]byte("roots:\n  claude:\n    path: ~/.claude\n    kind: claude\n    sessions:\n      include: [\"HOME-[\"]\n"))
+		assert.ErrorIs(t, err, domain.ErrValidation)
+	})
+
+	t.Run("sessions on a plain root", func(t *testing.T) {
+		_, err := synclist.ParseClient([]byte("roots:\n  notes:\n    path: ~/.other-tool\n    sessions:\n      include: [\"*\"]\n"))
+		require.ErrorIs(t, err, domain.ErrValidation)
+		assert.ErrorContains(t, err, "sessions need a root of a tool")
+	})
+
+	t.Run("old extracts key", func(t *testing.T) {
+		_, err := synclist.ParseClient([]byte("extracts:\n  projects:\n    - HOME-alpha-project\n"))
+		require.ErrorIs(t, err, domain.ErrValidation)
+		assert.ErrorContains(t, err, "moved to sessions under the root")
+	})
+
+	t.Run("old extracts key without a value", func(t *testing.T) {
+		_, err := synclist.ParseClient([]byte("extracts:\n"))
+		require.ErrorIs(t, err, domain.ErrValidation)
+		assert.ErrorContains(t, err, "moved to sessions under the root")
 	})
 
 	t.Run("bad yaml", func(t *testing.T) {
@@ -349,9 +390,11 @@ func TestRoundTrip(t *testing.T) {
 		assert.Equal(t, client, got)
 	})
 
-	t.Run("client extracts", func(t *testing.T) {
+	t.Run("client sessions", func(t *testing.T) {
 		client := synclist.DefaultClient()
-		client.Extracts.Projects = []string{"HOME-alpha-project"}
+		root := client.Roots["claude"]
+		root.Sessions = synclist.Rules{Include: []string{"*"}, Exclude: []string{}}
+		client.Roots["claude"] = root
 		data, err := client.Marshal()
 		require.NoError(t, err)
 		got, err := synclist.ParseClient(data)
@@ -359,12 +402,14 @@ func TestRoundTrip(t *testing.T) {
 		assert.Equal(t, client, got)
 	})
 
-	t.Run("client without extracts projects writes no section", func(t *testing.T) {
+	t.Run("client without session patterns writes no section", func(t *testing.T) {
 		client := synclist.DefaultClient()
-		client.Extracts.Projects = []string{}
+		root := client.Roots["claude"]
+		root.Sessions = synclist.Rules{Include: []string{}, Exclude: []string{}}
+		client.Roots["claude"] = root
 		data, err := client.Marshal()
 		require.NoError(t, err)
-		assert.NotContains(t, string(data), "extracts")
+		assert.NotContains(t, string(data), "sessions")
 	})
 
 	t.Run("client no roots", func(t *testing.T) {
@@ -653,42 +698,29 @@ func TestSends(t *testing.T) {
 	})
 }
 
-func TestExtractsMatch(t *testing.T) {
-	t.Run("exact key", func(t *testing.T) {
-		assert.True(t, synclist.Extracts{Projects: []string{"HOME-alpha-project"}}.Match("HOME-alpha-project"))
+func TestWithoutSessions(t *testing.T) {
+	client := func() synclist.Client {
+		return synclist.Client{
+			Conflict: synclist.ConflictLocal,
+			Roots: map[string]synclist.Root{
+				"claude": {Path: "~/.claude", Kind: synclist.KindClaude, Sessions: synclist.Rules{Include: []string{"HOME-alpha-project"}}},
+			},
+		}
+	}
+
+	t.Run("the marshalled copy holds no sessions", func(t *testing.T) {
+		data, err := client().WithoutSessions().Marshal()
+		require.NoError(t, err)
+		assert.NotContains(t, string(data), "sessions")
+		assert.NotContains(t, string(data), "HOME-alpha-project")
+		assert.Contains(t, string(data), "~/.claude")
 	})
 
-	t.Run("other key", func(t *testing.T) {
-		assert.False(t, synclist.Extracts{Projects: []string{"HOME-alpha-project"}}.Match("HOME-beta"))
-	})
+	t.Run("leaves the original untouched", func(t *testing.T) {
+		original := client()
 
-	t.Run("glob", func(t *testing.T) {
-		assert.True(t, synclist.Extracts{Projects: []string{"HOME-beta", "HOME-alpha-*"}}.Match("HOME-alpha-project"))
-	})
+		original.WithoutSessions()
 
-	t.Run("star matches the home itself", func(t *testing.T) {
-		assert.True(t, synclist.Extracts{Projects: []string{"*"}}.Match("HOME"))
-	})
-
-	t.Run("empty list", func(t *testing.T) {
-		assert.False(t, synclist.Extracts{}.Match("HOME"))
-	})
-}
-
-func TestExtractsValidate(t *testing.T) {
-	t.Run("valid patterns", func(t *testing.T) {
-		require.NoError(t, synclist.Extracts{Projects: []string{"*", "HOME-alpha-project", "HOME-[ab]?"}}.Validate())
-	})
-
-	t.Run("empty entry", func(t *testing.T) {
-		assert.ErrorIs(t, synclist.Extracts{Projects: []string{""}}.Validate(), domain.ErrValidation)
-	})
-
-	t.Run("entry with a slash", func(t *testing.T) {
-		assert.ErrorIs(t, synclist.Extracts{Projects: []string{"HOME/alpha"}}.Validate(), domain.ErrValidation)
-	})
-
-	t.Run("bad pattern", func(t *testing.T) {
-		assert.ErrorIs(t, synclist.Extracts{Projects: []string{"HOME-["}}.Validate(), domain.ErrValidation)
+		assert.Equal(t, client(), original)
 	})
 }

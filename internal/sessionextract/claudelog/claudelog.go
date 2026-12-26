@@ -1,10 +1,6 @@
 package claudelog
 
-import (
-	"io"
-
-	"claude-memory-sync/internal/sessionextract"
-)
+import "claude-memory-sync/internal/sessionextract"
 
 const Tool = "claude"
 
@@ -20,10 +16,4 @@ func (r Reader) Tool() string {
 	return Tool
 }
 
-func (r Reader) Logs(_ string) ([]sessionextract.Log, error) {
-	return nil, nil
-}
-
-func (r Reader) Read(_ io.Reader, _ sessionextract.Sink) error {
-	return nil
-}
+var _ sessionextract.Reader = Reader{}

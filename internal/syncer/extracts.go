@@ -12,48 +12,34 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
-
 	"claude-memory-sync/internal/domain"
-	"claude-memory-sync/internal/projectslug"
 	"claude-memory-sync/internal/sessionextract"
-	"claude-memory-sync/internal/synclist"
+	"claude-memory-sync/internal/sessionextract/readers"
 	"claude-memory-sync/internal/syncwire"
-	"claude-memory-sync/internal/usagescan"
 )
 
 const (
 	extractStateFile    = "extracts.json"
-	extractStateVersion = 1
+	extractStateVersion = 2
 	extractQuietPeriod  = 30 * time.Minute
 	extractSendBudget   = 2 * time.Minute
-
-	sessionProjectsDir = "projects"
-	sessionLogSuffix   = ".jsonl"
-	mainSessionLog     = "main"
-	subagentsDir       = "subagents"
-	subagentPrefix     = "agent-"
-
-	mainLogSegments        = 2
-	minSubagentLogSegments = 4
 )
 
-var subagentIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
-
 type sessionLog struct {
-	rel      string
-	slug     string
-	project  string
-	session  string
-	name     string
-	size     int64
-	modTime  time.Time
+	sessionextract.Log
+	reader   sessionextract.Reader
+	key      string
+	path     string
 	failedAt time.Time
+}
+
+type sessionLogs struct {
+	selected []sessionLog
+	listed   map[string]map[string]bool
 }
 
 type extractRecord struct {
@@ -85,35 +71,25 @@ func (a *Agent) SendExtracts(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if len(client.Extracts.Projects) == 0 {
-		return nil
-	}
 	roots, err := resolveRoots(client, a.cfg.SlugPrefix)
 	if err != nil {
 		return domain.Error(err, "resolve sync roots")
 	}
-	claudeDir, ok := roots.claudeDir()
-	if !ok {
-		return nil
-	}
 
 	start := a.now()
-	projects := filepath.Join(claudeDir, sessionProjectsDir)
-	rels, err := usagescan.ListLogs(projects)
+	logs, listErr := a.listSessionLogs(ctx, roots)
+	state, err := a.loadExtractState(ctx, logs.listed)
 	if err != nil {
-		return err
+		return errors.Join(listErr, err)
 	}
-	state, err := a.loadExtractState(ctx, rels)
-	if err != nil {
-		return err
-	}
-	changed, statErr := a.changedLogs(projects, client.Extracts, rels, state)
 
-	due := slices.DeleteFunc(slices.Clone(changed), func(l sessionLog) bool { return start.Sub(l.modTime) < extractQuietPeriod })
+	changed := changedLogs(logs.selected, state)
+
+	due := slices.DeleteFunc(slices.Clone(changed), func(l sessionLog) bool { return start.Sub(l.ModTime) < extractQuietPeriod })
 	if len(due) == 0 {
-		return statErr
+		return listErr
 	}
-	tally, err := a.sendLogs(ctx, projects, due, state, start)
+	tally, err := a.sendLogs(ctx, due, state, start)
 	if tally.sent > 0 {
 		slog.InfoContext(ctx, "sent session extracts",
 			slog.Int("sent", tally.sent),
@@ -122,10 +98,58 @@ func (a *Agent) SendExtracts(ctx context.Context) error {
 			slog.Int("waiting", len(changed)-tally.recorded),
 		)
 	}
-	return errors.Join(statErr, err)
+	return errors.Join(listErr, err)
 }
 
-func (a *Agent) loadExtractState(ctx context.Context, rels []string) (extractState, error) {
+func changedLogs(selected []sessionLog, state extractState) []sessionLog {
+	var changed []sessionLog
+	for _, log := range selected {
+		record, recorded := state.Logs[log.key]
+		if recorded && record.FailedAt.IsZero() && record.Size == log.Size && record.ModTime.Equal(log.ModTime) {
+			continue
+		}
+		log.failedAt = record.FailedAt
+		changed = append(changed, log)
+	}
+	slices.SortStableFunc(changed, func(x, y sessionLog) int {
+		return cmp.Or(x.failedAt.Compare(y.failedAt), x.ModTime.Compare(y.ModTime))
+	})
+	return changed
+}
+
+func (a *Agent) listSessionLogs(ctx context.Context, roots rootSet) (sessionLogs, error) {
+	found := sessionLogs{listed: map[string]map[string]bool{}}
+	var errs []error
+	for _, name := range roots.client.RootNames() {
+		root := roots.client.Roots[name]
+		if len(root.Sessions.Include) == 0 {
+			continue
+		}
+		reader, ok := readers.For(string(root.Kind), a.cfg.SlugPrefix)
+		if !ok {
+			slog.WarnContext(ctx, "no session reader for this tool, sending nothing", slog.String("root", name), slog.String("kind", string(root.Kind)))
+			continue
+		}
+		logs, err := reader.Logs(roots.paths[name])
+		keys := make(map[string]bool, len(logs))
+		for _, log := range logs {
+			key := name + "/" + log.Rel
+			keys[key] = true
+			if root.Sessions.Match(log.Project) {
+				path := filepath.Join(roots.paths[name], filepath.FromSlash(log.Rel))
+				found.selected = append(found.selected, sessionLog{Log: log, reader: reader, key: key, path: path})
+			}
+		}
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		found.listed[name] = keys
+	}
+	return found, errors.Join(errs...)
+}
+
+func (a *Agent) loadExtractState(ctx context.Context, listed map[string]map[string]bool) (extractState, error) {
 	path := filepath.Join(a.cfg.StateDir, extractStateFile)
 	empty := extractState{Version: extractStateVersion, Logs: map[string]extractRecord{}}
 	data, err := os.ReadFile(path)
@@ -143,12 +167,12 @@ func (a *Agent) loadExtractState(ctx context.Context, rels []string) (extractSta
 		return empty, nil
 	}
 
-	listed := make(map[string]bool, len(rels))
-	for _, rel := range rels {
-		listed[rel] = true
-	}
 	known := len(state.Logs)
-	maps.DeleteFunc(state.Logs, func(rel string, _ extractRecord) bool { return !listed[rel] })
+	maps.DeleteFunc(state.Logs, func(key string, _ extractRecord) bool {
+		root, _, _ := strings.Cut(key, "/")
+		keys, complete := listed[root]
+		return complete && !keys[key]
+	})
 	if len(state.Logs) == known {
 		return state, nil
 	}
@@ -179,63 +203,7 @@ func (a *Agent) saveExtractState(state extractState) error {
 	return nil
 }
 
-func parseSessionLog(rel string) (sessionLog, bool) {
-	parts := strings.Split(rel, "/")
-	file, isLog := strings.CutSuffix(parts[len(parts)-1], sessionLogSuffix)
-	if !isLog {
-		return sessionLog{}, false
-	}
-	log := sessionLog{rel: rel, slug: parts[0], name: mainSessionLog}
-	switch {
-	case len(parts) == mainLogSegments:
-		log.session = file
-	case len(parts) >= minSubagentLogSegments:
-		id, isAgent := strings.CutPrefix(file, subagentPrefix)
-		if parts[2] != subagentsDir || !isAgent || !subagentIDPattern.MatchString(id) {
-			return sessionLog{}, false
-		}
-		log.session = parts[1]
-		log.name = file
-	default:
-		return sessionLog{}, false
-	}
-	id, err := uuid.Parse(log.session)
-	return log, err == nil && id.String() == log.session
-}
-
-func (a *Agent) changedLogs(projects string, extracts synclist.Extracts, rels []string, state extractState) ([]sessionLog, error) {
-	var changed []sessionLog
-	var errs []error
-	for _, rel := range rels {
-		log, ok := parseSessionLog(rel)
-		if !ok {
-			continue
-		}
-		log.project, ok = projectslug.Key(log.slug, a.cfg.SlugPrefix)
-		if !ok || !extracts.Match(log.project) {
-			continue
-		}
-		info, err := os.Stat(filepath.Join(projects, filepath.FromSlash(rel)))
-		if err != nil {
-			errs = append(errs, domain.Error(domain.ErrInternal, "stat session log failed", slog.String("file", rel), slog.String("cause", err.Error())))
-			continue
-		}
-		log.size = info.Size()
-		log.modTime = info.ModTime()
-		record, recorded := state.Logs[rel]
-		if recorded && record.FailedAt.IsZero() && record.Size == log.size && record.ModTime.Equal(log.modTime) {
-			continue
-		}
-		log.failedAt = record.FailedAt
-		changed = append(changed, log)
-	}
-	slices.SortStableFunc(changed, func(x, y sessionLog) int {
-		return cmp.Or(x.failedAt.Compare(y.failedAt), x.modTime.Compare(y.modTime))
-	})
-	return changed, errors.Join(errs...)
-}
-
-func (a *Agent) sendLogs(ctx context.Context, projects string, due []sessionLog, state extractState, start time.Time) (extractTally, error) {
+func (a *Agent) sendLogs(ctx context.Context, due []sessionLog, state extractState, start time.Time) (extractTally, error) {
 	var tally extractTally
 	extractor, err := sessionextract.New([]string{a.cfg.Token})
 	if err != nil {
@@ -247,7 +215,7 @@ func (a *Agent) sendLogs(ctx context.Context, projects string, due []sessionLog,
 		if a.now().Sub(start) >= extractSendBudget {
 			break
 		}
-		content, err := readExtract(extractor, projects, log)
+		content, err := readExtract(extractor, log)
 		if err != nil {
 			readErrs = append(readErrs, err)
 			continue
@@ -256,10 +224,10 @@ func (a *Agent) sendLogs(ctx context.Context, projects string, due []sessionLog,
 			continue
 		}
 		if err := a.sendExtract(ctx, log, content, &tally); err != nil {
-			state.Logs[log.rel] = extractRecord{FailedAt: a.now()}
+			state.Logs[log.key] = extractRecord{FailedAt: a.now()}
 			return tally, errors.Join(append(readErrs, err, a.saveExtractState(state))...)
 		}
-		state.Logs[log.rel] = extractRecord{Size: log.size, ModTime: log.modTime}
+		state.Logs[log.key] = extractRecord{Size: log.Size, ModTime: log.ModTime}
 		if err := a.saveExtractState(state); err != nil {
 			return tally, errors.Join(append(readErrs, err)...)
 		}
@@ -268,24 +236,23 @@ func (a *Agent) sendLogs(ctx context.Context, projects string, due []sessionLog,
 	return tally, errors.Join(readErrs...)
 }
 
-func readExtract(extractor *sessionextract.Extractor, projects string, log sessionLog) (extractContent, error) {
-	path := filepath.Join(projects, filepath.FromSlash(log.rel))
-	file := slog.String("file", log.rel)
-	source, err := os.Open(path)
+func readExtract(extractor *sessionextract.Extractor, log sessionLog) (extractContent, error) {
+	file := slog.String("file", log.key)
+	source, err := os.Open(log.path)
 	if err != nil {
 		return extractContent{}, domain.Error(domain.ErrInternal, "open session log failed", file, slog.String("cause", err.Error()))
 	}
 	defer source.Close()
 
-	extract, err := extractor.Read(nil, source)
+	extract, err := extractor.Read(log.reader, source)
 	if err != nil {
 		return extractContent{}, domain.Error(err, "extract session log failed", file)
 	}
-	info, err := os.Stat(path)
+	info, err := os.Stat(log.path)
 	if err != nil {
 		return extractContent{}, domain.Error(domain.ErrInternal, "stat session log failed", file, slog.String("cause", err.Error()))
 	}
-	if info.Size() != log.size || !info.ModTime().Equal(log.modTime) {
+	if info.Size() != log.Size || !info.ModTime().Equal(log.ModTime) {
 		return extractContent{changed: true}, nil
 	}
 	if len(extract.Entries) == 0 {
@@ -306,16 +273,17 @@ func (a *Agent) sendExtract(ctx context.Context, log sessionLog, content extract
 	if len(content.data) == 0 {
 		return nil
 	}
-	attrs := []slog.Attr{slog.String("project", log.project), slog.String("session", log.session), slog.String("log", log.name)}
+	attrs := []slog.Attr{slog.String("project", log.Project), slog.String("session", log.Session), slog.String("log", log.Name)}
 	if len(content.data) > syncwire.MaxExtractSize {
 		slog.LogAttrs(ctx, slog.LevelWarn, "session extract is too large, not sending it", append(attrs, slog.Int("size", len(content.data)))...)
 		return nil
 	}
 
 	resp, err := a.api.extract(ctx, syncwire.ExtractRequest{
-		Project: log.project,
-		Session: log.session,
-		Log:     log.name,
+		Tool:    log.reader.Tool(),
+		Project: log.Project,
+		Session: log.Session,
+		Log:     log.Name,
 		Dropped: content.dropped,
 		Content: content.data,
 	})

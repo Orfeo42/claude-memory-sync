@@ -488,3 +488,36 @@ func TestRunCycleWithoutClaudeRoot(t *testing.T) {
 		assert.NotContains(t, logs.String(), "unmappable")
 	})
 }
+
+func TestReadClientConfig(t *testing.T) {
+	t.Run("parses an existing file", func(t *testing.T) {
+		cfg, _ := newTestConfig(t, "-home-alice")
+		writeConfig(t, cfg, "roots: {}\n")
+
+		got, err := ReadClientConfig(cfg)
+
+		require.NoError(t, err)
+		assert.False(t, got.Missing)
+		assert.Empty(t, got.Client.Roots)
+	})
+
+	t.Run("returns the seeded defaults for a missing file without creating it", func(t *testing.T) {
+		cfg, _ := newTestConfig(t, "-home-alice")
+
+		got, err := ReadClientConfig(cfg)
+
+		require.NoError(t, err)
+		assert.True(t, got.Missing)
+		assert.Equal(t, cfg.ClaudeDir, got.Client.Roots["claude"].Path)
+		assert.NoFileExists(t, cfg.ConfigPath)
+	})
+
+	t.Run("fails on an invalid file", func(t *testing.T) {
+		cfg, _ := newTestConfig(t, "-home-alice")
+		writeConfig(t, cfg, "bogus: 1\n")
+
+		_, err := ReadClientConfig(cfg)
+
+		assert.ErrorIs(t, err, domain.ErrValidation)
+	})
+}
