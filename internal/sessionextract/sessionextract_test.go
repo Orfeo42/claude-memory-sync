@@ -539,10 +539,29 @@ func TestReadOtherTool(t *testing.T) {
 		assert.Equal(t, []sessionextract.Entry{
 			{Time: at, Kind: sessionextract.KindUser, Text: "hello"},
 			{Time: at, Kind: sessionextract.KindAssistant, Text: "hi alice"},
-			{Time: at, Kind: sessionextract.KindToolCall, Tool: sessionextract.ToolShell, Text: "ls"},
-			{Time: at, Kind: sessionextract.KindToolOutput, Tool: sessionextract.ToolShell, Text: "no such file", Failed: true},
+			{Time: at, Kind: sessionextract.KindToolCall, Tool: sessionextract.ToolShell, Text: "ls", Call: 1},
+			{Time: at, Kind: sessionextract.KindToolOutput, Tool: sessionextract.ToolShell, Text: "no such file", Failed: true, Call: 1},
 		}, got.Entries)
 		assert.Equal(t, sessionextract.Stats{Entries: 4}, got.Stats)
+	})
+
+	t.Run("numbers every call and puts the number on its output", func(t *testing.T) {
+		got := readOther(t, otherTool{events: []sessionextract.Event{
+			{Time: at, Kind: sessionextract.KindToolCall, Tool: "open", CallID: "a", Paths: []string{"/x/.env"}, Text: "path: /x/.env"},
+			{Time: at, Kind: sessionextract.KindToolCall, Tool: sessionextract.ToolShell, CallID: "b", Command: "ls", Text: "ls"},
+			{Time: at, Kind: sessionextract.KindToolCall, Tool: sessionextract.ToolShell, Command: "pwd", Text: "pwd"},
+			{Time: at, Kind: sessionextract.KindToolCall, Tool: sessionextract.ToolShell, CallID: "c", Command: "make", Text: "make"},
+			{Time: at, Kind: sessionextract.KindToolOutput, CallID: "c", Text: "made"},
+			{Time: at, Kind: sessionextract.KindToolOutput, CallID: "b", Text: "listed"},
+		}})
+
+		assert.Equal(t, []sessionextract.Entry{
+			{Time: at, Kind: sessionextract.KindToolCall, Tool: sessionextract.ToolShell, Text: "ls", Call: 2},
+			{Time: at, Kind: sessionextract.KindToolCall, Tool: sessionextract.ToolShell, Text: "pwd", Call: 3},
+			{Time: at, Kind: sessionextract.KindToolCall, Tool: sessionextract.ToolShell, Text: "make", Call: 4},
+			{Time: at, Kind: sessionextract.KindToolOutput, Tool: sessionextract.ToolShell, Text: "made", Call: 4},
+			{Time: at, Kind: sessionextract.KindToolOutput, Tool: sessionextract.ToolShell, Text: "listed", Call: 2},
+		}, got.Entries)
 	})
 
 	t.Run("applies the secret rules to the command of an event", func(t *testing.T) {

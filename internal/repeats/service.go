@@ -71,15 +71,17 @@ func (s *Service) List(ctx context.Context, query Query) (Listing, error) {
 
 	minSessions := max(query.MinSessions, minimumSessions)
 	matched := []Candidate{}
-	projects := []string{}
+	projects := []string{query.Project}
 	for id, detail := range current.details {
 		candidate := detail.Candidate
 		_, candidate.Dismissed = dismissed.Dismissed[id]
-		if candidate.Sessions < minSessions || candidate.Dismissed != query.Dismissed ||
-			(query.Kind != "" && candidate.Kind != query.Kind) {
+		if candidate.Sessions < minSessions {
 			continue
 		}
 		projects = append(projects, candidate.Projects...)
+		if candidate.Dismissed != query.Dismissed || (query.Kind != "" && candidate.Kind != query.Kind) {
+			continue
+		}
 		if query.Project == "" || slices.Contains(candidate.Projects, query.Project) {
 			matched = append(matched, candidate)
 		}
@@ -90,7 +92,7 @@ func (s *Service) List(ctx context.Context, query Query) (Listing, error) {
 	return Listing{
 		Candidates:   page(matched, query.Offset, query.Limit),
 		Total:        len(matched),
-		Projects:     slices.Compact(projects),
+		Projects:     slices.DeleteFunc(slices.Compact(projects), func(name string) bool { return name == "" }),
 		SessionsRead: current.sessions,
 		MinSessions:  minSessions,
 	}, nil

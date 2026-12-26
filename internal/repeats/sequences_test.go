@@ -2,6 +2,7 @@ package repeats
 
 import (
 	"io"
+	"slices"
 	"strconv"
 	"testing"
 
@@ -51,13 +52,13 @@ func patterns(tallies map[string]*tally) []string {
 
 func TestStepsIn(t *testing.T) {
 	t.Run("adds subcommands and skips value flags", func(t *testing.T) {
-		got := stepNames("git -C /tmp/x status && kubectl --context alpha -n beta get pods; gh --repo=a/b pr list")
+		got := stepNames("flux -n x get all && kubectl --context alpha -n beta get pods; gh --repo=a/b pr list")
 
-		assert.Equal(t, []string{"git status", "kubectl get", "gh pr"}, got)
+		assert.Equal(t, []string{"flux get", "kubectl get", "gh pr"}, got)
 	})
 
 	t.Run("keeps the program when the argument is not a subcommand", func(t *testing.T) {
-		assert.Equal(t, []string{"go", "make", "git"}, stepNames("go ./x; make build", "git --version | wc"))
+		assert.Equal(t, []string{"go", "make", "helm"}, stepNames("go ./x; make build", "helm --version | wc"))
 	})
 
 	t.Run("removes wrappers and assignments", func(t *testing.T) {
@@ -74,14 +75,25 @@ func TestStepsIn(t *testing.T) {
 		assert.Empty(t, stepNames("cd /tmp && echo x | grep y; [ -f a ]; [[ -d b ]]; $TOOL run; \"$TOOL\" y; command ls"))
 	})
 
-	t.Run("does not read a heredoc body as commands", func(t *testing.T) {
-		got := stepNames("python3 - <<'EOF'\ngit push\nmake deploy\nEOF")
+	t.Run("ignores every git command", func(t *testing.T) {
+		assert.Empty(t, stepNames("git status; git -C /tmp/x push; /usr/bin/git --version"))
+	})
 
-		assert.Equal(t, []string{"python3"}, got)
+	t.Run("ignores shells, interpreters and inspection commands", func(t *testing.T) {
+		got := stepNames("break; continue; : ; seq 3; which a; type b; pgrep c; pushd d; popd; alias e; ps; du; df; tar x; ln a b",
+			"python a.py; python3 b.py; bash c; sh d; zsh e; node f; curl g")
+
+		assert.Empty(t, got)
+	})
+
+	t.Run("does not read a heredoc body as commands", func(t *testing.T) {
+		got := stepNames("mysql - <<'EOF'\ngo build\nmake deploy\nEOF")
+
+		assert.Equal(t, []string{"mysql"}, got)
 	})
 
 	t.Run("skips a command that does not parse", func(t *testing.T) {
-		assert.Equal(t, []string{"make"}, stepNames("git status 'unterminated", "make"))
+		assert.Equal(t, []string{"make"}, stepNames("go test 'unterminated", "make"))
 	})
 
 	t.Run("skips a function defined in the command", func(t *testing.T) {
@@ -132,41 +144,54 @@ func TestSequenceTallies(t *testing.T) {
 	t.Run("treats any order as one candidate", func(t *testing.T) {
 		keys, logs := logsOf([]string{"alpha; beta; gamma"}, []string{"gamma; alpha; beta"}, []string{"gamma; alpha; beta"})
 
-		got := sequenceTallies(keys, logs, 3)
+		got := sequenceTallies(keys, logs)
 
 		assert.Equal(t, []string{"alpha + beta + gamma"}, patterns(got))
 		assert.Len(t, got["alpha + beta + gamma"].places, 3)
 		assert.Equal(t, "gamma → alpha → beta", frequentOrder(got["alpha + beta + gamma"].orders))
 	})
 
-	t.Run("removes an everyday step", func(t *testing.T) {
-		sessions := make([][]string, 0, everydayFloor+1)
-		for range everydayFloor + 1 {
-			sessions = append(sessions, []string{"alpha; daily; beta; gamma"})
-		}
+	t.Run("lists a sequence run in every session", func(t *testing.T) {
+		sessions := slices.Repeat([][]string{{"alpha; beta; gamma"}}, 80)
 		keys, logs := logsOf(sessions...)
 
-		got := sequenceTallies(keys, logs, len(sessions))
+		got := sequenceTallies(keys, logs)
 
-		assert.Empty(t, got)
+		require.Equal(t, []string{"alpha + beta + gamma"}, patterns(got))
+		assert.Len(t, got["alpha + beta + gamma"].places, 80)
+		assert.Equal(t, 80, got["alpha + beta + gamma"].count)
 	})
 
-	t.Run("keeps a step used in few of many sessions", func(t *testing.T) {
-		sessions := make([][]string, 0, everydayFloor+1)
-		for range everydayFloor + 1 {
-			sessions = append(sessions, []string{"alpha; beta; gamma"})
-		}
-		keys, logs := logsOf(sessions...)
+	t.Run("counts overlapping windows of a pattern once", func(t *testing.T) {
+		keys, logs := logsOf([]string{"a1; b1; c1; a1; b1; c1; a1; b1; c1"})
 
-		got := sequenceTallies(keys, logs, (everydayFloor+1)*everydayFraction)
+		got := sequenceTallies(keys, logs)
 
-		assert.Len(t, got, 1)
+		require.Contains(t, got, "a1 + b1 + c1")
+		assert.Equal(t, 3, got["a1 + b1 + c1"].count)
+		assert.Equal(t, map[string]int{"a1 → b1 → c1": 3}, got["a1 + b1 + c1"].orders)
+	})
+
+	t.Run("counts the same pattern again in another log", func(t *testing.T) {
+		keys, logs := logsOf([]string{"a1; b1; c1"}, []string{"a1; b1; c1"})
+
+		got := sequenceTallies(keys, logs)
+
+		assert.Equal(t, 2, got["a1 + b1 + c1"].count)
+	})
+
+	t.Run("keeps a contained sequence seen in a session without the longer one", func(t *testing.T) {
+		keys, logs := logsOf([]string{"a1; b1; c1; d1"}, []string{"a1; b1; c1; d1"}, []string{"a1; c1; d1"})
+
+		got := sequenceTallies(keys, logs)
+
+		assert.ElementsMatch(t, []string{"a1 + c1 + d1", "a1 + b1 + c1 + d1"}, patterns(got))
 	})
 
 	t.Run("drops a contained sequence", func(t *testing.T) {
 		keys, logs := logsOf([]string{"a1; b1; c1; d1"}, []string{"a1; b1; c1; d1"})
 
-		got := sequenceTallies(keys, logs, 2)
+		got := sequenceTallies(keys, logs)
 
 		assert.Equal(t, []string{"a1 + b1 + c1 + d1"}, patterns(got))
 	})
@@ -174,7 +199,7 @@ func TestSequenceTallies(t *testing.T) {
 	t.Run("keeps a contained sequence seen in more sessions", func(t *testing.T) {
 		keys, logs := logsOf([]string{"a1; b1; c1; d1"}, []string{"a1; b1; c1"})
 
-		got := sequenceTallies(keys, logs, 2)
+		got := sequenceTallies(keys, logs)
 
 		assert.ElementsMatch(t, []string{"a1 + b1 + c1", "a1 + b1 + c1 + d1"}, patterns(got))
 	})
@@ -182,7 +207,7 @@ func TestSequenceTallies(t *testing.T) {
 	t.Run("needs distinct steps", func(t *testing.T) {
 		keys, logs := logsOf([]string{"alpha; beta; alpha; beta"})
 
-		assert.Empty(t, sequenceTallies(keys, logs, 1))
+		assert.Empty(t, sequenceTallies(keys, logs))
 	})
 }
 

@@ -11,25 +11,24 @@ import (
 	"mvdan.cc/sh/v3/syntax"
 
 	"claude-memory-sync/internal/domain"
-	"claude-memory-sync/internal/extractstore"
 	"claude-memory-sync/internal/sessionextract"
 )
 
 const (
 	minWindow         = 3
 	maxWindow         = 5
-	everydayFloor     = 10
-	everydayFraction  = 8
 	stepSeparator     = " + "
 	orderSeparator    = " → "
 	flagWithValue     = 2
 	timeoutWrapper    = "timeout"
 	envWrapper        = "env"
 	commandWrapper    = "command"
-	subcommandedNames = " git gh docker kubectl helm go npm npx yarn pnpm uv just cargo systemctl terraform pacman paru flux "
+	subcommandedNames = " gh docker kubectl helm go npm npx yarn pnpm uv just cargo systemctl terraform pacman paru flux "
 	leadingValueFlags = " -C -n --context -c --namespace -R --repo "
-	plumbingNames     = " cd echo printf head tail sort uniq wc cut tr true false test [ [[ sed grep rg awk cat ls find jq read export set unset" +
-		" source . sleep wait exit return date mkdir rm cp mv touch tee diff xargs local shift eval trap kill basename dirname "
+	plumbingNames     = " . : [ [[ alias awk basename bash break cat cd continue cp curl cut date df diff dirname du echo eval" +
+		" exit export false find git grep head jq kill ln local ls mkdir mv node pgrep popd printf ps pushd python python3 read" +
+		" return rg rm sed seq set sh shift sleep sort source tail tar tee test touch tr trap true type uniq unset wait wc which" +
+		" xargs zsh "
 )
 
 var subcommandPattern = regexp.MustCompile(`^[a-z][\w:-]*$`)
@@ -202,42 +201,13 @@ func stepName(program string, args []*syntax.Word) string {
 	return program
 }
 
-func sequenceTallies(keys []logKey, logs map[logKey]*findings, sessions int) map[string]*tally {
-	everyday := everydaySteps(keys, logs, sessions)
+func sequenceTallies(keys []logKey, logs map[logKey]*findings) map[string]*tally {
 	tallies := map[string]*tally{}
 	for _, key := range keys {
-		var kept []step
-		for _, current := range logs[key].steps {
-			if everyday[current.name] || (len(kept) > 0 && kept[len(kept)-1].name == current.name) {
-				continue
-			}
-			kept = append(kept, current)
-		}
-		addWindows(tallies, key, kept)
+		addWindows(tallies, key, logs[key].steps)
 	}
 	dropContained(tallies)
 	return tallies
-}
-
-func everydaySteps(keys []logKey, logs map[logKey]*findings, sessions int) map[string]bool {
-	used := map[string]int{}
-	seen := map[string]extractstore.Key{}
-	for _, key := range keys {
-		for _, current := range logs[key].steps {
-			if last, ok := seen[current.name]; ok && last == key.session {
-				continue
-			}
-			seen[current.name] = key.session
-			used[current.name]++
-		}
-	}
-	everyday := map[string]bool{}
-	for name, count := range used {
-		if count > everydayFloor && count*everydayFraction > sessions {
-			everyday[name] = true
-		}
-	}
-	return everyday
 }
 
 func addWindows(tallies map[string]*tally, key logKey, steps []step) {
@@ -246,16 +216,18 @@ func addWindows(tallies map[string]*tally, key logKey, steps []step) {
 	for i, current := range steps {
 		names[i] = current.name
 	}
+	counted := map[string]int{}
 	for start := range names {
-		for end := start + 1; end <= min(start+maxWindow, len(names)); end++ {
-			if slices.Contains(names[start:end-1], names[end-1]) {
+		for end := start + minWindow; end <= min(start+maxWindow, len(names)); end++ {
+			set := slices.Compact(slices.Sorted(slices.Values(names[start:end])))
+			if len(set) < end-start {
 				break
 			}
-			if end-start < minWindow {
+			pattern := strings.Join(set, stepSeparator)
+			if start < counted[pattern] {
 				continue
 			}
-			set := slices.Sorted(slices.Values(names[start:end]))
-			pattern := strings.Join(set, stepSeparator)
+			counted[pattern] = end
 			current, ok := tallies[pattern]
 			if !ok {
 				current = &tally{steps: set, orders: map[string]int{}}
@@ -282,13 +254,18 @@ func dropContained(tallies map[string]*tally) {
 	var contained []string
 	for _, longer := range tallies {
 		size := len(longer.steps)
+		sessions := make(map[string]bool, len(longer.places))
+		for _, place := range longer.places {
+			sessions[place.SessionID] = true
+		}
 		for mask := 1; mask < 1<<size; mask++ {
 			chosen := bits.OnesCount(uint(mask))
 			if chosen < minWindow || chosen >= size {
 				continue
 			}
 			pattern := strings.Join(pick(longer.steps, mask), stepSeparator)
-			if shorter, ok := tallies[pattern]; ok && len(longer.places) >= len(shorter.places) {
+			shorter, ok := tallies[pattern]
+			if ok && !slices.ContainsFunc(shorter.places, func(place Place) bool { return !sessions[place.SessionID] }) {
 				contained = append(contained, pattern)
 			}
 		}

@@ -22,9 +22,11 @@ var (
 	messageStart   = regexp.MustCompile(`^(?:\(eval\):\d+: |Error: |zsh:\d+: |[a-z][\w.-]{1,20}: )`)
 	failureWord    = regexp.MustCompile(`\b(?:` + failureKeywords + `)\b`)
 	assignmentLine = regexp.MustCompile(`^\S+(?:\s*:=| = )`)
+	filledLine     = regexp.MustCompile(`(?m)^.*\S.*$`)
 	hexRun         = regexp.MustCompile(`\b[0-9a-fA-F]{7,}\b`)
 	digitRun       = regexp.MustCompile(`\d+`)
 	quotedText     = regexp.MustCompile("(^|[^\\p{L}\\p{N}])(?:'[^']*'|\"[^\"]*\"|`[^`]*`|‘[^’]*’)")
+	repeatedPaths  = regexp.MustCompile(`<path>(?: <path>)+`)
 	pathToken      = regexp.MustCompile("(?:[^\\s:\"'`()\\[\\]<>,;=…]+/[^\\s:\"'`()\\[\\]<>,;=…]*|/[^\\s:\"'`()\\[\\]<>,;=…]+)")
 )
 
@@ -38,19 +40,16 @@ type occurrence struct {
 
 func errorsIn(entries []sessionextract.Entry) []occurrence {
 	var found []occurrence
-	pending := map[string][]int{}
+	commands := map[int]string{}
 	keywords := strings.Split(failureKeywords, "|")
 	for i, entry := range entries {
 		switch entry.Kind {
 		case sessionextract.KindToolCall:
-			pending[entry.Tool] = append(pending[entry.Tool], i)
-		case sessionextract.KindToolOutput:
-			command := ""
-			if calls := pending[entry.Tool]; len(calls) > 0 {
-				command = entries[calls[0]].Text
-				pending[entry.Tool] = calls[1:]
+			if entry.Call != 0 {
+				commands[entry.Call] = entry.Text
 			}
-			found = append(found, outputErrors(i, entry, command, keywords)...)
+		case sessionextract.KindToolOutput:
+			found = append(found, outputErrors(i, entry, commands[entry.Call], keywords)...)
 		case sessionextract.KindUser, sessionextract.KindAssistant:
 		}
 	}
@@ -64,12 +63,7 @@ func outputErrors(position int, entry sessionextract.Entry, command string, keyw
 		if !entry.Failed {
 			return nil
 		}
-		for line := range strings.SplitSeq(text, "\n") {
-			if strings.TrimSpace(line) != "" {
-				text = line
-				break
-			}
-		}
+		text = filledLine.FindString(text)
 	}
 
 	var found []occurrence
@@ -80,8 +74,9 @@ func outputErrors(position int, entry sessionextract.Entry, command string, keyw
 		if !isFailureLine(line, shell, keywords) {
 			continue
 		}
-		pattern := normalise(line)
-		if seen[pattern] {
+		full := normalise(line)
+		pattern := cutRunes(full, maxPatternRunes)
+		if seen[pattern] || !hasFailureWord(strings.ToLower(full), keywords) {
 			continue
 		}
 		if seen == nil {
@@ -135,7 +130,7 @@ func normalise(line string) string {
 	if strings.Contains(text, "/") {
 		text = pathToken.ReplaceAllLiteralString(text, "<path>")
 	}
-	return cutRunes(strings.Join(strings.Fields(text), " "), maxPatternRunes)
+	return repeatedPaths.ReplaceAllLiteralString(strings.Join(strings.Fields(text), " "), "<path>")
 }
 
 func cutRunes(text string, limit int) string {

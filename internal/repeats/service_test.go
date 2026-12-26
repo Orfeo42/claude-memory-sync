@@ -58,7 +58,7 @@ func (w *world) service(t *testing.T) *Service {
 func failing(at time.Time) []sessionextract.Entry {
 	entry := output(failure)
 	entry.Time = at
-	return []sessionextract.Entry{call("make"), entry}
+	return []sessionextract.Entry{numbered(1, call("make")), numbered(1, entry)}
 }
 
 func list(t *testing.T, service *Service, query Query) Listing {
@@ -217,8 +217,20 @@ func TestList(t *testing.T) {
 		listing := list(t, service, Query{Project: "HOME-gamma"})
 
 		assert.Empty(t, listing.Candidates)
-		assert.Equal(t, []string{"HOME-alpha", "HOME-beta"}, listing.Projects)
+		assert.Equal(t, []string{"HOME-alpha", "HOME-beta", "HOME-gamma"}, listing.Projects)
 		assert.Len(t, list(t, service, Query{Project: "HOME-beta"}).Candidates, 1)
+	})
+
+	t.Run("lists projects whatever the kind and dismissed filters", func(t *testing.T) {
+		service := twoSessions().service(t)
+
+		byKind := list(t, service, Query{Kind: KindSequence})
+		dismissed := list(t, service, Query{Dismissed: true})
+		tooFew := list(t, service, Query{MinSessions: 3})
+
+		assert.Equal(t, []string{"HOME-alpha", "HOME-beta"}, byKind.Projects)
+		assert.Equal(t, []string{"HOME-alpha", "HOME-beta"}, dismissed.Projects)
+		assert.Empty(t, tooFew.Projects)
 	})
 
 	t.Run("sorts by sessions, projects, count and pages", func(t *testing.T) {

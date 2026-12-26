@@ -21,8 +21,8 @@ func TestWriteEntries(t *testing.T) {
 		require.NoError(t, err)
 		want := []Entry{
 			{Time: at, Kind: KindUser, Text: "hello\nalpha-pc"},
-			{Time: at, Kind: KindToolCall, Tool: ToolShell, Text: "ls", Cut: 3},
-			{Time: at, Kind: KindToolOutput, Tool: ToolShell, Text: "no such file", Failed: true},
+			{Time: at, Kind: KindToolCall, Tool: ToolShell, Text: "ls", Cut: 3, Call: 1},
+			{Time: at, Kind: KindToolOutput, Tool: ToolShell, Text: "no such file", Failed: true, Call: 1},
 		}
 		var buffer bytes.Buffer
 

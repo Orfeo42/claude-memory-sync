@@ -35,6 +35,7 @@ type Entry struct {
 	Tool string    `json:"tool,omitempty"`
 	Text string    `json:"text"`
 	Cut  int       `json:"cut,omitempty"`
+	Call int       `json:"call,omitempty"`
 
 	Failed bool `json:"failed,omitempty"`
 }

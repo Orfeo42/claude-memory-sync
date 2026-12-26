@@ -68,7 +68,7 @@ func buildIndex(logs map[logKey]*findings) *index {
 	for pattern, found := range errorTallies(keys, logs) {
 		built.put(KindError, pattern, found.example, found)
 	}
-	for pattern, found := range sequenceTallies(keys, logs, len(sessions)) {
+	for pattern, found := range sequenceTallies(keys, logs) {
 		built.put(KindSequence, pattern, frequentOrder(found.orders), found)
 	}
 	return built

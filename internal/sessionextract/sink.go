@@ -10,12 +10,14 @@ type session struct {
 	extractor *Extractor
 	result    Extract
 	calls     map[string]toolCall
+	numbered  int
 }
 
 type toolCall struct {
 	name   string
 	reason string
 	label  string
+	number int
 }
 
 func (s *session) Event(event Event) {
@@ -47,6 +49,7 @@ func (s *session) addToolOutput(entry Entry, callID string) {
 	}
 	call, known := s.calls[callID]
 	entry.Tool = call.name
+	entry.Call = call.number
 	if !known {
 		call.reason = reasonUnknownCall
 	}
@@ -59,7 +62,9 @@ func (s *session) addToolOutput(entry Entry, callID string) {
 }
 
 func (s *session) addToolCall(entry Entry, event Event) {
-	call := toolCall{name: event.Tool, label: event.Command, reason: secretReason(event.Command, event.Paths)}
+	s.numbered++
+	entry.Call = s.numbered
+	call := toolCall{name: event.Tool, label: event.Command, reason: secretReason(event.Command, event.Paths), number: s.numbered}
 	secretPath := ""
 	if index := slices.IndexFunc(event.Paths, namesSecretFile); index >= 0 {
 		secretPath = event.Paths[index]

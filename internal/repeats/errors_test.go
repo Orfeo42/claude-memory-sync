@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"claude-memory-sync/internal/sessionextract"
+	"claude-memory-sync/internal/sessionextract/claudelog"
 )
 
 var testTime = time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
@@ -19,6 +20,11 @@ func call(command string) sessionextract.Entry {
 
 func output(text string) sessionextract.Entry {
 	return sessionextract.Entry{Time: testTime, Kind: sessionextract.KindToolOutput, Tool: sessionextract.ToolShell, Text: text}
+}
+
+func numbered(number int, entry sessionextract.Entry) sessionextract.Entry {
+	entry.Call = number
+	return entry
 }
 
 func lines(found []occurrence) []string {
@@ -90,6 +96,21 @@ func TestErrorsIn(t *testing.T) {
 		assert.Empty(t, errorsOf("error: "+strings.Repeat("a", maxLineRunes)))
 	})
 
+	t.Run("ignores a failure word that is only in quoted text", func(t *testing.T) {
+		assert.Empty(t, errorsOf("remote: Create a new pull request for 'fix-invalid-token':"))
+	})
+
+	t.Run("ignores a failure word that is only in a path", func(t *testing.T) {
+		assert.Empty(t, errorsOf("remote: https://host/x/error"))
+	})
+
+	t.Run("finds a failure word beyond the cut of the pattern", func(t *testing.T) {
+		found := errorsIn([]sessionextract.Entry{output("alpha: " + strings.Repeat("é", maxPatternRunes) + " failed")})
+
+		require.Len(t, found, 1)
+		assert.Len(t, []rune(found[0].pattern), maxPatternRunes)
+	})
+
 	t.Run("counts a pattern once per output", func(t *testing.T) {
 		assert.Equal(t, []string{"error: invalid 1"}, errorsOf("error: invalid 1\nerror: invalid 2"))
 	})
@@ -131,21 +152,58 @@ func TestErrorsIn(t *testing.T) {
 		assert.Equal(t, []string{"alpha: failed"}, lines(errorsIn([]sessionextract.Entry{entry})))
 	})
 
-	t.Run("pairs parallel calls with their outputs in order", func(t *testing.T) {
+	t.Run("pairs outputs with their calls by number", func(t *testing.T) {
 		found := errorsIn([]sessionextract.Entry{
-			call("alpha one"), call("beta two"), output("alpha: failed"), output("beta: failed"), output("gamma: failed"),
+			numbered(1, call("alpha one")), numbered(2, call("beta two")),
+			numbered(2, output("beta: failed")), numbered(1, output("alpha: failed")),
 		})
 
-		require.Len(t, found, 3)
-		assert.Equal(t, "alpha one", found[0].command)
+		require.Len(t, found, 2)
+		assert.Equal(t, "beta two", found[0].command)
 		assert.Equal(t, 2, found[0].entry)
-		assert.Equal(t, "beta two", found[1].command)
-		assert.Empty(t, found[2].command)
 		assert.Equal(t, testTime, found[0].at)
+		assert.Equal(t, "alpha one", found[1].command)
+	})
+
+	t.Run("leaves the command empty without a call number", func(t *testing.T) {
+		found := errorsIn([]sessionextract.Entry{call("alpha one"), output("alpha: failed")})
+
+		require.Len(t, found, 1)
+		assert.Empty(t, found[0].command)
+	})
+
+	t.Run("leaves the command empty when the call is not there", func(t *testing.T) {
+		found := errorsIn([]sessionextract.Entry{numbered(1, call("alpha one")), numbered(2, output("alpha: failed"))})
+
+		require.Len(t, found, 1)
+		assert.Empty(t, found[0].command)
+	})
+
+	t.Run("keeps the command after outputs that were withheld or empty", func(t *testing.T) {
+		log := strings.Join([]string{
+			`{"type":"assistant","uuid":"u1","timestamp":"2026-12-01T10:00:00Z","message":{"content":[{"type":"tool_use","id":"1","name":"Bash","input":{"command":"printenv"}}]}}`,
+			`{"type":"user","uuid":"u2","timestamp":"2026-12-01T10:00:00Z","message":{"content":[{"type":"tool_result","tool_use_id":"1","content":"A=1"}]}}`,
+			`{"type":"assistant","uuid":"u3","timestamp":"2026-12-01T10:00:00Z","message":{"content":[{"type":"tool_use","id":"2","name":"Bash","input":{"command":"true"}}]}}`,
+			`{"type":"user","uuid":"u4","timestamp":"2026-12-01T10:00:00Z","message":{"content":[{"type":"tool_result","tool_use_id":"2","content":""}]}}`,
+			`{"type":"assistant","uuid":"u5","timestamp":"2026-12-01T10:00:00Z","message":{"content":[{"type":"tool_use","id":"3","name":"Bash","input":{"command":"make alpha"}}]}}`,
+			`{"type":"user","uuid":"u6","timestamp":"2026-12-01T10:00:00Z","message":{"content":[{"type":"tool_result","tool_use_id":"3","content":"alpha: failed","is_error":true}]}}`,
+		}, "\n") + "\n"
+		extractor, err := sessionextract.New(nil)
+		require.NoError(t, err)
+		extract, err := extractor.Read(claudelog.New("-home-alice"), strings.NewReader(log))
+		require.NoError(t, err)
+		require.Equal(t, 1, extract.Stats.DroppedSensitive)
+
+		found := errorsIn(extract.Entries)
+
+		require.Len(t, found, 1)
+		assert.Equal(t, "make alpha", found[0].command)
 	})
 
 	t.Run("cuts the command", func(t *testing.T) {
-		found := errorsIn([]sessionextract.Entry{call(strings.Repeat("é", maxCommandRunes+1)), output("alpha: failed")})
+		found := errorsIn([]sessionextract.Entry{
+			numbered(1, call(strings.Repeat("é", maxCommandRunes+1))), numbered(1, output("alpha: failed")),
+		})
 
 		require.Len(t, found, 1)
 		assert.Equal(t, strings.Repeat("é", maxCommandRunes), found[0].command)
@@ -173,7 +231,7 @@ func TestNormalise(t *testing.T) {
 		assert.Equal(t, "a: can't read what's there", normalise("a: can't  read what's there"))
 	})
 
-	t.Run("cuts to the limit", func(t *testing.T) {
-		assert.Len(t, []rune(normalise(strings.Repeat("é", maxPatternRunes+5))), maxPatternRunes)
+	t.Run("makes directly repeated paths one placeholder", func(t *testing.T) {
+		assert.Equal(t, "rm: <path> failed <path>", normalise("rm: /a/1 ./b/2\t /c/3 failed /d/4"))
 	})
 }
