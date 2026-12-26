@@ -83,6 +83,43 @@ func (s Store) sessions(ctx context.Context) ([]Session, error) {
 	return sessions, nil
 }
 
+func (s Store) Logs(ctx context.Context) ([]LogRef, error) {
+	keys, err := s.keys(ctx)
+	if err != nil {
+		return nil, err
+	}
+	refs := []LogRef{}
+	for _, key := range keys {
+		if err := ctx.Err(); err != nil {
+			return nil, domain.WrapError(err)
+		}
+		names, err := s.logNames(key)
+		if err != nil {
+			return nil, err
+		}
+		for _, name := range names {
+			path := filepath.Join(s.sessionDir(key), name+logSuffix)
+			info, err := os.Stat(path)
+			if errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			if err != nil {
+				return nil, domain.Error(err, "stat session log failed", slog.String("path", path))
+			}
+			refs = append(refs, LogRef{Key: key, Log: name, Size: info.Size(), ModTime: info.ModTime()})
+		}
+	}
+	slices.SortFunc(refs, func(a, b LogRef) int {
+		return cmp.Or(
+			cmp.Compare(a.Key.Machine, b.Key.Machine),
+			cmp.Compare(a.Key.Project, b.Key.Project),
+			cmp.Compare(a.Key.Session, b.Key.Session),
+			cmp.Compare(a.Log, b.Log),
+		)
+	})
+	return refs, nil
+}
+
 func (s Store) Get(ctx context.Context, id string) (SessionDetail, error) {
 	key, err := s.resolve(ctx, id)
 	if err != nil {
@@ -109,10 +146,28 @@ func (s Store) Entries(ctx context.Context, id, log string, offset, limit int) (
 	if err != nil {
 		return EntryPage{}, err
 	}
+	return s.readLog(ctx, key, log, offset, limit)
+}
+
+func (s Store) ReadLog(ctx context.Context, ref LogRef) ([]sessionextract.Entry, error) {
+	if err := ref.Key.Validate(); err != nil {
+		return nil, err
+	}
+	if !ValidLog(ref.Log) {
+		return nil, domain.Error(domain.ErrValidation, "session log name is not allowed", slog.String("log", ref.Log))
+	}
+	page, err := s.readLog(ctx, ref.Key, ref.Log, 0, 0)
+	if err != nil {
+		return nil, err
+	}
+	return page.Entries, nil
+}
+
+func (s Store) readLog(ctx context.Context, key Key, log string, offset, limit int) (EntryPage, error) {
 	path := filepath.Join(s.sessionDir(key), log+logSuffix)
 	file, err := os.Open(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return EntryPage{}, domain.Error(domain.ErrNotFound, "session log not found", slog.String("id", id), slog.String("log", log))
+		return EntryPage{}, domain.Error(domain.ErrNotFound, "session log not found", slog.String("id", key.ID()), slog.String("log", log))
 	}
 	if err != nil {
 		return EntryPage{}, domain.Error(err, "open session log failed", slog.String("path", path))
