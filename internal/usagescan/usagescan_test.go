@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"claude-memory-sync/internal/jsonl"
 	"claude-memory-sync/internal/usage"
 )
 
@@ -196,7 +197,7 @@ func TestScan(t *testing.T) {
 
 	t.Run("skips malformed, timestampless and oversized lines", func(t *testing.T) {
 		dir := t.TempDir()
-		huge := `{"timestamp":"` + ts + `","pad":"` + strings.Repeat("x", maxLineBytes) + `"}`
+		huge := `{"timestamp":"` + ts + `","pad":"` + strings.Repeat("x", jsonl.MaxLineBytes) + `"}`
 		writeLog(t, dir, testSlug+"/s.jsonl",
 			"not json",
 			`{"message":{"content":[]}}`,

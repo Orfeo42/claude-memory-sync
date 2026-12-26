@@ -1,0 +1,98 @@
+package sessionextract
+
+import (
+	"cmp"
+	"errors"
+	"io"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/zricethezav/gitleaks/v8/detect"
+
+	"claude-memory-sync/internal/domain"
+	"claude-memory-sync/internal/jsonl"
+)
+
+type Kind string
+
+const (
+	KindUser       Kind = "user"
+	KindAssistant  Kind = "assistant"
+	KindToolCall   Kind = "tool_call"
+	KindToolOutput Kind = "tool_output"
+)
+
+const (
+	minKnownSecretRunes = 8
+	maxDecodeDepth      = 2
+)
+
+type Entry struct {
+	Time time.Time `json:"time"`
+	Kind Kind      `json:"kind"`
+	Tool string    `json:"tool,omitempty"`
+	Text string    `json:"text"`
+	Cut  int       `json:"cut,omitempty"`
+}
+
+type Stats struct {
+	Entries           int `json:"entries"`
+	Redacted          int `json:"redacted"`
+	DroppedSensitive  int `json:"dropped_sensitive"`
+	DroppedSuspicious int `json:"dropped_suspicious"`
+}
+
+type Extract struct {
+	Entries []Entry `json:"entries"`
+	Stats   Stats   `json:"stats"`
+}
+
+type Extractor struct {
+	knownSecrets []string
+	detector     *detect.Detector
+}
+
+func New(knownSecrets []string) (*Extractor, error) {
+	detector, err := detect.NewDetectorDefaultConfig()
+	if err != nil {
+		return nil, domain.Error(domain.ErrInternal, "load secret detection rules failed")
+	}
+	detector.MaxDecodeDepth = maxDecodeDepth
+	detector.IgnoreGitleaksAllow = true
+
+	known := make([]string, 0, len(knownSecrets))
+	for _, secret := range knownSecrets {
+		trimmed := strings.TrimSpace(secret)
+		if utf8.RuneCountInString(trimmed) >= minKnownSecretRunes {
+			known = append(known, trimmed)
+		}
+	}
+	slices.SortFunc(known, func(a, b string) int { return cmp.Compare(len(b), len(a)) })
+
+	return &Extractor{knownSecrets: known, detector: detector}, nil
+}
+
+func (e *Extractor) Read(r io.Reader) (Extract, error) {
+	s := &session{
+		extractor: e,
+		result:    Extract{Entries: []Entry{}},
+		seen:      map[string]bool{},
+		calls:     map[string]toolCall{},
+	}
+	reader := jsonl.NewReader(r)
+	for {
+		err := reader.Next()
+		if errors.Is(err, io.EOF) {
+			s.result.Stats.Entries = len(s.result.Entries)
+			return s.result, nil
+		}
+		if err != nil {
+			return Extract{}, domain.Error(domain.ErrInternal, "read session log failed")
+		}
+		if !reader.Oversize() {
+			s.handleLine(reader.Line())
+		}
+	}
+}

@@ -1,4 +1,4 @@
-package usagescan
+package jsonl
 
 import (
 	"bufio"
@@ -7,22 +7,22 @@ import (
 )
 
 const (
-	maxLineBytes    = 32 << 20
+	MaxLineBytes    = 32 << 20
 	readBufferBytes = 64 << 10
 )
 
-type lineReader struct {
+type Reader struct {
 	reader   *bufio.Reader
 	line     []byte
 	consumed int64
 	oversize bool
 }
 
-func newLineReader(r io.Reader) *lineReader {
-	return &lineReader{reader: bufio.NewReaderSize(r, readBufferBytes)}
+func NewReader(r io.Reader) *Reader {
+	return &Reader{reader: bufio.NewReaderSize(r, readBufferBytes)}
 }
 
-func (l *lineReader) next() error {
+func (l *Reader) Next() error {
 	l.line = l.line[:0]
 	l.consumed = 0
 	l.oversize = false
@@ -40,11 +40,23 @@ func (l *lineReader) next() error {
 	}
 }
 
-func (l *lineReader) keep(chunk []byte) {
+func (l *Reader) Line() []byte {
+	return l.line
+}
+
+func (l *Reader) Consumed() int64 {
+	return l.consumed
+}
+
+func (l *Reader) Oversize() bool {
+	return l.oversize
+}
+
+func (l *Reader) keep(chunk []byte) {
 	if l.oversize {
 		return
 	}
-	if len(l.line)+len(chunk) > maxLineBytes {
+	if len(l.line)+len(chunk) > MaxLineBytes {
 		l.oversize = true
 		l.line = l.line[:0]
 		return

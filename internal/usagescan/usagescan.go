@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"claude-memory-sync/internal/domain"
+	"claude-memory-sync/internal/jsonl"
 	"claude-memory-sync/internal/usage"
 )
 
@@ -168,7 +169,7 @@ func (s *scanner) scanFile(rel string) (FileState, error) {
 		prev:     prev,
 		state:    prev,
 	}
-	end, err := s.consume(newLineReader(f), from)
+	end, err := s.consume(jsonl.NewReader(f), from)
 	result := s.file.state
 	result.Offset = end
 	result.TokenOffset = end
@@ -178,9 +179,9 @@ func (s *scanner) scanFile(rel string) (FileState, error) {
 	return result, nil
 }
 
-func (s *scanner) consume(reader *lineReader, offset int64) (int64, error) {
+func (s *scanner) consume(reader *jsonl.Reader, offset int64) (int64, error) {
 	for {
-		err := reader.next()
+		err := reader.Next()
 		if errors.Is(err, io.EOF) {
 			return offset, nil
 		}
@@ -188,9 +189,9 @@ func (s *scanner) consume(reader *lineReader, offset int64) (int64, error) {
 			return offset, err
 		}
 		start := offset
-		offset += reader.consumed
-		if !reader.oversize {
-			s.handleLine(reader.line, start)
+		offset += reader.Consumed()
+		if !reader.Oversize() {
+			s.handleLine(reader.Line(), start)
 		}
 	}
 }
