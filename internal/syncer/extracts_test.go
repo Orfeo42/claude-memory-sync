@@ -266,6 +266,19 @@ func TestSendExtracts(t *testing.T) {
 		assert.Equal(t, []string{alphaMainLog}, recordedLogs(t, cfg))
 	})
 
+	t.Run("sends nothing for a headless log and does not read it again", func(t *testing.T) {
+		agent, cfg, srv := newExtractAgent(t, `["*"]`)
+		line := `{"type":"user","uuid":"u1","timestamp":"2026-01-02T03:04:05Z","entrypoint":"sdk-cli","message":{"content":"hello"}}`
+		path := writeExtractLog(t, cfg, alphaMainLog, line+"\n", oldAge)
+		require.NoError(t, agent.SendExtracts(ctx))
+		require.NoError(t, os.Chmod(path, 0o000))
+
+		require.NoError(t, agent.SendExtracts(ctx))
+
+		assert.Empty(t, srv.sessions())
+		assert.Equal(t, []string{alphaMainLog}, recordedLogs(t, cfg))
+	})
+
 	t.Run("does not send a log that changes while the run reads the logs", func(t *testing.T) {
 		agent, cfg, srv := newExtractAgent(t, `["*"]`)
 		writeExtractLog(t, cfg, alphaRel(firstUUID), userRecord(t, "first"), olderAge)
@@ -319,7 +332,7 @@ func TestSendExtracts(t *testing.T) {
 
 		require.ErrorIs(t, err, domain.ErrUpstream)
 		assert.Equal(t, []string{firstUUID, secondUUID}, srv.sessions())
-		assert.Equal(t, []string{alphaRel(firstUUID)}, recordedLogs(t, cfg))
+		assert.ElementsMatch(t, []string{alphaRel(firstUUID), alphaRel(secondUUID)}, recordedLogs(t, cfg))
 	})
 
 	t.Run("stops on a 404 from an older server", func(t *testing.T) {
@@ -332,7 +345,63 @@ func TestSendExtracts(t *testing.T) {
 
 		require.ErrorIs(t, err, domain.ErrUpstream)
 		assert.Equal(t, []string{firstUUID}, srv.sessions())
-		assert.NoFileExists(t, filepath.Join(cfg.StateDir, extractStateFile))
+		assert.Equal(t, []string{alphaRel(firstUUID)}, recordedLogs(t, cfg))
+	})
+
+	t.Run("sends the next log when the oldest one always fails", func(t *testing.T) {
+		agent, cfg, srv := newExtractAgent(t, `["*"]`)
+		writeExtractLog(t, cfg, alphaRel(firstUUID), userRecord(t, "first"), olderAge)
+		writeExtractLog(t, cfg, alphaRel(secondUUID), userRecord(t, "second"), oldAge)
+		srv.statuses[firstUUID] = http.StatusInternalServerError
+
+		require.ErrorIs(t, agent.SendExtracts(ctx), domain.ErrUpstream)
+		require.ErrorIs(t, agent.SendExtracts(ctx), domain.ErrUpstream)
+
+		assert.Equal(t, []string{firstUUID, secondUUID, firstUUID}, srv.sessions())
+	})
+
+	t.Run("takes failing logs in turn and lets a healthy one through", func(t *testing.T) {
+		agent, cfg, srv := newExtractAgent(t, `["*"]`)
+		writeExtractLog(t, cfg, alphaRel(firstUUID), userRecord(t, "first"), olderAge)
+		writeExtractLog(t, cfg, alphaRel(secondUUID), userRecord(t, "second"), oldAge+time.Minute)
+		writeExtractLog(t, cfg, alphaRel(thirdUUID), userRecord(t, "third"), oldAge)
+		srv.statuses[firstUUID] = http.StatusInternalServerError
+		srv.statuses[secondUUID] = http.StatusInternalServerError
+
+		require.Error(t, agent.SendExtracts(ctx))
+		require.Error(t, agent.SendExtracts(ctx))
+		require.Error(t, agent.SendExtracts(ctx))
+		require.Error(t, agent.SendExtracts(ctx))
+
+		assert.Equal(t, []string{firstUUID, secondUUID, thirdUUID, firstUUID, secondUUID}, srv.sessions())
+	})
+
+	t.Run("forgets the failure after a success", func(t *testing.T) {
+		agent, cfg, srv := newExtractAgent(t, `["*"]`)
+		writeExtractLog(t, cfg, alphaMainLog, userRecord(t, "hello"), oldAge)
+		srv.statuses[firstUUID] = http.StatusInternalServerError
+		require.Error(t, agent.SendExtracts(ctx))
+		delete(srv.statuses, firstUUID)
+
+		require.NoError(t, agent.SendExtracts(ctx))
+		require.NoError(t, agent.SendExtracts(ctx))
+
+		assert.Equal(t, []string{firstUUID, firstUUID}, srv.sessions())
+		data, err := os.ReadFile(filepath.Join(cfg.StateDir, extractStateFile))
+		require.NoError(t, err)
+		assert.NotContains(t, string(data), "failed_at")
+	})
+
+	t.Run("reports the entries the agent left out", func(t *testing.T) {
+		agent, cfg, srv := newExtractAgent(t, `["*"]`)
+		call := `{"type":"assistant","uuid":"a1","timestamp":"2026-01-02T03:04:05Z","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"printenv"}}]}}`
+		output := `{"type":"user","uuid":"u1","timestamp":"2026-01-02T03:04:06Z","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"ALICE=1"}]}}`
+		writeExtractLog(t, cfg, alphaMainLog, call+"\n"+output+"\n", oldAge)
+
+		require.NoError(t, agent.SendExtracts(ctx))
+
+		require.Len(t, srv.requests, 1)
+		assert.Equal(t, 1, srv.requests[0].Dropped)
 	})
 
 	t.Run("goes on after a log that cannot be read", func(t *testing.T) {
@@ -415,6 +484,18 @@ func TestParseSessionLog(t *testing.T) {
 		require.True(t, ok)
 		assert.Equal(t, firstUUID, got.session)
 		assert.Equal(t, "agent-x", got.name)
+	})
+
+	t.Run("subagent log in nested folders", func(t *testing.T) {
+		rel := alphaSlug + "/" + firstUUID + "/subagents/workflows/run-1/agent-x.jsonl"
+		got, ok := parseSessionLog(rel)
+		require.True(t, ok)
+		assert.Equal(t, sessionLog{rel: rel, slug: alphaSlug, session: firstUUID, name: "agent-x"}, got)
+	})
+
+	t.Run("nested folders outside subagents", func(t *testing.T) {
+		_, ok := parseSessionLog(alphaSlug + "/" + firstUUID + "/other/subagents/agent-x.jsonl")
+		assert.False(t, ok)
 	})
 
 	t.Run("session that is not a uuid", func(t *testing.T) {

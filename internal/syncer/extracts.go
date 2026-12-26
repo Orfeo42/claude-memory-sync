@@ -2,6 +2,7 @@ package syncer
 
 import (
 	"bytes"
+	"cmp"
 	"compress/gzip"
 	"context"
 	"encoding/json"
@@ -37,25 +38,27 @@ const (
 	subagentsDir       = "subagents"
 	subagentPrefix     = "agent-"
 
-	mainLogSegments     = 2
-	subagentLogSegments = 4
+	mainLogSegments        = 2
+	minSubagentLogSegments = 4
 )
 
 var subagentIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
 type sessionLog struct {
-	rel     string
-	slug    string
-	project string
-	session string
-	name    string
-	size    int64
-	modTime time.Time
+	rel      string
+	slug     string
+	project  string
+	session  string
+	name     string
+	size     int64
+	modTime  time.Time
+	failedAt time.Time
 }
 
 type extractRecord struct {
-	Size    int64     `json:"size"`
-	ModTime time.Time `json:"mod_time"`
+	Size     int64     `json:"size"`
+	ModTime  time.Time `json:"mod_time"`
+	FailedAt time.Time `json:"failed_at,omitzero"`
 }
 
 type extractState struct {
@@ -65,6 +68,7 @@ type extractState struct {
 
 type extractContent struct {
 	data    []byte
+	dropped int
 	changed bool
 }
 
@@ -181,10 +185,10 @@ func parseSessionLog(rel string) (sessionLog, bool) {
 		return sessionLog{}, false
 	}
 	log := sessionLog{rel: rel, slug: parts[0], name: mainSessionLog}
-	switch len(parts) {
-	case mainLogSegments:
+	switch {
+	case len(parts) == mainLogSegments:
 		log.session = file
-	case subagentLogSegments:
+	case len(parts) >= minSubagentLogSegments:
 		id, isAgent := strings.CutPrefix(file, subagentPrefix)
 		if parts[2] != subagentsDir || !isAgent || !subagentIDPattern.MatchString(id) {
 			return sessionLog{}, false
@@ -218,12 +222,15 @@ func (a *Agent) changedLogs(projects string, extracts synclist.Extracts, rels []
 		log.size = info.Size()
 		log.modTime = info.ModTime()
 		record, recorded := state.Logs[rel]
-		if recorded && record.Size == log.size && record.ModTime.Equal(log.modTime) {
+		if recorded && record.FailedAt.IsZero() && record.Size == log.size && record.ModTime.Equal(log.modTime) {
 			continue
 		}
+		log.failedAt = record.FailedAt
 		changed = append(changed, log)
 	}
-	slices.SortStableFunc(changed, func(x, y sessionLog) int { return x.modTime.Compare(y.modTime) })
+	slices.SortStableFunc(changed, func(x, y sessionLog) int {
+		return cmp.Or(x.failedAt.Compare(y.failedAt), x.modTime.Compare(y.modTime))
+	})
 	return changed, errors.Join(errs...)
 }
 
@@ -247,8 +254,9 @@ func (a *Agent) sendLogs(ctx context.Context, projects string, due []sessionLog,
 		if content.changed {
 			continue
 		}
-		if err := a.sendExtract(ctx, log, content.data, &tally); err != nil {
-			return tally, errors.Join(append(readErrs, err)...)
+		if err := a.sendExtract(ctx, log, content, &tally); err != nil {
+			state.Logs[log.rel] = extractRecord{FailedAt: a.now()}
+			return tally, errors.Join(append(readErrs, err, a.saveExtractState(state))...)
 		}
 		state.Logs[log.rel] = extractRecord{Size: log.size, ModTime: log.modTime}
 		if err := a.saveExtractState(state); err != nil {
@@ -289,20 +297,27 @@ func readExtract(extractor *sessionextract.Extractor, projects string, log sessi
 	if err := errors.Join(writeErr, zipper.Close()); err != nil {
 		return extractContent{}, domain.Error(domain.ErrInternal, "compress session extract failed", file, slog.String("cause", err.Error()))
 	}
-	return extractContent{data: compressed.Bytes()}, nil
+	dropped := extract.Stats.DroppedSensitive + extract.Stats.DroppedSuspicious
+	return extractContent{data: compressed.Bytes(), dropped: dropped}, nil
 }
 
-func (a *Agent) sendExtract(ctx context.Context, log sessionLog, data []byte, tally *extractTally) error {
-	if len(data) == 0 {
+func (a *Agent) sendExtract(ctx context.Context, log sessionLog, content extractContent, tally *extractTally) error {
+	if len(content.data) == 0 {
 		return nil
 	}
 	attrs := []slog.Attr{slog.String("project", log.project), slog.String("session", log.session), slog.String("log", log.name)}
-	if len(data) > syncwire.MaxExtractSize {
-		slog.LogAttrs(ctx, slog.LevelWarn, "session extract is too large, not sending it", append(attrs, slog.Int("size", len(data)))...)
+	if len(content.data) > syncwire.MaxExtractSize {
+		slog.LogAttrs(ctx, slog.LevelWarn, "session extract is too large, not sending it", append(attrs, slog.Int("size", len(content.data)))...)
 		return nil
 	}
 
-	resp, err := a.api.extract(ctx, syncwire.ExtractRequest{Project: log.project, Session: log.session, Log: log.name, Content: data})
+	resp, err := a.api.extract(ctx, syncwire.ExtractRequest{
+		Project: log.project,
+		Session: log.session,
+		Log:     log.name,
+		Dropped: content.dropped,
+		Content: content.data,
+	})
 	if errors.Is(err, domain.ErrValidation) {
 		domain.LogWarn(ctx, "session extract rejected, not sending it again", err, attrs...)
 		return nil

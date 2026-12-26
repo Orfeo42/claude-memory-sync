@@ -135,7 +135,7 @@ func runCycle(agent *syncer.Agent) {
 		slog.Info("sync cycle completed")
 	}
 	if err := agent.SendExtracts(ctx); err != nil {
-		domain.LogError(ctx, "session extracts not sent", err)
+		logFailures(ctx, "session extracts not sent", err)
 	}
 }
 
@@ -143,15 +143,18 @@ func runOnceEnabled() bool {
 	return os.Getenv("MEMORY_RUN_ONCE") == "true"
 }
 
-func logPreviewFailures(ctx context.Context, err error) {
-	failures := []error{err}
-	var joined interface{ Unwrap() []error }
-	if errors.As(err, &joined) {
-		failures = joined.Unwrap()
+func logFailures(ctx context.Context, msg string, err error) {
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		for _, failure := range joined.Unwrap() {
+			logFailures(ctx, msg, failure)
+		}
+		return
 	}
-	for _, failure := range failures {
-		domain.LogError(ctx, previewFailed, failure)
+	if errors.Is(err, domain.ErrUpstream) {
+		domain.LogWarn(ctx, msg, err)
+		return
 	}
+	domain.LogError(ctx, msg, err)
 }
 
 func knownSecretsLine(accepted int, token string) string {
@@ -203,7 +206,7 @@ func runExtractPreview(ctx context.Context, outDir, project string, stdout, stde
 		fmt.Fprintln(stdout, knownSecretsLine(report.KnownSecrets, token))
 	}
 	if runErr != nil {
-		logPreviewFailures(ctx, runErr)
+		logFailures(ctx, previewFailed, runErr)
 		return 1
 	}
 	fmt.Fprintln(stdout, "Nothing was sent. Extracts written to "+absolute)

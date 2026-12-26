@@ -74,7 +74,7 @@ extracts:
 
 An entry is the project key: `HOME-` followed by the folder name under `projects/` without the `MEMORY_SLUG_PREFIX` and the dash after it (the home folder itself is `HOME`). `*` works as a wildcard, and `"*"` (quoted in YAML) selects every project under the slug prefix. The list is not sent to the server.
 
-A session is sent once it has not changed for 30 minutes, and sent again as a whole when it grows. The agent remembers what it sent in `extracts.json` in its state directory and spends at most about 2 minutes per cycle starting new logs. The server must be new enough: an older one answers 404, and the agent logs `session extracts not sent` each cycle while the normal sync goes on.
+A session is sent once it has not changed for 30 minutes, and sent again as a whole when it grows. Sessions started with `claude -p` are not sent. The agent remembers what it sent in `extracts.json` in its state directory and spends at most about 2 minutes per cycle starting new logs. The server must be new enough: an older one answers 404, and the agent logs `session extracts not sent` each cycle while the normal sync goes on.
 
 ## Release
 

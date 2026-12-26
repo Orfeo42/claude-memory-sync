@@ -3,17 +3,20 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/syncer"
 	"claude-memory-sync/internal/syncwire"
 )
@@ -281,6 +284,56 @@ func TestRunExtractPreview(t *testing.T) {
 	})
 }
 
+func TestLogFailures(t *testing.T) {
+	capture := func(t *testing.T) *bytes.Buffer {
+		t.Helper()
+		logs := &bytes.Buffer{}
+		previous := slog.Default()
+		slog.SetDefault(slog.New(slog.NewTextHandler(logs, nil)))
+		t.Cleanup(func() { slog.SetDefault(previous) })
+		return logs
+	}
+
+	t.Run("logs every failure of a nested join with its own attributes", func(t *testing.T) {
+		logs := capture(t)
+		first := domain.Error(domain.ErrInternal, "first failed", slog.String("file", "alpha.jsonl"))
+		second := domain.Error(domain.ErrInternal, "second failed", slog.String("file", "beta.jsonl"))
+		third := domain.Error(domain.ErrInternal, "third failed", slog.String("file", "gamma.jsonl"))
+
+		logFailures(context.Background(), "cycle failed", errors.Join(first, errors.Join(errors.Join(second, third))))
+
+		lines := strings.Split(strings.TrimSpace(logs.String()), "\n")
+		require.Len(t, lines, 3)
+		assert.Contains(t, lines[0], "file=alpha.jsonl")
+		assert.Contains(t, lines[1], "file=beta.jsonl")
+		assert.Contains(t, lines[2], "file=gamma.jsonl")
+	})
+
+	t.Run("warns for an upstream failure", func(t *testing.T) {
+		logs := capture(t)
+
+		logFailures(context.Background(), "cycle failed", domain.Error(domain.ErrUpstream, "server failed"))
+
+		assert.Contains(t, logs.String(), "level=WARN")
+	})
+
+	t.Run("warns for an unreachable server", func(t *testing.T) {
+		logs := capture(t)
+
+		logFailures(context.Background(), "cycle failed", &domain.UpstreamUnreachableError{API: "memory-server", Cause: errors.New("refused")})
+
+		assert.Contains(t, logs.String(), "level=WARN")
+	})
+
+	t.Run("logs any other failure as an error", func(t *testing.T) {
+		logs := capture(t)
+
+		logFailures(context.Background(), "cycle failed", domain.Error(domain.ErrInternal, "disk failed"))
+
+		assert.Contains(t, logs.String(), "level=ERROR")
+	})
+}
+
 func TestRunCycle(t *testing.T) {
 	setup := func(t *testing.T, extractStatus int) (*syncer.Agent, *bytes.Buffer, *int) {
 		t.Helper()
@@ -332,7 +385,7 @@ func TestRunCycle(t *testing.T) {
 		runCycle(agent)
 
 		assert.Equal(t, 1, *sent)
-		assert.Contains(t, logs.String(), "session extracts not sent")
+		assert.Contains(t, logs.String(), `level=WARN msg="session extracts not sent"`)
 		assert.NotContains(t, logs.String(), "sync cycle completed")
 	})
 }
