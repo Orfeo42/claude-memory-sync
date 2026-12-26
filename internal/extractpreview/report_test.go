@@ -54,6 +54,18 @@ func TestReportWrite(t *testing.T) {
 		assert.Contains(t, out.String(), "skipped oversize lines: 4\nskipped unreadable lines: 6\n")
 	})
 
+	t.Run("adds the headless records summed over projects", func(t *testing.T) {
+		report := Report{Projects: []ProjectReport{
+			{Project: "alpha-project", Stats: sessionextract.Stats{SkippedHeadless: 2}},
+			{Project: "beta-project", Stats: sessionextract.Stats{SkippedHeadless: 3}},
+		}}
+		var out bytes.Buffer
+
+		require.NoError(t, report.Write(&out))
+
+		assert.Contains(t, out.String(), "skipped headless records: 5\n")
+	})
+
 	t.Run("omits the skipped lines when nothing was skipped", func(t *testing.T) {
 		var out bytes.Buffer
 

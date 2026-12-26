@@ -12,16 +12,17 @@ import (
 )
 
 const (
-	recordUser       = "user"
-	recordAssistant  = "assistant"
-	recordAttachment = "attachment"
-	blockText        = "text"
-	blockToolUse     = "tool_use"
-	blockToolResult  = "tool_result"
-	queuedCommand    = "queued_command"
-	originHuman      = "human"
-	inputCommand     = "command"
-	commandTagPrefix = "<command-"
+	recordUser         = "user"
+	recordAssistant    = "assistant"
+	recordAttachment   = "attachment"
+	blockText          = "text"
+	blockToolUse       = "tool_use"
+	blockToolResult    = "tool_result"
+	queuedCommand      = "queued_command"
+	originHuman        = "human"
+	entrypointHeadless = "sdk-cli"
+	inputCommand       = "command"
+	commandTagPrefix   = "<command-"
 )
 
 var (
@@ -50,6 +51,8 @@ type header struct {
 	Timestamp string `json:"timestamp"`
 	IsMeta    bool   `json:"isMeta"`
 
+	Entrypoint string `json:"entrypoint"`
+
 	IsCompactSummary bool `json:"isCompactSummary"`
 }
 
@@ -74,6 +77,10 @@ func (s *session) handleLine(line []byte) {
 	default:
 		return
 	}
+	if head.Entrypoint == entrypointHeadless {
+		s.result.Stats.SkippedHeadless++
+		return
+	}
 	at, err := time.Parse(time.RFC3339, head.Timestamp)
 	if err != nil {
 		s.result.Stats.SkippedUnreadable++
@@ -84,13 +91,13 @@ func (s *session) handleLine(line []byte) {
 	}
 	s.seen[head.UUID] = head.UUID != ""
 
-	switch {
-	case head.Type == recordAttachment:
+	switch head.Type {
+	case recordAttachment:
 		s.handleAttachment(line, at)
-	case head.Type == recordAssistant:
+	case recordAssistant:
 		s.handleAssistant(line, at)
-	case !head.IsMeta && !head.IsCompactSummary:
-		s.handleUser(line, at)
+	default:
+		s.handleUser(line, at, head)
 	}
 }
 
@@ -143,7 +150,10 @@ func stringValue(raw json.RawMessage) (string, bool) {
 	return value, true
 }
 
-func (s *session) handleUser(line []byte, at time.Time) {
+func (s *session) handleUser(line []byte, at time.Time, head header) {
+	if head.IsMeta || head.IsCompactSummary {
+		return
+	}
 	for _, b := range s.messageBlocks(line) {
 		switch b.Type {
 		case blockText:

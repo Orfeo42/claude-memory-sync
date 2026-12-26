@@ -50,6 +50,7 @@ func (p *ProjectReport) add(other ProjectReport) {
 	p.Stats.DroppedSuspicious += other.Stats.DroppedSuspicious
 	p.Stats.SkippedOversize += other.Stats.SkippedOversize
 	p.Stats.SkippedUnreadable += other.Stats.SkippedUnreadable
+	p.Stats.SkippedHeadless += other.Stats.SkippedHeadless
 	p.SourceBytes += other.SourceBytes
 	p.ExtractBytes += other.ExtractBytes
 	p.CompressedBytes += other.CompressedBytes
@@ -84,6 +85,9 @@ func (r Report) Write(w io.Writer) error {
 	}
 	if total.Stats.SkippedUnreadable > 0 {
 		fmt.Fprintf(&table, "skipped unreadable lines: %d\n", total.Stats.SkippedUnreadable)
+	}
+	if total.Stats.SkippedHeadless > 0 {
+		fmt.Fprintf(&table, "skipped headless records: %d\n", total.Stats.SkippedHeadless)
 	}
 	if len(r.Reasons) > 0 {
 		reasons := slices.SortedFunc(maps.Keys(r.Reasons), func(a, b string) int {

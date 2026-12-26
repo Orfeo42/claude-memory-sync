@@ -750,3 +750,31 @@ func TestReadSkipped(t *testing.T) {
 		assert.Equal(t, Stats{}, got.Stats)
 	})
 }
+
+func TestReadHeadless(t *testing.T) {
+	line := func(t *testing.T, uuid, entrypoint, text string) string {
+		t.Helper()
+		return encode(t, map[string]any{"type": "user", "uuid": uuid, "timestamp": stamp, "entrypoint": entrypoint, "message": map[string]any{"content": text}})
+	}
+
+	t.Run("skips and counts headless records", func(t *testing.T) {
+		got := read(t, nil, line(t, "u1", "sdk-cli", "first"), line(t, "u2", "sdk-cli", "second"))
+
+		assert.Empty(t, got.Entries)
+		assert.Equal(t, Stats{SkippedHeadless: 2}, got.Stats)
+	})
+
+	t.Run("keeps the interactive records of a mixed log", func(t *testing.T) {
+		got := read(t, nil, line(t, "u1", "sdk-cli", "headless"), line(t, "u2", "cli", "typed"))
+
+		assert.Equal(t, []string{"typed"}, texts(got))
+		assert.Equal(t, Stats{Entries: 1, SkippedHeadless: 1}, got.Stats)
+	})
+
+	t.Run("keeps a record without an entrypoint", func(t *testing.T) {
+		got := read(t, nil, userLine(t, "u1", "plain"))
+
+		assert.Equal(t, []string{"plain"}, texts(got))
+		assert.Zero(t, got.Stats.SkippedHeadless)
+	})
+}

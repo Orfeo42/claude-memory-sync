@@ -46,6 +46,7 @@ type Stats struct {
 	DroppedSuspicious int `json:"dropped_suspicious"`
 	SkippedOversize   int `json:"skipped_oversize"`
 	SkippedUnreadable int `json:"skipped_unreadable"`
+	SkippedHeadless   int `json:"skipped_headless"`
 }
 
 type Drop struct {
