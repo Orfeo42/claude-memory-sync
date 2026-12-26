@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -105,8 +106,10 @@ func (h *Handler) streamExtractResults(ctx context.Context, w http.ResponseWrite
 				if !ok {
 					return
 				}
-				result := h.storeExtractPart(context.WithoutCancel(ctx), machine, spool, parts[index], cleaner)
-				h.cleaners <- cleaner
+				result := func() syncwire.ExtractResult {
+					defer func() { h.cleaners <- cleaner }()
+					return h.storeExtractPart(context.WithoutCancel(ctx), machine, spool, parts[index], cleaner)
+				}()
 				result.Index = index
 				stream.send(ctx, result)
 			}
@@ -140,7 +143,16 @@ func (h *Handler) storeExtractPart(ctx context.Context, machine machines.Machine
 		return syncwire.ExtractResult{Status: syncwire.ExtractRejected}
 	}
 
-	put, err := h.extracts.Put(ctx, key, upload, cleaner)
+	var put extractstore.PutResult
+	var err error
+	func() {
+		defer func() {
+			if panicked := recover(); panicked != nil {
+				err = domain.Error(domain.ErrInternal, "store extract panicked", slog.String("panic_type", fmt.Sprintf("%T", panicked)))
+			}
+		}()
+		put, err = h.extracts.Put(ctx, key, upload, cleaner)
+	}()
 	if errors.Is(err, domain.ErrValidation) {
 		return syncwire.ExtractResult{Status: syncwire.ExtractRejected}
 	}

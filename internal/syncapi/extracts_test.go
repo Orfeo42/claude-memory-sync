@@ -174,6 +174,28 @@ func TestStoreExtract(t *testing.T) {
 		assert.Equal(t, syncwire.MaxExtractSize, received.Len())
 	})
 
+	t.Run("returns the cleaner after a panic of the store", func(t *testing.T) {
+		e, store, _ := newExtractEnv(t, extractstore.PutResult{}, nil)
+		store.PutFunc = func(context.Context, extractstore.Key, extractstore.Upload, extractstore.Cleaner) (extractstore.PutResult, error) {
+			panic("fake store panic")
+		}
+		assert.Panics(t, func() { e.post(syncwire.PathExtracts, e.alphaTok, extractRequest([]byte(extractContent))) })
+		store.PutFunc = func(context.Context, extractstore.Key, extractstore.Upload, extractstore.Cleaner) (extractstore.PutResult, error) {
+			return extractstore.PutResult{Stored: true}, nil
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), batchTimeout)
+		defer cancel()
+		body, err := json.Marshal(extractRequest([]byte(extractContent)))
+		require.NoError(t, err)
+		req := httptest.NewRequestWithContext(ctx, http.MethodPost, syncwire.PathExtracts, bytes.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+e.alphaTok)
+		rec := httptest.NewRecorder()
+
+		e.handler.ServeHTTP(rec, req)
+
+		assert.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	})
+
 	t.Run("stops waiting for a cleaner when the request is cancelled", func(t *testing.T) {
 		started := make(chan struct{})
 		release := make(chan struct{})

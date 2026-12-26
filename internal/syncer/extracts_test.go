@@ -54,6 +54,8 @@ type extractServer struct {
 	auth        []string
 	probeStatus int
 	batchStatus []int
+	failSession string
+	maxBody     int
 	results     map[string][]syncwire.ExtractStatus
 	dropped     int
 	rawAnswer   string
@@ -98,6 +100,14 @@ func newExtractServer(t *testing.T) *extractServer {
 				assert.NoError(t, json.NewEncoder(w).Encode(syncwire.Rejection{Code: syncwire.CodeInvalidExtract, Paths: []string{}}))
 				return
 			}
+		}
+		if slices.ContainsFunc(batch, func(part receivedExtract) bool { return part.header.Session == s.failSession }) {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		if s.maxBody > 0 && len(body) > s.maxBody {
+			w.WriteHeader(http.StatusRequestEntityTooLarge)
+			return
 		}
 		if s.rawAnswer != "" {
 			_, err := io.WriteString(w, s.rawAnswer)
@@ -529,7 +539,7 @@ func TestSendExtracts(t *testing.T) {
 		assert.Empty(t, srv.sessions())
 	})
 
-	t.Run("stops on a server error and keeps the state", func(t *testing.T) {
+	t.Run("goes on after a server error for one log and keeps its state", func(t *testing.T) {
 		agent, cfg, srv := newExtractAgent(t, `["*"]`)
 		agent.api.batchLimit = 1
 		writeExtractLog(t, cfg, alphaRel(firstUUID), userRecord(t, "first"), olderAge)
@@ -540,8 +550,110 @@ func TestSendExtracts(t *testing.T) {
 		err := agent.SendExtracts(ctx)
 
 		require.ErrorIs(t, err, domain.ErrUpstream)
-		assert.Equal(t, []string{firstUUID, secondUUID}, srv.sessions())
-		assert.Equal(t, []string{alphaRel(firstUUID)}, recordedLogs(t, cfg))
+		assert.Equal(t, []string{firstUUID, secondUUID, thirdUUID}, srv.sessions())
+		assert.ElementsMatch(t, []string{alphaRel(firstUUID), alphaRel(thirdUUID)}, recordedLogs(t, cfg))
+	})
+
+	t.Run("stores the other logs of a request that fails for one of them", func(t *testing.T) {
+		agent, cfg, srv := newExtractAgent(t, `["*"]`)
+		writeExtractLog(t, cfg, alphaRel(firstUUID), userRecord(t, "first"), olderAge)
+		writeExtractLog(t, cfg, alphaRel(secondUUID), userRecord(t, "second"), oldAge+time.Minute)
+		writeExtractLog(t, cfg, alphaRel(thirdUUID), userRecord(t, "third"), oldAge)
+		srv.failSession = secondUUID
+		logs := captureLogs(t)
+
+		err := agent.SendExtracts(ctx)
+
+		require.ErrorIs(t, err, domain.ErrUpstream)
+		assert.ElementsMatch(t, []string{alphaRel(firstUUID), alphaRel(thirdUUID)}, recordedLogs(t, cfg))
+		assert.Contains(t, logs.String(), "session extract not sent")
+		assert.Contains(t, logs.String(), "session="+secondUUID+" log=main")
+		assert.Contains(t, logs.String(), "sent=2 not_stored=0 dropped_entries=0 waiting=1 requests=5 ")
+		require.Len(t, srv.batches, 5)
+
+		require.ErrorIs(t, agent.SendExtracts(ctx), domain.ErrUpstream)
+
+		require.Len(t, srv.batches, 6)
+		assert.Equal(t, secondUUID, srv.batches[5][0].header.Session)
+		assert.Len(t, srv.batches[5], 1)
+	})
+
+	t.Run("stores everything in smaller requests when the server refuses large ones", func(t *testing.T) {
+		agent, cfg, srv := newExtractAgent(t, `["*"]`)
+		writeExtractLog(t, cfg, alphaRel(firstUUID), userRecord(t, "first"), olderAge)
+		writeExtractLog(t, cfg, alphaRel(secondUUID), userRecord(t, "second"), oldAge+time.Minute)
+		writeExtractLog(t, cfg, alphaRel(thirdUUID), userRecord(t, "third"), oldAge)
+		srv.maxBody = 400
+
+		require.NoError(t, agent.SendExtracts(ctx))
+
+		assert.Len(t, recordedLogs(t, cfg), 3)
+		require.Len(t, srv.batches, 5)
+		assert.Len(t, srv.batches[0], 3)
+		assert.Len(t, srv.batches[1], 1)
+		assert.Len(t, srv.batches[2], 2)
+		assert.Len(t, srv.batches[3], 1)
+		assert.Len(t, srv.batches[4], 1)
+	})
+
+	t.Run("sends nothing more when the server is gone after a failure", func(t *testing.T) {
+		agent, cfg, srv := newExtractAgent(t, `["*"]`)
+		writeExtractLog(t, cfg, alphaRel(firstUUID), userRecord(t, "first"), olderAge)
+		writeExtractLog(t, cfg, alphaRel(secondUUID), userRecord(t, "second"), oldAge)
+		srv.batchStatus = []int{http.StatusInternalServerError}
+		srv.onRequest = func() {
+			if srv.probes > 0 {
+				srv.probeStatus = http.StatusServiceUnavailable
+			}
+		}
+
+		err := agent.SendExtracts(ctx)
+
+		require.ErrorIs(t, err, domain.ErrUpstream)
+		assert.Len(t, srv.batches, 1)
+		assert.Equal(t, 2, srv.probes)
+		assert.NoFileExists(t, filepath.Join(cfg.StateDir, extractStateFile))
+	})
+
+	t.Run("sends only the unconfirmed logs again after a broken answer", func(t *testing.T) {
+		agent, cfg, srv := newExtractAgent(t, `["*"]`)
+		writeExtractLog(t, cfg, alphaRel(firstUUID), userRecord(t, "first"), olderAge)
+		writeExtractLog(t, cfg, alphaRel(secondUUID), userRecord(t, "second"), oldAge+time.Minute)
+		writeExtractLog(t, cfg, alphaRel(thirdUUID), userRecord(t, "third"), oldAge)
+		srv.onRequest = func() {
+			srv.rawAnswer = ""
+			if len(srv.batches) == 0 {
+				srv.rawAnswer = `{"index":0,"status":"stored"}` + "\n{\n"
+			}
+		}
+
+		require.NoError(t, agent.SendExtracts(ctx))
+
+		assert.Equal(t, []string{firstUUID, secondUUID, thirdUUID, secondUUID, thirdUUID}, srv.sessions())
+		require.Len(t, srv.batches, 3)
+		assert.Len(t, recordedLogs(t, cfg), 3)
+	})
+
+	t.Run("stops when the context is cancelled", func(t *testing.T) {
+		agent, cfg, srv := newExtractAgent(t, `["*"]`)
+		writeExtractLog(t, cfg, alphaRel(firstUUID), userRecord(t, "first"), olderAge)
+		writeExtractLog(t, cfg, alphaRel(secondUUID), userRecord(t, "second"), oldAge)
+		cancelled, cancel := context.WithCancel(ctx)
+		defer cancel()
+		srv.batchStatus = []int{http.StatusInternalServerError}
+		srv.onRequest = func() {
+			if srv.probes > 0 {
+				cancel()
+			}
+		}
+
+		err := agent.SendExtracts(cancelled)
+
+		require.ErrorIs(t, err, context.Canceled)
+		srv.mu.Lock()
+		defer srv.mu.Unlock()
+		assert.Len(t, srv.batches, 1)
+		assert.Equal(t, 1, srv.probes)
 	})
 
 	t.Run("cleans nothing for an older server without the endpoint", func(t *testing.T) {
@@ -636,7 +748,7 @@ func TestSendExtracts(t *testing.T) {
 		assert.Equal(t, []string{alphaRel(firstUUID)}, recordedLogs(t, cfg))
 	})
 
-	t.Run("sends no further request after a short answer", func(t *testing.T) {
+	t.Run("goes on with the next request after a short answer", func(t *testing.T) {
 		agent, cfg, srv := newExtractAgent(t, `["*"]`)
 		agent.api.batchLimit = 1
 		writeExtractLog(t, cfg, alphaRel(firstUUID), userRecord(t, "first"), olderAge)
@@ -645,7 +757,7 @@ func TestSendExtracts(t *testing.T) {
 
 		require.ErrorIs(t, agent.SendExtracts(ctx), domain.ErrUpstream)
 
-		assert.Len(t, srv.batches, 1)
+		assert.Len(t, srv.batches, 2)
 	})
 
 	t.Run("fails on an unreadable answer line", func(t *testing.T) {

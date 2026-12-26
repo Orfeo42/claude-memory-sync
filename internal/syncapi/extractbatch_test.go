@@ -284,6 +284,37 @@ func TestStoreExtractBatch(t *testing.T) {
 		e.assertNoSpool(t)
 	})
 
+	t.Run("answers failed for a part that panics and keeps the cleaner", func(t *testing.T) {
+		e := newBatchEnv(t, func(_ context.Context, _ extractstore.Key, upload extractstore.Upload, _ extractstore.Cleaner) (extractstore.PutResult, error) {
+			if upload.Log == secondLog {
+				panic("fake session text")
+			}
+			return extractstore.PutResult{Stored: true}, nil
+		})
+		logs := captureLogs(t)
+		body := append(twoParts(t), batchPart(t, batchHeader("agent-third"), extractContent)...)
+
+		got := results(t, e.send(body))
+
+		assert.Equal(t, []syncwire.ExtractResult{
+			{Index: 0, Status: syncwire.ExtractStored},
+			{Index: 1, Status: syncwire.ExtractFailed},
+			{Index: 2, Status: syncwire.ExtractStored},
+		}, got)
+		assert.Contains(t, logs.String(), `"level":"ERROR","msg":"store extract failed"`)
+		assert.Contains(t, logs.String(), `store extract panicked`)
+		assert.Contains(t, logs.String(), `"machine":"alpha-pc"`)
+		assert.Contains(t, logs.String(), `"project":"`+extractProject+`"`)
+		assert.Contains(t, logs.String(), `"log":"`+secondLog+`"`)
+		assert.Contains(t, logs.String(), `"panic_type":"string"`)
+		assert.NotContains(t, logs.String(), "fake session text")
+		e.assertNoSpool(t)
+
+		following := results(t, e.send(batchPart(t, batchHeader(extractstore.MainLog), extractContent)))
+
+		assert.Equal(t, []syncwire.ExtractResult{{Status: syncwire.ExtractStored}}, following)
+	})
+
 	t.Run("stores parts at the same time with one cleaner each", func(t *testing.T) {
 		started := make(chan extractstore.Cleaner, 2)
 		release := make(chan struct{})
