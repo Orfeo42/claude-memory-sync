@@ -73,6 +73,54 @@ func TestErrorsIn(t *testing.T) {
 		assert.Len(t, errorsOf("golangci-lint: FAILED"), 1)
 	})
 
+	t.Run("counts a glob that matched nothing", func(t *testing.T) {
+		assert.Equal(t, []string{`(eval):1: no matches found: --include=*.go`}, errorsOf(`(eval):1: no matches found: --include=*.go`))
+	})
+
+	t.Run("counts a kubectl server error", func(t *testing.T) {
+		assert.Equal(t, []string{`Error from server (NotFound): pods "alpha" not found`}, errorsOf(`Error from server (NotFound): pods "alpha" not found`))
+	})
+
+	t.Run("counts a docker daemon error", func(t *testing.T) {
+		assert.Equal(t, []string{`Error response from daemon: No such container: alpha`}, errorsOf(`Error response from daemon: No such container: alpha`))
+	})
+
+	t.Run("accepts a program path prefix", func(t *testing.T) {
+		assert.Equal(t, []string{`/bin/sh: 1: foo: not found`}, errorsOf(`/bin/sh: 1: foo: not found`))
+	})
+
+	t.Run("accepts an all capitals prefix", func(t *testing.T) {
+		assert.Equal(t, []string{`ERROR: something failed`}, errorsOf(`ERROR: something failed`))
+	})
+
+	t.Run("accepts a compiler error code", func(t *testing.T) {
+		assert.Equal(t, []string{`error[E0425]: cannot find value`}, errorsOf(`error[E0425]: cannot find value`))
+	})
+
+	t.Run("accepts an exception name", func(t *testing.T) {
+		assert.Equal(t, []string{`TypeError: cannot read properties of undefined`}, errorsOf(`TypeError: cannot read properties of undefined`))
+	})
+
+	t.Run("counts a missing module", func(t *testing.T) {
+		assert.Equal(t, []string{`ModuleNotFoundError: No module named 'x'`}, errorsOf(`ModuleNotFoundError: No module named 'x'`))
+	})
+
+	t.Run("accepts an error word after a program name", func(t *testing.T) {
+		assert.Equal(t, []string{`npm error code ENOENT: failed`}, errorsOf(`npm error code ENOENT: failed`))
+	})
+
+	t.Run("ignores a commit subject", func(t *testing.T) {
+		assert.Empty(t, errorsOf(`0a1b2c3 fix(openapi): document error responses`))
+	})
+
+	t.Run("ignores a function signature", func(t *testing.T) {
+		assert.Empty(t, errorsOf(`def is_missing(error: Exception) -> bool:`))
+	})
+
+	t.Run("ignores a numbered source match", func(t *testing.T) {
+		assert.Empty(t, errorsOf("123:\treturn error or invalid"))
+	})
+
 	t.Run("ignores a line without a failure word", func(t *testing.T) {
 		assert.Empty(t, errorsOf("alpha: all good\nalpha: errorless run"))
 	})
@@ -233,5 +281,21 @@ func TestNormalise(t *testing.T) {
 
 	t.Run("makes directly repeated paths one placeholder", func(t *testing.T) {
 		assert.Equal(t, "rm: <path> failed <path>", normalise("rm: /a/1 ./b/2\t /c/3 failed /d/4"))
+	})
+
+	t.Run("makes different globs one pattern", func(t *testing.T) {
+		first := normalise("(eval):1: no matches found: --include=*.go")
+		second := normalise("(eval):22: no matches found: Dockerfile*")
+
+		assert.Equal(t, "(eval):#: no matches found: <glob>", first)
+		assert.Equal(t, first, second)
+	})
+
+	t.Run("takes a glob with a path as one glob", func(t *testing.T) {
+		assert.Equal(t, "ls: <glob> not found in <path>", normalise("ls: /tmp/alpha/*.go not found in /tmp/beta"))
+	})
+
+	t.Run("makes directly repeated globs one placeholder", func(t *testing.T) {
+		assert.Equal(t, "rm: <glob> failed <glob>", normalise("rm: a* ./b/*\t c/** failed *"))
 	})
 }

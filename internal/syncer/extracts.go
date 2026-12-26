@@ -24,10 +24,11 @@ import (
 )
 
 const (
-	extractStateFile    = "extracts.json"
-	extractStateVersion = 2
-	extractQuietPeriod  = 30 * time.Minute
-	extractSendBudget   = 2 * time.Minute
+	extractStateFile         = "extracts.json"
+	extractStateVersion      = 2
+	extractStateOlderVersion = 1
+	extractQuietPeriod       = 30 * time.Minute
+	extractSendBudget        = 2 * time.Minute
 )
 
 type sessionLog struct {
@@ -73,8 +74,11 @@ func (a *Agent) SendExtracts(ctx context.Context) error {
 		return err
 	}
 	selectsSessions := slices.ContainsFunc(slices.Collect(maps.Values(client.Roots)), func(r synclist.Root) bool { return len(r.Sessions.Include) > 0 })
-	if client.OldExtracts && !selectsSessions {
-		return domain.Error(domain.ErrValidation, "the top-level key extracts moved to sessions under the root of the tool", slog.String("path", a.cfg.ConfigPath))
+	if !selectsSessions {
+		if client.OldExtracts {
+			return domain.Error(domain.ErrValidation, "the top-level key extracts moved to sessions under the root of the tool", slog.String("path", a.cfg.ConfigPath))
+		}
+		return nil
 	}
 	roots, err := resolveRoots(client, a.cfg.SlugPrefix)
 	if err != nil {
@@ -166,10 +170,14 @@ func (a *Agent) loadExtractState(ctx context.Context, listed map[string]map[stri
 	}
 
 	var state extractState
-	readable := json.Unmarshal(data, &state) == nil && state.Version == extractStateVersion && state.Logs != nil
-	if !readable {
+	parsed := json.Unmarshal(data, &state) == nil
+	if parsed && state.Version == extractStateOlderVersion {
+		slog.InfoContext(ctx, "extract state has an older format, sending all sessions once more", slog.String("path", path))
+		return empty, a.saveExtractState(empty)
+	}
+	if !parsed || state.Version != extractStateVersion || state.Logs == nil {
 		slog.WarnContext(ctx, "extract state is unreadable, starting empty", slog.String("path", path))
-		return empty, nil
+		return empty, a.saveExtractState(empty)
 	}
 
 	known := len(state.Logs)

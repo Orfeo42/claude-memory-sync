@@ -15,11 +15,11 @@ const (
 	maxPatternRunes = 160
 	maxCommandRunes = 500
 	placeholder     = "#"
-	failureKeywords = "error|fatal|failed|denied|not found|no such|cannot|unexpected|unknown|invalid|refused|timed out|ambiguous"
+	failureKeywords = "error|fatal|failed|denied|not found|no such|cannot|unexpected|unknown|invalid|refused|timed out|ambiguous|no matches|no module"
 )
 
 var (
-	messageStart   = regexp.MustCompile(`^(?:\(eval\):\d+: |Error: |zsh:\d+: |[a-z][\w.-]{1,20}: )`)
+	messageStart   = regexp.MustCompile(`^(?:\(eval\):\d+|zsh:\d+|(?:\w+ )?[Ee]rror\b[^:"'=|]{0,40}|[A-Za-z/.][\w./@+-]{1,80}): `)
 	failureWord    = regexp.MustCompile(`\b(?:` + failureKeywords + `)\b`)
 	assignmentLine = regexp.MustCompile(`^\S+(?:\s*:=| = )`)
 	filledLine     = regexp.MustCompile(`(?m)^.*\S.*$`)
@@ -27,6 +27,8 @@ var (
 	digitRun       = regexp.MustCompile(`\d+`)
 	quotedText     = regexp.MustCompile("(^|[^\\p{L}\\p{N}])(?:'[^']*'|\"[^\"]*\"|`[^`]*`|‘[^’]*’)")
 	repeatedPaths  = regexp.MustCompile(`<path>(?: <path>)+`)
+	repeatedGlobs  = regexp.MustCompile(`<glob>(?: <glob>)+`)
+	globToken      = regexp.MustCompile(`\S*\*\S*`)
 	pathToken      = regexp.MustCompile("(?:[^\\s:\"'`()\\[\\]<>,;=…]+/[^\\s:\"'`()\\[\\]<>,;=…]*|/[^\\s:\"'`()\\[\\]<>,;=…]+)")
 )
 
@@ -127,10 +129,14 @@ func normalise(line string) string {
 	text = hexRun.ReplaceAllLiteralString(text, placeholder)
 	text = digitRun.ReplaceAllLiteralString(text, placeholder)
 	text = quotedText.ReplaceAllString(text, `${1}"…"`)
+	if strings.Contains(text, "*") {
+		text = globToken.ReplaceAllLiteralString(text, "<glob>")
+	}
 	if strings.Contains(text, "/") {
 		text = pathToken.ReplaceAllLiteralString(text, "<path>")
 	}
-	return repeatedPaths.ReplaceAllLiteralString(strings.Join(strings.Fields(text), " "), "<path>")
+	text = repeatedPaths.ReplaceAllLiteralString(strings.Join(strings.Fields(text), " "), "<path>")
+	return repeatedGlobs.ReplaceAllLiteralString(text, "<glob>")
 }
 
 func cutRunes(text string, limit int) string {

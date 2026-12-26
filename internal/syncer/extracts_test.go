@@ -474,11 +474,55 @@ func TestSendExtracts(t *testing.T) {
 		old, err := json.Marshal(extractState{Version: 1, Logs: map[string]extractRecord{keyPrefix + alphaMainLog: {Size: info.Size(), ModTime: info.ModTime()}}})
 		require.NoError(t, err)
 		require.NoError(t, os.WriteFile(filepath.Join(cfg.StateDir, extractStateFile), old, 0o600))
+		logs := captureLogs(t)
 
 		require.NoError(t, agent.SendExtracts(ctx))
 
 		assert.Len(t, srv.sessions(), 1)
+		assert.Contains(t, logs.String(), "level=INFO msg=\"extract state has an older format, sending all sessions once more\"")
+		assert.NotContains(t, logs.String(), "extract state is unreadable")
 		assert.Equal(t, []string{alphaMainLog}, recordedLogs(t, cfg))
+	})
+
+	t.Run("reports an older state once when nothing is due", func(t *testing.T) {
+		agent, cfg, srv := newExtractAgent(t, `["*"]`)
+		writeExtractLog(t, cfg, alphaMainLog, userRecord(t, "hello"), youngAge)
+		require.NoError(t, os.WriteFile(filepath.Join(cfg.StateDir, extractStateFile), []byte(`{"version":1,"logs":{}}`), 0o600))
+		logs := captureLogs(t)
+
+		require.NoError(t, agent.SendExtracts(ctx))
+		require.NoError(t, agent.SendExtracts(ctx))
+
+		assert.Empty(t, srv.sessions())
+		assert.Equal(t, 1, strings.Count(logs.String(), "extract state has an older format"))
+		assert.Empty(t, recordedLogs(t, cfg))
+	})
+
+	t.Run("warns once about a state of a newer version", func(t *testing.T) {
+		agent, cfg, _ := newExtractAgent(t, `["*"]`)
+		writeExtractLog(t, cfg, alphaMainLog, userRecord(t, "hello"), youngAge)
+		require.NoError(t, os.WriteFile(filepath.Join(cfg.StateDir, extractStateFile), []byte(`{"version":3,"logs":{}}`), 0o600))
+		logs := captureLogs(t)
+
+		require.NoError(t, agent.SendExtracts(ctx))
+		require.NoError(t, agent.SendExtracts(ctx))
+
+		assert.Equal(t, 1, strings.Count(logs.String(), "level=WARN msg=\"extract state is unreadable"))
+		assert.Empty(t, recordedLogs(t, cfg))
+	})
+
+	t.Run("does not read the state without session patterns", func(t *testing.T) {
+		agent, cfg, _ := newExtractAgent(t, "[]")
+		path := filepath.Join(cfg.StateDir, extractStateFile)
+		require.NoError(t, os.WriteFile(path, []byte(`{"version":1,"logs":{}}`), 0o600))
+		logs := captureLogs(t)
+
+		require.NoError(t, agent.SendExtracts(ctx))
+
+		assert.Empty(t, logs.String())
+		data, err := os.ReadFile(path)
+		require.NoError(t, err)
+		assert.JSONEq(t, `{"version":1,"logs":{}}`, string(data))
 	})
 
 	t.Run("does not send a project the lists exclude", func(t *testing.T) {
