@@ -15,7 +15,10 @@ import (
 
 const maxIntParam = 1000000
 
-const ParamExtractRetentionDays = "extract_retention_days"
+const (
+	ParamExtractRetentionDays = "extract_retention_days"
+	ParamRepeatMinSessions    = "repeat_min_sessions"
+)
 
 const (
 	sectionModels        = "Models"
@@ -44,6 +47,7 @@ func paramCatalog() []paramDef {
 		{key: flows.ParamSyncInclude, title: "Paths to take in", section: sectionSync, def: synclist.JoinLines(synclist.DefaultServer().Include), kind: KindLines, description: "Paths of the knowledge base the server takes in from the machines, works on and sends back, one pattern per line. Patterns match by path segment: global/skills covers the whole folder, * stays inside one segment."},
 		{key: flows.ParamSyncExclude, title: "Paths to leave out", section: sectionSync, def: synclist.JoinLines(synclist.DefaultServer().Exclude), kind: KindLines, description: "Paths left out even when sync_include matches them, one pattern per line. A machine may still send them; the server stores them and does not use them."},
 		{key: ParamExtractRetentionDays, title: "Keep sessions for (days)", section: sectionSessions, def: "90", kind: KindInt, description: "Days a session sent by a machine stays on the server after its last activity. Older ones are deleted every night. What was learned from them stays."},
+		{key: ParamRepeatMinSessions, title: "Show as repeated from (sessions)", section: sectionSessions, def: "3", kind: KindInt, description: "Fewest sessions in which the same error or command sequence must appear before it is listed under Activity, Repeated. Below 2 counts as 2."},
 	}
 }
 

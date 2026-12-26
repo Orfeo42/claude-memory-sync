@@ -4,6 +4,7 @@ paths:
   - "internal/synthsched/**"
   - "internal/synthapi/**"
   - "internal/synthsettings/**"
+  - "internal/repeats/**"
   - "internal/overview/**"
   - "internal/llm/**"
   - "internal/notify/**"
@@ -64,6 +65,16 @@ paths:
 - `internal/synthapi/extracts.go` serves `GET /api/extracts` (`machine`, `project`, `offset`, `limit` 1 to 200, default 50), `GET /api/extracts/{id}` (opaque 32 character hex id), `GET /api/extracts/{id}/entries` (`log`, default `main`, `offset`, `limit` 1 to 500, default 100), `DELETE /api/extracts/{id}` (204, unknown id 404) and `POST /api/extracts/delete-project` (body `{"project"}`, name never in the path, answers `{"deleted": n}`). `/api/session` is the logout endpoint, not part of this API. Session text is never logged.
 - The param `extract_retention_days` (section `Sessions`, default 90) is the number of days a session stays after its last activity.
 - The scheduler job `expire-extracts` (`45 2 * * *`, `internal/synthsched`) deletes older sessions every night; a param that cannot be read or is not a positive number deletes nothing. What was learned from a deleted session stays.
+
+## Repeated errors and command sequences
+
+- `internal/repeats` searches the stored session extracts for the same error or the same command sequence appearing in several sessions; the web UI lists them under Activity, Repeated.
+- Findings are kept only in memory and are never written to disk, so a deleted or expired session leaves no trace in them.
+- Only the ids of dismissed findings are stored, in `MEMORY_REPEATS_DISMISSED_FILE` (default `state/repeats-dismissed.json` next to the repos dir).
+- `internal/synthapi/repeats.go` serves `GET /api/repeats` (`kind` `error` or `sequence`, empty is all; `project`, `dismissed`, default false; `offset`; `limit` 1 to 200, default 50), `GET /api/repeats/{id}` (32 character hex id, answers the finding with its places, unknown id 404) and `POST /api/repeats/{id}/dismiss` and `/restore` (204).
+- The param `repeat_min_sessions` (section `Sessions`, default 3) is the fewest sessions in which it must appear to be listed; below 2 counts as 2.
+- Synth runs the search once in the background at start-up so the first page view is fast; a failure is logged as a warning and shutdown does not wait for it.
+- Session text is never logged.
 
 ## Notifications
 

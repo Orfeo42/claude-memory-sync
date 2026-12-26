@@ -52,7 +52,7 @@ Each file under `.claude/rules/` loads by itself when a file matching its paths 
 | `.claude/rules/agent-sync.md` | `cmd/agent/**`, `internal/syncer/**`, `internal/manifest/**` … | agent, up/down-sync, manifest, sync lists, packaging |
 | `.claude/rules/memoryctl.md` | `cmd/memoryctl/**`, `internal/workrepo/**`, `internal/intake/**` … | memoryctl CLI and the intake/ops/workrepo libraries |
 | `.claude/rules/pipeline-api.md` | `cmd/pipeline/**`, `internal/pipeline/**`, `internal/settings/**` … | pipeline-api state service and its domains |
-| `.claude/rules/synth-service.md` | `cmd/synth/**`, `internal/synthsched/**`, `internal/synthapi/**` … | synth service, API, settings, library, notify |
+| `.claude/rules/synth-service.md` | `cmd/synth/**`, `internal/synthsched/**`, `internal/synthapi/**`, `internal/repeats/**` … | synth service, API, settings, library, notify, repetition search |
 | `.claude/rules/knowledge-graph.md` | `internal/knowgraph/**`, `internal/usage/**` | knowledge graph and usage overlay |
 | `.claude/rules/dream.md` | `internal/dream/**`, `internal/archive/**`, `internal/storelinks/**`, `internal/changeundo/**` … | dream flow, archive, links following a removed file, change undo |
 | `.claude/rules/topics.md` | `internal/topics/**`, `internal/flows/dreamtopics.go` | topic layer and pages |

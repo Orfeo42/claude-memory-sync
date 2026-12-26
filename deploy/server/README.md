@@ -64,7 +64,9 @@ Environment (compose sets these; only the `.env` ones are yours):
   (`/srv/web`), `MEMORY_REPOS_DIR` (`/data/repos`), `MEMORY_WORK_DIR`
   (`/data/work/canonical`), `MEMORY_LOCK` (`/data/state/canonical.lock`),
   `MEMORY_EXTRACTS_DIR` (default `extracts` next to the repos dir,
-  `/data/extracts`).
+  `/data/extracts`), `MEMORY_REPEATS_DISMISSED_FILE` (default
+  `state/repeats-dismissed.json` next to the repos dir,
+  `/data/state/repeats-dismissed.json`).
 
 The container runs as uid 1000; `/data/work` and `/data/state` must be
 owned by it.

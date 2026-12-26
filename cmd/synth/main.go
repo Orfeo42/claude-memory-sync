@@ -23,6 +23,7 @@ import (
 	"claude-memory-sync/internal/notify"
 	"claude-memory-sync/internal/overview"
 	"claude-memory-sync/internal/pipeline/client"
+	"claude-memory-sync/internal/repeats"
 	"claude-memory-sync/internal/syncstatus"
 	"claude-memory-sync/internal/synthapi"
 	"claude-memory-sync/internal/synthsched"
@@ -86,6 +87,7 @@ func run(ctx context.Context) error {
 	}
 	registry := machines.Store{Path: cfg.machines}
 	syncStatus := syncstatus.Source{ReposDir: cfg.reposDir, Registry: registry}
+	repeated := repeats.New(extracts, cfg.repeatsDismissed)
 	srv := &http.Server{
 		Addr: cfg.addr,
 		Handler: synthapi.New(synthapi.Deps{
@@ -104,6 +106,7 @@ func run(ctx context.Context) error {
 			Sync:       syncStatus,
 			Registry:   registry,
 			Extracts:   extracts,
+			Repeats:    repeated,
 			WorkDir:    cfg.workDir,
 			WebDir:     cfg.webDir,
 			LogoutURL:  cfg.logoutURL,
@@ -111,10 +114,16 @@ func run(ctx context.Context) error {
 		ReadHeaderTimeout: readHeaderTimeout,
 	}
 
-	return serveUntilDone(ctx, srv, sched)
+	return serveUntilDone(ctx, srv, sched, repeated)
 }
 
-func serveUntilDone(ctx context.Context, srv *http.Server, sched *synthsched.Scheduler) error {
+func serveUntilDone(ctx context.Context, srv *http.Server, sched *synthsched.Scheduler, repeated *repeats.Service) error {
+	go func() {
+		if err := repeated.Warm(ctx); err != nil && ctx.Err() == nil {
+			domain.LogWarn(ctx, "warm repeats failed", err)
+		}
+	}()
+
 	serveErr := make(chan error, 1)
 	go func() {
 		slog.InfoContext(ctx, "starting synth", slog.String("addr", srv.Addr))
