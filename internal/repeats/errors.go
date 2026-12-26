@@ -19,7 +19,7 @@ const (
 )
 
 var (
-	messageStart   = regexp.MustCompile(`^(?:(?:\(eval\)|zsh):(?:[\w.-]+:)?\d+|(?:\w+ )?[Ee]rror\b[^:"'=|]{0,40}|[A-Za-z/.][\w./@+-]{1,80}): \S`)
+	messageStart   = regexp.MustCompile(`^(?:(?:\(eval\)|zsh):(?:[\w.-]+:)?\d+|(?:\w+ )?[Ee]rror\b[^:"'=|]{0,40}|[A-Za-z/.][\w./@+-]{1,80}): \S|^[A-Z]+:  \S`)
 	failureWord    = regexp.MustCompile(`\b(?:` + failureKeywords + `)\b`)
 	assignmentLine = regexp.MustCompile(`^\S+(?:\s*:=| = )`)
 	filledLine     = regexp.MustCompile(`(?m)^.*\S.*$`)

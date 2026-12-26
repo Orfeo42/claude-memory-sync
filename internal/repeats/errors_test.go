@@ -125,6 +125,10 @@ func TestErrorsIn(t *testing.T) {
 		assert.Len(t, errorsOf("(eval):cd:1: no such file or directory: /nope\nzsh:source:1: no such file or directory: ./env"), 2)
 	})
 
+	t.Run("counts a database error with two spaces", func(t *testing.T) {
+		assert.Len(t, errorsOf("ERROR:  unknown relation \"alpha\"\nFATAL:  password authentication failed for user \"alice\""), 2)
+	})
+
 	t.Run("ignores a numbered source match", func(t *testing.T) {
 		assert.Empty(t, errorsOf("123:\treturn error or invalid"))
 	})
