@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -425,13 +426,18 @@ func TestRunCycle(t *testing.T) {
 		t.Helper()
 		sent := 0
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path != syncwire.PathExtracts {
+			if r.URL.Path != syncwire.PathExtractBatch {
 				w.WriteHeader(http.StatusInternalServerError)
 				return
 			}
-			sent++
+			body, err := io.ReadAll(r.Body)
+			assert.NoError(t, err)
 			w.WriteHeader(extractStatus)
-			_, err := w.Write([]byte(`{"stored":true,"entries":1,"dropped":0}`))
+			if len(body) == 0 {
+				return
+			}
+			sent++
+			_, err = w.Write([]byte(`{"index":0,"status":"stored","entries":1,"dropped":0}` + "\n"))
 			assert.NoError(t, err)
 		}))
 		t.Cleanup(server.Close)
@@ -470,7 +476,7 @@ func TestRunCycle(t *testing.T) {
 
 		runCycle(agent)
 
-		assert.Equal(t, 1, *sent)
+		assert.Zero(t, *sent)
 		assert.Contains(t, logs.String(), `level=WARN msg="session extracts not sent"`)
 		assert.NotContains(t, logs.String(), "sync cycle completed")
 	})
