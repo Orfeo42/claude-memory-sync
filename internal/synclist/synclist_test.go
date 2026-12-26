@@ -247,6 +247,23 @@ func TestParseClient(t *testing.T) {
 		assert.ErrorIs(t, err, domain.ErrValidation)
 	})
 
+	t.Run("extracts projects keep the default roots", func(t *testing.T) {
+		got, err := synclist.ParseClient([]byte("extracts:\n  projects:\n    - HOME-alpha-project\n"))
+		require.NoError(t, err)
+		assert.Equal(t, []string{"HOME-alpha-project"}, got.Extracts.Projects)
+		assert.Equal(t, defaults.Roots, got.Roots)
+	})
+
+	t.Run("unknown extracts key", func(t *testing.T) {
+		_, err := synclist.ParseClient([]byte("extracts:\n  bogus: []\n"))
+		assert.ErrorIs(t, err, domain.ErrValidation)
+	})
+
+	t.Run("bad extracts pattern", func(t *testing.T) {
+		_, err := synclist.ParseClient([]byte("extracts:\n  projects: [a/b]\n"))
+		assert.ErrorIs(t, err, domain.ErrValidation)
+	})
+
 	t.Run("bad yaml", func(t *testing.T) {
 		_, err := synclist.ParseClient([]byte("roots: [\n"))
 		assert.ErrorIs(t, err, domain.ErrValidation)
@@ -330,6 +347,24 @@ func TestRoundTrip(t *testing.T) {
 		got, err := synclist.ParseClient(data)
 		require.NoError(t, err)
 		assert.Equal(t, client, got)
+	})
+
+	t.Run("client extracts", func(t *testing.T) {
+		client := synclist.DefaultClient()
+		client.Extracts.Projects = []string{"HOME-alpha-project"}
+		data, err := client.Marshal()
+		require.NoError(t, err)
+		got, err := synclist.ParseClient(data)
+		require.NoError(t, err)
+		assert.Equal(t, client, got)
+	})
+
+	t.Run("client without extracts projects writes no section", func(t *testing.T) {
+		client := synclist.DefaultClient()
+		client.Extracts.Projects = []string{}
+		data, err := client.Marshal()
+		require.NoError(t, err)
+		assert.NotContains(t, string(data), "extracts")
 	})
 
 	t.Run("client no roots", func(t *testing.T) {
@@ -615,5 +650,45 @@ func TestSends(t *testing.T) {
 
 	t.Run("unknown root", func(t *testing.T) {
 		assert.False(t, client.Sends("roots/other/docs/a.md"))
+	})
+}
+
+func TestExtractsMatch(t *testing.T) {
+	t.Run("exact key", func(t *testing.T) {
+		assert.True(t, synclist.Extracts{Projects: []string{"HOME-alpha-project"}}.Match("HOME-alpha-project"))
+	})
+
+	t.Run("other key", func(t *testing.T) {
+		assert.False(t, synclist.Extracts{Projects: []string{"HOME-alpha-project"}}.Match("HOME-beta"))
+	})
+
+	t.Run("glob", func(t *testing.T) {
+		assert.True(t, synclist.Extracts{Projects: []string{"HOME-beta", "HOME-alpha-*"}}.Match("HOME-alpha-project"))
+	})
+
+	t.Run("star matches the home itself", func(t *testing.T) {
+		assert.True(t, synclist.Extracts{Projects: []string{"*"}}.Match("HOME"))
+	})
+
+	t.Run("empty list", func(t *testing.T) {
+		assert.False(t, synclist.Extracts{}.Match("HOME"))
+	})
+}
+
+func TestExtractsValidate(t *testing.T) {
+	t.Run("valid patterns", func(t *testing.T) {
+		require.NoError(t, synclist.Extracts{Projects: []string{"*", "HOME-alpha-project", "HOME-[ab]?"}}.Validate())
+	})
+
+	t.Run("empty entry", func(t *testing.T) {
+		assert.ErrorIs(t, synclist.Extracts{Projects: []string{""}}.Validate(), domain.ErrValidation)
+	})
+
+	t.Run("entry with a slash", func(t *testing.T) {
+		assert.ErrorIs(t, synclist.Extracts{Projects: []string{"HOME/alpha"}}.Validate(), domain.ErrValidation)
+	})
+
+	t.Run("bad pattern", func(t *testing.T) {
+		assert.ErrorIs(t, synclist.Extracts{Projects: []string{"HOME-["}}.Validate(), domain.ErrValidation)
 	})
 }

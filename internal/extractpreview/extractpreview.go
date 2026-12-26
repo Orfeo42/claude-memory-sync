@@ -220,11 +220,8 @@ func extractLog(ctx context.Context, extractor *sessionextract.Extractor, projec
 	}
 
 	var content, compressed bytes.Buffer
-	encoder := json.NewEncoder(&content)
-	for _, entry := range extract.Entries {
-		if err := encoder.Encode(entry); err != nil {
-			return logResult{done: true, err: domain.Error(domain.ErrInternal, "encode session extract failed", slog.String("file", rel), slog.String("cause", err.Error()))}
-		}
+	if err := sessionextract.WriteEntries(&content, extract.Entries); err != nil {
+		return logResult{done: true, err: domain.Error(err, "encode session extract failed", slog.String("file", rel))}
 	}
 	zipper := gzip.NewWriter(&compressed)
 	_, writeErr := zipper.Write(content.Bytes())

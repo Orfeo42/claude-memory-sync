@@ -3,12 +3,19 @@ package main
 import (
 	"bytes"
 	"context"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"claude-memory-sync/internal/syncer"
+	"claude-memory-sync/internal/syncwire"
 )
 
 func TestRunOnceEnabled(t *testing.T) {
@@ -271,5 +278,61 @@ func TestRunExtractPreview(t *testing.T) {
 		assert.Equal(t, 1, code)
 		assert.Contains(t, stderr.String(), `"dir":"`)
 		assert.Contains(t, stderr.String(), "preview")
+	})
+}
+
+func TestRunCycle(t *testing.T) {
+	setup := func(t *testing.T, extractStatus int) (*syncer.Agent, *bytes.Buffer, *int) {
+		t.Helper()
+		sent := 0
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != syncwire.PathExtracts {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
+			sent++
+			w.WriteHeader(extractStatus)
+			_, err := w.Write([]byte(`{"stored":true,"entries":1,"dropped":0}`))
+			assert.NoError(t, err)
+		}))
+		t.Cleanup(server.Close)
+
+		claude := t.TempDir()
+		config := filepath.Join(t.TempDir(), "config.yaml")
+		require.NoError(t, os.WriteFile(config, []byte("roots:\n  claude:\n    path: "+claude+"\n    kind: claude\nextracts:\n  projects: [HOME-alpha-project]\n"), 0o600))
+		dir := filepath.Join(claude, "projects", "-home-alice-alpha-project")
+		require.NoError(t, os.MkdirAll(dir, 0o700))
+		log := filepath.Join(dir, "11111111-1111-4111-8111-111111111111.jsonl")
+		require.NoError(t, os.WriteFile(log, []byte(`{"type":"user","uuid":"u1","timestamp":"2026-01-02T03:04:05Z","message":{"content":"hello"}}`+"\n"), 0o600))
+		old := time.Now().Add(-time.Hour)
+		require.NoError(t, os.Chtimes(log, old, old))
+
+		var logs bytes.Buffer
+		previous := slog.Default()
+		slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+		t.Cleanup(func() { slog.SetDefault(previous) })
+
+		agent := syncer.New(syncer.Config{ServerURL: server.URL, Token: "test-token", SlugPrefix: "-home-alice", StateDir: t.TempDir(), ConfigPath: config})
+		return agent, &logs, &sent
+	}
+
+	t.Run("sends session extracts also when the sync fails", func(t *testing.T) {
+		agent, logs, sent := setup(t, http.StatusOK)
+
+		runCycle(agent)
+
+		assert.Equal(t, 1, *sent)
+		assert.Contains(t, logs.String(), "sync cycle failed")
+		assert.NotContains(t, logs.String(), "session extracts not sent")
+	})
+
+	t.Run("logs a failed send on its own line", func(t *testing.T) {
+		agent, logs, sent := setup(t, http.StatusNotFound)
+
+		runCycle(agent)
+
+		assert.Equal(t, 1, *sent)
+		assert.Contains(t, logs.String(), "session extracts not sent")
+		assert.NotContains(t, logs.String(), "sync cycle completed")
 	})
 }

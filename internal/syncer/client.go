@@ -68,6 +68,22 @@ func (c *apiClient) push(ctx context.Context, req syncwire.PushRequest) (syncwir
 	return resp, nil
 }
 
+func (c *apiClient) extract(ctx context.Context, req syncwire.ExtractRequest) (syncwire.ExtractResponse, error) {
+	body, err := json.Marshal(req)
+	if err != nil {
+		return syncwire.ExtractResponse{}, domain.Error(err, "encode extract request")
+	}
+	data, err := c.do(ctx, http.MethodPost, syncwire.PathExtracts, body)
+	if err != nil {
+		return syncwire.ExtractResponse{}, err
+	}
+	var resp syncwire.ExtractResponse
+	if err := json.Unmarshal(data, &resp); err != nil {
+		return syncwire.ExtractResponse{}, domain.Error(domain.ErrUpstream, "decode extract response", slog.String("cause", err.Error()))
+	}
+	return resp, nil
+}
+
 func (c *apiClient) manifest(ctx context.Context) (syncwire.ManifestResponse, error) {
 	data, err := c.do(ctx, http.MethodGet, syncwire.PathManifest, nil)
 	if err != nil {
@@ -124,6 +140,8 @@ func (c *apiClient) do(ctx context.Context, method, path string, body []byte) ([
 		return nil, domain.Error(domain.ErrUnauthorized, "memory server rejected the token", slog.String("api_path", path))
 	case http.StatusConflict, http.StatusUnprocessableEntity:
 		return nil, rejectionError(resp.StatusCode, data, path)
+	case http.StatusRequestEntityTooLarge:
+		return nil, domain.Error(domain.ErrValidation, "memory server refused the request as too large", slog.String("api_path", path), slog.Int("bytes", len(body)))
 	default:
 		return nil, domain.Error(domain.ErrUpstream, "unexpected memory server status", slog.String("api_path", path), slog.Int("status", resp.StatusCode))
 	}

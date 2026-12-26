@@ -56,11 +56,25 @@ roots:
 
 ## Preview session extracts
 
-`claude-memory-agent -extract-preview DIR` cleans the local Claude Code session logs and writes the result to `DIR`, so you can read what a later version would send to the server. Add `-extract-project SLUG` to limit it to one folder of `projects/`. Run it as the user whose sessions you want to read; the logs are read from `MEMORY_CLAUDE_DIR`, else `~/.claude`. Nothing is sent, and no server variable or config file is needed. When `MEMORY_TOKEN` is set and has at least 8 characters, its value is also removed from the text. Random-looking strings, including full git hashes and most ids, are replaced by `[REDACTED]`.
+`claude-memory-agent -extract-preview DIR` cleans the local Claude Code session logs and writes the result to `DIR`, so you can read what the agent would send to the server. Add `-extract-project SLUG` to limit it to one folder of `projects/`. Run it as the user whose sessions you want to read; the logs are read from `MEMORY_CLAUDE_DIR`, else `~/.claude`. Nothing is sent, and no server variable or config file is needed. When `MEMORY_TOKEN` is set and has at least 8 characters, its value is also removed from the text. Random-looking strings, including full git hashes and most ids, are replaced by `[REDACTED]`.
 
 `DIR` must be missing or empty and outside the Claude directory. It receives one extract per session, at the same relative path as the log (one JSON entry per line), and `dropped.jsonl`, one line per removed entry with the log, time, kind, tool, reason and the start of the cleaned command or path (no file when nothing was removed). The command prints counts and sizes per project and a count per reason.
 
 `DIR` contains session text, and the cleaning can miss a secret. Delete it yourself when you have finished reading it.
+
+## Send session extracts
+
+The agent can send cleaned session logs to the server. It is off by default. The cleaning happens on the machine and no model is called. First check what would leave with `claude-memory-agent -extract-preview DIR -extract-project SLUG` (see above), then name the project in the config file:
+
+```yaml
+extracts:
+    projects:
+        - HOME-alpha-project
+```
+
+An entry is the project key: `HOME-` followed by the folder name under `projects/` without the `MEMORY_SLUG_PREFIX` and the dash after it (the home folder itself is `HOME`). `*` works as a wildcard, and `"*"` (quoted in YAML) selects every project under the slug prefix. The list is not sent to the server.
+
+A session is sent once it has not changed for 30 minutes, and sent again as a whole when it grows. The agent remembers what it sent in `extracts.json` in its state directory and spends at most about 2 minutes per cycle starting new logs. The server must be new enough: an older one answers 404, and the agent logs `session extracts not sent` each cycle while the normal sync goes on.
 
 ## Release
 

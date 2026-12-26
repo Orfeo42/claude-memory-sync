@@ -30,10 +30,11 @@ const (
 type Agent struct {
 	cfg Config
 	api *apiClient
+	now func() time.Time
 }
 
 func New(cfg Config) *Agent {
-	return &Agent{cfg: cfg, api: newAPIClient(cfg)}
+	return &Agent{cfg: cfg, api: newAPIClient(cfg), now: time.Now}
 }
 
 func (a *Agent) RunCycle(ctx context.Context) error {
@@ -56,6 +57,7 @@ func (a *Agent) RunCycle(ctx context.Context) error {
 		return domain.Error(err, "scan local")
 	}
 
+	client.Extracts = synclist.Extracts{}
 	syncContent, err := client.Marshal()
 	if err != nil {
 		return domain.Error(err, "marshal sync list")

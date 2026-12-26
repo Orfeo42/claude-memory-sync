@@ -48,9 +48,14 @@ type Root struct {
 	Receive Rules  `json:"receive" yaml:"receive"`
 }
 
+type Extracts struct {
+	Projects []string `json:"projects" yaml:"projects"`
+}
+
 type Client struct {
 	Conflict Conflict        `json:"conflict" yaml:"conflict"`
 	Roots    map[string]Root `json:"roots"    yaml:"roots"`
+	Extracts Extracts        `json:"extracts" yaml:"extracts,omitempty"`
 }
 
 type Location struct {
@@ -73,6 +78,24 @@ type rawRoot struct {
 type rawClient struct {
 	Conflict *string             `yaml:"conflict"`
 	Roots    *map[string]rawRoot `yaml:"roots"`
+	Extracts Extracts            `yaml:"extracts"`
+}
+
+func (e Extracts) Match(project string) bool {
+	return slices.ContainsFunc(e.Projects, func(pattern string) bool {
+		ok, err := path.Match(pattern, project)
+		return err == nil && ok
+	})
+}
+
+func (e Extracts) Validate() error {
+	for _, pattern := range e.Projects {
+		_, err := path.Match(pattern, "")
+		if strings.TrimSpace(pattern) == "" || strings.Contains(pattern, "/") || errors.Is(err, path.ErrBadPattern) {
+			return domain.Error(domain.ErrValidation, "invalid extracts project pattern", slog.String("pattern", pattern))
+		}
+	}
+	return nil
 }
 
 func normalise(pattern string) string {
@@ -266,25 +289,38 @@ func ParseClient(data []byte) (Client, error) {
 	if client.Conflict != ConflictLocal && client.Conflict != ConflictRemote {
 		return Client{}, domain.Error(domain.ErrValidation, "invalid sync conflict", slog.String("conflict", string(client.Conflict)))
 	}
+	if err := raw.Extracts.Validate(); err != nil {
+		return Client{}, domain.WrapError(err, slog.String("section", "extracts"))
+	}
+	client.Extracts = raw.Extracts
 	if raw.Roots == nil {
 		return client, nil
 	}
-	client.Roots = make(map[string]Root, len(*raw.Roots))
+	roots, err := parseRoots(*raw.Roots)
+	if err != nil {
+		return Client{}, err
+	}
+	client.Roots = roots
+	return client, nil
+}
+
+func parseRoots(raw map[string]rawRoot) (map[string]Root, error) {
+	roots := make(map[string]Root, len(raw))
 	claudeRoot := ""
-	for _, name := range slices.Sorted(maps.Keys(*raw.Roots)) {
-		root, err := parseRoot(name, (*raw.Roots)[name])
+	for _, name := range slices.Sorted(maps.Keys(raw)) {
+		root, err := parseRoot(name, raw[name])
 		if err != nil {
-			return Client{}, err
+			return nil, err
 		}
 		if root.Kind == KindClaude {
 			if claudeRoot != "" {
-				return Client{}, domain.Error(domain.ErrValidation, "more than one claude sync root", slog.String("root", name), slog.String("other_root", claudeRoot))
+				return nil, domain.Error(domain.ErrValidation, "more than one claude sync root", slog.String("root", name), slog.String("other_root", claudeRoot))
 			}
 			claudeRoot = name
 		}
-		client.Roots[name] = root
+		roots[name] = root
 	}
-	return client, nil
+	return roots, nil
 }
 
 func nonNil(values []string) []string {

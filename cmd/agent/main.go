@@ -131,9 +131,12 @@ func runCycle(agent *syncer.Agent) {
 	ctx := context.Background()
 	if err := agent.RunCycle(ctx); err != nil {
 		slog.Error("sync cycle failed", slog.String("error", err.Error()))
-		return
+	} else {
+		slog.Info("sync cycle completed")
 	}
-	slog.Info("sync cycle completed")
+	if err := agent.SendExtracts(ctx); err != nil {
+		domain.LogError(ctx, "session extracts not sent", err)
+	}
 }
 
 func runOnceEnabled() bool {
