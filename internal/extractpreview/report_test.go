@@ -42,6 +42,26 @@ func TestReportTotal(t *testing.T) {
 }
 
 func TestReportWrite(t *testing.T) {
+	t.Run("adds the skipped lines summed over projects", func(t *testing.T) {
+		report := Report{Projects: []ProjectReport{
+			{Project: "alpha-project", Stats: sessionextract.Stats{SkippedOversize: 1, SkippedUnreadable: 2}},
+			{Project: "beta-project", Stats: sessionextract.Stats{SkippedOversize: 3, SkippedUnreadable: 4}},
+		}}
+		var out bytes.Buffer
+
+		require.NoError(t, report.Write(&out))
+
+		assert.Contains(t, out.String(), "skipped oversize lines: 4\nskipped unreadable lines: 6\n")
+	})
+
+	t.Run("omits the skipped lines when nothing was skipped", func(t *testing.T) {
+		var out bytes.Buffer
+
+		require.NoError(t, sampleReport().Write(&out))
+
+		assert.NotContains(t, out.String(), "skipped")
+	})
+
 	t.Run("writes the aligned table with total and failed count", func(t *testing.T) {
 		var out bytes.Buffer
 

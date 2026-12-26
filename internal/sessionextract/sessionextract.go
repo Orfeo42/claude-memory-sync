@@ -44,6 +44,8 @@ type Stats struct {
 	Redacted          int `json:"redacted"`
 	DroppedSensitive  int `json:"dropped_sensitive"`
 	DroppedSuspicious int `json:"dropped_suspicious"`
+	SkippedOversize   int `json:"skipped_oversize"`
+	SkippedUnreadable int `json:"skipped_unreadable"`
 }
 
 type Drop struct {
@@ -112,8 +114,10 @@ func (e *Extractor) Read(r io.Reader) (Extract, error) {
 		if err != nil {
 			return Extract{}, domain.Error(domain.ErrInternal, "read session log failed", slog.String("error", err.Error()))
 		}
-		if !reader.Oversize() {
-			s.handleLine(reader.Line())
+		if reader.Oversize() {
+			s.result.Stats.SkippedOversize++
+			continue
 		}
+		s.handleLine(reader.Line())
 	}
 }

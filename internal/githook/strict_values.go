@@ -10,45 +10,64 @@ type valueKind int
 
 const (
 	anyValue valueKind = iota
-	quotedValue
-	backQuotedValue
-	tightValue
-	bareValue
+	namedValue
 	argumentValue
 	dbLineValue
 )
 
+type valueSpan struct {
+	start   int
+	end     int
+	closing int
+}
+
 const (
-	minShortLength = 4
-	minBareLength  = 8
-	bareValueHints = `0123456789+/=_-!@#%^&`
-	codeStarts     = `([{`
-	operatorStarts = `=>`
-	digits         = `0123456789`
-	shellDir       = "PWD"
-	shellOldDir    = "OLDPWD"
-	lonePass       = "pass"
-	lonePw         = "pw"
-	counterSuffix  = "tokens"
-	wordTrim       = `*?[].|`
+	minShortLength  = 4
+	minBareLength   = 8
+	bareValueHints  = `0123456789+/=_-!@#%^&`
+	codeStarts      = `([{`
+	digits          = `0123456789`
+	shellDir        = "PWD"
+	shellOldDir     = "OLDPWD"
+	lonePass        = "pass"
+	lonePw          = "pw"
+	counterSuffix   = "tokens"
+	flagStart       = "--"
+	assignmentMarks = "=:"
+	tightGap        = "="
+	spaces          = " \t"
+	lineSpaces      = " \t\r"
+	quoteMarks      = `"'` + "`"
+	openingMarks    = quoteMarks + `\`
+	startMarks      = quoteMarks + `*`
+	endMarks        = quoteMarks + `*,;)}]{ \\` + "\t\r\n"
+	wordStops       = quoteMarks + `,;)]} ` + "\t\r\n"
+	quoteFollowers  = `,;)}]|\ ` + "\t\r\n"
 
-	referencePart    = `\$\{[^}]*\}|\$\([^)]*\)|\$[A-Z_][A-Z0-9_]*|\$[a-z_]+|\$[0-9@*#?]|` + "`[^`]*`" + `|<[A-Za-z _-]+>|\{\{[^}]*\}\}|%[-+#0]*[0-9]*(?:\.[0-9]+)?[sdvqxfw]|%\([A-Za-z0-9_]+\)[sd]`
+	referencePart    = `\$\{[A-Za-z_][A-Za-z0-9_]*(?::-|:\?[^}]*)?\}|\$\([^)]*\)|\$[A-Z_][A-Z0-9_]*|\$[a-z_]+|\$[0-9@*#?]|<[A-Za-z _-]+>|\{\{[^}"'` + "`" + `]*\}\}|%[-+#0]*[0-9]*(?:\.[0-9]+)?[sdvqxfw]|%\([A-Za-z0-9_]+\)[sd]`
 	referencePattern = `\A(?:(?:` + referencePart + `)*|[*xX.]+)\z`
-	dashFlagPattern  = `\A[^=:]*-\z`
-	harmlessPattern  = `(?i)\A(?:[^\pL\pN]*|string|str|int|bool|boolean|bytes|byte|object|any|null|nil|none|true|false|undefined|number|optional|required|error|type|void|secret|password|passphrase|token|env|value|name)\z`
+	harmlessWords    = `(?i:string|str|int|bool|boolean|bytes|byte|object|any|null|nil|none|true|false|undefined|number|optional|required|error|type|void|secret|password|passphrase|token|env|value|name)`
+	keptPattern      = `\A(?:[^\pL\pN]*|(?:(?:` + referencePart + `)+|[*xX.]+|` + harmlessWords + `|\[REDACTED\])[` + "\"'`" + `*,;)}\]{ \t\r\n\\]*)\z`
+	counterPattern   = `\A[0-9]+(?:\W|\z)`
 	portPattern      = `\A[0-9.]+(?::[0-9]+)+(?:/(?:tcp|udp))?\z`
+	openQuotePattern = `\A\\*["'` + "`" + `]`
+	marksPattern     = `\A(?:(?:\\*["'` + "`" + `]|\*)*|[|>][+-]?)\z`
+	ownKeyPattern    = `\A[ \t]*(?:(?:[-*+]|#{1,6}|[0-9]+\.)[ \t]+)*(?:\\*["'` + "`" + `])?[A-Za-z0-9_. /-]{1,60}(?:\\*["'` + "`" + `])?[ \t]*[:=]`
 
-	strongNamePattern  = `(?i)password|passwd|pwd|passphrase|secret|token|api_key|api-key|apikey|access_key|private_key|credential`
+	strongNamePattern  = `(?i)` + strongNameWords + `|` + compoundKeys
 	segmentNamePattern = `(?:\A|[_.-])(?:[Pp]ass|[Pp]w)(?:\z|[^a-z])|(?:\A|[_.-])(?:PASS|PW)(?:\z|[^A-Za-z])|[A-Za-z0-9](?:Pass|Pw)(?:\z|[^a-z])`
 )
 
 var (
-	referenceRegexp    = regexp.MustCompile(referencePattern)
-	dashFlagRegexp     = regexp.MustCompile(dashFlagPattern)
-	harmlessWordRegexp = regexp.MustCompile(harmlessPattern)
-	portRegexp         = regexp.MustCompile(portPattern)
-	strongNameRegexp   = regexp.MustCompile(strongNamePattern)
-	segmentNameRegexp  = regexp.MustCompile(segmentNamePattern)
+	referenceRegexp   = regexp.MustCompile(referencePattern)
+	keptRegexp        = regexp.MustCompile(keptPattern)
+	counterRegexp     = regexp.MustCompile(counterPattern)
+	portRegexp        = regexp.MustCompile(portPattern)
+	openQuoteRegexp   = regexp.MustCompile(openQuotePattern)
+	marksRegexp       = regexp.MustCompile(marksPattern)
+	ownKeyRegexp      = regexp.MustCompile(ownKeyPattern)
+	strongNameRegexp  = regexp.MustCompile(strongNamePattern)
+	segmentNameRegexp = regexp.MustCompile(segmentNamePattern)
 )
 
 func isSensitiveName(name []byte) bool {
@@ -59,9 +78,13 @@ func isSensitiveName(name []byte) bool {
 	return strongNameRegexp.Match(name) || segmentNameRegexp.Match(name)
 }
 
-func isSecretValue(name, lead, value []byte, kind valueKind) bool {
+func isSecretValue(name, value []byte, kind valueKind) bool {
 	if kind == anyValue {
 		return true
+	}
+
+	if kind == namedValue {
+		return isNamedSecret(name, nil, value, true)
 	}
 
 	if bytes.HasPrefix(value, []byte(RedactedMarker)) {
@@ -72,49 +95,120 @@ func isSecretValue(name, lead, value []byte, kind valueKind) bool {
 		return false
 	}
 
-	if name != nil && dashFlagRegexp.Match(lead) {
-		return false
-	}
-
-	switch kind {
-	case argumentValue:
-		return !portRegexp.Match(value)
-	case dbLineValue:
+	if kind == dbLineValue {
 		return len(value) >= minShortLength && len(bytes.Trim(value, digits)) > 0
-	default:
-		return isNamedSecret(name, value, kind)
 	}
+
+	return !portRegexp.Match(value)
 }
 
-func isNamedSecret(name, value []byte, kind valueKind) bool {
-	spacedCommand := kind == backQuotedValue && bytes.ContainsAny(value, " \t")
-	operator := kind == tightValue && strings.IndexByte(operatorStarts, value[0]) >= 0
-
-	if spacedCommand || operator || bytes.Equal(value, bytes.TrimLeft(name, "-")) {
+func isNamedSecret(name, gap, value []byte, quoted bool) bool {
+	if len(gap) > 0 && !bytes.ContainsAny(gap, assignmentMarks) && bytes.HasPrefix(value, []byte(flagStart)) {
 		return false
 	}
 
-	if bytes.EqualFold(name, []byte(lonePass)) || bytes.EqualFold(name, []byte(lonePw)) {
-		return isLonePassSecret(value, kind)
-	}
-
-	counter := len(bytes.Trim(value, digits)) == 0 && bytes.HasSuffix(bytes.ToLower(name), []byte(counterSuffix))
-
-	return !counter && !harmlessWordRegexp.Match(bytes.Trim(value, wordTrim))
-}
-
-func isLonePassSecret(value []byte, kind valueKind) bool {
-	if kind == quotedValue || kind == backQuotedValue {
-		return len(value) >= minShortLength
-	}
-
-	if strings.IndexByte(codeStarts, value[0]) >= 0 || bytes.IndexByte(value, '(') >= 0 {
+	lone := bytes.EqualFold(name, []byte(lonePass)) || bytes.EqualFold(name, []byte(lonePw))
+	if lone && !isLonePassSecret(value, quoted, string(gap) == tightGap) {
 		return false
 	}
 
-	if kind == tightValue {
+	trimmed := bytes.TrimLeft(value, startMarks)
+	if keptRegexp.Match(trimmed) || bytes.Equal(bytes.TrimRight(trimmed, endMarks), bytes.TrimLeft(name, "-")) {
+		return false
+	}
+
+	return !bytes.HasSuffix(bytes.ToLower(name), []byte(counterSuffix)) || !counterRegexp.Match(trimmed)
+}
+
+func isLonePassSecret(value []byte, quoted, tight bool) bool {
+	if quoted {
 		return len(value) >= minShortLength
 	}
 
-	return len(value) >= minBareLength && bytes.ContainsAny(value, bareValueHints)
+	word := bytes.TrimLeft(value, openingMarks)
+	if end := bytes.IndexAny(word, wordStops); end >= 0 {
+		word = word[:end]
+	}
+
+	if len(word) == 0 || strings.IndexByte(codeStarts, word[0]) >= 0 || bytes.IndexByte(word, '(') >= 0 {
+		return false
+	}
+
+	if tight {
+		return len(word) >= minShortLength
+	}
+
+	return len(word) >= minBareLength && bytes.ContainsAny(word, bareValueHints)
+}
+
+func findValue(data []byte, from, breakAt int) valueSpan {
+	start := breakAt - len(bytes.TrimLeft(data[from:breakAt], spaces))
+	line := bytes.TrimRight(data[start:breakAt], lineSpaces)
+	quote := openQuoteRegexp.Find(line)
+	closeAt := -1
+
+	if quote != nil {
+		closeAt = closingQuote(data[start+len(quote):], quote)
+	}
+
+	if closeAt <= 0 && marksRegexp.Match(line) {
+		return nextLineValue(data, breakAt, valueSpan{start: start, end: start + len(line)})
+	}
+
+	if closeAt < 0 {
+		return valueSpan{start: start, end: start + len(line)}
+	}
+
+	return valueSpan{start: start + len(quote), end: start + len(quote) + closeAt, closing: len(quote)}
+}
+
+func closingQuote(text, quote []byte) int {
+	for from := 0; ; {
+		found := bytes.Index(text[from:], quote)
+		if found < 0 || bytes.IndexByte(text[from:from+found], '\n') >= 0 {
+			return -1
+		}
+
+		at := from + found
+		slashes := at - len(bytes.TrimRight(text[:at], `\`))
+
+		if (string(quote) == `"` && slashes%2 == 1) || (quote[0] == '\\' && slashes > 0) {
+			from = at + 1
+
+			continue
+		}
+
+		after := text[at+len(quote):]
+		if len(after) == 0 || strings.IndexByte(quoteFollowers, after[0]) >= 0 {
+			return at
+		}
+
+		return -1
+	}
+}
+
+func nextLineValue(data []byte, breakAt int, marks valueSpan) valueSpan {
+	for at := breakAt; at < len(data); {
+		lineStart := at + len(lineBreakRegexp.Find(data[at:]))
+		at = len(data)
+
+		if next := lineBreakRegexp.FindIndex(data[lineStart:]); next != nil {
+			at = lineStart + next[0]
+		}
+
+		line := bytes.Trim(data[lineStart:at], lineSpaces)
+		if len(line) == 0 {
+			continue
+		}
+
+		if ownKeyRegexp.Match(data[lineStart:at]) {
+			break
+		}
+
+		start := at - len(bytes.TrimLeft(data[lineStart:at], lineSpaces))
+
+		return valueSpan{start: start, end: start + len(line)}
+	}
+
+	return marks
 }

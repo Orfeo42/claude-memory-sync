@@ -129,7 +129,7 @@ func ListLogs(root string) ([]string, error) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, domain.Error(domain.ErrInternal, "list session logs failed")
+		return nil, domain.Error(domain.ErrInternal, "list session logs failed", slog.String("path", root), slog.String("error", err.Error()))
 	}
 	return logs, nil
 }

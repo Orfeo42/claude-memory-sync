@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"regexp"
 	"slices"
+	"strings"
 )
 
 type secretRule struct {
@@ -22,7 +23,8 @@ func RedactStrict(data []byte) []byte {
 
 	out = applyRules(out, folded, []secretRule{{base64KeyRegexp, anyValue, []string{"ls0tls1crudjti"}}})
 
-	if containsAny(folded, "private key", "secret", "password", "token", "apikey", "api_key", "api-key", "ghp_", "sk-", "akia") {
+	nameHints := strings.Split(nameHintWords, "|")
+	if containsAny(folded, append([]string{"ghp_", "sk-", "akia"}, nameHints...)...) {
 		out = Redact(out)
 	}
 
@@ -32,7 +34,60 @@ func RedactStrict(data []byte) []byte {
 		out = logicalLineRegexp.ReplaceAllFunc(out, redactCurlLine)
 	}
 
-	return applyRules(out, folded, valueRules())
+	out = applyRules(out, folded, valueRules())
+
+	if containsAny(folded, nameHints...) {
+		out = redactNamed(out)
+	}
+
+	return out
+}
+
+func redactNamed(data []byte) []byte {
+	var out []byte
+
+	copied, offset, breakAt := 0, 0, -1
+
+	for offset < len(data) {
+		match := nameGapRegexp.FindSubmatchIndex(data[offset:])
+		if match == nil {
+			break
+		}
+
+		group := 2
+		for match[group] < 0 {
+			group += 2
+		}
+
+		nameEnd, from := offset+match[group+1], offset+match[1]
+		name := data[offset+match[group] : nameEnd]
+
+		if !isSensitiveName(name) {
+			offset = nameEnd
+
+			continue
+		}
+
+		if from > breakAt {
+			breakAt = len(data)
+
+			if next := lineBreakRegexp.FindIndex(data[from:]); next != nil {
+				breakAt = from + next[0]
+			}
+		}
+
+		span := findValue(data, from, breakAt)
+		if !isNamedSecret(name, data[nameEnd:span.start], data[span.start:span.end], span.closing > 0) {
+			offset = nameEnd
+
+			continue
+		}
+
+		out = append(append(out, data[copied:span.start]...), RedactedMarker...)
+		copied, offset = span.end, span.end+span.closing
+	}
+
+	return append(out, data[copied:]...)
 }
 
 func applyRules(data, folded []byte, rules []secretRule) []byte {
@@ -77,11 +132,9 @@ func replaceSecrets(data []byte, pattern *regexp.Regexp, kind valueKind) []byte 
 
 		nameEnd := 0
 
-		for group := 1; group < groups; group++ {
-			if match[2*group] >= 0 {
-				nameEnd = offset + match[2*group+1]
-				name = data[offset+match[2*group] : nameEnd]
-			}
+		if groups > 1 {
+			nameEnd = offset + match[3]
+			name = data[offset+match[2] : nameEnd]
 		}
 
 		if name != nil && !isSensitiveName(name) {
@@ -91,7 +144,7 @@ func replaceSecrets(data []byte, pattern *regexp.Regexp, kind valueKind) []byte 
 		}
 
 		start, end := offset+match[2*groups], offset+match[2*groups+1]
-		if !isSecretValue(name, data[nameEnd:min(start+1, end)], data[start:end], kind) {
+		if !isSecretValue(name, data[start:end], kind) {
 			offset = max(start, offset+1)
 
 			continue

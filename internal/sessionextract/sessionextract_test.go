@@ -387,7 +387,7 @@ func TestRead(t *testing.T) {
 	})
 
 	t.Run("redacts a secret straddling the cut point before cutting", func(t *testing.T) {
-		text := strings.Repeat("a ", 1240) + "password: " + password + strings.Repeat(" b", 3000)
+		text := strings.Repeat("a ", 1240) + "password: " + password + "\n" + strings.Repeat(" b", 3000)
 
 		got := read(t, nil, userLine(t, "u1", text))
 
@@ -704,5 +704,49 @@ func TestKnownSecrets(t *testing.T) {
 		require.NoError(t, err)
 
 		assert.Equal(t, 1, extractor.KnownSecrets())
+	})
+}
+
+func TestReadSkipped(t *testing.T) {
+	t.Run("counts an oversize line", func(t *testing.T) {
+		got := read(t, nil, userLine(t, "u1", strings.Repeat("x", jsonl.MaxLineBytes)))
+
+		assert.Equal(t, Stats{SkippedOversize: 1}, got.Stats)
+	})
+
+	t.Run("counts an unreadable header", func(t *testing.T) {
+		got := read(t, nil, "{not json")
+
+		assert.Equal(t, Stats{SkippedUnreadable: 1}, got.Stats)
+	})
+
+	t.Run("counts an unreadable timestamp", func(t *testing.T) {
+		got := read(t, nil, `{"type":"user","message":{"content":"no time"}}`)
+
+		assert.Equal(t, Stats{SkippedUnreadable: 1}, got.Stats)
+	})
+
+	t.Run("counts unreadable message content", func(t *testing.T) {
+		got := read(t, nil, userLine(t, "u1", 7))
+
+		assert.Equal(t, Stats{SkippedUnreadable: 1}, got.Stats)
+	})
+
+	t.Run("counts an unreadable message", func(t *testing.T) {
+		got := read(t, nil, `{"type":"assistant","timestamp":"`+stamp+`","message":7}`)
+
+		assert.Equal(t, Stats{SkippedUnreadable: 1}, got.Stats)
+	})
+
+	t.Run("counts an unreadable queued prompt", func(t *testing.T) {
+		line := encode(t, map[string]any{"type": "attachment", "timestamp": stamp, "attachment": map[string]any{"type": "queued_command", "prompt": 7, "origin": map[string]any{"kind": "human"}}})
+
+		assert.Equal(t, Stats{SkippedUnreadable: 1}, read(t, nil, line).Stats)
+	})
+
+	t.Run("does not count an ignored record type", func(t *testing.T) {
+		got := read(t, nil, `{"type":"summary"}`)
+
+		assert.Equal(t, Stats{}, got.Stats)
 	})
 }

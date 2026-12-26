@@ -2,6 +2,7 @@ package usagescan
 
 import (
 	"encoding/json"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/jsonl"
 	"claude-memory-sync/internal/usage"
 )
@@ -295,5 +297,20 @@ func TestListLogs(t *testing.T) {
 
 		require.NoError(t, err)
 		assert.Empty(t, logs)
+	})
+
+	t.Run("carries the root and the cause when a dir cannot be read", func(t *testing.T) {
+		root := t.TempDir()
+		locked := filepath.Join(root, "alpha-project")
+		require.NoError(t, os.Mkdir(locked, 0o000))
+		t.Cleanup(func() { assert.NoError(t, os.Chmod(locked, 0o700)) })
+
+		_, err := ListLogs(root)
+
+		require.ErrorIs(t, err, domain.ErrInternal)
+		attrs := domain.ErrorAttrs(err)
+		require.GreaterOrEqual(t, len(attrs), 2)
+		assert.Equal(t, slog.String("path", root), attrs[0])
+		assert.Contains(t, attrs[1].Value.String(), "permission denied")
 	})
 }

@@ -66,6 +66,7 @@ type block struct {
 func (s *session) handleLine(line []byte) {
 	var head header
 	if err := json.Unmarshal(line, &head); err != nil {
+		s.result.Stats.SkippedUnreadable++
 		return
 	}
 	switch head.Type {
@@ -74,7 +75,11 @@ func (s *session) handleLine(line []byte) {
 		return
 	}
 	at, err := time.Parse(time.RFC3339, head.Timestamp)
-	if err != nil || s.seen[head.UUID] {
+	if err != nil {
+		s.result.Stats.SkippedUnreadable++
+		return
+	}
+	if s.seen[head.UUID] {
 		return
 	}
 	s.seen[head.UUID] = head.UUID != ""
@@ -89,27 +94,32 @@ func (s *session) handleLine(line []byte) {
 	}
 }
 
-func messageBlocks(line []byte) []block {
+func (s *session) messageBlocks(line []byte) []block {
 	var record struct {
 		Message struct {
 			Content json.RawMessage `json:"content"`
 		} `json:"message"`
 	}
 	if err := json.Unmarshal(line, &record); err != nil {
+		s.result.Stats.SkippedUnreadable++
 		return nil
 	}
-	return contentBlocks(record.Message.Content)
+	blocks, ok := contentBlocks(record.Message.Content)
+	if !ok {
+		s.result.Stats.SkippedUnreadable++
+	}
+	return blocks
 }
 
-func contentBlocks(raw json.RawMessage) []block {
+func contentBlocks(raw json.RawMessage) ([]block, bool) {
 	if text, ok := stringValue(raw); ok {
-		return []block{{Type: blockText, Text: text}}
+		return []block{{Type: blockText, Text: text}}, true
 	}
 	var blocks []block
 	if err := json.Unmarshal(raw, &blocks); err != nil {
-		return nil
+		return nil, false
 	}
-	return blocks
+	return blocks, true
 }
 
 func joinText(blocks []block) string {
@@ -134,7 +144,7 @@ func stringValue(raw json.RawMessage) (string, bool) {
 }
 
 func (s *session) handleUser(line []byte, at time.Time) {
-	for _, b := range messageBlocks(line) {
+	for _, b := range s.messageBlocks(line) {
 		switch b.Type {
 		case blockText:
 			s.addUser(at, b.Text)
@@ -145,7 +155,7 @@ func (s *session) handleUser(line []byte, at time.Time) {
 }
 
 func (s *session) handleAssistant(line []byte, at time.Time) {
-	for _, b := range messageBlocks(line) {
+	for _, b := range s.messageBlocks(line) {
 		switch b.Type {
 		case blockText:
 			if strings.TrimSpace(b.Text) != "" {
@@ -168,13 +178,18 @@ func (s *session) handleAttachment(line []byte, at time.Time) {
 		} `json:"attachment"`
 	}
 	if err := json.Unmarshal(line, &record); err != nil {
+		s.result.Stats.SkippedUnreadable++
 		return
 	}
 	attachment := record.Attachment
 	if attachment.Type != queuedCommand || attachment.Origin.Kind != originHuman {
 		return
 	}
-	s.addUser(at, joinText(contentBlocks(attachment.Prompt)))
+	blocks, ok := contentBlocks(attachment.Prompt)
+	if !ok {
+		s.result.Stats.SkippedUnreadable++
+	}
+	s.addUser(at, joinText(blocks))
 }
 
 func (s *session) addUser(at time.Time, text string) {
@@ -194,7 +209,8 @@ func (s *session) addUser(at time.Time, text string) {
 }
 
 func (s *session) addToolOutput(at time.Time, b block) {
-	text := systemReminderPattern.ReplaceAllLiteralString(joinText(contentBlocks(b.Content)), "")
+	blocks, _ := contentBlocks(b.Content)
+	text := systemReminderPattern.ReplaceAllLiteralString(joinText(blocks), "")
 	if strings.TrimSpace(text) == "" {
 		return
 	}

@@ -2,6 +2,7 @@ package githook
 
 import (
 	"regexp"
+	"strings"
 )
 
 const (
@@ -60,25 +61,26 @@ const (
 	dbLineField   = `(?:\\[\\:]|[^:\s\\"])+`
 	dbLinePattern = `(?:^|\\n)[ \t]*(?:[0-9]+\t)?` + dbLineField + `:(?:[0-9]+|\*):` + dbLineField + `:` + dbLineField + `:(` + dbLineField + `)[ \t]*(?:\r?$|\\|")`
 
-	nameKeywords     = `(?:pass|pwd|pw|secret|token|api_key|api-key|apikey|access_key|private_key|credential)`
-	sensitiveName    = `([A-Za-z0-9_.-]*` + nameKeywords + `[A-Za-z0-9_.-]*)`
-	nameClose        = `(?:\\*["'])?\]?`
-	assignmentPrefix = sensitiveName + nameClose + `[ \t]*(?:=>|:=|==|!=|:|=)[ \t]*`
-	flagPrefix       = `(--[A-Za-z0-9-]*(?:password|passwd|passphrase|pass|pwd|pw|token|secret|api-key))[ \t]+(?:\\\r?\n[ \t]*)?`
-	pairGap          = `(?:[ \t,]|\r?\n|\\+[nrt])+`
-	pairPrefix       = `name` + nameClose + `[ \t]*:[ \t]*(?:\\*["'])?` + sensitiveName + `(?:\\*["'])?` + pairGap + `(?:\\*["'])?value(?:\\*["'])?[ \t]*:[ \t]*`
-	valuePrefix      = `(?:` + flagPrefix + `|` + assignmentPrefix + `|` + pairPrefix + `)`
-	afterQuote       = `(?:[^A-Za-z0-9_]|$)`
+	weakNameWords   = `pass|pw`
+	strongNameWords = `pwd|password|passwd|passphrase|secret|token|credential`
+	keyWord         = `key`
+	compoundKeys    = `(?:api|access|private)[ _-]?` + keyWord
+	nameHintWords   = weakNameWords + `|` + strongNameWords + `|` + keyWord
+	nameKeywords    = `(?:` + strongNameWords + `|` + compoundKeys + `|` + weakNameWords + `)`
+	nameChars       = `[A-Za-z0-9_.-]*`
+	sensitiveName   = `(` + nameChars + nameKeywords + nameChars + `)`
 
-	escapedQuotedPattern = valuePrefix + escapedForm
-	doubleQuotedPattern  = valuePrefix + `"(` + doubleBody + `)"` + afterQuote
-	singleQuotedPattern  = valuePrefix + `'(` + singleBody + `)'` + afterQuote
-	backQuotedPattern    = valuePrefix + "`([^`\n]+)`" + afterQuote
+	closingMarks     = `(?:\\*["'` + "`" + `]|[*\])]){0,4}`
+	assignmentGap    = sensitiveName + closingMarks + `[ \t]*(?:=>|:=|\?=|==|!=|:|=)`
+	lineContinuation = `\\\r?\n[ \t]*`
+	flagNameGap      = `(--` + nameChars + nameKeywords + nameChars + `)(?:[ \t]+(?:` + lineContinuation + `)?|` + lineContinuation + `)`
+	pairSeparator    = `(?:[ \t,]|\r?\n|\\+[nrt])+`
+	pairNameGap      = `(?:name|key)` + closingMarks + `[ \t]*:[ \t]*(?:\\*["'])?` + sensitiveName + `(?:\\*["'])?` + pairSeparator + `(?:\\*["'])?value(?:\\*["'])?[ \t]*:`
+	nameGapPattern   = assignmentGap + `|` + flagNameGap + `|` + pairNameGap
+
 	bareStop             = `\s"'` + "`" + `,;)\]}`
 	bareReference        = `\$\{[^}\n]*\}|\$\([^)\n]*\)|\{\{[^}\n]*\}\}|%\([A-Za-z0-9_]+\)[sd]|<[^<>\n]*>|\[REDACTED\]`
 	bareBody             = `((?:` + bareReference + `)?(?:[^` + bareStop + `]*[^` + bareStop + `\\])?)`
-	tightValuePattern    = sensitiveName + nameClose + `=` + bareBody
-	bareValuePattern     = valuePrefix + `(?:\\*["'])?` + bareBody
 	xmlPattern           = `<` + sensitiveName + `(?:[ \t][^<>\n]*)?>([^<\n]+)</`
 	authorizationPattern = `authorization(?:\\*["'])?[ \t]*[:=][ \t]*(?:\\*["'])?(?:bearer|basic|token)[ \t]+` + bareBody
 )
@@ -107,14 +109,10 @@ var (
 	sqlSingleRegexp     = regexp.MustCompile(caseInsensitive + sqlSingle)
 	netrcRegexp         = regexp.MustCompile(netrcPattern)
 	dbLineRegexp        = regexp.MustCompile(multiLine + dbLinePattern)
-	escapedQuotedRegexp = regexp.MustCompile(caseInsensitive + escapedQuotedPattern)
-	doubleQuotedRegexp  = regexp.MustCompile(caseInsensitive + doubleQuotedPattern)
-	singleQuotedRegexp  = regexp.MustCompile(caseInsensitive + singleQuotedPattern)
-	backQuotedRegexp    = regexp.MustCompile(caseInsensitive + backQuotedPattern)
-	tightValueRegexp    = regexp.MustCompile(caseInsensitive + tightValuePattern)
-	bareValueRegexp     = regexp.MustCompile(caseInsensitive + bareValuePattern)
 	xmlRegexp           = regexp.MustCompile(caseInsensitive + xmlPattern)
 	authorizationRegexp = regexp.MustCompile(caseInsensitive + authorizationPattern)
+	nameGapRegexp       = regexp.MustCompile(caseInsensitive + `(?:` + nameGapPattern + `)`)
+	lineBreakRegexp     = regexp.MustCompile(lineBreak)
 )
 
 func tokenRules() []secretRule {
@@ -136,7 +134,7 @@ func tokenRules() []secretRule {
 func valueRules() []secretRule {
 	sqlWords := []string{"password", "identified"}
 	toolWords := []string{"mysql", "mariadb", "sshpass", "redis-cli", "login"}
-	nameWords := []string{"pass", "pwd", "pw", "secret", "token", "api_key", "api-key", "apikey", "access_key", "private_key", "credential"}
+	nameHints := strings.Split(nameHintWords, "|")
 
 	return []secretRule{
 		{sqlEscapedRegexp, argumentValue, sqlWords},
@@ -148,13 +146,7 @@ func valueRules() []secretRule {
 		{toolBareRegexp, argumentValue, toolWords},
 		{netrcRegexp, argumentValue, []string{"machine"}},
 		{dbLineRegexp, dbLineValue, []string{":"}},
-		{escapedQuotedRegexp, quotedValue, nameWords},
-		{doubleQuotedRegexp, quotedValue, nameWords},
-		{singleQuotedRegexp, quotedValue, nameWords},
-		{backQuotedRegexp, backQuotedValue, nameWords},
-		{tightValueRegexp, tightValue, nameWords},
-		{bareValueRegexp, bareValue, nameWords},
-		{xmlRegexp, quotedValue, nameWords},
-		{authorizationRegexp, bareValue, []string{"authorization"}},
+		{xmlRegexp, namedValue, nameHints},
+		{authorizationRegexp, namedValue, []string{"authorization"}},
 	}
 }
