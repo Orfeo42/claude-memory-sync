@@ -16,6 +16,7 @@ vi.mock("./api", async (importOriginal) => ({
   saveLibraryFile: vi.fn(),
   getFootprint: vi.fn(),
   getOverview: vi.fn(),
+  getSession: vi.fn(),
   chatLibraryFile: vi.fn(),
   chatProposal: vi.fn(),
   listProposals: vi.fn(),
@@ -109,6 +110,7 @@ const openProposal = async (): Promise<UserEvent> => {
 describe("leaving an unsaved edit", () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    vi.mocked(api.getSession).mockResolvedValue({ logout_url: "" });
     vi.mocked(api.getLibraryFile).mockResolvedValue({ path: PATH, content: "# Go\n", sha256: "s", siblings: [] });
     vi.mocked(api.getGraphNode).mockRejectedValue(new api.ApiError("none", 404));
     vi.mocked(api.getLibrary).mockResolvedValue({ always_loaded_bytes: 0, files: [] });

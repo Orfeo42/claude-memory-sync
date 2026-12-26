@@ -9,7 +9,9 @@ paths:
 
 ## Sections, routes, loading
 
-- Five sections in the left navbar: Overview, Inbox, Knowledge (tabs Files, Network, Insights, Cost), Activity, Settings (tabs General, Flows, Machines; a prompt page keeps the Flows tab active); the shell (`src/shell/`) renders the navbar, the colour scheme control and the tabs, pages never do.
+- Five sections in the left navbar: Overview, Inbox, Knowledge (tabs Files, Network, Insights, Cost), Activity, Settings (tabs General, Flows, Machines; a prompt page keeps the Flows tab active); the shell (`src/shell/`) renders the navbar, the colour scheme control, the "Log out" link and the tabs, pages never do.
+- "Log out" shows below the colour scheme control only when `GET /api/session` sends a non-empty `logout_url`; it is a plain `<a href>` to that server path, not a hash route, so `beforeunload` still guards unsaved work. While loading or on a failed load there is no link and no error.
+- `src/api.ts` turns any 401 into the `ApiError` "Your session has ended. Log in again in a new tab, then retry here: reloading loses unsaved changes.", whatever the body is.
 - One folder per page with one named entry component: `overview/`, `inbox/`, `knowledge/{files,network,insights,cost}/`, `activity/`, `settings/{general,flows,machines,prompts}/`; only shared modules sit directly under `src/`.
 - Every page is loaded with `React.lazy` in `App.tsx` behind one `Suspense` with `ui/Loading` as fallback; keep a new page lazy so the entry chunk stays under Vite's 500 kB warning, and do not raise the limit.
 - `ui/PageBoundary` wraps that `Suspense` inside the shell: a page that cannot load (a stale chunk after a deploy, which synth answers with `index.html`) or throws shows "This page could not be loaded" with Reload, the navbar stays usable and a route change resets it; it never reloads by itself.

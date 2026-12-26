@@ -8,6 +8,7 @@ import { makeGraph, makeNodeDetail, makeReport } from "./graphData";
 vi.mock("./api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./api")>()),
   getOverview: vi.fn(),
+  getSession: vi.fn(),
   listProposals: vi.fn(),
   getFootprint: vi.fn(),
   getSettings: vi.fn(),
@@ -43,6 +44,7 @@ const sections = (): HTMLElement => screen.getByRole("navigation", { name: "Sect
 describe("App", () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    vi.mocked(api.getSession).mockResolvedValue({ logout_url: "" });
     vi.mocked(api.getOverview).mockResolvedValue({
       generated_at: "2026-11-02T09:00:00Z",
       attention: {

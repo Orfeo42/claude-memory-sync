@@ -28,6 +28,7 @@ import {
   isRunDetail,
   isRunList,
   isSearchResult,
+  isSession,
   isSettings,
   isIssuedToken,
   isSyncMachines,
@@ -63,6 +64,7 @@ import type {
   RunDetail,
   SearchQuery,
   SearchResult,
+  Session,
   Settings,
   IssuedToken,
   SyncMachines,
@@ -83,6 +85,8 @@ export const errorMessage = (error: unknown): string =>
   error instanceof Error ? error.message : "Unexpected error";
 
 const NO_CONTENT = 204;
+const UNAUTHORIZED = 401;
+const SESSION_ENDED = "Your session has ended. Log in again in a new tab, then retry here: reloading loses unsaved changes.";
 
 type Method = "GET" | "POST" | "PUT" | "DELETE";
 
@@ -121,6 +125,9 @@ const request = async (
       throw error;
     }
     throw new ApiError("Network error: the server is unreachable", 0);
+  }
+  if (response.status === UNAUTHORIZED) {
+    throw new ApiError(SESSION_ENDED, response.status);
   }
   if (!response.ok) {
     throw new ApiError(await problemMessage(response), response.status);
@@ -357,6 +364,14 @@ export const getPromptHistory = async (
     throw malformed("prompt history");
   }
   return data.versions;
+};
+
+export const getSession = async (signal?: AbortSignal): Promise<Session> => {
+  const data = await request("GET", "/session", undefined, signal);
+  if (!isSession(data)) {
+    throw malformed("session");
+  }
+  return data;
 };
 
 export const getSettings = async (signal?: AbortSignal): Promise<Settings> => {

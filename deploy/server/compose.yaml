@@ -59,6 +59,7 @@ services:
       PIPELINE_URL: http://pipeline-api:8090
       PIPELINE_TOKEN: ${PIPELINE_ADMIN_TOKEN:?}
       CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
+      SYNTH_LOGOUT_URL: ${SYNTH_LOGOUT_URL:-}
       MEMORY_MACHINES_FILE: /data/state/machines.json
       TZ: ${TZ:-Europe/Rome}
     ports:

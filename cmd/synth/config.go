@@ -2,8 +2,10 @@ package main
 
 import (
 	"log/slog"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"claude-memory-sync/internal/domain"
 )
@@ -19,6 +21,7 @@ type config struct {
 	oauthToken string
 	graphFile  string
 	machines   string
+	logoutURL  string
 }
 
 func loadConfig() (config, error) {
@@ -32,6 +35,7 @@ func loadConfig() (config, error) {
 		lock:       envOr("MEMORY_LOCK", "/data/state/canonical.lock"),
 		oauthToken: os.Getenv("CLAUDE_CODE_OAUTH_TOKEN"),
 		graphFile:  envOr("SYNTH_GRAPH_FILE", "/data/state/graph.json"),
+		logoutURL:  os.Getenv("SYNTH_LOGOUT_URL"),
 	}
 	cfg.machines = envOr("MEMORY_MACHINES_FILE", filepath.Join(filepath.Dir(cfg.reposDir), "state", "machines.json"))
 	if cfg.pipeline == "" {
@@ -39,6 +43,12 @@ func loadConfig() (config, error) {
 	}
 	if cfg.token == "" {
 		return config{}, domain.Error(domain.ErrValidation, "missing required env var", slog.String("var", "PIPELINE_TOKEN"))
+	}
+	if cfg.logoutURL != "" {
+		_, err := url.Parse(cfg.logoutURL)
+		if err != nil || !strings.HasPrefix(cfg.logoutURL, "/") || strings.HasPrefix(cfg.logoutURL, "//") || strings.Contains(cfg.logoutURL, `\`) {
+			return config{}, domain.Error(domain.ErrValidation, "invalid env var", slog.String("var", "SYNTH_LOGOUT_URL"))
+		}
 	}
 	return cfg, nil
 }

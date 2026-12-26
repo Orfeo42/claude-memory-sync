@@ -1,8 +1,11 @@
 import { AppShell, Burger, Group, NavLink, Title } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
+import { IconLogout } from "@tabler/icons-react";
 import type { JSX, ReactNode } from "react";
+import { getSession } from "../api";
 import { hrefFor } from "../route";
 import type { Route } from "../route";
+import { useLoad } from "../ui/useLoad";
 import { ColorSchemeControl } from "./ColorSchemeControl";
 import { SECTION_LINKS } from "./sections";
 import { SectionTabs } from "./SectionTabs";
@@ -18,6 +21,8 @@ type Props = {
 
 export const Shell = ({ route, children }: Props): JSX.Element => {
   const [opened, { toggle, close }] = useDisclosure(false);
+  const session = useLoad(getSession, []);
+  const logoutUrl = session.status === "ready" ? session.data.logout_url : "";
 
   return (
     <AppShell
@@ -55,6 +60,14 @@ export const Shell = ({ route, children }: Props): JSX.Element => {
         </AppShell.Section>
         <AppShell.Section>
           <ColorSchemeControl />
+          {logoutUrl !== "" && (
+            <NavLink
+              mt="xs"
+              href={logoutUrl}
+              label="Log out"
+              leftSection={<IconLogout size={ICON_SIZE} aria-hidden />}
+            />
+          )}
         </AppShell.Section>
       </AppShell.Navbar>
       <AppShell.Main>
