@@ -638,6 +638,19 @@ describe("extracts api", () => {
     await expect(getExtract("x1")).rejects.toThrow("Malformed session detail");
   });
 
+  it("rejects a session without a tool", async () => {
+    fetchMock.mockResolvedValue(json({ ...makeExtractDetail(), tool: undefined }));
+    await expect(getExtract("x1")).rejects.toThrow("Malformed session detail");
+  });
+
+  it("reads a failed entry", async () => {
+    const page = { entries: [makeExtractEntry({ failed: true })], total: 1 };
+    fetchMock.mockResolvedValue(json(page));
+    await expect(
+      listExtractEntries("x1", { log: "main", offset: 0, limit: 100 }),
+    ).resolves.toEqual(page);
+  });
+
   it("reads entries of a log", async () => {
     const page = { entries: [makeExtractEntry({ cut: 12 })], total: 1 };
     fetchMock.mockResolvedValue(json(page));

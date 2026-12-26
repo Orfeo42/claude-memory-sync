@@ -147,13 +147,14 @@ func (s *Service) refresh(ctx context.Context) (*index, error) {
 	}
 
 	next, pending := s.unchanged(refs)
+	changed := len(next) != len(s.logs)
 	for i, read := range s.readLogs(ctx, pending) {
 		if read != nil {
 			next[logKey{session: pending[i].Key, log: pending[i].Log}] = read
+			changed = true
 		}
 	}
 
-	changed := len(pending) > 0 || len(next) != len(s.logs)
 	s.logs = next
 	if changed || s.index == nil {
 		s.index = buildIndex(next)

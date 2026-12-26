@@ -24,7 +24,7 @@ type Props = {
 export const EntryItem = ({ entry, marked }: Props): JSX.Element => {
   const [expanded, setExpanded] = useState(false);
   const item = useRef<HTMLLIElement>(null);
-  const { kind, text, tool, time } = entry;
+  const { failed, kind, text, tool, time } = entry;
   const fromTool = kind === "tool_call" || kind === "tool_output";
   const long =
     fromTool &&
@@ -47,7 +47,10 @@ export const EntryItem = ({ entry, marked }: Props): JSX.Element => {
     >
       <Stack gap={4}>
         <Group justify="space-between" gap="sm">
-          <Text fw={600}>{label}</Text>
+          <Group gap="xs">
+            <Text fw={600}>{label}</Text>
+            {failed === true && <Text>failed</Text>}
+          </Group>
           <Text size="sm" c="dimmed">
             {formatTime(time)}
           </Text>

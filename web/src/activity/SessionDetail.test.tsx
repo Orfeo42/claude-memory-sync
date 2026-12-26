@@ -41,6 +41,34 @@ describe("SessionDetail", () => {
     expect(screen.getByText("Back").closest("a")).toHaveAttribute("href", "#/activity/sessions");
   });
 
+  it("names the tool of the session", async () => {
+    renderDetail();
+    expect(await screen.findByText("claude")).toBeInTheDocument();
+  });
+
+  it("shows no tool when the session has none", async () => {
+    vi.mocked(api.getExtract).mockResolvedValue(makeExtractDetail({ tool: "" }));
+    renderDetail();
+    expect(await screen.findByRole("heading", { name: "Fix the build" })).toBeInTheDocument();
+    expect(screen.queryByText("claude")).toBeNull();
+  });
+
+  it("says which entry failed", async () => {
+    vi.mocked(api.listExtractEntries).mockResolvedValue({
+      entries: [
+        makeExtractEntry({ kind: "tool_output", tool: "shell", text: "ok" }),
+        makeExtractEntry({ kind: "tool_output", tool: "shell", text: "boom", failed: true }),
+      ],
+      total: 2,
+    });
+    renderDetail();
+    expect(await screen.findByText("failed")).toBeInTheDocument();
+    const [passed, failed] = screen.getAllByRole("listitem");
+    expect(passed).not.toHaveTextContent("failed");
+    expect(failed).toHaveTextContent("Tool output: shell");
+    expect(failed).toHaveTextContent("failed");
+  });
+
   it("switches between the main session and a subagent", async () => {
     const user = userEvent.setup();
     vi.mocked(api.getExtract).mockResolvedValue(

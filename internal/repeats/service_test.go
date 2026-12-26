@@ -101,6 +101,30 @@ func TestWarm(t *testing.T) {
 		assert.Len(t, w.source.ReadLogCalls(), 3)
 	})
 
+	t.Run("keeps the result while nothing changes", func(t *testing.T) {
+		w := twoSessions()
+		w.errs["s2/main"] = errors.New("broken")
+		service := w.service(t)
+		require.NoError(t, service.Warm(t.Context()))
+		first := service.index
+
+		require.NoError(t, service.Warm(t.Context()))
+
+		assert.Same(t, first, service.index)
+	})
+
+	t.Run("rebuilds the result when a known log can no longer be read", func(t *testing.T) {
+		w := twoSessions()
+		service := w.service(t)
+		require.NoError(t, service.Warm(t.Context()))
+
+		w.refs[1].Size = 2
+		w.errs["s2/main"] = errors.New("broken")
+		require.NoError(t, service.Warm(t.Context()))
+
+		assert.Equal(t, 1, service.index.sessions)
+	})
+
 	t.Run("fails when the logs cannot be listed", func(t *testing.T) {
 		service := New(&MockSource{LogsFunc: func(context.Context) ([]extractstore.LogRef, error) { return nil, domain.ErrInternal }}, "")
 

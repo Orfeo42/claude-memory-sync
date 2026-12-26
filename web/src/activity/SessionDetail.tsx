@@ -89,6 +89,7 @@ export const SessionDetail = ({ id, place, onDeleted }: Props): JSX.Element => {
         <Text c="dimmed">
           {projectLabel(session.project)} · {session.machine}
         </Text>
+        {session.tool !== "" && <Text c="dimmed">{session.tool}</Text>}
         <Text c="dimmed">
           Session <Code fz="sm" style={{ overflowWrap: "anywhere" }}>{session.session}</Code>
         </Text>

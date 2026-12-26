@@ -14,11 +14,11 @@ import (
 var testTime = time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 
 func call(command string) sessionextract.Entry {
-	return sessionextract.Entry{Time: testTime, Kind: sessionextract.KindToolCall, Tool: "Bash", Text: command}
+	return sessionextract.Entry{Time: testTime, Kind: sessionextract.KindToolCall, Tool: sessionextract.ToolShell, Text: command}
 }
 
 func output(text string) sessionextract.Entry {
-	return sessionextract.Entry{Time: testTime, Kind: sessionextract.KindToolOutput, Tool: "Bash", Text: text}
+	return sessionextract.Entry{Time: testTime, Kind: sessionextract.KindToolOutput, Tool: sessionextract.ToolShell, Text: text}
 }
 
 func lines(found []occurrence) []string {
@@ -31,6 +31,11 @@ func lines(found []occurrence) []string {
 
 func errorsOf(text string) []string {
 	return lines(errorsIn([]sessionextract.Entry{output(text)}))
+}
+
+func failedOf(text string) []string {
+	entry := sessionextract.Entry{Kind: sessionextract.KindToolOutput, Tool: "editor", Text: text, Failed: true}
+	return lines(errorsIn([]sessionextract.Entry{entry}))
 }
 
 func TestErrorsIn(t *testing.T) {
@@ -89,16 +94,41 @@ func TestErrorsIn(t *testing.T) {
 		assert.Equal(t, []string{"error: invalid 1"}, errorsOf("error: invalid 1\nerror: invalid 2"))
 	})
 
-	t.Run("reads a tool use error of any tool", func(t *testing.T) {
-		entry := sessionextract.Entry{Kind: sessionextract.KindToolOutput, Tool: "Edit", Text: "<tool_use_error>String to replace not found in file.</tool_use_error>"}
+	t.Run("reads a failed output of any tool without a prefix", func(t *testing.T) {
+		assert.Equal(t, []string{"String to replace not found in file."}, failedOf("String to replace not found in file."))
+	})
 
-		assert.Equal(t, []string{"String to replace not found in file."}, lines(errorsIn([]sessionextract.Entry{entry})))
+	t.Run("reads only the first non-empty line of a failed output", func(t *testing.T) {
+		assert.Equal(t, []string{"patch failed"}, failedOf("\n  \r\npatch failed\nerror: not found"))
+	})
+
+	t.Run("ignores a failed output whose first line has no failure word", func(t *testing.T) {
+		assert.Empty(t, failedOf("see below\nerror: not found"))
+	})
+
+	t.Run("ignores a failed output whose first line is indented", func(t *testing.T) {
+		assert.Empty(t, failedOf("  patch failed"))
+	})
+
+	t.Run("ignores a failed output whose first line is source", func(t *testing.T) {
+		assert.Empty(t, failedOf("return failed;"))
+	})
+
+	t.Run("ignores a failed output with a too long first line", func(t *testing.T) {
+		assert.Empty(t, failedOf("failed "+strings.Repeat("a", maxLineRunes)))
 	})
 
 	t.Run("ignores plain output of other tools", func(t *testing.T) {
-		entry := sessionextract.Entry{Kind: sessionextract.KindToolOutput, Tool: "Read", Text: "error: not found"}
+		entry := sessionextract.Entry{Kind: sessionextract.KindToolOutput, Tool: "reader", Text: "error: not found"}
 
 		assert.Empty(t, errorsIn([]sessionextract.Entry{entry}))
+	})
+
+	t.Run("needs a prefix for a failed shell output", func(t *testing.T) {
+		entry := output("the build failed\nalpha: failed")
+		entry.Failed = true
+
+		assert.Equal(t, []string{"alpha: failed"}, lines(errorsIn([]sessionextract.Entry{entry})))
 	})
 
 	t.Run("pairs parallel calls with their outputs in order", func(t *testing.T) {

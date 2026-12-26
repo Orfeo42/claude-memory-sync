@@ -32,7 +32,8 @@ const (
 )
 
 var (
-	sessionPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+	sessionPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`)
+	toolPattern    = regexp.MustCompile(`^([a-z][a-z0-9-]{0,31})?$`)
 	logPattern     = regexp.MustCompile(`^(main|agent-[A-Za-z0-9_-]{1,64})$`)
 )
 
@@ -44,6 +45,7 @@ type Key struct {
 
 type LogSummary struct {
 	Log     string    `json:"log"`
+	Tool    string    `json:"tool"`
 	Title   string    `json:"title"`
 	FirstAt time.Time `json:"first_at"`
 	LastAt  time.Time `json:"last_at"`
@@ -57,6 +59,7 @@ type Session struct {
 	Machine   string    `json:"machine"`
 	Project   string    `json:"project"`
 	Session   string    `json:"session"`
+	Tool      string    `json:"tool"`
 	Title     string    `json:"title"`
 	FirstAt   time.Time `json:"first_at"`
 	LastAt    time.Time `json:"last_at"`
@@ -104,6 +107,7 @@ type LogRef struct {
 
 type Upload struct {
 	Log     string
+	Tool    string
 	Dropped int
 	Content io.Reader
 }
@@ -111,6 +115,9 @@ type Upload struct {
 func (u Upload) Validate() error {
 	if !ValidLog(u.Log) {
 		return domain.Error(domain.ErrValidation, "session log name is not allowed", slog.String("log", u.Log))
+	}
+	if !toolPattern.MatchString(u.Tool) {
+		return domain.Error(domain.ErrValidation, "tool name is not allowed", slog.String("tool", u.Tool))
 	}
 	if u.Dropped < 0 {
 		return domain.Error(domain.ErrValidation, "dropped count is negative", slog.Int("dropped", u.Dropped))
@@ -145,7 +152,7 @@ func (k Key) Validate() error {
 		return domain.Error(domain.ErrValidation, "project name is not allowed", slog.String("project", k.Project))
 	}
 	if !sessionPattern.MatchString(k.Session) {
-		return domain.Error(domain.ErrValidation, "session id is not a lowercase uuid", slog.String("session", k.Session))
+		return domain.Error(domain.ErrValidation, "session id is not allowed", slog.String("session", k.Session))
 	}
 	return nil
 }

@@ -253,6 +253,7 @@ export const makeExtractSession = (overrides: Partial<ExtractSession> = {}): Ext
   machine: "alpha-pc",
   project: "HOME-alpha-project",
   session: "session-1",
+  tool: "claude",
   title: "Fix the build",
   first_at: "2026-11-02T09:00:00Z",
   last_at: "2026-11-02T10:00:00Z",
@@ -272,6 +273,7 @@ export const makeExtractList = (overrides: Partial<ExtractList> = {}): ExtractLi
 
 export const makeExtractLog = (overrides: Partial<ExtractLog> = {}): ExtractLog => ({
   log: "main",
+  tool: "claude",
   title: "",
   first_at: "2026-11-02T09:00:00Z",
   last_at: "2026-11-02T10:00:00Z",

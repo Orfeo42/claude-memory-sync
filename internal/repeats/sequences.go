@@ -1,6 +1,7 @@
 package repeats
 
 import (
+	"io"
 	"math/bits"
 	"regexp"
 	"slices"
@@ -33,6 +34,10 @@ const (
 
 var subcommandPattern = regexp.MustCompile(`^[a-z][\w:-]*$`)
 
+type commandParser interface {
+	Parse(source io.Reader, name string) (*syntax.File, error)
+}
+
 type step struct {
 	name    string
 	command string
@@ -45,7 +50,7 @@ func stepsIn(entries []sessionextract.Entry) []step {
 	zsh := syntax.NewParser(syntax.Variant(syntax.LangZsh))
 	bash := syntax.NewParser(syntax.Variant(syntax.LangBash))
 	for i, entry := range entries {
-		if entry.Kind != sessionextract.KindToolCall || entry.Tool != bashTool {
+		if entry.Kind != sessionextract.KindToolCall || entry.Tool != sessionextract.ToolShell {
 			continue
 		}
 		file, err := parseCommand(zsh, bash, entry.Text)
@@ -66,12 +71,20 @@ func stepsIn(entries []sessionextract.Entry) []step {
 	return steps
 }
 
-func parseCommand(zsh, bash *syntax.Parser, text string) (*syntax.File, error) {
-	file, err := zsh.Parse(strings.NewReader(text), "")
-	if err == nil {
-		return file, nil
-	}
-	file, err = bash.Parse(strings.NewReader(text), "")
+func parseCommand(zsh, bash commandParser, text string) (*syntax.File, error) {
+	var file *syntax.File
+	var err error
+	func() {
+		defer func() {
+			if recover() != nil {
+				file, err = nil, domain.Error(domain.ErrInternal, "parse shell command panicked")
+			}
+		}()
+		file, err = zsh.Parse(strings.NewReader(text), "")
+		if err != nil {
+			file, err = bash.Parse(strings.NewReader(text), "")
+		}
+	}()
 	return file, domain.WrapError(err)
 }
 

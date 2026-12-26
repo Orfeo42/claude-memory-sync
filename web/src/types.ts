@@ -1178,6 +1178,7 @@ export type ExtractSession = {
   machine: string;
   project: string;
   session: string;
+  tool: string;
   title: string;
   first_at: string;
   last_at: string;
@@ -1201,6 +1202,7 @@ export type ExtractList = {
 
 export type ExtractLog = {
   log: string;
+  tool: string;
   title: string;
   first_at: string;
   last_at: string;
@@ -1221,6 +1223,7 @@ export type ExtractEntry = {
   tool?: string;
   text: string;
   cut?: number;
+  failed?: boolean;
 };
 
 export type ExtractEntries = {
@@ -1309,6 +1312,7 @@ export const isExtractSession = (value: unknown): value is ExtractSession =>
   typeof value.machine === "string" &&
   typeof value.project === "string" &&
   typeof value.session === "string" &&
+  typeof value.tool === "string" &&
   typeof value.title === "string" &&
   typeof value.first_at === "string" &&
   typeof value.last_at === "string" &&
@@ -1332,6 +1336,7 @@ export const isExtractList = (value: unknown): value is ExtractList =>
 const isExtractLog = (value: unknown): value is ExtractLog =>
   isRecord(value) &&
   typeof value.log === "string" &&
+  typeof value.tool === "string" &&
   typeof value.title === "string" &&
   typeof value.first_at === "string" &&
   typeof value.last_at === "string" &&
@@ -1351,7 +1356,8 @@ const isExtractEntry = (value: unknown): value is ExtractEntry =>
     value.kind === "tool_output") &&
   (value.tool === undefined || typeof value.tool === "string") &&
   typeof value.text === "string" &&
-  (value.cut === undefined || typeof value.cut === "number");
+  (value.cut === undefined || typeof value.cut === "number") &&
+  (value.failed === undefined || typeof value.failed === "boolean");
 
 export const isExtractEntries = (value: unknown): value is ExtractEntries =>
   isRecord(value) &&

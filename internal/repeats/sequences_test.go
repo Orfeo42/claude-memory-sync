@@ -1,11 +1,15 @@
 package repeats
 
 import (
+	"io"
 	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"mvdan.cc/sh/v3/syntax"
 
+	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/extractstore"
 	"claude-memory-sync/internal/sessionextract"
 )
@@ -89,7 +93,38 @@ func TestStepsIn(t *testing.T) {
 	})
 
 	t.Run("ignores other tools", func(t *testing.T) {
-		assert.Empty(t, stepsIn([]sessionextract.Entry{{Kind: sessionextract.KindToolCall, Tool: "Read", Text: "make"}}))
+		assert.Empty(t, stepsIn([]sessionextract.Entry{{Kind: sessionextract.KindToolCall, Tool: "reader", Text: "make"}}))
+	})
+}
+
+type panickingParser struct{}
+
+func (panickingParser) Parse(io.Reader, string) (*syntax.File, error) {
+	panic("fake parser panic")
+}
+
+func TestParseCommand(t *testing.T) {
+	zsh := syntax.NewParser(syntax.Variant(syntax.LangZsh))
+
+	t.Run("parses a command", func(t *testing.T) {
+		file, err := parseCommand(zsh, panickingParser{}, "make")
+
+		require.NoError(t, err)
+		assert.Equal(t, []string{"make"}, commandSteps(file))
+	})
+
+	t.Run("treats a panic of the first parser as unparsable", func(t *testing.T) {
+		file, err := parseCommand(panickingParser{}, zsh, "make")
+
+		require.ErrorIs(t, err, domain.ErrInternal)
+		assert.Nil(t, file)
+	})
+
+	t.Run("treats a panic of the fallback parser as unparsable", func(t *testing.T) {
+		file, err := parseCommand(zsh, panickingParser{}, "make 'unterminated")
+
+		require.ErrorIs(t, err, domain.ErrInternal)
+		assert.Nil(t, file)
 	})
 }
 

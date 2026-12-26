@@ -86,6 +86,52 @@ func TestStoreExtract(t *testing.T) {
 		assert.Equal(t, extractContent, received.String())
 	})
 
+	t.Run("passes the tool to the store", func(t *testing.T) {
+		e, store, _ := newExtractEnv(t, extractstore.PutResult{Stored: true}, nil)
+		req := extractRequest([]byte(extractContent))
+		req.Tool = "claude"
+
+		rec := e.post(syncwire.PathExtracts, e.alphaTok, req)
+
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		require.Len(t, store.PutCalls(), 1)
+		assert.Equal(t, "claude", store.PutCalls()[0].Upload.Tool)
+	})
+
+	t.Run("accepts an empty tool", func(t *testing.T) {
+		e, store, _ := newExtractEnv(t, extractstore.PutResult{Stored: true}, nil)
+
+		rec := e.post(syncwire.PathExtracts, e.alphaTok, extractRequest([]byte(extractContent)))
+
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		require.Len(t, store.PutCalls(), 1)
+		assert.Empty(t, store.PutCalls()[0].Upload.Tool)
+	})
+
+	t.Run("rejects an invalid tool", func(t *testing.T) {
+		e, store, _ := newExtractEnv(t, extractstore.PutResult{}, nil)
+		req := extractRequest([]byte(extractContent))
+		req.Tool = "../escape"
+
+		rec := e.post(syncwire.PathExtracts, e.alphaTok, req)
+
+		assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
+		assert.JSONEq(t, `{"code":"invalid_extract","paths":[]}`, rec.Body.String())
+		assert.Empty(t, store.PutCalls())
+	})
+
+	t.Run("accepts a session id that is not a uuid", func(t *testing.T) {
+		e, store, _ := newExtractEnv(t, extractstore.PutResult{Stored: true}, nil)
+		req := extractRequest([]byte(extractContent))
+		req.Session = "ses_01HZX4-abc"
+
+		rec := e.post(syncwire.PathExtracts, e.alphaTok, req)
+
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		require.Len(t, store.PutCalls(), 1)
+		assert.Equal(t, "ses_01HZX4-abc", store.PutCalls()[0].Key.Session)
+	})
+
 	t.Run("passes on a session that was not stored", func(t *testing.T) {
 		e, _, _ := newExtractEnv(t, extractstore.PutResult{}, nil)
 

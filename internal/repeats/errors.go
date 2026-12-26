@@ -11,9 +11,6 @@ import (
 )
 
 const (
-	bashTool        = "Bash"
-	toolErrorOpen   = "<tool_use_error>"
-	toolErrorClose  = "</tool_use_error>"
 	maxLineRunes    = 300
 	maxPatternRunes = 160
 	maxCommandRunes = 500
@@ -62,11 +59,17 @@ func errorsIn(entries []sessionextract.Entry) []occurrence {
 
 func outputErrors(position int, entry sessionextract.Entry, command string, keywords []string) []occurrence {
 	text := entry.Text
-	wrapped := strings.HasPrefix(strings.TrimSpace(text), toolErrorOpen)
-	if wrapped {
-		text = strings.ReplaceAll(strings.ReplaceAll(strings.TrimSpace(text), toolErrorOpen, ""), toolErrorClose, "")
-	} else if entry.Tool != bashTool {
-		return nil
+	shell := entry.Tool == sessionextract.ToolShell
+	if !shell {
+		if !entry.Failed {
+			return nil
+		}
+		for line := range strings.SplitSeq(text, "\n") {
+			if strings.TrimSpace(line) != "" {
+				text = line
+				break
+			}
+		}
 	}
 
 	var found []occurrence
@@ -74,7 +77,7 @@ func outputErrors(position int, entry sessionextract.Entry, command string, keyw
 	var short string
 	for line := range strings.SplitSeq(text, "\n") {
 		line = strings.TrimRight(line, " \t\r")
-		if !isFailureLine(line, wrapped, keywords) {
+		if !isFailureLine(line, shell, keywords) {
 			continue
 		}
 		pattern := normalise(line)
@@ -97,11 +100,11 @@ func outputErrors(position int, entry sessionextract.Entry, command string, keyw
 	return found
 }
 
-func isFailureLine(line string, wrapped bool, keywords []string) bool {
+func isFailureLine(line string, needsPrefix bool, keywords []string) bool {
 	if line == "" || line[0] == ' ' || line[0] == '\t' || tooLong(line) {
 		return false
 	}
-	if !wrapped && (!strings.Contains(line, ": ") || !messageStart.MatchString(line)) {
+	if needsPrefix && (!strings.Contains(line, ": ") || !messageStart.MatchString(line)) {
 		return false
 	}
 	return hasFailureWord(strings.ToLower(line), keywords) && !isSourceLine(line)

@@ -1,6 +1,8 @@
 package extractstore
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"os"
 	"path/filepath"
@@ -85,6 +87,23 @@ func TestList(t *testing.T) {
 		require.Len(t, got.Sessions, 1)
 		assert.Equal(t, 1, got.Sessions[0].Subagents)
 		assert.Equal(t, 2, got.Sessions[0].Entries)
+	})
+
+	t.Run("reads a header written without a tool", func(t *testing.T) {
+		store := newStore(t)
+		put(t.Context(), t, store, alphaKey(), MainLog, user(10, "a"))
+		old := &bytes.Buffer{}
+		header := gzip.NewWriter(old)
+		_, err := header.Write([]byte(`{"log":"main","title":"old title","entries":1}`))
+		require.NoError(t, err)
+		require.NoError(t, header.Close())
+		require.NoError(t, os.WriteFile(filepath.Join(store.sessionDir(alphaKey()), "main.jsonl.gz"), old.Bytes(), 0o600))
+
+		got := list(t.Context(), t, store, Query{})
+
+		require.Len(t, got.Sessions, 1)
+		assert.Equal(t, "old title", got.Sessions[0].Title)
+		assert.Empty(t, got.Sessions[0].Tool)
 	})
 
 	t.Run("ignores leftover temp files", func(t *testing.T) {

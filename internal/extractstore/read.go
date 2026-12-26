@@ -335,6 +335,9 @@ func (s Store) load(ctx context.Context, key Key) (storedSession, error) {
 		}
 		return cmp.Or(a.FirstAt.Compare(b.FirstAt), cmp.Compare(a.Log, b.Log))
 	})
+	if len(stored.detail.Logs) > 0 {
+		stored.detail.Tool = stored.detail.Logs[0].Tool
+	}
 	return stored, nil
 }
 

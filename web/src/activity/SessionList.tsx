@@ -149,7 +149,7 @@ export const SessionList = ({
               <EmptyState
                 icon={<IconMessages aria-hidden />}
                 title="No sessions yet"
-                text="A machine sends sessions only for the projects listed under extracts in its agent config."
+                text="A machine sends sessions only for the projects listed under sessions in its agent config."
               />
             ) : (
               <EmptyState
