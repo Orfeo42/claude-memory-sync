@@ -221,4 +221,33 @@ func TestRedactStrict(t *testing.T) {
 		in := []byte("Bearer " + long)
 		assert.Equal(t, in, githook.Redact(in))
 	})
+
+	t.Run("sql role password", func(t *testing.T) {
+		assert.Equal(t, "ALTER ROLE alice PASSWORD '[REDACTED]';", redact("ALTER ROLE alice PASSWORD '"+"short"+"1';"))
+	})
+
+	t.Run("sql identified by", func(t *testing.T) {
+		assert.Equal(t, "CREATE USER alice IDENTIFIED BY '[REDACTED]'", redact("CREATE USER alice IDENTIFIED BY '"+"short"+"1'"))
+	})
+
+	t.Run("mysql password argument", func(t *testing.T) {
+		assert.Equal(t, "mariadb -u alice -p[REDACTED] alpha", redact("mariadb -u alice -p"+"short"+"1 alpha"))
+	})
+
+	t.Run("mysql password argument given as a variable is kept", func(t *testing.T) {
+		in := `mysql -u alice -p"$DB_PASSWORD" alpha`
+		assert.Equal(t, in, redact(in))
+	})
+
+	t.Run("sshpass argument", func(t *testing.T) {
+		assert.Equal(t, "sshpass -p '[REDACTED]' ssh alice@host", redact("sshpass -p '"+"short"+"1' ssh alice@host"))
+	})
+
+	t.Run("redis argument", func(t *testing.T) {
+		assert.Equal(t, "redis-cli -h host -a [REDACTED] ping", redact("redis-cli -h host -a "+"short"+"1 ping"))
+	})
+
+	t.Run("registry login argument", func(t *testing.T) {
+		assert.Equal(t, "docker login -u alice -p [REDACTED] host", redact("docker login -u alice -p "+"short"+"1 host"))
+	})
 }

@@ -12,6 +12,7 @@ const (
 	anyValue valueKind = iota
 	quotedValue
 	bareValue
+	argumentValue
 )
 
 const (
@@ -54,6 +55,10 @@ const (
 	singleQuotedPattern  = valuePrefix + `'([^'\n]+)'` + afterQuote
 	backQuotedPattern    = valuePrefix + "`([^`\n]+)`" + afterQuote
 	bareStop             = `\s"'` + "`" + `,;)\]}`
+	toolArgument         = `(?:\bpassword|\bidentified[ \t]+by)[ \t]+(?:password[ \t]+)?`
+	sqlPasswordPattern   = toolArgument + `'([^'\n]+)'`
+	argumentStart        = `(?:\b(?:mysql|mariadb)(?:dump|admin|-dump|-admin)?\b[^\n|;]*?[ \t]-p|\bsshpass[ \t]+-p[ \t]*|\bredis-cli\b[^\n|;]*?[ \t](?:-a|--pass)[ \t]+|\blogin\b[^\n|;]*?[ \t]-p[ \t]*)`
+	toolPasswordPattern  = argumentStart + `["']?([^\s"'|;]+)`
 	bareValuePattern     = valuePrefix + `(?:\\*["'` + "`" + `])?((?:\[REDACTED\])?(?:[^` + bareStop + `]*[^` + bareStop + `\\])?)`
 )
 
@@ -74,6 +79,8 @@ var (
 	doubleQuotedRegexp    = regexp.MustCompile(caseInsensitive + doubleQuotedPattern)
 	singleQuotedRegexp    = regexp.MustCompile(caseInsensitive + singleQuotedPattern)
 	backQuotedRegexp      = regexp.MustCompile(caseInsensitive + backQuotedPattern)
+	sqlPasswordRegexp     = regexp.MustCompile(caseInsensitive + sqlPasswordPattern)
+	toolPasswordRegexp    = regexp.MustCompile(toolPasswordPattern)
 	bareValueRegexp       = regexp.MustCompile(caseInsensitive + bareValuePattern)
 )
 
@@ -90,6 +97,10 @@ func RedactStrict(data []byte) []byte {
 
 	for _, pattern := range []*regexp.Regexp{escapedQuotedRegexp, doubleQuotedRegexp, singleQuotedRegexp, backQuotedRegexp} {
 		out = replaceSecrets(out, pattern, quotedValue)
+	}
+
+	for _, pattern := range []*regexp.Regexp{sqlPasswordRegexp, toolPasswordRegexp} {
+		out = replaceSecrets(out, pattern, argumentValue)
 	}
 
 	return replaceSecrets(out, bareValueRegexp, bareValue)
@@ -137,11 +148,23 @@ func isSecretValue(value []byte, kind valueKind) bool {
 		return true
 	}
 
+	if len(value) == 0 {
+		return false
+	}
+
 	if bytes.HasPrefix(value, []byte(RedactedMarker)) {
 		return len(value) > len(RedactedMarker)
 	}
 
-	if len(value) < minValueLength || strings.IndexByte(referenceStarts, value[0]) >= 0 {
+	if strings.IndexByte(referenceStarts, value[0]) >= 0 {
+		return false
+	}
+
+	if kind == argumentValue {
+		return true
+	}
+
+	if len(value) < minValueLength {
 		return false
 	}
 
