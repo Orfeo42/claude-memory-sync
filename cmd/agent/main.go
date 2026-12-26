@@ -4,13 +4,17 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"claude-memory-sync/internal/domain"
+	"claude-memory-sync/internal/extractpreview"
 	"claude-memory-sync/internal/syncer"
 )
 
@@ -18,6 +22,9 @@ const (
 	stateDirName    = "claude-memory-agent"
 	configFileName  = "config.yaml"
 	defaultInterval = 15 * time.Minute
+	claudeDirName   = ".claude"
+	previewFlag     = "extract-preview"
+	projectFlag     = "extract-project"
 )
 
 var version = "dev"
@@ -130,12 +137,64 @@ func runOnceEnabled() bool {
 	return os.Getenv("MEMORY_RUN_ONCE") == "true"
 }
 
+func runExtractPreview(ctx context.Context, outDir, project string, stdout, stderr io.Writer) int {
+	if outDir == "" {
+		fmt.Fprintln(stderr, "-"+previewFlag+" needs a directory, and -"+projectFlag+" works only together with it")
+		return 1
+	}
+	claudeDir := os.Getenv("MEMORY_CLAUDE_DIR")
+	if claudeDir == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		claudeDir = filepath.Join(home, claudeDirName)
+	}
+	absolute, err := filepath.Abs(outDir)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+
+	report, runErr := extractpreview.Run(ctx, extractpreview.Options{
+		ClaudeDir:    claudeDir,
+		OutDir:       outDir,
+		Project:      project,
+		KnownSecrets: []string{os.Getenv("MEMORY_TOKEN")},
+	})
+	if runErr == nil || len(report.Projects) > 0 {
+		if err := report.Write(stdout); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+	}
+	if runErr != nil {
+		fmt.Fprintln(stderr, runErr)
+		return 1
+	}
+	fmt.Fprintln(stdout, "Nothing was sent. Extracts written to "+absolute)
+	return 0
+}
+
 func main() {
 	showVersion := flag.Bool("version", false, "print version and exit")
+	previewDir := flag.String(previewFlag, "", "write the cleaned session logs to this empty directory, send nothing, and exit")
+	previewProject := flag.String(projectFlag, "", "limit -"+previewFlag+" to one project slug")
 	flag.Parse()
 	if *showVersion {
 		fmt.Println(version)
 		return
+	}
+	preview := false
+	flag.Visit(func(f *flag.Flag) {
+		preview = preview || f.Name == previewFlag || f.Name == projectFlag
+	})
+	if preview {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		code := runExtractPreview(ctx, *previewDir, *previewProject, os.Stdout, os.Stderr)
+		stop()
+		os.Exit(code)
 	}
 
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))

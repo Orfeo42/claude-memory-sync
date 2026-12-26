@@ -1,0 +1,259 @@
+package extractpreview
+
+import (
+	"bytes"
+	"cmp"
+	"compress/gzip"
+	"context"
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
+
+	"claude-memory-sync/internal/domain"
+	"claude-memory-sync/internal/sessionextract"
+	"claude-memory-sync/internal/usagescan"
+)
+
+const (
+	projectsDir = "projects"
+	maxWorkers  = 4
+	dirMode     = 0o700
+	fileMode    = 0o600
+)
+
+type Options struct {
+	ClaudeDir    string
+	OutDir       string
+	Project      string
+	KnownSecrets []string
+}
+
+type logFile struct {
+	rel  string
+	size int64
+}
+
+type logResult struct {
+	done            bool
+	stats           sessionextract.Stats
+	extractBytes    int64
+	compressedBytes int64
+	err             error
+}
+
+func Run(ctx context.Context, opts Options) (Report, error) {
+	outDir, err := checkOutDir(opts.ClaudeDir, opts.OutDir)
+	if err != nil {
+		return Report{}, err
+	}
+	projects := filepath.Join(opts.ClaudeDir, projectsDir)
+	logs, err := selectLogs(projects, opts.Project)
+	if err != nil {
+		return Report{}, err
+	}
+	if err := os.MkdirAll(outDir, dirMode); err != nil {
+		return Report{}, domain.Error(domain.ErrInternal, "create output dir failed", slog.String("dir", outDir))
+	}
+
+	results, err := extractAll(ctx, opts.KnownSecrets, projects, outDir, logs)
+	if err != nil {
+		return Report{}, err
+	}
+
+	report, err := summarize(logs, results)
+	if ctx.Err() != nil {
+		return report, errors.Join(err, domain.Error(ctx.Err(), "extract preview interrupted"))
+	}
+	return report, err
+}
+
+func extractAll(ctx context.Context, knownSecrets []string, projects, outDir string, logs []logFile) ([]logResult, error) {
+	extractors := make([]*sessionextract.Extractor, min(maxWorkers, runtime.NumCPU(), len(logs)))
+	for i := range extractors {
+		extractor, err := sessionextract.New(knownSecrets)
+		if err != nil {
+			return nil, err
+		}
+		extractors[i] = extractor
+	}
+
+	queue := make(chan int, len(logs))
+	for i := range logs {
+		queue <- i
+	}
+	close(queue)
+
+	results := make([]logResult, len(logs))
+	var workers sync.WaitGroup
+	for _, extractor := range extractors {
+		workers.Go(func() {
+			for i := range queue {
+				if ctx.Err() != nil {
+					return
+				}
+				results[i] = extractLog(extractor, projects, outDir, logs[i].rel)
+			}
+		})
+	}
+	workers.Wait()
+	return results, nil
+}
+
+func checkOutDir(claudeDir, outDir string) (string, error) {
+	resolved, err := resolvePath(outDir)
+	if err != nil {
+		return "", err
+	}
+	claude, err := resolvePath(claudeDir)
+	if err != nil {
+		return "", err
+	}
+	if rel, err := filepath.Rel(claude, resolved); err == nil && filepath.IsLocal(rel) {
+		return "", domain.Error(domain.ErrValidation, "output dir lies inside the Claude dir", slog.String("dir", resolved))
+	}
+
+	entries, err := os.ReadDir(resolved)
+	if errors.Is(err, fs.ErrNotExist) {
+		return resolved, nil
+	}
+	if err != nil {
+		return "", domain.Error(domain.ErrValidation, "output path is not a readable directory", slog.String("dir", resolved))
+	}
+	if len(entries) > 0 {
+		return "", domain.Error(domain.ErrValidation, "output dir is not empty", slog.String("dir", resolved))
+	}
+	return resolved, nil
+}
+
+func resolvePath(path string) (string, error) {
+	existing, err := filepath.Abs(path)
+	if err != nil {
+		return "", domain.Error(domain.ErrInternal, "resolve path failed", slog.String("path", path))
+	}
+	missing := ""
+	for {
+		resolved, err := filepath.EvalSymlinks(existing)
+		if err == nil {
+			return filepath.Join(resolved, missing), nil
+		}
+		parent := filepath.Dir(existing)
+		if parent == existing {
+			return "", domain.Error(domain.ErrValidation, "resolve path failed", slog.String("path", path))
+		}
+		missing = filepath.Join(filepath.Base(existing), missing)
+		existing = parent
+	}
+}
+
+func selectLogs(projects, project string) ([]logFile, error) {
+	rels, err := usagescan.ListLogs(projects)
+	if err != nil {
+		return nil, err
+	}
+
+	logs := make([]logFile, 0, len(rels))
+	for _, rel := range rels {
+		slug, _, nested := strings.Cut(rel, "/")
+		if !nested || (project != "" && slug != project) {
+			continue
+		}
+		log := logFile{rel: rel}
+		if info, err := os.Stat(filepath.Join(projects, filepath.FromSlash(rel))); err == nil {
+			log.size = info.Size()
+		}
+		logs = append(logs, log)
+	}
+	if project != "" && len(logs) == 0 {
+		return nil, domain.Error(domain.ErrValidation, "no session logs for project "+project, slog.String("project", project))
+	}
+	slices.SortStableFunc(logs, func(a, b logFile) int { return cmp.Compare(b.size, a.size) })
+	return logs, nil
+}
+
+func extractLog(extractor *sessionextract.Extractor, projects, outDir, rel string) logResult {
+	name := filepath.FromSlash(rel)
+	source, err := os.Open(filepath.Join(projects, name))
+	if err != nil {
+		return logResult{done: true, err: domain.Error(domain.ErrInternal, "open session log failed: "+rel, slog.String("file", rel))}
+	}
+	defer source.Close()
+
+	extract, err := extractor.Read(source)
+	if err != nil {
+		return logResult{done: true, err: domain.Error(domain.ErrInternal, "read session log failed: "+rel, slog.String("file", rel))}
+	}
+	result := logResult{done: true, stats: extract.Stats}
+	if len(extract.Entries) == 0 {
+		return result
+	}
+
+	var content, compressed bytes.Buffer
+	encoder := json.NewEncoder(&content)
+	for _, entry := range extract.Entries {
+		if err := encoder.Encode(entry); err != nil {
+			return logResult{done: true, err: domain.Error(domain.ErrInternal, "encode session extract failed: "+rel, slog.String("file", rel))}
+		}
+	}
+	zipper := gzip.NewWriter(&compressed)
+	_, writeErr := zipper.Write(content.Bytes())
+	if err := errors.Join(writeErr, zipper.Close()); err != nil {
+		return logResult{done: true, err: domain.Error(domain.ErrInternal, "compress session extract failed: "+rel, slog.String("file", rel))}
+	}
+
+	target := filepath.Join(outDir, name)
+	err = os.MkdirAll(filepath.Dir(target), dirMode)
+	if err == nil {
+		err = os.WriteFile(target, content.Bytes(), fileMode)
+	}
+	if err != nil {
+		return logResult{done: true, err: domain.Error(domain.ErrInternal, "write session extract failed: "+rel, slog.String("file", rel))}
+	}
+	result.extractBytes = int64(content.Len())
+	result.compressedBytes = int64(compressed.Len())
+	return result
+}
+
+func summarize(logs []logFile, results []logResult) (Report, error) {
+	projects := map[string]ProjectReport{}
+	var errs []error
+	for i, result := range results {
+		if !result.done {
+			continue
+		}
+		slug, rest, _ := strings.Cut(logs[i].rel, "/")
+		project := projects[slug]
+		project.Project = slug
+		switch {
+		case result.err != nil:
+			project.Failed++
+			errs = append(errs, result.err)
+		case strings.Contains(rest, "/"):
+			project.SubagentSessions++
+		default:
+			project.Sessions++
+		}
+		if result.err == nil {
+			project.add(ProjectReport{
+				Stats:           result.stats,
+				SourceBytes:     logs[i].size,
+				ExtractBytes:    result.extractBytes,
+				CompressedBytes: result.compressedBytes,
+			})
+		}
+		projects[slug] = project
+	}
+
+	var report Report
+	for _, project := range projects {
+		report.Projects = append(report.Projects, project)
+	}
+	slices.SortFunc(report.Projects, func(a, b ProjectReport) int { return cmp.Compare(a.Project, b.Project) })
+	return report, errors.Join(errs...)
+}

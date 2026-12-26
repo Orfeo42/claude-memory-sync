@@ -274,3 +274,26 @@ func TestScan(t *testing.T) {
 		assert.Equal(t, 1, state.Counts["projects/"+testSlug+"/memory/b.md"][day])
 	})
 }
+
+func TestListLogs(t *testing.T) {
+	t.Run("returns slash paths relative to the projects dir and skips memory dirs", func(t *testing.T) {
+		root := t.TempDir()
+		for _, rel := range []string{"alpha-project/s1.jsonl", "alpha-project/s1/subagents/a.jsonl", "alpha-project/memory/x.jsonl"} {
+			path := filepath.Join(root, rel)
+			require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+			require.NoError(t, os.WriteFile(path, nil, 0o600))
+		}
+
+		logs, err := ListLogs(root)
+
+		require.NoError(t, err)
+		assert.ElementsMatch(t, []string{"alpha-project/s1.jsonl", "alpha-project/s1/subagents/a.jsonl"}, logs)
+	})
+
+	t.Run("returns nothing for a missing dir", func(t *testing.T) {
+		logs, err := ListLogs(filepath.Join(t.TempDir(), "nope"))
+
+		require.NoError(t, err)
+		assert.Empty(t, logs)
+	})
+}

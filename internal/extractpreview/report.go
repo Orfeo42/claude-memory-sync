@@ -1,0 +1,82 @@
+package extractpreview
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"slices"
+	"text/tabwriter"
+
+	"claude-memory-sync/internal/domain"
+	"claude-memory-sync/internal/sessionextract"
+)
+
+const (
+	bytesPerMB    = 1_000_000
+	columnPadding = 2
+	totalName     = "total"
+	rowFormat     = "%s\t%d\t%d\t%d\t%d\t%d\t%d\t%.1f MB\t%.1f MB\t%.1f MB\n"
+	tableHeader   = "project\tsessions\tsubagents\tentries\tredacted\tdropped sensitive\tdropped suspicious\tsource size\textract size\tcompressed size\n"
+)
+
+type ProjectReport struct {
+	Project          string
+	Sessions         int
+	SubagentSessions int
+	Failed           int
+	Stats            sessionextract.Stats
+	SourceBytes      int64
+	ExtractBytes     int64
+	CompressedBytes  int64
+}
+
+type Report struct {
+	Projects []ProjectReport
+}
+
+func (p *ProjectReport) add(other ProjectReport) {
+	p.Sessions += other.Sessions
+	p.SubagentSessions += other.SubagentSessions
+	p.Failed += other.Failed
+	p.Stats.Entries += other.Stats.Entries
+	p.Stats.Redacted += other.Stats.Redacted
+	p.Stats.DroppedSensitive += other.Stats.DroppedSensitive
+	p.Stats.DroppedSuspicious += other.Stats.DroppedSuspicious
+	p.SourceBytes += other.SourceBytes
+	p.ExtractBytes += other.ExtractBytes
+	p.CompressedBytes += other.CompressedBytes
+}
+
+func (r Report) Total() ProjectReport {
+	total := ProjectReport{Project: totalName}
+	for _, project := range r.Projects {
+		total.add(project)
+	}
+	return total
+}
+
+func (r Report) Write(w io.Writer) error {
+	var table bytes.Buffer
+	columns := tabwriter.NewWriter(&table, 0, 0, columnPadding, ' ', 0)
+	total := r.Total()
+	_, err := io.WriteString(columns, tableHeader)
+	for _, p := range append(slices.Clone(r.Projects), total) {
+		_, rowErr := fmt.Fprintf(columns, rowFormat,
+			p.Project, p.Sessions, p.SubagentSessions, p.Stats.Entries, p.Stats.Redacted,
+			p.Stats.DroppedSensitive, p.Stats.DroppedSuspicious,
+			float64(p.SourceBytes)/bytesPerMB, float64(p.ExtractBytes)/bytesPerMB, float64(p.CompressedBytes)/bytesPerMB)
+		err = errors.Join(err, rowErr)
+	}
+	err = errors.Join(err, columns.Flush())
+	if total.Failed > 0 {
+		fmt.Fprintf(&table, "failed: %d\n", total.Failed)
+	}
+	if err == nil {
+		_, err = w.Write(table.Bytes())
+	}
+	if err != nil {
+		return domain.Error(domain.ErrInternal, "write extract report failed")
+	}
+	return nil
+}

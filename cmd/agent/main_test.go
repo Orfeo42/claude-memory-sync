@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -137,4 +139,99 @@ func TestParseKnowledgeMirror(t *testing.T) {
 		_, err := parseKnowledgeMirror(value)
 		require.ErrorContains(t, err, "MEMORY_KNOWLEDGE_MIRROR", value)
 	}
+}
+
+func TestRunExtractPreview(t *testing.T) {
+	setup := func(t *testing.T, text string) string {
+		t.Helper()
+		claude := t.TempDir()
+		t.Setenv("MEMORY_SERVER_URL", "")
+		t.Setenv("MEMORY_TOKEN", "")
+		t.Setenv("MEMORY_SLUG_PREFIX", "")
+		t.Setenv("MEMORY_CONFIG", "")
+		t.Setenv("MEMORY_CLAUDE_DIR", claude)
+		dir := filepath.Join(claude, "projects", "alpha-project")
+		require.NoError(t, os.MkdirAll(dir, 0o700))
+		line := `{"type":"user","uuid":"u1","timestamp":"2026-01-02T03:04:05Z","message":{"content":"` + text + `"}}`
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "s1.jsonl"), []byte(line+"\n"), 0o600))
+		return claude
+	}
+
+	t.Run("prints the table and the nothing sent line without any MEMORY_* server variable", func(t *testing.T) {
+		setup(t, "hello from alice")
+		out := filepath.Join(t.TempDir(), "out")
+		var stdout, stderr bytes.Buffer
+
+		code := runExtractPreview(context.Background(), out, "", &stdout, &stderr)
+
+		assert.Zero(t, code)
+		assert.Empty(t, stderr.String())
+		assert.Contains(t, stdout.String(), "alpha-project")
+		assert.Contains(t, stdout.String(), "Nothing was sent. Extracts written to "+out+"\n")
+		assert.FileExists(t, filepath.Join(out, "alpha-project", "s1.jsonl"))
+	})
+
+	t.Run("reads ~/.claude when MEMORY_CLAUDE_DIR is unset", func(t *testing.T) {
+		claude := setup(t, "hello")
+		home := t.TempDir()
+		require.NoError(t, os.Rename(claude, filepath.Join(home, ".claude")))
+		t.Setenv("HOME", home)
+		t.Setenv("MEMORY_CLAUDE_DIR", "")
+		var stdout, stderr bytes.Buffer
+
+		code := runExtractPreview(context.Background(), filepath.Join(t.TempDir(), "out"), "", &stdout, &stderr)
+
+		assert.Zero(t, code)
+		assert.Contains(t, stdout.String(), "alpha-project")
+	})
+
+	t.Run("redacts the value of MEMORY_TOKEN", func(t *testing.T) {
+		token := "plainword" + "marker" + "value"
+		setup(t, "use "+token+" now")
+		t.Setenv("MEMORY_TOKEN", token)
+		out := filepath.Join(t.TempDir(), "out")
+		var stdout, stderr bytes.Buffer
+
+		require.Zero(t, runExtractPreview(context.Background(), out, "", &stdout, &stderr))
+
+		data, err := os.ReadFile(filepath.Join(out, "alpha-project", "s1.jsonl"))
+		require.NoError(t, err)
+		assert.NotContains(t, string(data), token)
+	})
+
+	t.Run("fails for a project given without a preview dir", func(t *testing.T) {
+		setup(t, "hello")
+		var stdout, stderr bytes.Buffer
+
+		code := runExtractPreview(context.Background(), "", "alpha-project", &stdout, &stderr)
+
+		assert.Equal(t, 1, code)
+		assert.Empty(t, stdout.String())
+		assert.Contains(t, stderr.String(), "-extract-project works only together")
+	})
+
+	t.Run("prints only the error for an unknown project", func(t *testing.T) {
+		setup(t, "hello")
+		var stdout, stderr bytes.Buffer
+
+		code := runExtractPreview(context.Background(), filepath.Join(t.TempDir(), "out"), "nope", &stdout, &stderr)
+
+		assert.Equal(t, 1, code)
+		assert.Empty(t, stdout.String())
+		assert.Contains(t, stderr.String(), "nope")
+	})
+
+	t.Run("prints the table before the error when one log is unreadable", func(t *testing.T) {
+		claude := setup(t, "hello")
+		locked := filepath.Join(claude, "projects", "alpha-project", "s2.jsonl")
+		require.NoError(t, os.WriteFile(locked, []byte("{}\n"), 0o000))
+		var stdout, stderr bytes.Buffer
+
+		code := runExtractPreview(context.Background(), filepath.Join(t.TempDir(), "out"), "", &stdout, &stderr)
+
+		assert.Equal(t, 1, code)
+		assert.Contains(t, stdout.String(), "failed: 1")
+		assert.NotContains(t, stdout.String(), "Nothing was sent")
+		assert.Contains(t, stderr.String(), "alpha-project/s2.jsonl")
+	})
 }

@@ -61,7 +61,7 @@ type fileScan struct {
 func Scan(claudeDir string, state State, now time.Time) (State, error) {
 	s := newScanner(claudeDir, state, now)
 
-	logs, err := listLogs(filepath.Join(claudeDir, projectsDir))
+	logs, err := ListLogs(filepath.Join(claudeDir, projectsDir))
 	if err != nil {
 		return state, err
 	}
@@ -107,7 +107,7 @@ func newScanner(claudeDir string, state State, now time.Time) *scanner {
 	}
 }
 
-func listLogs(root string) ([]string, error) {
+func ListLogs(root string) ([]string, error) {
 	var logs []string
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
