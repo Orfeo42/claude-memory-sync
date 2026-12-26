@@ -162,7 +162,7 @@ export const FileView = ({ path, onSaved }: Props): JSX.Element => {
       ) : null}
       <Grid gap="xl">
         <Grid.Col span={{ base: 12, lg: 8 }}>
-          <Tabs value={tab} onChange={setTab}>
+          <Tabs value={file === null ? "content" : tab} onChange={setTab}>
             {file === null ? null : (
               <Tabs.List mb="md">
                 <Tabs.Tab value="content">Content</Tabs.Tab>

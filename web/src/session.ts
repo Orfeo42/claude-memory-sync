@@ -81,6 +81,19 @@ export const restoreView = (): void => {
   }
 };
 
+export const rememberView = (): void => {
+  if (window.location.hash === "") {
+    takeItem(viewKey());
+    return;
+  }
+  writeItem(viewKey(), window.location.hash);
+};
+
+export const trackView = (): void => {
+  rememberView();
+  window.addEventListener("hashchange", rememberView);
+};
+
 export const isLeavingSaved = (): boolean => leavingSaved;
 
 export const returnUnanswered = (
@@ -121,9 +134,6 @@ const leave = async (): Promise<SessionCheck> => {
   const unsaved = [...drafts].filter((draft) => draft.value !== undefined);
   const written = unsaved.map((draft) => writeItem(draftKey(draft.name), JSON.stringify(draft.value)));
   leavingSaved = !written.includes(false);
-  if (window.location.hash !== "") {
-    writeItem(viewKey(), window.location.hash);
-  }
   reloadedAt = Date.now();
   writeItem(RELOADED_KEY, String(reloadedAt));
   window.location.reload();

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { rememberView } from "./session";
 
 export type SettingsPageName = "general" | "machines";
 
@@ -182,6 +183,7 @@ export const useRoute = (): Route => {
       blocker.ask({
         keep: () => {
           window.history.pushState(null, "", shown.current);
+          rememberView();
         },
         discard: show,
       });

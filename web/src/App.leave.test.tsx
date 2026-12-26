@@ -337,4 +337,15 @@ describe("leaving an unsaved edit", () => {
     expect(reloadIsBlocked()).toBe(false);
     window.sessionStorage.clear();
   });
+
+  it("remembers the page that stays after keep", async () => {
+    window.sessionStorage.setItem("session:view:/", COST);
+    const user = await openFile();
+    await edit(user);
+    await go(COST);
+    await press(user, "Keep editing");
+    await arrives(FILE);
+    expect(window.sessionStorage.getItem("session:view:/")).toBe(FILE);
+    window.sessionStorage.clear();
+  });
 });

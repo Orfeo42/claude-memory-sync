@@ -60,7 +60,7 @@ describe("session end", () => {
     expect(fetchMock).toHaveBeenCalledWith("/oauth2/auth", { cache: "no-store" });
     expect(reload).toHaveBeenCalledOnce();
     expect(session.isLeavingSaved()).toBe(true);
-    expect(storedKeys()).toEqual(["session:draft:/?a=1 one", "session:reloaded", "session:view:/?a=1"]);
+    expect(storedKeys()).toEqual(["session:draft:/?a=1 one", "session:reloaded"]);
     expect(session.takeDraft("one")).toEqual({ text: "typed" });
     expect(session.takeDraft("one")).toBeUndefined();
   });
@@ -206,5 +206,23 @@ describe("session end", () => {
     expect(session.returnUnanswered(asked, "")).toEqual({ messages: answered, draft: "and then" });
     expect(session.returnUnanswered(answered, "typed")).toEqual({ messages: answered, draft: "typed" });
     expect(session.returnUnanswered([], "")).toEqual({ messages: [], draft: "" });
+  });
+
+  it("keeps the view up to date without any API call", async () => {
+    vi.unstubAllGlobals();
+    const listen = vi.spyOn(window, "addEventListener");
+    window.location.hash = HASH;
+    const { session } = await load();
+    session.trackView();
+    expect(window.sessionStorage.getItem("session:view:/")).toBe(HASH);
+    window.location.hash = "#/overview";
+    await vi.waitFor(() => {
+      expect(window.sessionStorage.getItem("session:view:/")).toBe("#/overview");
+    });
+    window.history.replaceState(null, "", "/");
+    session.rememberView();
+    expect(storedKeys()).toEqual([]);
+    window.removeEventListener("hashchange", session.rememberView);
+    expect(listen).toHaveBeenCalledWith("hashchange", session.rememberView);
   });
 });

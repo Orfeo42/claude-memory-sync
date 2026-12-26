@@ -45,13 +45,12 @@ describe("PageBoundary", () => {
     expect(reload).not.toHaveBeenCalled();
   });
 
-  it("goes to the login and keeps the asked view when the session ended", async () => {
+  it("goes to the login when the session ended", async () => {
     probe.mockResolvedValue(new Response(null, { status: 401 }));
     openFailingPage();
     await vi.waitFor(() => {
       expect(reload).toHaveBeenCalledOnce();
     });
-    expect(window.sessionStorage.getItem("session:view:/")).toBe(HASH);
     window.sessionStorage.clear();
   });
 });

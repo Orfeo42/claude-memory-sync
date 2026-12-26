@@ -393,4 +393,15 @@ describe("FilesPage file view", () => {
     expect(window.sessionStorage.getItem(`session:draft:/ file:${PATH}`)).toBeNull();
     expect(window.sessionStorage.getItem(`session:draft:/ chat:${PATH}`)).toBeNull();
   });
+
+  it.each([404, 422])("shows the content of a node without a file (%s) despite a stored chat", async (status) => {
+    window.sessionStorage.setItem(
+      `session:draft:/ chat:${PATH}`,
+      JSON.stringify({ chat: [], model: "sonnet", draft: "shorter", revision: null }),
+    );
+    vi.mocked(api.getLibraryFile).mockRejectedValue(new api.ApiError("no file", status));
+    open();
+    expect(await screen.findByRole("heading", { name: "Go rules" })).toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "Improve with chat" })).toBeNull();
+  });
 });
