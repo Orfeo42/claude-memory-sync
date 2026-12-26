@@ -72,7 +72,7 @@ The server holds only the knowledge files, not the code or the systems they desc
 
 ## Usage signal
 
-The agent scans the local Claude Code session logs (`~/.claude/projects/<slug>/*.jsonl`) for reads of memory files and for skill invocations, and uploads counts only: canonical path, day, count. No transcript content leaves the machine. Counts travel in the client repo as one file, so the pre-receive whitelist and the sync ground rules gain exactly that file. The server aggregates counts across machines per entry; they feed the "unused" rule, the graph (node size or colour) and the report.
+The agent scans the local Claude Code session logs (`~/.claude/projects/<slug>/*.jsonl`) for reads of memory files and for skill invocations, and uploads counts only: canonical path, day, count. These counts carry no transcript content; cleaned session extracts do leave the machine, only for the projects listed in the agent config (see `.claude/rules/agent-sync.md`). Counts travel in the client repo as one file, so the pre-receive whitelist and the sync ground rules gain exactly that file. The server aggregates counts across machines per entry; they feed the "unused" rule, the graph (node size or colour) and the report.
 
 Rules load automatically and leave no read trace, so rules are never forgotten for disuse.
 

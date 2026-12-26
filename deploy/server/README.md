@@ -62,7 +62,9 @@ Environment (compose sets these; only the `.env` ones are yours):
   schedules.
 - Image defaults, rarely changed: `SYNTH_ADDR` (`:8082`), `SYNTH_WEB_DIR`
   (`/srv/web`), `MEMORY_REPOS_DIR` (`/data/repos`), `MEMORY_WORK_DIR`
-  (`/data/work/canonical`), `MEMORY_LOCK` (`/data/state/canonical.lock`).
+  (`/data/work/canonical`), `MEMORY_LOCK` (`/data/state/canonical.lock`),
+  `MEMORY_EXTRACTS_DIR` (default `extracts` next to the repos dir,
+  `/data/extracts`).
 
 The container runs as uid 1000; `/data/work` and `/data/state` must be
 owned by it.
@@ -72,7 +74,8 @@ your machine run `ssh -L 8082:127.0.0.1:8082 <server>` and open
 http://localhost:8082. There is NO authentication. Setting
 `SYNTH_BIND=0.0.0.0` (or a LAN address) in `.env` exposes the UI on the
 LAN: anyone there can approve proposals into the store's instructions, rules, skills and agents (synced to
-every machine and loaded into every session), replace the Claude token
+every machine and loaded into every session), read and delete the sent
+sessions, replace the Claude token
 and start LLM runs. Keep the default unless the network is trusted.
 
 Token: run `claude setup-token` on a machine with a browser
