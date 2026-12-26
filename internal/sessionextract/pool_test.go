@@ -21,11 +21,54 @@ func TestNewPool(t *testing.T) {
 		assert.Len(t, pool, 1)
 	})
 
-	t.Run("has no more extractors than items or processors", func(t *testing.T) {
+	t.Run("uses one extractor with one processor", func(t *testing.T) {
+		previous := runtime.GOMAXPROCS(1)
+		t.Cleanup(func() { runtime.GOMAXPROCS(previous) })
+
+		pool, err := sessionextract.NewPool(nil, 8)
+
+		require.NoError(t, err)
+		assert.Len(t, pool, 1)
+	})
+
+	t.Run("uses one extractor with two processors", func(t *testing.T) {
+		previous := runtime.GOMAXPROCS(2)
+		t.Cleanup(func() { runtime.GOMAXPROCS(previous) })
+
+		pool, err := sessionextract.NewPool(nil, 8)
+
+		require.NoError(t, err)
+		assert.Len(t, pool, 1)
+	})
+
+	t.Run("uses half of four processors", func(t *testing.T) {
+		previous := runtime.GOMAXPROCS(4)
+		t.Cleanup(func() { runtime.GOMAXPROCS(previous) })
+
+		pool, err := sessionextract.NewPool(nil, 8)
+
+		require.NoError(t, err)
+		assert.Len(t, pool, 2)
+	})
+
+	t.Run("uses at most four extractors with sixteen processors", func(t *testing.T) {
+		previous := runtime.GOMAXPROCS(16)
+		t.Cleanup(func() { runtime.GOMAXPROCS(previous) })
+
+		pool, err := sessionextract.NewPool(nil, 8)
+
+		require.NoError(t, err)
+		assert.Len(t, pool, 4)
+	})
+
+	t.Run("has no more extractors than items", func(t *testing.T) {
+		previous := runtime.GOMAXPROCS(16)
+		t.Cleanup(func() { runtime.GOMAXPROCS(previous) })
+
 		pool, err := sessionextract.NewPool(nil, 2)
 
 		require.NoError(t, err)
-		assert.Len(t, pool, min(2, runtime.NumCPU()))
+		assert.Len(t, pool, 2)
 	})
 
 	t.Run("gives every extractor the known secrets", func(t *testing.T) {

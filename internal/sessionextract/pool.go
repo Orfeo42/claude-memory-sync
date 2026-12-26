@@ -9,7 +9,7 @@ import (
 const maxWorkers = 4
 
 func NewPool(knownSecrets []string, items int) ([]*Extractor, error) {
-	pool := make([]*Extractor, max(1, min(maxWorkers, runtime.NumCPU(), items)))
+	pool := make([]*Extractor, max(1, min(maxWorkers, runtime.GOMAXPROCS(0)/2, items)))
 	for i := range pool {
 		extractor, err := New(knownSecrets)
 		if err != nil {

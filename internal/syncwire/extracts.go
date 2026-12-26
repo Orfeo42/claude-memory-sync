@@ -13,7 +13,8 @@ import (
 const (
 	PathExtractBatch = PathExtracts + "/batch"
 
-	MaxExtractBatchSize = 16 << 20
+	MaxExtractBatchSize  = 16 << 20
+	MaxExtractBatchParts = 4096
 
 	maxExtractHeaderBytes = 4 << 10
 )
@@ -65,6 +66,9 @@ func WriteExtract(w io.Writer, header ExtractHeader, content []byte) error {
 func ExtractParts(body io.ReaderAt, size int64) ([]ExtractPart, error) {
 	parts := []ExtractPart{}
 	for offset := int64(0); offset < size; {
+		if len(parts) == MaxExtractBatchParts {
+			return nil, domain.Error(domain.ErrValidation, "extract batch has too many parts", slog.Int("limit", MaxExtractBatchParts))
+		}
 		reader := bufio.NewReaderSize(io.NewSectionReader(body, offset, size-offset), maxExtractHeaderBytes)
 		line, err := reader.ReadSlice('\n')
 		if errors.Is(err, io.EOF) || errors.Is(err, bufio.ErrBufferFull) {

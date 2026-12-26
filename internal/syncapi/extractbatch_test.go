@@ -368,6 +368,18 @@ func TestStoreExtractBatch(t *testing.T) {
 		e.assertNoSpool(t)
 	})
 
+	t.Run("stores nothing of a batch with too many parts", func(t *testing.T) {
+		e := newBatchEnv(t, answer(extractstore.PutResult{Stored: true}, nil))
+		part := batchPart(t, batchHeader(extractstore.MainLog), extractContent)
+
+		rec := e.send(bytes.Repeat(part, syncwire.MaxExtractBatchParts+1))
+
+		assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
+		assert.JSONEq(t, `{"code":"invalid_extract","paths":[]}`, rec.Body.String())
+		assert.Empty(t, e.extracts.PutCalls())
+		e.assertNoSpool(t)
+	})
+
 	t.Run("answers a spool failure with a static body", func(t *testing.T) {
 		e := newBatchEnv(t, answer(extractstore.PutResult{}, nil))
 		e.extracts.SpoolFunc = func() (*os.File, error) {

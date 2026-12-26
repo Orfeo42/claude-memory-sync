@@ -422,7 +422,7 @@ func TestLogFailures(t *testing.T) {
 }
 
 func TestRunCycle(t *testing.T) {
-	setup := func(t *testing.T, extractStatus int) (*syncer.Agent, *bytes.Buffer, *int) {
+	setup := func(t *testing.T, extractStatus, partStatus int) (*syncer.Agent, *bytes.Buffer, *int) {
 		t.Helper()
 		sent := 0
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -432,10 +432,11 @@ func TestRunCycle(t *testing.T) {
 			}
 			body, err := io.ReadAll(r.Body)
 			assert.NoError(t, err)
-			w.WriteHeader(extractStatus)
 			if len(body) == 0 {
+				w.WriteHeader(extractStatus)
 				return
 			}
+			w.WriteHeader(partStatus)
 			sent++
 			_, err = w.Write([]byte(`{"index":0,"status":"stored","entries":1,"dropped":0}` + "\n"))
 			assert.NoError(t, err)
@@ -462,7 +463,7 @@ func TestRunCycle(t *testing.T) {
 	}
 
 	t.Run("sends session extracts also when the sync fails", func(t *testing.T) {
-		agent, logs, sent := setup(t, http.StatusOK)
+		agent, logs, sent := setup(t, http.StatusOK, http.StatusOK)
 
 		runCycle(agent)
 
@@ -472,7 +473,7 @@ func TestRunCycle(t *testing.T) {
 	})
 
 	t.Run("logs a failed send on its own line", func(t *testing.T) {
-		agent, logs, sent := setup(t, http.StatusNotFound)
+		agent, logs, sent := setup(t, http.StatusNotFound, http.StatusNotFound)
 
 		runCycle(agent)
 
@@ -481,8 +482,19 @@ func TestRunCycle(t *testing.T) {
 		assert.NotContains(t, logs.String(), "sync cycle completed")
 	})
 
+	t.Run("logs a failed log once with its names", func(t *testing.T) {
+		agent, logs, sent := setup(t, http.StatusOK, http.StatusBadGateway)
+
+		runCycle(agent)
+
+		assert.Equal(t, 1, *sent)
+		assert.Equal(t, 1, strings.Count(logs.String(), "11111111-1111-4111-8111-111111111111"))
+		assert.Equal(t, 1, strings.Count(logs.String(), "level=WARN"))
+		assert.Contains(t, logs.String(), `msg="session extracts not sent" project=HOME-alpha-project session=11111111-1111-4111-8111-111111111111 log=main`)
+	})
+
 	t.Run("logs why no session is sent while the config has the old extracts key", func(t *testing.T) {
-		_, logs, sent := setup(t, http.StatusOK)
+		_, logs, sent := setup(t, http.StatusOK, http.StatusOK)
 		config := filepath.Join(t.TempDir(), "config.yaml")
 		require.NoError(t, os.WriteFile(config, []byte("roots: {}\nextracts:\n  projects: [HOME-alpha-project]\n"), 0o600))
 		agent := syncer.New(syncer.Config{ServerURL: "http://127.0.0.1:0", Token: "test-token", SlugPrefix: "-home-alice", StateDir: t.TempDir(), ConfigPath: config})

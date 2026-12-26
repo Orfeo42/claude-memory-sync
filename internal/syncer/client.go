@@ -33,12 +33,25 @@ type apiClient struct {
 	stream     *http.Client
 	answerIdle time.Duration
 	batchLimit int
+	batchParts int
 }
 
 type extractPart struct {
 	header   syncwire.ExtractHeader
 	content  []byte
 	wireSize int
+}
+
+type extractAnswers struct {
+	body      io.ReadCloser
+	lines     *bufio.Scanner
+	cancel    context.CancelFunc
+	idle      *time.Timer
+	idleLimit time.Duration
+	sent      int
+	received  int
+	result    syncwire.ExtractResult
+	failure   error
 }
 
 type missingContentError struct {
@@ -63,6 +76,7 @@ func newAPIClient(cfg Config) *apiClient {
 		stream:     &http.Client{Transport: transport},
 		answerIdle: answerIdleTimeout,
 		batchLimit: syncwire.MaxExtractBatchSize,
+		batchParts: syncwire.MaxExtractBatchParts,
 	}
 }
 
@@ -82,10 +96,16 @@ func (c *apiClient) push(ctx context.Context, req syncwire.PushRequest) (syncwir
 	return resp, nil
 }
 
-func (c *apiClient) extractBatch(ctx context.Context, parts []extractPart) ([]syncwire.ExtractResult, error) {
+func (c *apiClient) extractBatch(ctx context.Context, parts []extractPart) (*extractAnswers, error) {
 	path := syncwire.PathExtractBatch
 	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
+	answers := &extractAnswers{body: http.NoBody, cancel: cancel, idle: time.AfterFunc(c.answerIdle, cancel), idleLimit: c.answerIdle, sent: len(parts)}
+	open := false
+	defer func() {
+		if !open {
+			answers.close()
+		}
+	}()
 	body, writer := io.Pipe()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+path, body)
 	if err != nil {
@@ -108,15 +128,12 @@ func (c *apiClient) extractBatch(ctx context.Context, parts []extractPart) ([]sy
 		_ = writer.Close()
 	}()
 
-	idle := time.AfterFunc(c.answerIdle, cancel)
-	defer idle.Stop()
 	resp, err := c.stream.Do(req)
 	if err != nil {
 		return nil, domain.Error(&domain.UpstreamUnreachableError{API: apiName, Cause: err}, "send request", slog.String("api_path", path))
 	}
-	defer resp.Body.Close()
-
 	if resp.StatusCode != http.StatusOK {
+		defer resp.Body.Close()
 		data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
 		if err != nil {
 			return nil, domain.Error(&domain.UpstreamUnreachableError{API: apiName, Cause: err}, "read response", slog.String("api_path", path))
@@ -124,28 +141,38 @@ func (c *apiClient) extractBatch(ctx context.Context, parts []extractPart) ([]sy
 		return nil, statusError(resp.StatusCode, data, path, size)
 	}
 
-	return readResults(resp.Body, idle, c.answerIdle, len(parts))
+	open = true
+	answers.body, answers.lines = resp.Body, bufio.NewScanner(resp.Body)
+	return answers, nil
 }
 
-func readResults(body io.Reader, idle *time.Timer, idleLimit time.Duration, sent int) ([]syncwire.ExtractResult, error) {
+func (a *extractAnswers) next() bool {
 	path := syncwire.PathExtractBatch
-	var results []syncwire.ExtractResult
-	lines := bufio.NewScanner(body)
-	for lines.Scan() {
-		idle.Reset(idleLimit)
-		var result syncwire.ExtractResult
-		if err := json.Unmarshal(lines.Bytes(), &result); err != nil {
-			return results, domain.Error(domain.ErrUpstream, "decode extract result", slog.String("cause", err.Error()))
+	if !a.lines.Scan() {
+		if err := a.lines.Err(); err != nil {
+			a.failure = domain.Error(&domain.UpstreamUnreachableError{API: apiName, Cause: err}, "read response", slog.String("api_path", path))
 		}
-		if len(results) == sent {
-			return results, domain.Error(domain.ErrUpstream, "memory server answered more logs than were sent", slog.String("api_path", path))
-		}
-		results = append(results, result)
+		return false
 	}
-	if err := lines.Err(); err != nil {
-		return results, domain.Error(&domain.UpstreamUnreachableError{API: apiName, Cause: err}, "read response", slog.String("api_path", path))
+	a.idle.Reset(a.idleLimit)
+	var result syncwire.ExtractResult
+	if err := json.Unmarshal(a.lines.Bytes(), &result); err != nil {
+		a.failure = domain.Error(domain.ErrUpstream, "decode extract result", slog.String("cause", err.Error()))
+		return false
 	}
-	return results, nil
+	if a.received == a.sent {
+		a.failure = domain.Error(domain.ErrUpstream, "memory server answered more logs than were sent", slog.String("api_path", path))
+		return false
+	}
+	a.received++
+	a.result = result
+	return true
+}
+
+func (a *extractAnswers) close() {
+	a.idle.Stop()
+	_ = a.body.Close()
+	a.cancel()
 }
 
 func (c *apiClient) manifest(ctx context.Context) (syncwire.ManifestResponse, error) {

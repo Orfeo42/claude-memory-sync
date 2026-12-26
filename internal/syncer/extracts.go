@@ -32,6 +32,7 @@ const (
 	extractStateOlderVersion = 1
 	extractQuietPeriod       = 30 * time.Minute
 	lineSearchChunk          = 64 << 10
+	stateSaveInterval        = time.Second
 )
 
 type sessionLog struct {
@@ -51,6 +52,7 @@ type extractRecord struct {
 	ModTime  time.Time `json:"mod_time"`
 	Position int64     `json:"position,omitempty"`
 	Sum      string    `json:"sum,omitempty"`
+	FailedAt time.Time `json:"failed_at,omitzero"`
 }
 
 type extractState struct {
@@ -88,6 +90,7 @@ type extractCycle struct {
 	moved    []cleanJob
 	logErrs  []error
 	unsaved  bool
+	savedAt  time.Time
 	requests int
 	bytes    int
 	sent     int
@@ -148,7 +151,7 @@ func changedLogs(selected []sessionLog, state extractState) []sessionLog {
 	var changed []sessionLog
 	for _, log := range selected {
 		record, recorded := state.Logs[log.key]
-		if recorded && record.Size == log.Size && record.ModTime.Equal(log.ModTime) {
+		if recorded && record.FailedAt.IsZero() && record.Size == log.Size && record.ModTime.Equal(log.ModTime) {
 			continue
 		}
 		changed = append(changed, log)
@@ -296,55 +299,74 @@ func (a *Agent) sendRound(ctx context.Context, pool []*sessionextract.Extractor,
 		return domain.Error(err, "clean session logs")
 	}
 
-	for first := 0; first < len(queued); {
-		last, size := first+1, queued[first].part.wireSize
-		for last < len(queued) && size+queued[last].part.wireSize <= a.api.batchLimit {
-			size += queued[last].part.wireSize
+	return a.sendQueued(ctx, queued, state, cycle)
+}
+
+func (a *Agent) sendQueued(ctx context.Context, queued []cleanedLog, state extractState, cycle *extractCycle) error {
+	failedBefore := func(c cleanedLog) bool { return !state.Logs[c.log.key].FailedAt.IsZero() }
+	alone := slices.DeleteFunc(slices.Clone(queued), func(c cleanedLog) bool { return !failedBefore(c) })
+	together := slices.DeleteFunc(queued, failedBefore)
+
+	for first := 0; first < len(together); {
+		last, size := first+1, together[first].part.wireSize
+		for last < len(together) && last-first < a.api.batchParts && size+together[last].part.wireSize <= a.api.batchLimit {
+			size += together[last].part.wireSize
 			last++
 		}
-		started := time.Now()
-		err := a.sendParts(ctx, queued[first:last], state, cycle)
-		cycle.sending += time.Since(started)
+		failed, err := a.sendParts(ctx, together[first:last], state, cycle)
 		if err != nil {
 			return err
 		}
+		alone = append(alone, failed...)
 		first = last
+	}
+
+	slices.SortStableFunc(alone, func(x, y cleanedLog) int {
+		return state.Logs[x.log.key].FailedAt.Compare(state.Logs[y.log.key].FailedAt)
+	})
+	for i := range alone {
+		if _, err := a.sendParts(ctx, alone[i:i+1], state, cycle); err != nil {
+			return err
+		}
 	}
 	return nil
 }
 
-func (a *Agent) sendParts(ctx context.Context, batch []cleanedLog, state extractState, cycle *extractCycle) error {
+func (a *Agent) sendParts(ctx context.Context, batch []cleanedLog, state extractState, cycle *extractCycle) ([]cleanedLog, error) {
+	started := time.Now()
+	defer func() { cycle.sending += time.Since(started) }()
+
 	cycle.requests++
 	unanswered, sendErr := a.sendBatch(ctx, batch, state, cycle)
+	failedAt := a.now()
+	for _, cleaned := range unanswered {
+		record := state.Logs[cleaned.log.key]
+		record.FailedAt = failedAt
+		state.Logs[cleaned.log.key] = record
+		cycle.unsaved = true
+	}
 	if err := a.saveChanged(state, cycle); err != nil {
-		return errors.Join(sendErr, err)
+		return nil, errors.Join(sendErr, err)
 	}
 	if sendErr == nil {
-		return nil
+		return nil, nil
+	}
+	if len(batch) == 1 {
+		log := batch[0].log
+		sendErr = domain.WrapError(sendErr, slog.String("project", log.Project), slog.String("session", log.Session), slog.String("log", log.Name))
 	}
 	if err := ctx.Err(); err != nil {
-		return errors.Join(sendErr, domain.Error(err, "send session extracts"))
+		return nil, errors.Join(sendErr, domain.Error(err, "send session extracts"))
 	}
 	if _, err := a.sendBatch(ctx, nil, state, cycle); err != nil {
-		return errors.Join(sendErr, domain.Error(err, "check the session extract endpoint"))
+		return nil, errors.Join(sendErr, domain.Error(err, "check the session extract endpoint"))
 	}
-
-	switch len(unanswered) {
-	case 0:
-		cycle.logErrs = append(cycle.logErrs, sendErr)
-	case 1:
-		log := unanswered[0].log
-		slog.LogAttrs(ctx, slog.LevelWarn, "session extract not sent, trying in a later cycle",
-			slog.String("project", log.Project), slog.String("session", log.Session), slog.String("log", log.Name))
-		cycle.logErrs = append(cycle.logErrs, sendErr)
-	default:
-		half := len(unanswered) / 2
-		if err := a.sendParts(ctx, unanswered[:half], state, cycle); err != nil {
-			return err
-		}
-		return a.sendParts(ctx, unanswered[half:], state, cycle)
+	if len(batch) > 1 && len(unanswered) > 0 {
+		domain.LogWarn(ctx, "request with several session extracts failed, sending the unanswered ones alone", sendErr, slog.Int("unanswered", len(unanswered)))
+		return unanswered, nil
 	}
-	return nil
+	cycle.logErrs = append(cycle.logErrs, sendErr)
+	return nil, nil
 }
 
 func cleanLog(ctx context.Context, extractor *sessionextract.Extractor, job cleanJob) cleanedLog {
@@ -480,27 +502,36 @@ func (a *Agent) sendBatch(ctx context.Context, batch []cleanedLog, state extract
 		parts[i] = cleaned.part
 		cycle.bytes += len(cleaned.part.content)
 	}
-	results, sendErr := a.api.extractBatch(ctx, parts)
-
 	answered := make(map[string]bool, len(batch))
-	var answerErr error
-	for _, result := range results {
-		if result.Index < 0 || result.Index >= len(batch) || answered[batch[result.Index].log.key] {
-			answerErr = domain.Error(domain.ErrUpstream, "memory server answered a log it was not asked about", slog.Int("index", result.Index))
-			break
+	answers, err := a.api.extractBatch(ctx, parts)
+	if err == nil {
+		defer answers.close()
+		for err == nil && answers.next() {
+			err = a.takeResult(ctx, batch, answers.result, answered, state, cycle)
 		}
-		if answerErr = applyResult(ctx, batch[result.Index], result, state, cycle); answerErr != nil {
-			break
-		}
-		answered[batch[result.Index].log.key] = true
+		err = cmp.Or(err, answers.failure)
 	}
 
 	unanswered := slices.DeleteFunc(slices.Clone(batch), func(c cleanedLog) bool { return answered[c.log.key] })
-	err := cmp.Or(answerErr, domain.Error(sendErr, "send session extracts", slog.Int("logs", len(batch))))
+	err = domain.Error(err, "send session extracts", slog.Int("logs", len(batch)))
 	if err == nil && len(unanswered) > 0 {
 		err = domain.Error(domain.ErrUpstream, "memory server answer ended early", slog.Int("unanswered", len(unanswered)))
 	}
 	return unanswered, err
+}
+
+func (a *Agent) takeResult(ctx context.Context, batch []cleanedLog, result syncwire.ExtractResult, answered map[string]bool, state extractState, cycle *extractCycle) error {
+	if result.Index < 0 || result.Index >= len(batch) || answered[batch[result.Index].log.key] {
+		return domain.Error(domain.ErrUpstream, "memory server answered a log it was not asked about", slog.Int("index", result.Index))
+	}
+	if err := applyResult(ctx, batch[result.Index], result, state, cycle); err != nil {
+		return err
+	}
+	answered[batch[result.Index].log.key] = true
+	if a.now().Sub(cycle.savedAt) < stateSaveInterval {
+		return nil
+	}
+	return a.saveChanged(state, cycle)
 }
 
 func applyResult(ctx context.Context, cleaned cleanedLog, result syncwire.ExtractResult, state extractState, cycle *extractCycle) error {
@@ -538,5 +569,6 @@ func (a *Agent) saveChanged(state extractState, cycle *extractCycle) error {
 		return err
 	}
 	cycle.unsaved = false
+	cycle.savedAt = a.now()
 	return nil
 }

@@ -129,6 +129,20 @@ func TestExtractParts(t *testing.T) {
 		assert.ErrorIs(t, err, domain.ErrValidation)
 	})
 
+	t.Run("reads as many parts as the limit", func(t *testing.T) {
+		parts, err := partsOf(strings.Repeat(`{"size":0}`+"\n", syncwire.MaxExtractBatchParts))
+
+		require.NoError(t, err)
+		assert.Len(t, parts, syncwire.MaxExtractBatchParts)
+	})
+
+	t.Run("rejects more parts than the limit", func(t *testing.T) {
+		parts, err := partsOf(strings.Repeat(`{"size":0}`+"\n", syncwire.MaxExtractBatchParts+1))
+
+		require.ErrorIs(t, err, domain.ErrValidation)
+		assert.Empty(t, parts)
+	})
+
 	t.Run("reports a failed read", func(t *testing.T) {
 		_, err := syncwire.ExtractParts(failingReaderAt{}, 10)
 
