@@ -269,9 +269,7 @@ func (s Store) load(ctx context.Context, key Key) (storedSession, error) {
 		summary.Log = name
 		summary.Bytes = info.Size()
 		stored.add(summary)
-		if summary.LastAt.IsZero() {
-			stored.touched = latest(stored.touched, info.ModTime())
-		}
+		stored.touched = latest(stored.touched, earliest(info.ModTime(), summary.LastAt))
 	}
 	slices.SortFunc(stored.detail.Logs, func(a, b LogSummary) int {
 		if (a.Log == MainLog) != (b.Log == MainLog) {
@@ -301,7 +299,6 @@ func (s *storedSession) add(summary LogSummary) {
 	s.detail.LastAt = latest(s.detail.LastAt, summary.LastAt)
 	s.detail.Entries += summary.Entries
 	s.detail.Bytes += summary.Bytes
-	s.touched = latest(s.touched, summary.LastAt)
 	if summary.Log == MainLog {
 		s.detail.Title = summary.Title
 		return

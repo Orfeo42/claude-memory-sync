@@ -98,6 +98,20 @@ func TestExpire(t *testing.T) {
 		assert.Equal(t, 1, removed)
 	})
 
+	t.Run("uses the file time when the machine clock was ahead", func(t *testing.T) {
+		store := newStore(t)
+		ahead := sessionextract.Entry{Kind: sessionextract.KindUser, Time: time.Now().AddDate(30, 0, 0), Text: "a"}
+		put(ctx, t, store, alphaKey(), MainLog, ahead)
+
+		kept, err := store.Expire(ctx, time.Now().Add(-time.Hour))
+		require.NoError(t, err)
+		removed, err := store.Expire(ctx, time.Now().Add(time.Hour))
+		require.NoError(t, err)
+
+		assert.Zero(t, kept)
+		assert.Equal(t, 1, removed)
+	})
+
 	t.Run("uses the file time of an unreadable log and keeps markers", func(t *testing.T) {
 		store := seeded(ctx, t)
 		require.NoError(t, store.Delete(ctx, key("beta-pc", "HOME-beta-project", sessionTwo).ID()))
