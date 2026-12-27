@@ -25,6 +25,7 @@ type config struct {
 	logoutURL  string
 
 	repeatsDismissed string
+	lessonsProgress  string
 }
 
 func loadConfig() (config, error) {
@@ -43,6 +44,7 @@ func loadConfig() (config, error) {
 	cfg.machines = envOr("MEMORY_MACHINES_FILE", filepath.Join(filepath.Dir(cfg.reposDir), "state", "machines.json"))
 	cfg.extracts = envOr("MEMORY_EXTRACTS_DIR", filepath.Join(filepath.Dir(cfg.reposDir), "extracts"))
 	cfg.repeatsDismissed = envOr("MEMORY_REPEATS_DISMISSED_FILE", filepath.Join(filepath.Dir(cfg.reposDir), "state", "repeats-dismissed.json"))
+	cfg.lessonsProgress = envOr("MEMORY_LESSONS_FILE", filepath.Join(filepath.Dir(cfg.reposDir), "state", "lessons.json"))
 	if cfg.pipeline == "" {
 		return config{}, domain.Error(domain.ErrValidation, "missing required env var", slog.String("var", "PIPELINE_URL"))
 	}

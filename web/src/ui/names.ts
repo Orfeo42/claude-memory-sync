@@ -19,6 +19,10 @@ const FLOWS: Partial<Record<string, FlowText>> = {
     name: "Apply proposals",
     description: "Writes approved proposals into the knowledge base.",
   },
+  lessons: {
+    name: "Lessons",
+    description: "Reads new work sessions and saves lasting lessons as notes.",
+  },
   "daily-synth": { name: "Daily synthesis", description: "" },
   taskmine: { name: "Task mining", description: "" },
   [LIBRARY_FLOW]: { name: "Library edit", description: "" },

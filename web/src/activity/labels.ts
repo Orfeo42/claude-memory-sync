@@ -12,6 +12,7 @@ const TRIGGERS: Partial<Record<string, string>> = {
 const COUNTERS: Partial<Record<string, Forms>> = {
   applied: ["note applied", "notes applied"],
   archived: ["note archived", "notes archived"],
+  batches_waiting: ["part waiting for the next run", "parts waiting for the next run"],
   blocked: ["change blocked", "changes blocked"],
   cleaned: ["file cleaned", "files cleaned"],
   commits: ["commit made", "commits made"],
@@ -27,6 +28,10 @@ const COUNTERS: Partial<Record<string, Forms>> = {
   failed: ["item failed", "items failed"],
   held: ["file held", "files held"],
   index_stubbed: ["index entry stubbed", "index entries stubbed"],
+  learned: ["lesson saved", "lessons saved"],
+  lessons_dropped: ["lesson dropped", "lessons dropped"],
+  lessons_found: ["lesson found", "lessons found"],
+  lessons_known: ["lesson already known", "lessons already known"],
   lifted: ["note lifted", "notes lifted"],
   lists_removed: ["file removed from sync", "files removed from sync"],
   lists_restored: ["file restored to sync", "files restored to sync"],
@@ -48,6 +53,8 @@ const COUNTERS: Partial<Record<string, Forms>> = {
   rules_review: ["rule to review", "rules to review"],
   rules_waiting: ["rule waiting", "rules waiting"],
   rules_written: ["rule or skill written", "rules or skills written"],
+  sessions: ["session read", "sessions read"],
+  sessions_unreadable: ["session could not be read", "sessions could not be read"],
   skills_blocked: ["skill change blocked", "skill changes blocked"],
   skills_plan_retries: ["skill planning retry", "skill planning retries"],
   skills_proposed: ["skill change proposed", "skill changes proposed"],
@@ -84,6 +91,7 @@ const STEPS: Partial<Record<string, string>> = {
   held: "Held files",
   links: "Update links",
   notify: "Send notification",
+  pick_sessions: "Pick new sessions",
   project_keys: "Match project names",
   push: "Save to the store",
   refresh_topics: "Refresh topic pages",
@@ -104,12 +112,13 @@ const STEP_PREFIXES: Partial<Record<string, string>> = {
   dream: "Tidy notes",
   facts: "Collect facts",
   judge: "Review notes",
+  lessons: "Learn from sessions",
   rules: "Update rules",
   skills: "Review skills",
   topics: "Sort topics",
 };
 
-const PROJECT_STEPS: readonly string[] = ["condense", "dream", "judge", "topics"];
+const PROJECT_STEPS: readonly string[] = ["condense", "dream", "judge", "lessons", "topics"];
 
 export const REPEAT_KINDS: Record<RepeatKind, string> = {
   error: "Error",

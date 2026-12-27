@@ -22,6 +22,42 @@ describe("labels", () => {
     expect(summaryParts(makeRun({ summary: { topics_linked: 2 } }))).toEqual(["2 topic links added"]);
   });
 
+  it("words the counters of the lessons flow", () => {
+    const summary = {
+      batches_waiting: 1,
+      learned: 2,
+      lessons_dropped: 1,
+      lessons_found: 4,
+      lessons_known: 2,
+      sessions: 1,
+      sessions_unreadable: 2,
+    };
+    expect(summaryParts(makeRun({ flow: "lessons", summary }))).toEqual([
+      "1 part waiting for the next run",
+      "2 lessons saved",
+      "1 lesson dropped",
+      "4 lessons found",
+      "2 lessons already known",
+      "1 session read",
+      "2 sessions could not be read",
+    ]);
+  });
+
+  it("words a single unreadable session", () => {
+    expect(summaryParts(makeRun({ flow: "lessons", summary: { sessions_unreadable: 1 } }))).toEqual([
+      "1 session could not be read",
+    ]);
+  });
+
+  it("names the steps of the lessons flow", () => {
+    expect(stepName("pick_sessions").name).toBe("Pick new sessions");
+    expect(stepName("lessons:HOME-dev-app")).toEqual({
+      name: "Learn from sessions",
+      subject: "dev-app",
+      projectKey: "HOME-dev-app",
+    });
+  });
+
   it("handles a missing summary", () => {
     expect(summaryParts(makeRun({ summary: null }))).toEqual([]);
   });

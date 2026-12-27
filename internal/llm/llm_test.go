@@ -21,6 +21,7 @@ printf '%s\n' "$@" > "$FAKE_DIR/args"
 cat > "$FAKE_DIR/stdin"
 printf '%s' "${ANTHROPIC_API_KEY-unset}" > "$FAKE_DIR/apikey"
 printf '%s' "${CLAUDE_CODE_OAUTH_TOKEN-unset}" > "$FAKE_DIR/token"
+printf '%s' "${CLAUDE_CODE_DISABLE_ATTACHMENTS-unset}" > "$FAKE_DIR/noattachments"
 if [[ -n "${FAKE_SLEEP:-}" ]]; then exec sleep "$FAKE_SLEEP"; fi
 printf '%s' "${FAKE_STDERR:-}" >&2
 printf '%s' "${FAKE_STDOUT:-}"
@@ -59,7 +60,7 @@ func TestRun(t *testing.T) {
 
 		require.NoError(t, err)
 		assert.Equal(t, "answer", out)
-		assert.Equal(t, "-p\n--model\nsonnet\n", readFile(t, dir, "args"))
+		assert.Equal(t, "-p\n--model\nsonnet\n--no-session-persistence\n--tools\n\n", readFile(t, dir, "args"))
 		assert.Equal(t, "hello prompt", readFile(t, dir, "stdin"))
 	})
 
@@ -72,6 +73,16 @@ func TestRun(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "tok-123", readFile(t, dir, "token"))
 		assert.Equal(t, "unset", readFile(t, dir, "apikey"))
+	})
+
+	t.Run("file mentions in a prompt are never expanded", func(t *testing.T) {
+		r, dir := setup(t, "tok-123")
+		t.Setenv("CLAUDE_CODE_DISABLE_ATTACHMENTS", "0")
+
+		_, err := r.Run(t.Context(), req)
+
+		require.NoError(t, err)
+		assert.Equal(t, "1", readFile(t, dir, "noattachments"))
 	})
 
 	t.Run("api key set is refused as internal error", func(t *testing.T) {
@@ -162,5 +173,67 @@ func TestRun(t *testing.T) {
 		_, err := r.Run(t.Context(), req)
 
 		require.ErrorIs(t, err, domain.ErrUpstream)
+	})
+
+	structured := llm.Request{Model: "sonnet", Prompt: "hello prompt", Schema: `{"type":"object"}`}
+
+	t.Run("schema adds the flags and returns the structured output", func(t *testing.T) {
+		r, dir := setup(t, "tok-123")
+		t.Setenv("FAKE_STDOUT", `{"subtype":"success","is_error":false,"result":"ignored","structured_output":{"a":"\"q\" \\ `+"`b`"+`","b":[]}}`+"\n")
+
+		out, err := r.Run(t.Context(), structured)
+
+		require.NoError(t, err)
+		assert.JSONEq(t, `{"a":"\"q\" \\ `+"`b`"+`","b":[]}`, out)
+		assert.Equal(t, "-p\n--model\nsonnet\n--no-session-persistence\n--tools\n\n--output-format\njson\n--json-schema\n{\"type\":\"object\"}\n", readFile(t, dir, "args"))
+		assert.Equal(t, "hello prompt", readFile(t, dir, "stdin"))
+	})
+
+	t.Run("schema result marked as an error is upstream error without the answer", func(t *testing.T) {
+		r, _ := setup(t, "tok-123")
+		t.Setenv("FAKE_STDOUT", `{"subtype":"success","is_error":true,"structured_output":{"a":"private answer"}}`)
+
+		_, err := r.Run(t.Context(), structured)
+
+		require.ErrorIs(t, err, domain.ErrUpstream)
+		assert.NotContains(t, err.Error(), "private answer")
+	})
+
+	t.Run("schema result with another subtype is upstream error", func(t *testing.T) {
+		r, _ := setup(t, "tok-123")
+		t.Setenv("FAKE_STDOUT", `{"subtype":"error_max_turns","is_error":false,"structured_output":{}}`)
+
+		_, err := r.Run(t.Context(), structured)
+
+		require.ErrorIs(t, err, domain.ErrUpstream)
+	})
+
+	t.Run("schema result without structured output is upstream error", func(t *testing.T) {
+		r, _ := setup(t, "tok-123")
+		t.Setenv("FAKE_STDOUT", `{"subtype":"success","is_error":false,"result":"private answer"}`)
+
+		_, err := r.Run(t.Context(), structured)
+
+		require.ErrorIs(t, err, domain.ErrUpstream)
+		assert.NotContains(t, err.Error(), "private answer")
+	})
+
+	t.Run("schema result with null structured output is upstream error", func(t *testing.T) {
+		r, _ := setup(t, "tok-123")
+		t.Setenv("FAKE_STDOUT", `{"subtype":"success","is_error":false,"structured_output":null}`)
+
+		_, err := r.Run(t.Context(), structured)
+
+		require.ErrorIs(t, err, domain.ErrUpstream)
+	})
+
+	t.Run("schema result that is not JSON is upstream error without the answer", func(t *testing.T) {
+		r, _ := setup(t, "tok-123")
+		t.Setenv("FAKE_STDOUT", "private answer")
+
+		_, err := r.Run(t.Context(), structured)
+
+		require.ErrorIs(t, err, domain.ErrUpstream)
+		assert.NotContains(t, err.Error(), "private answer")
 	})
 }

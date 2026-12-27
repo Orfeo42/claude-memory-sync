@@ -86,6 +86,17 @@ func TestRepositoryCreateChange(t *testing.T) {
 		assert.Equal(t, changes.KindFacts, got.Kind)
 	})
 
+	t.Run("learned kind is stored", func(t *testing.T) {
+		ctx := t.Context()
+		repo := setup(ctx, t)
+		n := newChange(runA, "lessons")
+		n.Kind = changes.KindLearned
+
+		got, err := repo.CreateChange(ctx, n)
+		require.NoError(t, err)
+		assert.Equal(t, changes.KindLearned, got.Kind)
+	})
+
 	t.Run("unknown kind violates the check constraint", func(t *testing.T) {
 		ctx := t.Context()
 		repo := setup(ctx, t)

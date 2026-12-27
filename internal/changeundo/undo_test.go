@@ -156,6 +156,32 @@ func TestUndo(t *testing.T) {
 		assert.Equal(t, barePage(linkA), f.originFile(t, undoPage))
 	})
 
+	t.Run("undoes a change that added a note by deleting it", func(t *testing.T) {
+		f := newFixture(t)
+		change := f.commitFiles(t, map[string]string{undoNote: "lesson\n"}, "learned change")
+		p := pipelineFor(map[string]string{"c1": change})
+
+		_, err := Undo(context.Background(), p, f.opts, "c1")
+
+		require.NoError(t, err)
+		assert.Empty(t, strings.TrimSpace(gittest.RunGit(t, f.origin, nil, "ls-tree", "-r", "--name-only", "main", "--", undoNote)))
+		require.Len(t, p.MarkChangeUndoneCalls(), 1)
+		assert.Equal(t, f.originHead(t), p.MarkChangeUndoneCalls()[0].UndoSHA)
+	})
+
+	t.Run("refuses to delete an added note that was edited later", func(t *testing.T) {
+		f := newFixture(t)
+		change := f.commitFiles(t, map[string]string{undoNote: "lesson\n"}, "learned change")
+		edited := f.commitFiles(t, map[string]string{undoNote: "edited\n"}, "later edit")
+		p := pipelineFor(map[string]string{"c1": change})
+
+		_, err := Undo(context.Background(), p, f.opts, "c1")
+
+		require.ErrorIs(t, err, domain.ErrConflict)
+		assert.Equal(t, edited, f.originHead(t))
+		assert.Empty(t, p.MarkChangeUndoneCalls())
+	})
+
 	t.Run("reverts, pushes and marks the change undone", func(t *testing.T) {
 		f := newFixture(t)
 		commit := f.commitPush(t, "changed", "dream change")

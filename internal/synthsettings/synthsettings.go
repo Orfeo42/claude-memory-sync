@@ -96,6 +96,8 @@ func DefaultSchedule(flow flows.Name) string {
 	switch flow {
 	case flows.Intake:
 		return "*/45 * * * *"
+	case flows.Lessons:
+		return "0 0 * * *"
 	case flows.Dream:
 		return "0 1 * * *"
 	case flows.ProposalApply:

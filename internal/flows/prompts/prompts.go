@@ -39,6 +39,7 @@ const (
 	sectionDream     = "Dream"
 	sectionLibrary   = "Library"
 	sectionProposals = "Proposals"
+	sectionLessons   = "Lessons"
 )
 
 type Info struct {
@@ -60,6 +61,8 @@ func catalog() map[string]Info {
 		"dream-topics":         {Section: sectionDream, Description: "During the dream, sorts the notes of a project by topic and adds a topic when none fits."},
 		"dream-topics-curate":  {Section: sectionDream, Description: "After topic sorting, when needed, arranges the topics into a hierarchy and links related ones."},
 		"intake-judge":         {Section: sectionIntake, Description: "During intake, keeps from the files machines send only what is new or updates an existing note."},
+		"lessons-check":        {Section: sectionLessons, Description: "Drops the new lessons from sessions that notes, rules or skills already tell."},
+		"lessons-extract":      {Section: sectionLessons, Description: "Reads new parts of stored sessions and writes down the lasting lessons nobody wrote down yet."},
 		"library-chat":         {Section: sectionLibrary, Description: "Answers you when you chat in the library about how to improve a file."},
 		"library-revise":       {Section: sectionLibrary, Description: "Writes the new text of a library file from the conversation you had about it."},
 		"proposal-chat":        {Section: sectionProposals, Description: "Answers you while you discuss and refine a proposal before approving it."},

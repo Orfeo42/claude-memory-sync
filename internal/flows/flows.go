@@ -11,6 +11,7 @@ import (
 	"claude-memory-sync/internal/changes"
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/knowgraph"
+	"claude-memory-sync/internal/lessons"
 	"claude-memory-sync/internal/llm"
 	"claude-memory-sync/internal/machinestore"
 	"claude-memory-sync/internal/notify"
@@ -28,6 +29,7 @@ const (
 	Intake        Name = "intake"
 	ProposalApply Name = "proposal-apply"
 	Dream         Name = "dream"
+	Lessons       Name = "lessons"
 )
 
 const (
@@ -39,6 +41,8 @@ const (
 	ParamSkillReviewDays        = "skill_review_days"
 	ParamSyncInclude            = "sync_include"
 	ParamSyncExclude            = "sync_exclude"
+	ParamLessonsModel           = "lessons_model"
+	ParamLessonsMaxCalls        = "lessons_max_calls"
 
 	SkillReviewDaysTitle = "Days between skill reviews"
 
@@ -46,7 +50,7 @@ const (
 )
 
 func Names() []Name {
-	return []Name{Intake, Dream, ProposalApply}
+	return []Name{Intake, Lessons, Dream, ProposalApply}
 }
 
 func ParseName(raw string) (Name, error) {
@@ -58,7 +62,7 @@ func ParseName(raw string) (Name, error) {
 	return "", domain.Error(domain.ErrValidation, "unknown flow", slog.String("flow", raw))
 }
 
-//go:generate go tool moq -out flows_mock.go . LLM:MockLLM Recorder:MockRecorder Settings:MockSettings Pipeline:MockPipeline Notifier:MockNotifier Graph:MockGraph
+//go:generate go tool moq -out flows_mock.go . LLM:MockLLM Recorder:MockRecorder Settings:MockSettings Pipeline:MockPipeline Notifier:MockNotifier Graph:MockGraph Sessions:MockSessions LessonsProgress:MockLessonsProgress
 
 type LLM interface {
 	Run(ctx context.Context, req llm.Request) (string, error)
@@ -99,6 +103,15 @@ type Notifier interface {
 	Send(ctx context.Context, url string, ev notify.Event) error
 }
 
+type Sessions interface {
+	lessons.Source
+}
+
+type LessonsProgress interface {
+	Load() (map[string]time.Time, error)
+	Advance(read map[string]time.Time) error
+}
+
 type Config struct {
 	ReposDir  string
 	WorkDir   string
@@ -114,6 +127,8 @@ type Deps struct {
 	Pipeline Pipeline
 	Notifier Notifier
 	Graph    Graph
+	Sessions Sessions
+	Progress LessonsProgress
 }
 
 type Runner struct {
@@ -168,6 +183,8 @@ func (r *Runner) body(flow Name) (func(context.Context, *run) error, error) {
 		return r.proposalApply, nil
 	case Dream:
 		return r.dream, nil
+	case Lessons:
+		return r.lessons, nil
 	}
 	return nil, domain.Error(domain.ErrValidation, "unknown flow", slog.String("flow", string(flow)))
 }
@@ -288,6 +305,10 @@ func (x *run) notifyFinished(ctx context.Context, status runs.Status, errText *s
 }
 
 func (x *run) ask(ctx context.Context, promptName, modelParam, input string) (string, error) {
+	return x.askSchema(ctx, promptName, modelParam, input, "")
+}
+
+func (x *run) askSchema(ctx context.Context, promptName, modelParam, input, schema string) (string, error) {
 	prompt, err := x.runner.deps.Settings.Prompt(ctx, promptName)
 	if err != nil {
 		return "", domain.WrapError(err, slog.String("prompt", promptName))
@@ -296,7 +317,7 @@ func (x *run) ask(ctx context.Context, promptName, modelParam, input string) (st
 	if err != nil {
 		return "", domain.WrapError(err, slog.String("param", modelParam))
 	}
-	return x.runner.deps.LLM.Run(ctx, llm.Request{Model: model, Prompt: prompt + "\n\n" + input})
+	return x.runner.deps.LLM.Run(ctx, llm.Request{Model: model, Prompt: prompt + "\n\n" + input, Schema: schema})
 }
 
 func tail(output string) *string {

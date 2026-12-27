@@ -459,7 +459,7 @@ func (r *Runner) dreamApplyAll(ctx context.Context, x *run, key string, valid []
 			continue
 		}
 		change := committed.applied
-		err = r.dreamRecord(ctx, x, client.CreateChangeRequest{Kind: change.Kind, Reason: change.Reason, Summary: change.Summary, Paths: change.Paths, CommitSHA: committed.sha})
+		err = r.recordChange(ctx, x, client.CreateChangeRequest{Kind: change.Kind, Reason: change.Reason, Summary: change.Summary, Paths: change.Paths, CommitSHA: committed.sha})
 		if err != nil {
 			return nil, err
 		}
@@ -496,14 +496,15 @@ func (r *Runner) dreamAbort(ctx context.Context, err error) error {
 	return err
 }
 
-func (r *Runner) dreamRecord(ctx context.Context, x *run, req client.CreateChangeRequest) error {
+func (r *Runner) recordChange(ctx context.Context, x *run, req client.CreateChangeRequest) error {
 	req.RunID = x.id
-	req.Flow = string(Dream)
+	req.Flow = string(x.flow)
 	_, err := r.deps.Pipeline.CreateChange(ctx, req)
 	if err == nil {
 		return nil
 	}
 
+	ctx = context.WithoutCancel(ctx)
 	revertErr := gitutil.WithFileLock(r.cfg.Lock, func() error {
 		_, err := workrepo.Revert(ctx, r.cfg.WorkDir, req.CommitSHA)
 		return err

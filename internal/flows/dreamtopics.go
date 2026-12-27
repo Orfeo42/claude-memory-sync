@@ -294,7 +294,7 @@ func (r *Runner) dreamTopicsApply(ctx context.Context, x *run, plan topics.Plan,
 		return applied, nil
 	}
 
-	err = r.dreamRecord(ctx, x, client.CreateChangeRequest{
+	err = r.recordChange(ctx, x, client.CreateChangeRequest{
 		Kind:      changes.KindTopics,
 		Reason:    opts.reason,
 		Summary:   applied.result.Summary(),
@@ -330,7 +330,7 @@ func (r *Runner) dreamTopicsRebuild(ctx context.Context, x *run, step string) er
 		}
 
 		summary := "rebuilt " + strconv.Itoa(len(paths)) + " topic files"
-		err = r.dreamRecord(ctx, x, client.CreateChangeRequest{
+		err = r.recordChange(ctx, x, client.CreateChangeRequest{
 			Kind:      changes.KindTopics,
 			Reason:    dreamTopicsRebuildReason,
 			Summary:   summary,

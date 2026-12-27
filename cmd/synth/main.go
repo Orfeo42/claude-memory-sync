@@ -16,6 +16,7 @@ import (
 	"claude-memory-sync/internal/flows"
 	"claude-memory-sync/internal/footprint"
 	"claude-memory-sync/internal/knowgraph"
+	"claude-memory-sync/internal/lessons"
 	"claude-memory-sync/internal/library"
 	"claude-memory-sync/internal/llm"
 	"claude-memory-sync/internal/machines"
@@ -72,12 +73,12 @@ func run(ctx context.Context) error {
 	settings := synthsettings.New(pipe, cfg.oauthToken)
 	runner := llm.New(settings)
 	graph := knowgraph.NewStore(cfg.workDir, cfg.graphFile, usage.Source{ReposDir: cfg.reposDir, Converter: converter})
+	extracts := extractstore.Store{Dir: cfg.extracts}
 	flowRunner := flows.New(
 		flows.Config{ReposDir: cfg.reposDir, Converter: converter, WorkDir: cfg.workDir, Lock: cfg.lock, Worker: worker},
-		flows.Deps{LLM: runner, Recorder: recorder{store: pipe}, Settings: settings, Pipeline: pipe, Notifier: notify.NewSender(), Graph: graph},
+		flows.Deps{LLM: runner, Recorder: recorder{store: pipe}, Settings: settings, Pipeline: pipe, Notifier: notify.NewSender(), Graph: graph, Sessions: extracts, Progress: lessons.Progress{File: cfg.lessonsProgress}},
 	)
 
-	extracts := extractstore.Store{Dir: cfg.extracts}
 	sched, err := synthsched.New(settings, flowRunner, pipe, extracts)
 	if err != nil {
 		return err

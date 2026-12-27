@@ -662,7 +662,7 @@ func (r *Runner) dreamRulesApply(ctx context.Context, x *run, verdict lift.Verdi
 		return nil
 	}
 
-	err = r.dreamRecord(ctx, x, client.CreateChangeRequest{
+	err = r.recordChange(ctx, x, client.CreateChangeRequest{
 		Kind:      changes.KindLifted,
 		Reason:    verdict.Reason,
 		Summary:   dreamRulesSummary(op, applied.Paths),

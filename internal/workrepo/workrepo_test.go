@@ -221,6 +221,18 @@ func TestDiscard(t *testing.T) {
 		assert.NoFileExists(t, filepath.Join(workDir, "extra.md"))
 	})
 
+	t.Run("a cancelled context leaves no file behind", func(t *testing.T) {
+		reposDir, _, workDir := newEnsureWorkFixture(t)
+		require.NoError(t, EnsureWork(ctx, reposDir, workDir))
+		require.NoError(t, os.WriteFile(filepath.Join(workDir, "extra.md"), []byte("extra"), 0o600))
+		cancelled, cancel := context.WithCancel(ctx)
+		cancel()
+
+		require.NoError(t, Discard(cancelled, workDir))
+
+		assert.NoFileExists(t, filepath.Join(workDir, "extra.md"))
+	})
+
 	t.Run("fails outside a git repository", func(t *testing.T) {
 		require.Error(t, Discard(ctx, t.TempDir()))
 	})

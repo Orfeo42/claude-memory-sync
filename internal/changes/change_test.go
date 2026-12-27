@@ -52,6 +52,12 @@ func TestParseKind(t *testing.T) {
 		assert.Equal(t, KindFacts, got)
 	})
 
+	t.Run("accepts learned", func(t *testing.T) {
+		got, err := ParseKind("learned")
+		require.NoError(t, err)
+		assert.Equal(t, KindLearned, got)
+	})
+
 	t.Run("rejects unknown", func(t *testing.T) {
 		_, err := ParseKind("deleted")
 		require.ErrorIs(t, err, domain.ErrValidation)

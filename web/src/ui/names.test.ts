@@ -12,6 +12,13 @@ describe("names", () => {
     expect(flowDescription("intake")).toBe("Takes in what the machines send and keeps what is new.");
   });
 
+  it("names and describes the lessons flow", () => {
+    expect(flowName("lessons")).toBe("Lessons");
+    expect(flowDescription("lessons")).toBe(
+      "Reads new work sessions and saves lasting lessons as notes.",
+    );
+  });
+
   it("falls back to the key in words for an unknown flow", () => {
     expect(flowName("new_flow")).toBe("New flow");
     expect(flowDescription("new_flow")).toBe("");

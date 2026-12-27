@@ -3,6 +3,7 @@ package llm
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"log/slog"
 	"net/http"
 	"os"
@@ -14,11 +15,14 @@ import (
 )
 
 const (
-	defaultBinary  = "claude"
-	defaultTimeout = 10 * time.Minute
-	stderrTailSize = 400
-	anthropicEnv   = "ANTHROPIC_API_KEY"
-	oauthEnv       = "CLAUDE_CODE_OAUTH_TOKEN"
+	defaultBinary    = "claude"
+	defaultTimeout   = 10 * time.Minute
+	stderrTailSize   = 400
+	anthropicEnv     = "ANTHROPIC_API_KEY"
+	oauthEnv         = "CLAUDE_CODE_OAUTH_TOKEN"
+	noAttachmentsEnv = "CLAUDE_CODE_DISABLE_ATTACHMENTS"
+	successSubtype   = "success"
+	jsonNull         = "null"
 )
 
 //go:generate go tool moq -out llm_mock.go . TokenSource:MockTokenSource
@@ -29,6 +33,7 @@ type TokenSource interface {
 type Request struct {
 	Model  string
 	Prompt string
+	Schema string
 }
 
 type Runner struct {
@@ -79,7 +84,11 @@ func (r *Runner) Run(ctx context.Context, req Request) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, r.timeout)
 	defer cancel()
 
-	cmd := exec.CommandContext(ctx, r.binary, "-p", "--model", req.Model)
+	args := []string{"-p", "--model", req.Model, "--no-session-persistence", "--tools", ""}
+	if req.Schema != "" {
+		args = append(args, "--output-format", "json", "--json-schema", req.Schema)
+	}
+	cmd := exec.CommandContext(ctx, r.binary, args...)
 	cmd.Stdin = strings.NewReader(req.Prompt)
 	cmd.Env = childEnv(token)
 	var stdout, stderr bytes.Buffer
@@ -95,24 +104,44 @@ func (r *Runner) Run(ctx context.Context, req Request) (string, error) {
 	}
 
 	out := strings.TrimSpace(stdout.String())
-	if out == "" {
-		return "", domain.Error(&domain.UpstreamError{
-			API:        "claude",
-			StatusCode: http.StatusBadGateway,
-			Body:       stderrTail(stderr.String(), token),
-		}, "claude cli returned empty output")
+	unusable := &domain.UpstreamError{
+		API:        "claude",
+		StatusCode: http.StatusBadGateway,
+		Body:       stderrTail(stderr.String(), token),
 	}
-	return out, nil
+	if out == "" {
+		return "", domain.Error(unusable, "claude cli returned empty output")
+	}
+	return answerFrom(out, req.Schema, unusable)
+}
+
+func answerFrom(out, schema string, unusable *domain.UpstreamError) (string, error) {
+	if schema == "" {
+		return out, nil
+	}
+	var result struct {
+		Subtype          string          `json:"subtype"`
+		IsError          bool            `json:"is_error"`
+		StructuredOutput json.RawMessage `json:"structured_output"`
+	}
+	err := json.Unmarshal([]byte(out), &result)
+	structured := string(result.StructuredOutput)
+	if err != nil || result.IsError || result.Subtype != successSubtype || structured == "" || structured == jsonNull {
+		return "", domain.Error(unusable, "claude cli returned no structured output",
+			slog.String("subtype", result.Subtype), slog.Bool("is_error", result.IsError))
+	}
+	return structured, nil
 }
 
 func childEnv(token string) []string {
-	env := make([]string, 0, len(os.Environ())+1)
+	env := make([]string, 0, len(os.Environ()))
 	for _, kv := range os.Environ() {
-		if strings.HasPrefix(kv, anthropicEnv+"=") || strings.HasPrefix(kv, oauthEnv+"=") {
+		if strings.HasPrefix(kv, anthropicEnv+"=") || strings.HasPrefix(kv, oauthEnv+"=") || strings.HasPrefix(kv, noAttachmentsEnv+"=") {
 			continue
 		}
 		env = append(env, kv)
 	}
+	env = append(env, noAttachmentsEnv+"=1")
 	return append(env, oauthEnv+"="+token)
 }
 

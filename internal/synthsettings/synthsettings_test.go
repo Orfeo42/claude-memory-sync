@@ -68,6 +68,7 @@ func TestDefaultSchedule(t *testing.T) {
 	t.Run("each flow has its default", func(t *testing.T) {
 		assert.Equal(t, "*/45 * * * *", DefaultSchedule(flows.Intake))
 		assert.Equal(t, "0 1 * * *", DefaultSchedule(flows.Dream))
+		assert.Equal(t, "0 0 * * *", DefaultSchedule(flows.Lessons))
 		assert.Equal(t, "*/10 * * * *", DefaultSchedule(flows.ProposalApply))
 	})
 
@@ -382,28 +383,35 @@ func TestServiceParams(t *testing.T) {
 		require.NoError(t, err)
 		assert.Len(t, store.ListSettingsCalls(), 1)
 		assert.Empty(t, store.GetSettingCalls())
-		require.Len(t, got, 9)
+		require.Len(t, got, 11)
 		assert.Equal(t, flows.ParamSynthModel, got[0].Key)
 		assert.Equal(t, flows.ParamFidelityModel, got[1].Key)
-		assert.Equal(t, flows.ParamDreamArchiveMaxPercent, got[2].Key)
-		assert.Equal(t, KindInt, got[2].Kind)
-		assert.Equal(t, "20", got[2].Default)
-		assert.Equal(t, flows.ParamSkillReviewDays, got[3].Key)
+		assert.Equal(t, flows.ParamLessonsModel, got[2].Key)
+		assert.Equal(t, KindModel, got[2].Kind)
+		assert.Equal(t, "opus", got[2].Default)
+		assert.Equal(t, flows.ParamDreamArchiveMaxPercent, got[3].Key)
 		assert.Equal(t, KindInt, got[3].Kind)
-		assert.Equal(t, "7", got[3].Default)
-		assert.Equal(t, flows.ParamNotifyURL, got[4].Key)
-		assert.Equal(t, KindURL, got[4].Kind)
-		assert.Empty(t, got[4].Default)
-		assert.Equal(t, ParamExtractRetentionDays, got[7].Key)
-		assert.Equal(t, "Sessions", got[7].Section)
-		assert.Equal(t, "Keep sessions for (days)", got[7].Title)
-		assert.Equal(t, KindInt, got[7].Kind)
-		assert.Equal(t, "90", got[7].Default)
-		assert.Equal(t, ParamRepeatMinSessions, got[8].Key)
+		assert.Equal(t, "20", got[3].Default)
+		assert.Equal(t, flows.ParamSkillReviewDays, got[4].Key)
+		assert.Equal(t, KindInt, got[4].Kind)
+		assert.Equal(t, "7", got[4].Default)
+		assert.Equal(t, flows.ParamNotifyURL, got[5].Key)
+		assert.Equal(t, KindURL, got[5].Kind)
+		assert.Empty(t, got[5].Default)
+		assert.Equal(t, ParamExtractRetentionDays, got[8].Key)
 		assert.Equal(t, "Sessions", got[8].Section)
-		assert.Equal(t, "Show as repeated from (sessions)", got[8].Title)
+		assert.Equal(t, "Keep sessions for (days)", got[8].Title)
 		assert.Equal(t, KindInt, got[8].Kind)
-		assert.Equal(t, "3", got[8].Default)
+		assert.Equal(t, "90", got[8].Default)
+		assert.Equal(t, ParamRepeatMinSessions, got[9].Key)
+		assert.Equal(t, "Sessions", got[9].Section)
+		assert.Equal(t, "Show as repeated from (sessions)", got[9].Title)
+		assert.Equal(t, KindInt, got[9].Kind)
+		assert.Equal(t, "3", got[9].Default)
+		assert.Equal(t, flows.ParamLessonsMaxCalls, got[10].Key)
+		assert.Equal(t, "Sessions", got[10].Section)
+		assert.Equal(t, KindInt, got[10].Kind)
+		assert.Equal(t, "5", got[10].Default)
 		assert.Equal(t, "opus", got[1].Value)
 		assert.Equal(t, "haiku", got[1].Default)
 		assert.True(t, got[1].Overridden)
@@ -418,7 +426,7 @@ func TestServiceParams(t *testing.T) {
 		}
 		got, err := New(store, "").Params(context.Background())
 		require.NoError(t, err)
-		require.Len(t, got, 9)
+		require.Len(t, got, 11)
 		for _, param := range got {
 			assert.False(t, param.Overridden, param.Key)
 		}
@@ -443,6 +451,17 @@ func TestServiceParams(t *testing.T) {
 }
 
 func TestServiceSetParam(t *testing.T) {
+	t.Run("zero lesson calls accepted", func(t *testing.T) {
+		got, err := New(notFoundStore(), "").SetParam(context.Background(), flows.ParamLessonsMaxCalls, "0")
+		require.NoError(t, err)
+		assert.Equal(t, "0", got.Value)
+	})
+
+	t.Run("negative lesson calls rejected", func(t *testing.T) {
+		_, err := New(notFoundStore(), "").SetParam(context.Background(), flows.ParamLessonsMaxCalls, "-1")
+		require.ErrorIs(t, err, domain.ErrValidation)
+	})
+
 	t.Run("model sonnet accepted", func(t *testing.T) {
 		got, err := New(notFoundStore(), "").SetParam(context.Background(), flows.ParamSynthModel, "sonnet")
 		require.NoError(t, err)

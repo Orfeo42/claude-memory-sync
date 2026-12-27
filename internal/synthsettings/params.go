@@ -35,12 +35,14 @@ type paramDef struct {
 	def         string
 	kind        ParamKind
 	description string
+	allowZero   bool
 }
 
 func paramCatalog() []paramDef {
 	return []paramDef{
 		{key: flows.ParamSynthModel, title: "Synthesis model", section: sectionModels, def: "sonnet", kind: KindModel, description: "Model used for synthesis and drafting steps."},
 		{key: flows.ParamFidelityModel, title: "Fidelity check model", section: sectionModels, def: "haiku", kind: KindModel, description: "Model used for cheap fidelity and judgment checks."},
+		{key: flows.ParamLessonsModel, title: "Lessons model", section: sectionModels, def: "opus", kind: KindModel, description: "Model that reads the sessions for lessons, one call per batch. A larger model costs more per call."},
 		{key: flows.ParamDreamArchiveMaxPercent, title: "Archive limit per project (%)", section: sectionDream, def: "20", kind: KindInt, description: "Largest share of a project's entries, in percent, that one dream run may archive. A project over it is skipped and reported."},
 		{key: flows.ParamSkillReviewDays, title: flows.SkillReviewDaysTitle, section: sectionDream, def: "7", kind: KindInt, description: "Fewest days between two reviews of the global skills (merge, split, generalise, retire). Each review sends its suggestions as proposals."},
 		{key: flows.ParamNotifyURL, title: "Notification URL", section: sectionNotifications, def: "", kind: KindURL, description: "URL that receives a JSON POST when a run fails or ends partially, and after every dream run. Empty turns notifications off."},
@@ -48,6 +50,7 @@ func paramCatalog() []paramDef {
 		{key: flows.ParamSyncExclude, title: "Paths to leave out", section: sectionSync, def: synclist.JoinLines(synclist.DefaultServer().Exclude), kind: KindLines, description: "Paths left out even when sync_include matches them, one pattern per line. A machine may still send them; the server stores them and does not use them."},
 		{key: ParamExtractRetentionDays, title: "Keep sessions for (days)", section: sectionSessions, def: "90", kind: KindInt, description: "Days a session sent by a machine stays on the server after its last activity. Older ones are deleted every night. What was learned from them stays."},
 		{key: ParamRepeatMinSessions, title: "Show as repeated from (sessions)", section: sectionSessions, def: "3", kind: KindInt, description: "Fewest sessions in which the same error or command sequence must appear before it is listed under Activity, Repeated. Below 2 counts as 2."},
+		{key: flows.ParamLessonsMaxCalls, title: "Most lesson calls per run", section: sectionSessions, def: "5", kind: KindInt, allowZero: true, description: "Most batches of sessions one lessons run reads with the lessons model, each followed by at most one check call. The rest waits for the next run; 0 asks nothing."},
 	}
 }
 
@@ -76,7 +79,7 @@ func paramValidators() map[ParamKind]func(string) bool {
 
 func (d paramDef) validate(value string) error {
 	valid, known := paramValidators()[d.kind]
-	if !known || !valid(value) {
+	if !known || !valid(value) && (!d.allowZero || value != "0") {
 		return domain.Error(domain.ErrValidation, "invalid param value", slog.String("key", d.key), slog.String("kind", string(d.kind)))
 	}
 	return nil

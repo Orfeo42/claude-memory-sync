@@ -151,6 +151,18 @@ func TestChartFollowsRuns(t *testing.T) {
 		assertChartFollowed(t, Dream, *traced)
 	})
 
+	t.Run("lessons", func(t *testing.T) {
+		f := newLessonsFixture(t, map[string]string{})
+		f.addSession(lessonsAlpha, "s1", lessonsQuote)
+		f.extract = lessonsAnswer(lessonsQuote)
+		traced := traceRunner(f.runner)
+
+		f.run(t)
+
+		require.Equal(t, runs.StatusSucceeded, f.rec.status, string(f.rec.summary))
+		assertChartFollowed(t, Lessons, *traced)
+	})
+
 	t.Run("proposal apply", func(t *testing.T) {
 		recorder, rec := newRecorder()
 		cfg := newTestConfig(t, map[string]string{layout.Note("proj", "entry.md"): "---\nname: entry\ndescription: d\ntype: feedback\n---\nbody\n"})

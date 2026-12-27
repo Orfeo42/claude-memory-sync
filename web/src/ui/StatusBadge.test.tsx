@@ -4,7 +4,7 @@ import { StatusBadge } from "./StatusBadge";
 import { testRender } from "./testRender";
 
 describe("StatusBadge", () => {
-  it.each(["running", "lossy", "pending", "merged", "undone"] as const)(
+  it.each(["running", "lossy", "pending", "merged", "learned", "undone"] as const)(
     "shows %s as text",
     (status) => {
       testRender(<StatusBadge status={status} />);

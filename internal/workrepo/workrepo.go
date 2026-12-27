@@ -139,6 +139,7 @@ func keepUnpushed(ctx context.Context, workDir, unpushedRange string) error {
 }
 
 func Discard(ctx context.Context, workDir string) error {
+	ctx = context.WithoutCancel(ctx)
 	if _, err := gitutil.HasCommit(ctx, workDir, "HEAD"); err != nil {
 		return err
 	}

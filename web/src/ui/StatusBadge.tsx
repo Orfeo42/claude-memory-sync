@@ -25,6 +25,7 @@ const COLORS: Record<Status, string> = {
   rewritten: "indigo",
   topics: "teal",
   facts: "teal",
+  learned: "green",
   undone: "orange",
 };
 

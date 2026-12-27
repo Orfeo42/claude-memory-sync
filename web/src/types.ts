@@ -290,7 +290,7 @@ export type SyncMachines = {
 };
 
 export type ChangeKind =
-  "merged" | "moved" | "lifted" | "archived" | "rewritten" | "topics" | "facts";
+  "merged" | "moved" | "lifted" | "archived" | "rewritten" | "topics" | "facts" | "learned";
 
 export type Change = {
   id: string;
@@ -857,7 +857,8 @@ const isChangeKind = (value: unknown): value is ChangeKind =>
   value === "archived" ||
   value === "rewritten" ||
   value === "topics" ||
-  value === "facts";
+  value === "facts" ||
+  value === "learned";
 
 export const isChange = (value: unknown): value is Change =>
   isRecord(value) &&

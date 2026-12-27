@@ -33,6 +33,8 @@ const (
 	stepCleanup            = "cleanup"
 	stepReport             = "report"
 	stepNotify             = "notify"
+	stepPickSessions       = "pick_sessions"
+	stepLessonsPrefix      = "lessons:"
 )
 
 type ChartStep struct {
@@ -56,6 +58,8 @@ func Chart(flow Name) []ChartStage {
 	switch flow {
 	case Intake:
 		return intakeChart()
+	case Lessons:
+		return lessonsChart()
 	case Dream:
 		return slices.Concat(dreamNotesChart(), dreamKnowledgeChart())
 	case ProposalApply:
@@ -96,6 +100,19 @@ func intakeChart() []ChartStage {
 			{ID: "links", Title: "Update links", Description: "Points links to notes that were renamed, merged, archived or already known at the file that holds the content now.", Runs: []string{stepLinks}},
 			{ID: "push", Title: "Publish changes", Description: "Saves the new version of the knowledge base so your machines can receive it.", Runs: []string{stepPush}},
 			{ID: "advance_markers", Title: "Mark as read", Description: "Marks the files as read so they are not read twice, while files that could not be imported are tried again.", Runs: []string{stepAdvanceMarkers}},
+		}},
+	}
+}
+
+func lessonsChart() []ChartStage {
+	return []ChartStage{
+		{ID: "collect", Title: "Collect", Steps: []ChartStep{
+			{ID: "pick_sessions", Title: "Pick sessions", Description: "Picks the parts of stored sessions not read yet, keeps your messages and the sentences that look like a reason or a decision, and limits the calls per run.", Runs: []string{stepPickSessions}},
+		}},
+		{ID: "learn", Title: "Learn", Note: "For each project with new sessions", Steps: []ChartStep{
+			{ID: "extract", Title: "Find lessons", Description: "Writes down lasting lessons from the sessions, and drops every one whose quote is not found in them.", Prompt: lessonsExtractPrompt, Runs: []string{stepLessonsPrefix}},
+			{ID: "check", Title: "Check known lessons", Description: "Drops the lessons that notes, rules or skills already tell.", When: "Only when lessons were found", Prompt: lessonsCheckPrompt, Runs: []string{stepLessonsPrefix}},
+			{ID: "save", Title: "Save lessons", Description: "Saves each new lesson as a new note, remembers how far the sessions were read and publishes the notes.", Runs: []string{stepLessonsPrefix}},
 		}},
 	}
 }
