@@ -87,7 +87,6 @@ type newPart struct {
 }
 
 type extractCycle struct {
-	moved    []cleanJob
 	logErrs  []error
 	unsaved  bool
 	savedAt  time.Time
@@ -264,20 +263,11 @@ func (a *Agent) sendLogs(ctx context.Context, due []sessionLog, state extractSta
 	for i, log := range due {
 		jobs[i] = cleanJob{log: log, previous: state.Logs[log.key]}
 	}
-	err = a.sendRound(ctx, pool, jobs, state, &cycle)
-	if err == nil && len(cycle.moved) > 0 {
-		again := cycle.moved
-		cycle.moved = nil
-		err = a.sendRound(ctx, pool, again, state, &cycle)
-		for _, job := range cycle.moved {
-			slog.LogAttrs(ctx, slog.LevelWarn, "session extract moved again, trying in a later cycle",
-				slog.String("project", job.log.Project), slog.String("session", job.log.Session), slog.String("log", job.log.Name))
-		}
-	}
+	err = a.cleanAndSend(ctx, pool, jobs, state, &cycle)
 	return cycle, errors.Join(append(cycle.logErrs, err, a.saveChanged(state, &cycle))...)
 }
 
-func (a *Agent) sendRound(ctx context.Context, pool []*sessionextract.Extractor, jobs []cleanJob, state extractState, cycle *extractCycle) error {
+func (a *Agent) cleanAndSend(ctx context.Context, pool []*sessionextract.Extractor, jobs []cleanJob, state extractState, cycle *extractCycle) error {
 	started := time.Now()
 	cleaned := sessionextract.Each(ctx, pool, jobs, cleanLog)
 	cycle.cleaning += time.Since(started)
@@ -357,6 +347,9 @@ func (a *Agent) sendParts(ctx context.Context, batch []cleanedLog, state extract
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, errors.Join(sendErr, domain.Error(err, "send session extracts"))
+	}
+	if errors.Is(sendErr, context.DeadlineExceeded) {
+		return nil, sendErr
 	}
 	if _, err := a.sendBatch(ctx, nil, state, cycle); err != nil {
 		return nil, errors.Join(sendErr, domain.Error(err, "check the session extract endpoint"))
@@ -548,7 +541,9 @@ func applyResult(ctx context.Context, cleaned cleanedLog, result syncwire.Extrac
 		slog.LogAttrs(ctx, slog.LevelWarn, "session extract rejected, not sending it again", attrs...)
 		state.Logs[cleaned.log.key] = extractRecord{Size: cleaned.log.Size, ModTime: cleaned.log.ModTime}
 	case syncwire.ExtractMoved:
-		cycle.moved = append(cycle.moved, cleanJob{log: cleaned.log})
+		slog.LogAttrs(ctx, slog.LevelInfo, "server copy of a session log ends elsewhere, sending the whole log in the next cycle", attrs...)
+		delete(state.Logs, cleaned.log.key)
+		cycle.unsaved = true
 		return nil
 	case syncwire.ExtractFailed:
 		slog.LogAttrs(ctx, slog.LevelWarn, "memory server failed to store a session extract, trying in a later cycle", attrs...)

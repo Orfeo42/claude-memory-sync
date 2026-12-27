@@ -98,8 +98,14 @@ func (c *apiClient) push(ctx context.Context, req syncwire.PushRequest) (syncwir
 
 func (c *apiClient) extractBatch(ctx context.Context, parts []extractPart) (*extractAnswers, error) {
 	path := syncwire.PathExtractBatch
-	ctx, cancel := context.WithCancel(ctx)
-	answers := &extractAnswers{body: http.NoBody, cancel: cancel, idle: time.AfterFunc(c.answerIdle, cancel), idleLimit: c.answerIdle, sent: len(parts)}
+	ctx, cancel := context.WithCancelCause(ctx)
+	answers := &extractAnswers{
+		body:      http.NoBody,
+		cancel:    func() { cancel(nil) },
+		idle:      time.AfterFunc(c.answerIdle, func() { cancel(context.DeadlineExceeded) }),
+		idleLimit: c.answerIdle,
+		sent:      len(parts),
+	}
 	open := false
 	defer func() {
 		if !open {

@@ -880,7 +880,7 @@ func TestSendExtracts(t *testing.T) {
 		assert.ElementsMatch(t, []string{alphaRel(firstUUID), alphaRel(secondUUID)}, recordedLogs(t, cfg))
 	})
 
-	t.Run("sends a moved log again as a whole in the same cycle", func(t *testing.T) {
+	t.Run("sends a moved log as a whole in the next cycle", func(t *testing.T) {
 		agent, cfg, srv := newExtractAgent(t, `["*"]`)
 		first := userRecord(t, "first")
 		writeExtractLog(t, cfg, alphaRel(firstUUID), first, olderAge)
@@ -888,29 +888,42 @@ func TestSendExtracts(t *testing.T) {
 		writeExtractLog(t, cfg, alphaRel(firstUUID), first+userRecord(t, "second"), oldAge+time.Minute)
 		writeExtractLog(t, cfg, alphaRel(secondUUID), userRecord(t, "third"), oldAge)
 		srv.results[firstUUID] = []syncwire.ExtractStatus{syncwire.ExtractMoved}
+		logs := captureLogs(t)
 
 		require.NoError(t, agent.SendExtracts(ctx))
 
-		require.Len(t, srv.batches, 3)
-		require.Len(t, srv.batches[1], 2)
+		require.Len(t, srv.batches, 2)
 		assert.Equal(t, int64(len(first)), srv.batches[1][0].header.From)
+		assert.Equal(t, []string{alphaRel(secondUUID)}, recordedLogs(t, cfg))
+		assert.Contains(t, logs.String(), "ends elsewhere")
+		require.NoError(t, agent.SendExtracts(ctx))
+		require.Len(t, srv.batches, 3)
 		require.Len(t, srv.batches[2], 1)
 		assert.Equal(t, int64(0), srv.batches[2][0].header.From)
 		assert.Equal(t, "first\nsecond", sentTexts(t, srv.batches[2][0].content))
 		assert.Equal(t, srv.batches[2][0].header.To, alphaRecord(t, cfg, firstUUID).Position)
 	})
 
-	t.Run("warns and records nothing when a log moves twice", func(t *testing.T) {
+	t.Run("remembers a moved log when the call ends early", func(t *testing.T) {
 		agent, cfg, srv := newExtractAgent(t, `["*"]`)
-		writeExtractLog(t, cfg, alphaMainLog, userRecord(t, "first"), oldAge)
-		srv.results[firstUUID] = []syncwire.ExtractStatus{syncwire.ExtractMoved, syncwire.ExtractMoved, syncwire.ExtractMoved}
-		logs := captureLogs(t)
-
+		agent.api.answerIdle = time.Second
+		first := userRecord(t, "first")
+		writeExtractLog(t, cfg, alphaRel(firstUUID), first, olderAge)
 		require.NoError(t, agent.SendExtracts(ctx))
+		writeExtractLog(t, cfg, alphaRel(firstUUID), first+userRecord(t, "second"), oldAge+time.Minute)
+		writeExtractLog(t, cfg, alphaRel(secondUUID), userRecord(t, "third"), oldAge)
+		srv.results[firstUUID] = []syncwire.ExtractStatus{syncwire.ExtractMoved}
+		srv.answerLimit = 1
+		srv.stall = true
 
-		assert.Len(t, srv.batches, 2)
-		assert.Contains(t, logs.String(), "session extract moved again")
-		assert.NoFileExists(t, filepath.Join(cfg.StateDir, extractStateFile))
+		require.ErrorIs(t, agent.SendExtracts(ctx), context.DeadlineExceeded)
+
+		assertFailed(t, cfg, secondUUID)
+		require.ErrorIs(t, agent.SendExtracts(ctx), context.DeadlineExceeded)
+		received := srv.received()
+		assert.Equal(t, firstUUID, received[3].header.Session)
+		assert.Equal(t, int64(0), received[3].header.From)
+		assertSent(t, cfg, firstUUID)
 	})
 
 	t.Run("records an ignored log as sent", func(t *testing.T) {
@@ -1016,17 +1029,39 @@ func TestSendExtracts(t *testing.T) {
 		writeExtractLog(t, cfg, alphaRel(secondUUID), userRecord(t, "second"), oldAge)
 		srv.answerLimit = 1
 		srv.stall = true
-		srv.onRequest = func() {
-			if len(srv.batches) == 1 {
-				srv.answerLimit = 0
-			}
-		}
 
 		err := agent.SendExtracts(ctx)
 
 		require.ErrorIs(t, err, domain.ErrUpstream)
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		assert.Equal(t, []string{firstUUID, secondUUID}, srv.sessions())
 		assertSent(t, cfg, firstUUID)
 		assertFailed(t, cfg, secondUUID)
+	})
+
+	t.Run("sends nothing more after a log that is never answered", func(t *testing.T) {
+		agent, cfg, srv := newExtractAgent(t, `["*"]`)
+		agent.api.answerIdle = time.Second
+		writeThreeLogs(t, cfg)
+		require.NoError(t, agent.saveExtractState(extractState{Version: extractStateVersion, Logs: map[string]extractRecord{
+			keyPrefix + alphaRel(firstUUID):  {FailedAt: time.Now().Add(-3 * time.Hour)},
+			keyPrefix + alphaRel(secondUUID): {FailedAt: time.Now().Add(-2 * time.Hour)},
+			keyPrefix + alphaRel(thirdUUID):  {FailedAt: time.Now().Add(-time.Hour)},
+		}}))
+		srv.answerLimit = 0
+		srv.stall = true
+
+		err := agent.SendExtracts(ctx)
+
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		assert.Equal(t, firstUUID, errorAttr(err, "session"))
+		assert.Equal(t, []string{firstUUID}, srv.sessions())
+		srv.mu.Lock()
+		srv.answerLimit = -1
+		srv.stall = false
+		srv.mu.Unlock()
+		require.NoError(t, agent.SendExtracts(ctx))
+		assert.Equal(t, []string{firstUUID, secondUUID, thirdUUID, firstUUID}, srv.sessions())
 	})
 
 	t.Run("goes on while answer lines keep arriving", func(t *testing.T) {
