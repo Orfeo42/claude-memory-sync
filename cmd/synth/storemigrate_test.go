@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"context"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -36,6 +39,7 @@ const (
 	strayFileMode          = 0o600
 	hookMode               = 0o700
 	unchangedPrompt        = "dream-topics"
+	healthCallsUntilReady  = 2
 	oldShapeNote           = "---\nname: n\ndescription: d\nextra:\n  claude:\n    metadata:\n      node_type: memory\n      type: feedback\n      originSessionId: abc\n---\nbody\n"
 )
 
@@ -291,5 +295,32 @@ func TestResetPromptOverrides(t *testing.T) {
 		}
 
 		require.ErrorIs(t, resetPromptOverrides(t.Context(), store), domain.ErrUpstream)
+	})
+}
+
+func TestMigratePipelineState(t *testing.T) {
+	converter := machinestore.New(supported.Registry())
+
+	t.Run("waits until pipeline-api answers", func(t *testing.T) {
+		captureLogs(t)
+		var healthCalls atomic.Int32
+		mux := http.NewServeMux()
+		mux.HandleFunc("GET /v1/healthz", func(w http.ResponseWriter, _ *http.Request) {
+			if healthCalls.Add(1) < healthCallsUntilReady {
+				w.WriteHeader(http.StatusServiceUnavailable)
+			}
+		})
+		mux.HandleFunc("GET /v1/settings", func(w http.ResponseWriter, _ *http.Request) {
+			_, err := w.Write([]byte(`{"settings":[]}`))
+			assert.NoError(t, err)
+		})
+		server := httptest.NewServer(mux)
+		t.Cleanup(server.Close)
+		cfg := config{reposDir: filepath.Join(t.TempDir(), "repos")}
+		pipe := client.New(client.Config{URL: server.URL}, server.Client())
+
+		require.NoError(t, migratePipelineState(t.Context(), cfg, converter, pipe))
+
+		assert.Equal(t, int32(healthCallsUntilReady), healthCalls.Load())
 	})
 }

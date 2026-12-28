@@ -4,7 +4,8 @@ import (
 	"context"
 	"errors"
 
-	_ "github.com/jackc/pgx/v5/stdlib"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/jmoiron/sqlx"
 
 	"claude-memory-sync/internal/domain"
@@ -12,10 +13,11 @@ import (
 )
 
 func Open(ctx context.Context, databaseURL string) (*sqlx.DB, error) {
-	db, err := sqlx.Open("pgx", databaseURL)
+	config, err := pgx.ParseConfig(databaseURL)
 	if err != nil {
-		return nil, domain.Error(err, "open pipeline database")
+		return nil, domain.Error(domain.ErrValidation, "pipeline database URL is not valid")
 	}
+	db := sqlx.NewDb(stdlib.OpenDB(*config), "pgx")
 	if err := startup.WaitFor(ctx, "pipeline database", db.PingContext); err != nil {
 		return nil, errors.Join(domain.Error(err, "ping pipeline database"), db.Close())
 	}

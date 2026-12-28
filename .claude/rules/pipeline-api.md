@@ -6,6 +6,8 @@ paths:
   - "internal/runs/**"
   - "internal/changes/**"
   - "build/pipeline.Dockerfile"
+  - "internal/startup/**"
+  - "deploy/chart/values.yaml"
 ---
 
 # pipeline-api

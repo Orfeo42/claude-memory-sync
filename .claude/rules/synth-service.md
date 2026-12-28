@@ -15,6 +15,7 @@ paths:
   - "internal/flows/**"
   - "internal/lessons/**"
   - "build/synth.Dockerfile"
+  - "internal/startup/**"
   - "deploy/chart/**"
 ---
 
