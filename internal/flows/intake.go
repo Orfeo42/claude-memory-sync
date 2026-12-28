@@ -18,6 +18,7 @@ import (
 	"claude-memory-sync/internal/archive"
 	"claude-memory-sync/internal/corpus"
 	"claude-memory-sync/internal/domain"
+	"claude-memory-sync/internal/frontmatter"
 	"claude-memory-sync/internal/gitutil"
 	"claude-memory-sync/internal/guardrails"
 	"claude-memory-sync/internal/intake"
@@ -71,7 +72,7 @@ func (r *Runner) intake(ctx context.Context, x *run) error {
 	}
 
 	err = x.step(ctx, stepDropArchived, func(ctx context.Context) (string, error) {
-		return r.intakeDropArchived(ctx, &scan)
+		return r.intakeDropArchived(ctx, x, &scan)
 	})
 	if err != nil {
 		return err
@@ -298,14 +299,34 @@ func intakeHeldReasons(heldOps []ops.RejectedOp) intakeReasons {
 	return reasons
 }
 
-func (r *Runner) intakeDropArchived(ctx context.Context, scan *intake.ScanResult) (string, error) {
-	before := scan.MemoryCount()
-	filtered, err := intake.DropArchived(ctx, intake.CandidateReader{ReposDir: r.cfg.ReposDir, Converter: r.cfg.Converter}, r.cfg.WorkDir, *scan)
+func (r *Runner) intakeDropArchived(ctx context.Context, x *run, scan *intake.ScanResult) (string, error) {
+	reader := intake.CandidateReader{ReposDir: r.cfg.ReposDir, Converter: r.cfg.Converter}
+	keys := intakeProjectKeys(*scan)
+	pathspecs := make([]string, 0, len(keys))
+	for _, key := range keys {
+		pathspecs = append(pathspecs, layout.NotesDir(key))
+	}
+	var known intake.KnownNotes
+	err := workrepo.WriteAndCommit(ctx, workrepo.WriteOptions{
+		WorkDir:   r.cfg.WorkDir,
+		Lock:      r.cfg.Lock,
+		Message:   "intake: dates",
+		Pathspecs: pathspecs,
+	}, func() error {
+		var err error
+		known, err = intake.DropKnown(ctx, reader, r.cfg.WorkDir, *scan)
+		if err != nil {
+			return err
+		}
+		return intake.WriteDates(reader, r.cfg.WorkDir, known.Dates)
+	})
 	if err != nil {
 		return "", err
 	}
-	*scan = filtered
-	out, err := json.Marshal(before - scan.MemoryCount())
+	x.count("unchanged", known.Unchanged)
+	x.count("dated", len(known.Dates))
+	*scan = known.Scan
+	out, err := json.Marshal(known.Archived)
 	if err != nil {
 		return "", domain.Error(err, "encode step result failed")
 	}
@@ -412,7 +433,13 @@ func (r *Runner) intakeAdvanceMarkers(ctx context.Context, scan intake.ScanResul
 
 func (r *Runner) intakeJudge(ctx context.Context, x *run, key string, scan intake.ScanResult) (ops.ApplyResult, error) {
 	var input bytes.Buffer
-	if err := corpus.WriteContext(ctx, &input, intake.CandidateReader{ReposDir: r.cfg.ReposDir, Converter: r.cfg.Converter}, r.cfg.WorkDir, key, scan); err != nil {
+	reader := intake.CandidateReader{ReposDir: r.cfg.ReposDir, Converter: r.cfg.Converter}
+	if err := corpus.WriteContext(ctx, &input, reader, r.cfg.WorkDir, key, scan); err != nil {
+		return ops.ApplyResult{}, domain.WrapError(err, slog.String("project", key))
+	}
+
+	dates, err := r.intakeSourceDates(ctx, reader, key, scan)
+	if err != nil {
 		return ops.ApplyResult{}, domain.WrapError(err, slog.String("project", key))
 	}
 
@@ -421,7 +448,7 @@ func (r *Runner) intakeJudge(ctx context.Context, x *run, key string, scan intak
 		return ops.ApplyResult{}, domain.WrapError(err, slog.String("project", key))
 	}
 
-	opts := ops.ApplyOptions{MemoryDir: filepath.Join(r.cfg.WorkDir, filepath.FromSlash(layout.NotesDir(key))), ReservesNoteFile: supported.Registry().ReservesNoteFile}
+	opts := ops.ApplyOptions{MemoryDir: filepath.Join(r.cfg.WorkDir, filepath.FromSlash(layout.NotesDir(key))), ReservesNoteFile: supported.Registry().ReservesNoteFile, SourceDates: dates}
 	var applied ops.ApplyResult
 	err = workrepo.WriteAndCommit(ctx, workrepo.WriteOptions{
 		WorkDir:   r.cfg.WorkDir,
@@ -437,6 +464,27 @@ func (r *Runner) intakeJudge(ctx context.Context, x *run, key string, scan intak
 		return ops.ApplyResult{}, domain.WrapError(err, slog.String("project", key))
 	}
 	return applied, nil
+}
+
+func (r *Runner) intakeSourceDates(ctx context.Context, reader intake.CandidateReader, key string, scan intake.ScanResult) (map[string]time.Time, error) {
+	dates := map[string]time.Time{}
+	for _, client := range scan.Clients {
+		for _, cand := range client.Memory {
+			if cand.Project != key {
+				continue
+			}
+			at, err := reader.CandidateDate(ctx, client, cand, r.cfg.WorkDir)
+			if err != nil {
+				return nil, err
+			}
+			base := path.Base(cand.StorePath)
+			if previous, seen := dates[base]; seen {
+				at = frontmatter.Newest(previous, at)
+			}
+			dates[base] = at
+		}
+	}
+	return dates, nil
 }
 
 func intakeProjectKeys(scan intake.ScanResult) []string {

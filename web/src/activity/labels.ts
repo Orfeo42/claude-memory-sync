@@ -16,6 +16,7 @@ const COUNTERS: Partial<Record<string, Forms>> = {
   blocked: ["change blocked", "changes blocked"],
   cleaned: ["file cleaned", "files cleaned"],
   commits: ["commit made", "commits made"],
+  dated: ["note date updated", "note dates updated"],
   expired: ["proposal expired", "proposals expired"],
   facts: ["fact update", "fact updates"],
   facts_added: ["fact added", "facts added"],
@@ -65,6 +66,7 @@ const COUNTERS: Partial<Record<string, Forms>> = {
   topics_linked: ["topic link added", "topic links added"],
   topics_merged: ["topic merged", "topics merged"],
   topics_rejected: ["topic change rejected", "topic changes rejected"],
+  unchanged: ["unchanged note skipped", "unchanged notes skipped"],
 };
 
 const FLOW_COUNTERS: Partial<Record<string, Partial<Record<string, Forms>>>> = {
@@ -84,7 +86,7 @@ const STEPS: Partial<Record<string, string>> = {
   config_merge: "Merge configuration files",
   corpus_list: "List the notes",
   draft: "Draft",
-  drop_archived: "Drop archived notes",
+  drop_archived: "Skip known notes",
   ensure_work: "Prepare the working copy",
   expire: "Expire old proposals",
   facts: "Collect facts",

@@ -663,19 +663,19 @@ func TestClaudeCodeMetadataBlock(t *testing.T) {
 	machinePath := "projects/alpha-project/memory/a.md"
 	note := claudeNoteHead + claudeNoteBlock + "---\nbody\n"
 	t.Run("to knowledge yields type and keeps block in extra", func(t *testing.T) {
-		want := claudeNoteHead + "type: feedback\nextra:\n  claude:\n    metadata:\n      node_type: memory\n      type: feedback\n      originSessionId: a1b2c3d4\n      modified: 2026-12-15T15:58:33.482Z\n---\nbody\n"
+		want := claudeNoteHead + "type: feedback\nupdated: 2026-12-15T15:58:33.482Z\nextra:\n  claude:\n    metadata:\n      node_type: memory\n      type: feedback\n      originSessionId: a1b2c3d4\n---\nbody\n"
 		require.Equal(t, want, toKnowledgeContent(t, machinePath, note))
 	})
 	t.Run("round trip is exact", func(t *testing.T) {
 		require.Equal(t, note, fromKnowledgeContent(t, notePath, toKnowledgeContent(t, machinePath, note)))
 	})
 	t.Run("changed store type rewrites only the type line", func(t *testing.T) {
-		store := strings.Replace(toKnowledgeContent(t, machinePath, note), "type: feedback\nextra", "type: project\nextra", 1)
+		store := strings.Replace(toKnowledgeContent(t, machinePath, note), "type: feedback\nupdated", "type: project\nupdated", 1)
 		want := claudeNoteHead + strings.Replace(claudeNoteBlock, "type: feedback", "type: project", 1) + "---\nbody\n"
 		require.Equal(t, want, fromKnowledgeContent(t, notePath, store))
 	})
 	t.Run("unknown store type leaves the block untouched", func(t *testing.T) {
-		store := strings.Replace(toKnowledgeContent(t, machinePath, note), "type: feedback\nextra", "type: unknown\nextra", 1)
+		store := strings.Replace(toKnowledgeContent(t, machinePath, note), "type: feedback\nupdated", "type: unknown\nupdated", 1)
 		require.Equal(t, note, fromKnowledgeContent(t, notePath, store))
 	})
 	t.Run("unknown store type without metadata writes nothing", func(t *testing.T) {
@@ -709,7 +709,7 @@ func TestClaudeCodeMetadataBlock(t *testing.T) {
 		require.Equal(t, in, fromKnowledgeContent(t, notePath, store))
 	})
 	t.Run("changed store type needing quotes is written quoted", func(t *testing.T) {
-		store := strings.Replace(toKnowledgeContent(t, machinePath, note), "type: feedback\nextra", "type: \"a: b\"\nextra", 1)
+		store := strings.Replace(toKnowledgeContent(t, machinePath, note), "type: feedback\nupdated", "type: \"a: b\"\nupdated", 1)
 		want := claudeNoteHead + strings.Replace(claudeNoteBlock, "type: feedback", "type: 'a: b'", 1) + "---\nbody\n"
 		require.Equal(t, want, fromKnowledgeContent(t, notePath, store))
 	})
@@ -749,5 +749,171 @@ func TestClaudeCodeMetadataBlock(t *testing.T) {
 			require.NotContains(t, store, "\ntype:")
 			require.Equal(t, in, fromKnowledgeContent(t, notePath, store))
 		}
+	})
+}
+
+const modifiedAt = "2026-12-15T15:58:33.482Z"
+
+func TestModifiedToKnowledge(t *testing.T) {
+	machinePath := "projects/alpha-project/memory/a.md"
+	t.Run("type and modified become neutral keys without extra", func(t *testing.T) {
+		in := doc("---", "name: a", "metadata:", "  type: project", "  modified: "+modifiedAt, "---", "body")
+		want := doc("---", "name: a", "type: project", "updated: "+modifiedAt, "---", "body")
+		require.Equal(t, want, toKnowledgeContent(t, machinePath, in))
+	})
+	t.Run("modified alone drops metadata", func(t *testing.T) {
+		in := doc("---", "name: a", "metadata:", "  modified: "+modifiedAt, "description: d", "---", "body")
+		want := doc("---", "name: a", "updated: "+modifiedAt, "description: d", "---", "body")
+		require.Equal(t, want, toKnowledgeContent(t, machinePath, in))
+	})
+	t.Run("block without type is kept and updated takes its place", func(t *testing.T) {
+		in := doc("---", "name: a", "metadata:", "  node_type: memory", "  modified: "+modifiedAt, "description: d", "---", "body")
+		want := doc("---", "name: a", "updated: "+modifiedAt, "description: d", "extra:", "  claude:", "    metadata:", "      node_type: memory", "---", "body")
+		require.Equal(t, want, toKnowledgeContent(t, machinePath, in))
+	})
+	t.Run("updated follows a top-level type", func(t *testing.T) {
+		in := doc("---", "metadata:", "  modified: "+modifiedAt, "name: a", "type: user", "---", "body")
+		want := doc("---", "name: a", "type: user", "updated: "+modifiedAt, "---", "body")
+		require.Equal(t, want, toKnowledgeContent(t, machinePath, in))
+	})
+	t.Run("unreadable modified stays in extra", func(t *testing.T) {
+		in := doc("---", "metadata:", "  type: user", "  modified: x", "---", "body")
+		want := doc("---", "type: user", "extra:", "  claude:", "    metadata:", "      type: user", "      modified: x", "---", "body")
+		require.Equal(t, want, toKnowledgeContent(t, machinePath, in))
+	})
+	t.Run("quoted modified stays in extra", func(t *testing.T) {
+		in := doc("---", "metadata:", "  modified: \""+modifiedAt+"\"", "---", "body")
+		want := doc("---", "extra:", "  claude:", "    metadata:", "      modified: \""+modifiedAt+"\"", "---", "body")
+		require.Equal(t, want, toKnowledgeContent(t, machinePath, in))
+	})
+	t.Run("modified with a comment stays in extra", func(t *testing.T) {
+		in := doc("---", "metadata:", "  modified: "+modifiedAt+" # x", "---", "body")
+		want := doc("---", "extra:", "  claude:", "    metadata:", "      modified: "+modifiedAt+" # x", "---", "body")
+		require.Equal(t, want, toKnowledgeContent(t, machinePath, in))
+	})
+	t.Run("continued modified stays in extra", func(t *testing.T) {
+		in := doc("---", "metadata:", "  modified: "+modifiedAt, "    more", "---", "body")
+		want := doc("---", "extra:", "  claude:", "    metadata:", "      modified: "+modifiedAt, "        more", "---", "body")
+		require.Equal(t, want, toKnowledgeContent(t, machinePath, in))
+	})
+	t.Run("nested modified stays in extra", func(t *testing.T) {
+		in := doc("---", "metadata:", "  other:", "    modified: "+modifiedAt, "---", "body")
+		want := doc("---", "extra:", "  claude:", "    metadata:", "      other:", "        modified: "+modifiedAt, "---", "body")
+		require.Equal(t, want, toKnowledgeContent(t, machinePath, in))
+	})
+	t.Run("flow mapping stays in extra", func(t *testing.T) {
+		in := doc("---", "metadata: {modified: "+modifiedAt+"}", "---", "body")
+		want := doc("---", "extra:", "  claude:", "    metadata: {modified: "+modifiedAt+"}", "---", "body")
+		require.Equal(t, want, toKnowledgeContent(t, machinePath, in))
+	})
+	t.Run("sequence stays in extra", func(t *testing.T) {
+		in := doc("---", "metadata:", "  - modified: "+modifiedAt, "---", "body")
+		want := doc("---", "extra:", "  claude:", "    metadata:", "      - modified: "+modifiedAt, "---", "body")
+		require.Equal(t, want, toKnowledgeContent(t, machinePath, in))
+	})
+	t.Run("top-level updated time is neutral", func(t *testing.T) {
+		in := doc("---", "name: a", "updated: "+modifiedAt, "---", "body")
+		require.Equal(t, in, toKnowledgeContent(t, machinePath, in))
+	})
+	t.Run("top-level unreadable updated is tool-only", func(t *testing.T) {
+		in := doc("---", "updated: yesterday", "---", "body")
+		want := doc("---", "extra:", "  claude:", "    updated: yesterday", "---", "body")
+		require.Equal(t, want, toKnowledgeContent(t, machinePath, in))
+	})
+	t.Run("top-level updated next to modified is tool-only", func(t *testing.T) {
+		in := doc("---", "updated: 2020-01-01T00:00:00Z", "metadata:", "  modified: "+modifiedAt, "---", "body")
+		want := doc("---", "updated: "+modifiedAt, "extra:", "  claude:", "    updated: 2020-01-01T00:00:00Z", "---", "body")
+		require.Equal(t, want, toKnowledgeContent(t, machinePath, in))
+	})
+	t.Run("rule keeps updated and modified tool-only", func(t *testing.T) {
+		in := doc("---", "updated: "+modifiedAt, "metadata:", "  modified: "+modifiedAt, "---", "body")
+		want := doc("---", "extra:", "  claude:", "    updated: "+modifiedAt, "    metadata:", "      modified: "+modifiedAt, "---", "body")
+		require.Equal(t, want, toKnowledgeContent(t, "global/rules/go.md", in))
+	})
+	t.Run("skill keeps modified under extra", func(t *testing.T) {
+		in := doc("---", "metadata:", "  type: user", "  modified: "+modifiedAt, "---", "body")
+		want := doc("---", "type: user", "extra:", "  claude:", "    metadata:", "      type: user", "      modified: "+modifiedAt, "---", "body")
+		require.Equal(t, want, toKnowledgeContent(t, "global/skills/deploy-checks/SKILL.md", in))
+	})
+}
+
+func TestModifiedFromKnowledge(t *testing.T) {
+	notePath := layout.Note("alpha-project", "a.md")
+	t.Run("generated block holds type and modified", func(t *testing.T) {
+		in := doc("---", "name: a", "type: project", "updated: "+modifiedAt, "---", "body")
+		want := doc("---", "name: a", "metadata:", "  type: project", "  modified: "+modifiedAt, "---", "body")
+		require.Equal(t, want, fromKnowledgeContent(t, notePath, in))
+	})
+	t.Run("unknown type writes modified only", func(t *testing.T) {
+		in := doc("---", "type: unknown", "updated: "+modifiedAt, "---", "body")
+		want := doc("---", "metadata:", "  modified: "+modifiedAt, "---", "body")
+		require.Equal(t, want, fromKnowledgeContent(t, notePath, in))
+	})
+	t.Run("no type writes modified only", func(t *testing.T) {
+		in := doc("---", "name: a", "updated: "+modifiedAt, "---", "body")
+		want := doc("---", "name: a", "metadata:", "  modified: "+modifiedAt, "---", "body")
+		require.Equal(t, want, fromKnowledgeContent(t, notePath, in))
+	})
+	t.Run("extra without metadata gets a generated block", func(t *testing.T) {
+		in := doc("---", "type: user", "updated: "+modifiedAt, "extra:", "  claude:", "    model: opus", "---", "body")
+		want := doc("---", "metadata:", "  type: user", "  modified: "+modifiedAt, "model: opus", "---", "body")
+		require.Equal(t, want, fromKnowledgeContent(t, notePath, in))
+	})
+	t.Run("modified is the last first-level entry with the block indent", func(t *testing.T) {
+		in := doc("---", "updated: "+modifiedAt, "extra:", "  claude:", "    metadata:", "        a: 1", "        b:", "          c: 2", "---", "body")
+		want := doc("---", "metadata:", "    a: 1", "    b:", "      c: 2", "    modified: "+modifiedAt, "---", "body")
+		require.Equal(t, want, fromKnowledgeContent(t, notePath, in))
+	})
+	t.Run("old modified line is replaced in place", func(t *testing.T) {
+		in := doc("---", "updated: "+modifiedAt, "extra:", "  claude:", "    metadata:", "      modified: x", "      a: 1", "---", "body")
+		want := doc("---", "metadata:", "  modified: "+modifiedAt, "  a: 1", "---", "body")
+		require.Equal(t, want, fromKnowledgeContent(t, notePath, in))
+	})
+	t.Run("unsupported shape keeps a top-level updated", func(t *testing.T) {
+		in := doc("---", "updated: "+modifiedAt, "extra:", "  claude:", "    metadata: {a: 1}", "---", "body")
+		want := doc("---", "updated: "+modifiedAt, "metadata: {a: 1}", "---", "body")
+		require.Equal(t, want, fromKnowledgeContent(t, notePath, in))
+	})
+	t.Run("unreadable updated stays top-level", func(t *testing.T) {
+		in := doc("---", "updated: yesterday", "---", "body")
+		require.Equal(t, in, fromKnowledgeContent(t, notePath, in))
+	})
+	t.Run("old store note without updated is unchanged", func(t *testing.T) {
+		in := doc("---", "type: user", "extra:", "  claude:", "    metadata:", "      type: user", "      modified: "+modifiedAt, "---", "body")
+		want := doc("---", "metadata:", "  type: user", "  modified: "+modifiedAt, "---", "body")
+		require.Equal(t, want, fromKnowledgeContent(t, notePath, in))
+	})
+	t.Run("rule keeps updated", func(t *testing.T) {
+		in := doc("---", "updated: "+modifiedAt, "---", "body")
+		require.Equal(t, in, fromKnowledgeContent(t, layout.Rule("go.md"), in))
+	})
+}
+
+func TestModifiedRoundTrip(t *testing.T) {
+	machinePath := "projects/alpha-project/memory/a.md"
+	notePath := layout.Note("alpha-project", "a.md")
+	t.Run("claude code block", func(t *testing.T) {
+		in := claudeNoteHead + claudeNoteBlock + "---\nbody\n"
+		require.Equal(t, in, fromKnowledgeContent(t, notePath, toKnowledgeContent(t, machinePath, in)))
+	})
+	t.Run("type and modified", func(t *testing.T) {
+		in := claudeNoteHead + "metadata:\n  type: project\n  modified: " + modifiedAt + "\n---\nbody\n"
+		require.Equal(t, in, fromKnowledgeContent(t, notePath, toKnowledgeContent(t, machinePath, in)))
+	})
+	t.Run("type alone", func(t *testing.T) {
+		in := claudeNoteHead + "metadata:\n  type: project\n---\nbody\n"
+		require.Equal(t, in, fromKnowledgeContent(t, notePath, toKnowledgeContent(t, machinePath, in)))
+	})
+	t.Run("block without modified", func(t *testing.T) {
+		in := claudeNoteHead + "metadata:\n  node_type: memory\n  type: feedback\n  originSessionId: a1\n---\nbody\n"
+		require.Equal(t, in, fromKnowledgeContent(t, notePath, toKnowledgeContent(t, machinePath, in)))
+	})
+	t.Run("store note with type and updated", func(t *testing.T) {
+		in := doc("---", "name: a", "type: user", "updated: "+modifiedAt, "---", "body")
+		require.Equal(t, in, toKnowledgeContent(t, machinePath, fromKnowledgeContent(t, notePath, in)))
+	})
+	t.Run("store note with type, updated and extra", func(t *testing.T) {
+		in := doc("---", "name: a", "type: user", "updated: "+modifiedAt, "extra:", "  claude:", "    metadata:", "      node_type: memory", "      type: user", "---", "body")
+		require.Equal(t, in, toKnowledgeContent(t, machinePath, fromKnowledgeContent(t, notePath, in)))
 	})
 }

@@ -8,6 +8,8 @@ import (
 
 	"claude-memory-sync/internal/changes"
 	"claude-memory-sync/internal/domain"
+	"claude-memory-sync/internal/frontmatter"
+	"claude-memory-sync/internal/layout"
 	"claude-memory-sync/internal/library"
 	"claude-memory-sync/internal/llm"
 
@@ -163,6 +165,9 @@ func (s *server) reviseLibrary(ctx context.Context, in *libraryRevisionInput) (*
 	proposed := cleanRevision(reply)
 	if strings.TrimSpace(proposed) == "" {
 		return nil, toHumaError(ctx, domain.Error(domain.ErrValidation, "the revision is empty"))
+	}
+	if proposed != file.Content && layout.Classify(file.Path).Kind == layout.KindNote {
+		proposed = string(frontmatter.SetUpdated([]byte(proposed), frontmatter.UpdatedOf([]byte(file.Content))))
 	}
 	if proposed == file.Content {
 		return nil, toHumaError(ctx, domain.Error(domain.ErrValidation, "the revision changes nothing"))

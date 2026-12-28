@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"claude-memory-sync/internal/frontmatter"
+	"claude-memory-sync/internal/layout"
 )
 
 const (
@@ -152,7 +153,7 @@ func hasConvertibleMetadata(items []item) bool {
 	})
 }
 
-func neutralItem(it item, isRule, convertible bool) (item, bool) {
+func neutralItem(it item, kind layout.Kind, convertible bool) (item, bool) {
 	switch it.key {
 	case nameKey, descriptionKey:
 		return it, true
@@ -167,8 +168,11 @@ func neutralItem(it item, isRule, convertible bool) (item, bool) {
 		return item{key: typeKey, lines: []string{typePrefix + " " + frontmatter.Scalar(value) + lineBreak}}, true
 	case typeKey:
 		return it, !convertible
+	case updatedKey:
+		_, plain := updatedValue(it)
+		return it, kind == layout.KindNote && plain
 	case pathsKey:
-		if !isRule {
+		if kind != layout.KindRule {
 			return item{}, false
 		}
 		return renameKey(it, pathsKey, appliesToKey), true
@@ -176,15 +180,18 @@ func neutralItem(it item, isRule, convertible bool) (item, bool) {
 	return item{}, false
 }
 
-func frontmatterToNeutral(content string, isRule bool) string {
+func frontmatterToNeutral(content string, kind layout.Kind) string {
 	doc, ok := parseDocument(content)
 	if !ok {
 		return content
 	}
+	if kind == layout.KindNote {
+		doc.items = liftModified(doc.items)
+	}
 	convertible := hasConvertibleMetadata(doc.items)
 	var kept, toolOnly []item
 	for _, it := range doc.items {
-		neutral, isNeutral := neutralItem(it, isRule, convertible)
+		neutral, isNeutral := neutralItem(it, kind, convertible)
 		if isNeutral {
 			kept = append(kept, neutral)
 		}

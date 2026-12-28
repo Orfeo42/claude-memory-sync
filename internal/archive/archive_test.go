@@ -112,7 +112,7 @@ func TestMove(t *testing.T) {
 
 		archiveNote(t, workDir, record("p", "a.md"))
 
-		known, err := Known(workDir, "p", "a.md", []byte("second"))
+		known, err := Known(workDir, "p", "a.md", func(_ Record, archived []byte) bool { return string(archived) == "second" })
 		require.NoError(t, err)
 		assert.True(t, known)
 	})
@@ -123,7 +123,7 @@ func TestKnown(t *testing.T) {
 		workDir := seed(t, "content")
 		archiveNote(t, workDir, record("p", "a.md"))
 
-		known, err := Known(workDir, "p", "a.md", []byte("content"))
+		known, err := Known(workDir, "p", "a.md", func(_ Record, archived []byte) bool { return string(archived) == "content" })
 		require.NoError(t, err)
 		assert.True(t, known)
 	})
@@ -132,13 +132,13 @@ func TestKnown(t *testing.T) {
 		workDir := seed(t, "content")
 		archiveNote(t, workDir, record("p", "a.md"))
 
-		known, err := Known(workDir, "p", "a.md", []byte("content changed"))
+		known, err := Known(workDir, "p", "a.md", func(_ Record, archived []byte) bool { return string(archived) == "content changed" })
 		require.NoError(t, err)
 		assert.False(t, known)
 	})
 
 	t.Run("not archived is not known", func(t *testing.T) {
-		known, err := Known(t.TempDir(), "p", "a.md", []byte("content"))
+		known, err := Known(t.TempDir(), "p", "a.md", func(_ Record, archived []byte) bool { return string(archived) == "content" })
 		require.NoError(t, err)
 		assert.False(t, known)
 	})
@@ -149,7 +149,7 @@ func TestKnown(t *testing.T) {
 		require.NoError(t, os.MkdirAll(dir, 0o750))
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "a.md"), []byte("no header"), 0o600))
 
-		_, err := Known(workDir, "p", "a.md", []byte("content"))
+		_, err := Known(workDir, "p", "a.md", func(_ Record, archived []byte) bool { return string(archived) == "content" })
 		require.ErrorIs(t, err, ErrMalformedHeader)
 	})
 }

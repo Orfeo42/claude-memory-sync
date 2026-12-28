@@ -9,9 +9,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"claude-memory-sync/internal/changes"
 	"claude-memory-sync/internal/domain"
+	"claude-memory-sync/internal/frontmatter"
 	"claude-memory-sync/internal/gitutil"
 	"claude-memory-sync/internal/guardrails"
 	"claude-memory-sync/internal/layout"
@@ -99,7 +101,7 @@ func (s Service) save(ctx context.Context, req SaveRequest) (changes.Change, err
 	if err != nil {
 		return changes.Change{}, err
 	}
-	sha, err := s.commit(ctx, req)
+	sha, err := s.commit(ctx, req, current)
 	if err != nil {
 		return changes.Change{}, err
 	}
@@ -126,9 +128,13 @@ func (s Service) save(ctx context.Context, req SaveRequest) (changes.Change, err
 	return change, nil
 }
 
-func (s Service) commit(ctx context.Context, req SaveRequest) (string, error) {
+func (s Service) commit(ctx context.Context, req SaveRequest, current []byte) (string, error) {
 	workDir := s.Options.WorkDir
-	if err := os.WriteFile(filepath.Join(workDir, req.Path), []byte(req.Content), fileMode); err != nil {
+	content := []byte(req.Content)
+	if layout.Classify(req.Path).Kind == layout.KindNote {
+		content = frontmatter.Restated(current, content, time.Now())
+	}
+	if err := os.WriteFile(filepath.Join(workDir, req.Path), content, fileMode); err != nil {
 		return "", s.abort(ctx, domain.Error(err, "write library file failed", slog.String("path", req.Path)))
 	}
 

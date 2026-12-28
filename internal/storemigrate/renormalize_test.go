@@ -10,6 +10,7 @@ import (
 	"claude-memory-sync/internal/gitutil/gittest"
 	"claude-memory-sync/internal/layout"
 	"claude-memory-sync/internal/storemigrate"
+	"claude-memory-sync/internal/tooladapter"
 )
 
 const (
@@ -122,6 +123,29 @@ func TestRenormalize(t *testing.T) {
 		require.Empty(t, result.Rewritten)
 		require.Equal(t, []string{codexPath}, result.Lossy)
 		require.Equal(t, store.head, gitOutput(t, store.canonical, "rev-parse", "refs/heads/main"))
+	})
+
+	t.Run("moves modified to updated without calling it a loss", func(t *testing.T) {
+		datedPath := layout.Note("alpha-project", "dated.md")
+		datedNote := "---\nname: d\ndescription: d\ntype: feedback\nextra:\n  claude:\n    metadata:\n      node_type: memory\n      type: feedback\n      modified: 2026-12-15T15:58:33.482Z\n---\nbody\n"
+		store := seedNewStore(t, map[string]string{datedPath: datedNote})
+		before := newConverter().StoreEntriesToMachineFiles([]tooladapter.Entry{{Path: datedPath, Content: []byte(datedNote)}})
+
+		result, err := storemigrate.Renormalize(ctx, store.opts)
+		require.NoError(t, err)
+		require.Equal(t, []string{datedPath}, result.Rewritten)
+		require.Empty(t, result.Lossy)
+		rewritten := blob(t, store.canonical, result.Commit, datedPath)
+		require.Contains(t, rewritten, "\nupdated: 2026-12-15T15:58:33.482Z\n")
+		require.NotContains(t, rewritten, "modified")
+		require.Equal(t, before, newConverter().StoreEntriesToMachineFiles([]tooladapter.Entry{{Path: datedPath, Content: []byte(rewritten)}}))
+
+		second, err := storemigrate.Renormalize(ctx, store.opts)
+		require.NoError(t, err)
+		require.Empty(t, second.Commit)
+		require.Empty(t, second.Rewritten)
+		require.Empty(t, second.Lossy)
+		require.Empty(t, second.Unstable)
 	})
 
 	t.Run("reports an entry with an unknown type and leaves it", func(t *testing.T) {

@@ -7,10 +7,11 @@ import (
 
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/frontmatter"
+	"claude-memory-sync/internal/layout"
 	"claude-memory-sync/internal/tooladapter"
 )
 
-func frontmatterFromNeutral(content string, isRule bool) (string, error) {
+func frontmatterFromNeutral(content string, kind layout.Kind) (string, error) {
 	doc, ok := parseDocument(content)
 	if !ok {
 		return content, nil
@@ -21,7 +22,7 @@ func frontmatterFromNeutral(content string, isRule bool) (string, error) {
 	var typeItem item
 	extraAt := -1
 	for _, it := range doc.items {
-		converted, err := toolItem(it, isRule)
+		converted, err := toolItem(it, kind)
 		if err != nil {
 			return "", err
 		}
@@ -37,6 +38,9 @@ func frontmatterFromNeutral(content string, isRule bool) (string, error) {
 		items = append(items, converted)
 	}
 	items = mergeNeutralType(items, typeItem, typeAt, extraAt, value)
+	if kind == layout.KindNote {
+		items = mergeNeutralUpdated(items)
+	}
 	doc.items = items
 	return doc.render(), nil
 }
@@ -94,11 +98,15 @@ func withMetadataType(extra item, value string) (item, int) {
 		return extra, metadataRejected
 	}
 	sections[at] = updated
+	return item{key: extra.key, lines: joinLines(preamble, sections)}, metadataConsumed
+}
+
+func joinLines(preamble []string, sections []item) []string {
 	lines := slices.Clone(preamble)
 	for _, section := range sections {
 		lines = append(lines, section.lines...)
 	}
-	return item{key: extra.key, lines: lines}, metadataConsumed
+	return lines
 }
 
 func isBlockMapping(it item) bool {
@@ -134,7 +142,7 @@ func setMetadataType(it item, value string) (item, bool) {
 	return item{key: it.key, lines: lines}, true
 }
 
-func toolItem(it item, isRule bool) (item, error) {
+func toolItem(it item, kind layout.Kind) (item, error) {
 	switch it.key {
 	case typeKey:
 		if len(it.lines) != 1 {
@@ -142,7 +150,7 @@ func toolItem(it item, isRule bool) (item, error) {
 		}
 		return item{key: metadataKey, lines: []string{metadataLine + lineBreak, metadataIndent + it.lines[0]}}, nil
 	case appliesToKey:
-		if isRule {
+		if kind == layout.KindRule {
 			return renameKey(it, appliesToKey, pathsKey), nil
 		}
 	case extraKey:

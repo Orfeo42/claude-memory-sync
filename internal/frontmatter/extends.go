@@ -3,16 +3,35 @@ package frontmatter
 import (
 	"bytes"
 	"reflect"
-	"slices"
 
 	"go.yaml.in/yaml/v4"
 )
+
+const toolSectionsKey = "extra"
 
 func Extends(old, updated []byte) bool {
 	oldKeys, oldBody, ok := splitMapping(old)
 	if !ok {
 		return false
 	}
+	return keepsAll(oldKeys, oldBody, updated)
+}
+
+func ExtendsBesides(old, updated []byte, tool string) bool {
+	oldKeys, oldBody, ok := splitMapping(old)
+	if !ok {
+		return false
+	}
+	if sections, isMap := oldKeys[toolSectionsKey].(map[string]any); isMap {
+		delete(sections, tool)
+		if len(sections) == 0 {
+			delete(oldKeys, toolSectionsKey)
+		}
+	}
+	return keepsAll(oldKeys, oldBody, updated)
+}
+
+func keepsAll(oldKeys map[string]any, oldBody, updated []byte) bool {
 	newKeys, newBody, ok := splitMapping(updated)
 	if !ok {
 		return false
@@ -21,15 +40,10 @@ func Extends(old, updated []byte) bool {
 }
 
 func splitMapping(content []byte) (map[string]any, []byte, bool) {
-	lines := bytes.SplitAfter(content, []byte("\n"))
-	if !isDelimiter(lines[0]) {
+	lines, closing := splitBlock(content)
+	if closing == 0 {
 		return map[string]any{}, content, true
 	}
-	offset := slices.IndexFunc(lines[1:], isDelimiter)
-	if offset < 0 {
-		return map[string]any{}, content, true
-	}
-	closing := offset + 1
 	keys := map[string]any{}
 	if err := yaml.Unmarshal(bytes.Join(lines[1:closing], nil), &keys); err != nil {
 		return nil, nil, false

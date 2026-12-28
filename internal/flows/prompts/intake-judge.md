@@ -4,6 +4,8 @@ Candidates below come from one or more machines and may overlap with existing ca
 
 Output ONLY genuinely NEW knowledge or entries that materially UPDATE an existing entry, as `===FILE: <kebab-case-name>.md FROM: <candidate filename>, ...===` blocks (full file content, frontmatter `name`/`description`/`type` preserved, keys under `extra` kept exactly as they are; when an entry has no `type` or has `type: unknown`, set `type` to one of `user`, `feedback`, `project`, `reference` from its content, and never write `unknown` yourself), terminated by a `===END===` line.
 
+A note may carry `updated`, the time its knowledge was last stated; when two of them disagree, the later one is the current one. The date of the output is set afterwards, so do not write or change `updated` on purpose.
+
 Reuse an existing filename when updating that entry; use a new kebab-case filename when adding new knowledge.
 
 For every candidate whose knowledge the existing entries already contain, output one `===COVERED: <candidate filename> BY: <existing filename>===` line, naming the entry that contains it.

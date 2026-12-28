@@ -89,7 +89,7 @@ func intakeChart() []ChartStage {
 	return []ChartStage{
 		{ID: "collect", Title: "Collect", Steps: []ChartStep{
 			{ID: "scan", Title: "Read new files", Description: "Reads the files your machines sent since the last run.", Runs: []string{stepScan}},
-			{ID: "drop_archived", Title: "Skip archived notes", Description: "Ignores notes that were already archived.", Runs: []string{stepDropArchived}},
+			{ID: "drop_archived", Title: "Skip known notes", Description: "Ignores notes that were already archived or did not change; a newer date is still saved.", Runs: []string{stepDropArchived}},
 			{ID: "config_merge", Title: "Merge settings files", Description: "Takes over changed instructions, rules, skills and agents, keeping the newest version of each file.", Runs: []string{stepConfigMerge}},
 			{ID: "sync_lists", Title: "Apply sync lists", Description: "Removes or brings back files when the lists of paths to sync have changed.", Runs: []string{stepSyncLists}},
 		}},

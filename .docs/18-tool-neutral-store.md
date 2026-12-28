@@ -55,6 +55,7 @@ sync.yaml                         server sync lists (root file)
 | `name`, `description` | as before |
 | `type` | the kind of a note (`feedback`, `reference`, `topic`, ...) |
 | `applies_to` | path globs of a rule; a rule without it loads in every session |
+| `updated` | when the knowledge of a note was last stated, not when it was last committed: an RFC3339 time; the code writes it in UTC with milliseconds, for example `2026-12-15T15:58:33.482Z`, while a time that came from a machine keeps its own text |
 | `extra.<tool>` | keys only that tool understands, kept as they are and given back to that tool |
 
 `frontmatter.Parse` rejects a document that has `metadata` or `paths` at top level with `ErrToolShaped`. The guardrails (`ops-apply`, proposals, library save) turn that into `ErrToolShapedFrontmatter` ("frontmatter must use type and applies_to, not metadata or paths"), so nothing tool-shaped enters the store through a flow. A note or rule needs `name`, `description` and `type`.
@@ -102,7 +103,32 @@ extra:
 ---
 ```
 
-Going out, the Claude adapter does the reverse: `type` becomes `metadata:` with a `type:` line, `applies_to` of a rule becomes `paths`, and the lines under `extra.claude` return to the top level. A `metadata` block with anything besides one `type` line is not converted; it goes to `extra.claude` whole. `paths` on a skill, agent or note is also tool-only and goes to `extra.claude`. A document without frontmatter passes through unchanged. Topic pages carry `type: topic`.
+Note date. Claude Code writes it as `modified` inside `metadata`; the store has it only as the top-level `updated`, never also under `extra.claude`:
+
+```markdown
+---
+name: deploy-order
+metadata:
+  type: reference
+  modified: 2026-12-15T15:58:33.482Z
+---
+```
+
+```markdown
+---
+name: deploy-order
+type: reference
+updated: 2026-12-15T15:58:33.482Z
+---
+```
+
+Coming in (notes only), a first-level `modified` of the `metadata` block whose value is a plain, unquoted RFC3339 time without a comment becomes `updated`, with the value's text unchanged, placed after `type`. The rest of the block follows the rules below: only `type` left becomes `type` alone, nothing left disappears, anything else goes to `extra.claude`. Any other `modified` value, and a `metadata` that is not a plain block mapping, stays under `extra.claude`. A top-level `updated` of a machine note stays the neutral key only when it is such a time and no `modified` was converted; otherwise it goes under `extra.claude`. Rules, skills, agents and topics are not converted.
+
+Going out (notes only), `updated` becomes the last first-level entry `modified` of the `metadata` block, replacing a `modified` line the block already has. Without a `metadata` block under `extra.claude`, the block is written with `type` (unless it is `unknown` or missing) and `modified`. When the kept block is not a plain block mapping, or the value is not such a time, `updated` stays a top-level line.
+
+Known limit: `modified` is always written as the last entry of `metadata`, so a machine note that has a converted `modified` earlier in the block does not convert back byte for byte. The store migration renders every migrated entry back to its machine file, compares the bytes and refuses with a round-trip mismatch (`migrated store renders differently`), so a store with such a note is not migrated.
+
+Going out, the Claude adapter does the reverse: `type` becomes `metadata:` with a `type:` line, `applies_to` of a rule becomes `paths`, and the lines under `extra.claude` return to the top level. Apart from the `modified` entry of a note, a `metadata` block with anything besides one `type` line is not converted; it goes to `extra.claude` whole. `paths` on a skill, agent or note is also tool-only and goes to `extra.claude`. A document without frontmatter passes through unchanged. Topic pages carry `type: topic`.
 
 ## The adapter interface
 
@@ -143,7 +169,7 @@ Open points the adapter must settle itself: how its tool path maps to the store 
 
 `internal/machinestore.Converter` routes by the kind of the root a machine path belongs to: `plain` goes to `plain/<root>/<rel>` untouched, any other kind goes to the adapter registered for it. A kind with no adapter is `ErrUnmanagedPath`.
 
-Edge 1, intake (machine to store). `intake.Scan` reads the machine repositories in machine terms, applies the server sync lists in machine terms (`rules.Match(machinePath)`), then asks the converter for the store path of each candidate and keeps it as `StorePath`. The merge and the note flow write converted entries into the work tree (`MachineFileToStoreEntries`). `intake.CandidateReader.StoreContent` gives the converted content of a note candidate to the judge and to `intake.DropArchived`. The restore step of `intake.ApplyLists` converts the same way. A machine `MEMORY.md` produces no entry.
+Edge 1, intake (machine to store). `intake.Scan` reads the machine repositories in machine terms, applies the server sync lists in machine terms (`rules.Match(machinePath)`), then asks the converter for the store path of each candidate and keeps it as `StorePath`. The merge and the note flow write converted entries into the work tree (`MachineFileToStoreEntries`). `intake.CandidateReader.StoreContent` gives the converted content of a note candidate to the judge and to `intake.DropKnown`. The restore step of `intake.ApplyLists` converts the same way. A machine `MEMORY.md` produces no entry.
 
 Edge 2, the sync API read side (store to machine). `GET /v1/sync/manifest` and `POST /v1/sync/files` render the store commit into machine files with `Converter.StoreEntriesToMachineFiles` and answer from that rendering. The result (entries with SHA-256 and size, and the file contents) is cached in memory per store commit, the last four commits. An entry that cannot be converted, and two entries that render to the same machine path with different content, are left out of the machine view and logged once as a warning with the count and paths.
 

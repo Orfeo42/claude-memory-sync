@@ -282,17 +282,23 @@ func (r *Runner) dreamProject(ctx context.Context, x *run, scope dreamScope, key
 	})
 }
 
-func (r *Runner) dreamProjectRun(ctx context.Context, x *run, scope dreamScope, key string, entries map[string]string) (string, error) {
+func (r *Runner) dreamProjectRun(ctx context.Context, x *run, scope dreamScope, key string, entries map[string]dream.Entry) (string, error) {
 	planned, err := r.dreamPlan(ctx, x, scope, key)
 	if err != nil {
 		return "", err
 	}
 	changes := slices.Concat(planned, dreamUnusedChanges(scope.unused[key], planned))
 
-	valid, rejected := dream.Validate(changes, dream.Facts{WorkDir: r.cfg.WorkDir, Project: key, Entries: entries, Projects: scope.all, ReservesNoteFile: supported.Registry().ReservesNoteFile})
+	facts := dream.Facts{WorkDir: r.cfg.WorkDir, Project: key, Entries: entries, Projects: scope.all, ReservesNoteFile: supported.Registry().ReservesNoteFile}
+	valid, rejected := dream.Validate(changes, facts)
 	x.count("rejected", len(rejected))
 
-	judged, err := r.dreamJudge(ctx, x, scope, key, valid)
+	dated, err := dream.SetDates(valid, facts)
+	if err != nil {
+		return "", err
+	}
+
+	judged, err := r.dreamJudge(ctx, x, scope, key, dated)
 	if err != nil {
 		return "", err
 	}

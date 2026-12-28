@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"claude-memory-sync/internal/archive"
+	"claude-memory-sync/internal/frontmatter"
 	"claude-memory-sync/internal/gitutil"
 	"claude-memory-sync/internal/gitutil/gittest"
 	"claude-memory-sync/internal/intake"
@@ -127,7 +128,7 @@ func TestRunnerIntake(t *testing.T) {
 
 		require.NoError(t, err)
 		assert.Equal(t, head, gittest.RunGit(t, f.canon, nil, "rev-parse", "main"))
-		assert.JSONEq(t, `{"projects":0,"lists_removed":0,"lists_restored":0,"lists_waiting":0}`, string(f.recorder.FinishCalls()[1].Summary))
+		assert.JSONEq(t, `{"projects":0,"unchanged":0,"dated":0,"lists_removed":0,"lists_restored":0,"lists_waiting":0}`, string(f.recorder.FinishCalls()[1].Summary))
 	})
 
 	t.Run("a push of only config files counts its commits", func(t *testing.T) {
@@ -142,7 +143,7 @@ func TestRunnerIntake(t *testing.T) {
 		require.NoError(t, err)
 		assert.Empty(t, f.llm.RunCalls())
 		assert.Equal(t, "intake: config\n", gittest.RunGit(t, f.canon, nil, "log", "--format=%s", head+"..main"))
-		assert.JSONEq(t, `{"projects":0,"redacted":0,"cleaned":0,"lists_removed":0,"lists_restored":0,"lists_waiting":0,"commits":1}`, string(f.recorder.FinishCalls()[1].Summary))
+		assert.JSONEq(t, `{"projects":0,"redacted":0,"cleaned":0,"unchanged":0,"dated":0,"lists_removed":0,"lists_restored":0,"lists_waiting":0,"commits":1}`, string(f.recorder.FinishCalls()[1].Summary))
 	})
 
 	t.Run("changed project is judged, committed, pushed and marker advanced", func(t *testing.T) {
@@ -357,7 +358,8 @@ func TestRunnerIntake(t *testing.T) {
 	}
 	published := func(t *testing.T, f *intakeFixture, project, file string) string {
 		t.Helper()
-		return gittest.RunGit(t, f.canon, nil, "show", "main:"+layout.Note(project, file))
+		content := gittest.RunGit(t, f.canon, nil, "show", "main:"+layout.Note(project, file))
+		return string(frontmatter.SetUpdated([]byte(content), time.Time{}))
 	}
 	linksOutput := func(f *intakeFixture) string {
 		for _, call := range f.recorder.StepCalls() {
@@ -554,6 +556,86 @@ func TestRunnerIntake(t *testing.T) {
 		assert.Contains(t, f.stepNames(), "links:succeeded")
 		assert.Contains(t, linksOutput(f), "no links to update")
 		assert.NotContains(t, gittest.RunGit(t, f.canon, nil, "log", "--format=%s", "main"), "intake: links")
+	})
+
+	older := time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
+	newer := time.Date(2026, 12, 2, 8, 0, 0, 0, time.UTC)
+	dated := func(at time.Time) string {
+		return string(frontmatter.SetUpdated([]byte(intakeEntry), at))
+	}
+	machineNote := func(at time.Time, body string) string {
+		return "---\nname: foo\ndescription: a test entry\nmetadata:\n  type: fact\n  modified: " + at.Format(time.RFC3339) + "\n---\n" + body
+	}
+	counts := func(t *testing.T, f *intakeFixture) map[string]int {
+		t.Helper()
+		var counted map[string]int
+		require.NoError(t, json.Unmarshal(f.recorder.FinishCalls()[0].Summary, &counted))
+		return counted
+	}
+
+	t.Run("candidates that equal the store make no model call", func(t *testing.T) {
+		f := newIntakeFixture(t, "", nil)
+		gittest.CommitFiles(t, f.canon, map[string]string{
+			layout.Note("proj1", "foo.md"): dated(older),
+			layout.Note("proj2", "foo.md"): intakeEntry,
+		}, "notes", time.Now())
+		gittest.CommitFiles(t, f.client, map[string]string{
+			"projects/proj1/memory/foo.md": intakeEntry,
+			"projects/proj2/memory/foo.md": intakeEntry,
+		}, "client change", time.Now())
+
+		_, err := f.runner.Run(ctx, Intake, runs.TriggerManual)
+
+		require.NoError(t, err)
+		assert.Empty(t, f.llm.RunCalls())
+		assert.Equal(t, runs.StatusSucceeded, f.finishStatus())
+		assert.Equal(t, 2, counts(t, f)["unchanged"])
+		assert.Equal(t, 0, counts(t, f)["dated"])
+	})
+
+	t.Run("a same text note with a later date updates the stored date without a model call", func(t *testing.T) {
+		f := newIntakeFixture(t, "", nil)
+		gittest.CommitFiles(t, f.canon, map[string]string{layout.Note("proj1", "foo.md"): dated(older)}, "notes", time.Now())
+		gittest.CommitFiles(t, f.client, map[string]string{
+			"projects/proj1/memory/foo.md": machineNote(newer, "body\n"),
+		}, "client change", time.Now())
+
+		_, err := f.runner.Run(ctx, Intake, runs.TriggerManual)
+
+		require.NoError(t, err)
+		assert.Empty(t, f.llm.RunCalls())
+		assert.Equal(t, 1, counts(t, f)["dated"])
+		assert.Equal(t, dated(newer), gittest.RunGit(t, f.canon, nil, "show", "main:"+layout.Note("proj1", "foo.md")))
+		assert.Contains(t, gittest.RunGit(t, f.canon, nil, "log", "--format=%s", "main"), "intake: dates")
+	})
+
+	t.Run("a written note gets the newest date of its sources across machines", func(t *testing.T) {
+		written := "---\nname: foo\ndescription: a test entry\ntype: fact\n---\nmerged\n"
+		f := newIntakeFixture(t, "===FILE: foo.md FROM: foo.md===\n"+written+"===END===\n", nil)
+		second := filepath.Join(f.reposDir, "clients", "c2.git")
+		gittest.InitBareRepo(t, second)
+		gittest.CommitFiles(t, f.client, map[string]string{"projects/proj1/memory/foo.md": machineNote(newer, "body\n")}, "first", time.Now())
+		gittest.CommitFiles(t, second, map[string]string{"projects/proj1/memory/foo.md": machineNote(older, "body\nmore\n")}, "second", time.Now())
+
+		_, err := f.runner.Run(ctx, Intake, runs.TriggerManual)
+
+		require.NoError(t, err)
+		assert.Equal(t, string(frontmatter.SetUpdated([]byte(written), newer)),
+			gittest.RunGit(t, f.canon, nil, "show", "main:"+layout.Note("proj1", "foo.md")))
+	})
+
+	t.Run("a written note has no date when one machine gave none", func(t *testing.T) {
+		written := "---\nname: foo\ndescription: a test entry\ntype: fact\n---\nmerged\n"
+		f := newIntakeFixture(t, "===FILE: foo.md FROM: foo.md===\n"+written+"===END===\n", nil)
+		second := filepath.Join(f.reposDir, "clients", "c2.git")
+		gittest.InitBareRepo(t, second)
+		gittest.CommitFiles(t, f.client, map[string]string{"projects/proj1/memory/foo.md": intakeEntry}, "first", time.Now())
+		gittest.CommitFiles(t, second, map[string]string{"projects/proj1/memory/foo.md": machineNote(newer, "body\nmore\n")}, "second", time.Now())
+
+		_, err := f.runner.Run(ctx, Intake, runs.TriggerManual)
+
+		require.NoError(t, err)
+		assert.Equal(t, written, gittest.RunGit(t, f.canon, nil, "show", "main:"+layout.Note("proj1", "foo.md")))
 	})
 }
 

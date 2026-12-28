@@ -2,6 +2,7 @@ package synthapi
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"testing"
 
@@ -10,6 +11,7 @@ import (
 
 	"claude-memory-sync/internal/changes"
 	"claude-memory-sync/internal/domain"
+	"claude-memory-sync/internal/layout"
 	"claude-memory-sync/internal/library"
 	"claude-memory-sync/internal/llm"
 )
@@ -156,6 +158,45 @@ func TestReviseLibrary(t *testing.T) {
 
 		require.Equal(t, http.StatusOK, rec.Code)
 		assert.Contains(t, rec.Body.String(), `"content":"plain text\n"`)
+	})
+
+	revised := func(t *testing.T, path, stored, reply string) string {
+		t.Helper()
+		lib := &MockLibrary{
+			ReadFunc: func(_ context.Context, p string) (library.Document, error) {
+				return library.Document{Path: p, Content: stored, SHA256: ruleHash, Siblings: []string{}}, nil
+			},
+			DiffFunc: func(_ context.Context, _, _, _ string) (string, error) { return "", nil },
+		}
+		rec := do(t, New(Deps{Library: lib, Settings: promptSettings(), LLM: llmReply(reply)}), http.MethodPost, "/api/library/revision",
+			`{"path":"`+path+`","model":"sonnet","history":[{"role":"user","content":"shorten it"}]}`)
+		require.Equal(t, http.StatusOK, rec.Code)
+		var out struct {
+			Content string `json:"content"`
+		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out))
+		return out.Content
+	}
+	const (
+		storedDate = "---\nname: a\nupdated: 2026-01-02T10:00:00.000Z\n---\nold\n"
+		otherDate  = "---\nname: a\nupdated: 2030-01-01T00:00:00.000Z\n---\nnew\n"
+		undated    = "---\nname: a\n---\nold\n"
+	)
+
+	t.Run("a note keeps the stored date over the one in the reply", func(t *testing.T) {
+		got := revised(t, layout.Note("p", "a.md"), storedDate, otherDate)
+
+		assert.Equal(t, "---\nname: a\nupdated: 2026-01-02T10:00:00.000Z\n---\nnew\n", got)
+	})
+
+	t.Run("a note without a date gets none", func(t *testing.T) {
+		got := revised(t, layout.Note("p", "a.md"), undated, otherDate)
+
+		assert.Equal(t, "---\nname: a\n---\nnew\n", got)
+	})
+
+	t.Run("a rule is returned untouched", func(t *testing.T) {
+		assert.Equal(t, otherDate, revised(t, ruleFilePath, undated, otherDate))
 	})
 
 	t.Run("an answer identical to the file is 422", func(t *testing.T) {

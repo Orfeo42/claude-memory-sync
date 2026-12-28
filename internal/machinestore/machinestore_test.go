@@ -363,3 +363,24 @@ func TestReservesNoteFile(t *testing.T) {
 		require.True(t, converter.ReservesNoteFile(machinelayout.NotesIndexName()))
 	})
 }
+
+func TestNormalize(t *testing.T) {
+	converter := machinestore.New(supported.Registry())
+
+	t.Run("old note shape is converted", func(t *testing.T) {
+		path := layout.Note("alpha-project", "a.md")
+		old := "---\ntype: user\nextra:\n  claude:\n    metadata:\n      type: user\n      modified: 2026-12-15T15:58:33.482Z\n---\nbody\n"
+		got, ok := converter.Normalize(tooladapter.Entry{Path: path, Content: []byte(old)})
+		require.True(t, ok)
+		require.Equal(t, path, got.Path)
+		require.Equal(t, "---\ntype: user\nupdated: 2026-12-15T15:58:33.482Z\n---\nbody\n", string(got.Content))
+	})
+	t.Run("entry with no machine file", func(t *testing.T) {
+		_, ok := converter.Normalize(tooladapter.Entry{Path: layout.ArchivedNote("alpha-project", "a.md"), Content: []byte("x")})
+		require.False(t, ok)
+	})
+	t.Run("unconvertible entry", func(t *testing.T) {
+		_, ok := converter.Normalize(tooladapter.Entry{Path: layout.Note("alpha-project", "a.md"), Content: []byte("---\ntype: a\n  more\n---\n")})
+		require.False(t, ok)
+	})
+}

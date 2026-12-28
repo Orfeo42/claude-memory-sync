@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"claude-memory-sync/internal/domain"
@@ -19,7 +20,6 @@ const (
 	typeProject         = "project"
 	minEvidenceRunes    = 15
 	noteExtension       = ".md"
-	sessionHeaderPrefix = "=== session "
 	frontmatterFence    = "---"
 	maxNameRunes        = 120
 	maxDescriptionRunes = 500
@@ -51,7 +51,7 @@ const ExtractSchema = `{"type":"object","additionalProperties":false,"required":
 
 var nameSeparators = regexp.MustCompile(`[^a-z0-9]+`)
 
-func Parse(output, source string) (Parsed, error) {
+func Parse(output string, batch Batch) (Parsed, error) {
 	var answer struct {
 		Lessons []Lesson `json:"lessons"`
 	}
@@ -61,7 +61,6 @@ func Parse(output, source string) (Parsed, error) {
 		return Parsed{}, domain.Error(domain.ErrValidation, "lesson answer is not the expected JSON")
 	}
 
-	passages := sourcePassages(source)
 	reserved := supported.Registry().ReservesNoteFile
 	seen := map[string]bool{}
 	parsed := Parsed{}
@@ -84,7 +83,9 @@ func Parse(output, source string) (Parsed, error) {
 			Text:        strings.TrimSpace(answered.Text),
 			Evidence:    strings.TrimSpace(answered.Evidence),
 		}
-		reason := rejection(answered, lesson, passages)
+		saidAt, said := batch.newestSaying(lesson.Evidence)
+		lesson.SaidAt = saidAt
+		reason := rejection(answered, lesson, said)
 		if reason != "" {
 			if slices.Contains([]string{reasonLeak, reasonHidden, reasonLongName}, reason) {
 				name = position
@@ -103,7 +104,7 @@ func fileName(answered string) string {
 	return strings.Trim(nameSeparators.ReplaceAllString(name, "-"), "-") + noteExtension
 }
 
-func rejection(answered, lesson Lesson, passages []string) string {
+func rejection(answered, lesson Lesson, said bool) string {
 	quoted := normalizeEvidence(lesson.Evidence)
 	scanned := []byte(strings.Join([]string{answered.Name, answered.Description, answered.Text, answered.Evidence, string(lesson.Note())}, "\n"))
 	switch {
@@ -118,10 +119,22 @@ func rejection(answered, lesson Lesson, passages []string) string {
 	switch {
 	case utf8.RuneCountInString(quoted) < minEvidenceRunes:
 		return reasonShortEvidence
-	case !slices.ContainsFunc(passages, func(passage string) bool { return strings.Contains(passage, quoted) }):
+	case !said:
 		return reasonUnseenEvidence
 	}
 	return ""
+}
+
+func (b Batch) newestSaying(evidence string) (time.Time, bool) {
+	quoted := normalizeEvidence(evidence)
+	var newest time.Time
+	found := false
+	for _, passage := range b.Passages {
+		if strings.Contains(normalizeEvidence(passage.Text), quoted) && (!found || passage.At.After(newest)) {
+			newest, found = passage.At, true
+		}
+	}
+	return newest, found
 }
 
 func fieldRejection(lesson Lesson) string {
@@ -150,29 +163,10 @@ func (l Lesson) Note() []byte {
 	note.WriteString("type: " + frontmatter.Scalar(l.Type) + "\n")
 	note.WriteString(frontmatterFence + "\n\n")
 	note.WriteString(l.Text + "\n")
-	return note.Bytes()
+	return frontmatter.SetUpdated(note.Bytes(), l.SaidAt)
 }
 
 func normalizeEvidence(text string) string {
 	noise := strings.NewReplacer(`"`, "", "'", "", "’", "", "`", "", "*", "", `\`, "")
 	return strings.Join(strings.Fields(noise.Replace(strings.ToLower(text))), " ")
-}
-
-func sourcePassages(source string) []string {
-	starts := []string{
-		"[" + string(CategoryUser) + "] ",
-		"[" + string(CategoryAnswer) + "] ",
-		"[" + string(CategoryBetween) + "] ",
-		sessionHeaderPrefix,
-	}
-	var passages []string
-	var current strings.Builder
-	for line := range strings.Lines(source) {
-		if slices.ContainsFunc(starts, func(start string) bool { return strings.HasPrefix(line, start) }) {
-			passages = append(passages, normalizeEvidence(current.String()))
-			current.Reset()
-		}
-		current.WriteString(line)
-	}
-	return append(passages, normalizeEvidence(current.String()))
 }

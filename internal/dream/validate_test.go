@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -32,8 +33,8 @@ func testFacts(t *testing.T) Facts {
 	return Facts{
 		WorkDir: workDir,
 		Project: "HOME-dev-app",
-		Entries: map[string]string{
-			"a.md": "project", "b.md": "project", "c.md": "project", "keep.md": "project", "fb.md": "feedback", "taken.md": "project",
+		Entries: map[string]Entry{
+			"a.md": {Type: "project"}, "b.md": {Type: "project"}, "c.md": {Type: "project"}, "keep.md": {Type: "project"}, "fb.md": {Type: "feedback"}, "taken.md": {Type: "project"},
 		},
 		Projects: []string{"HOME-dev-app", "HOME-dev-lib"},
 
@@ -54,7 +55,25 @@ func TestReadEntries(t *testing.T) {
 
 		entries, err := ReadEntries(workDir, "HOME-dev-app")
 		require.NoError(t, err)
-		assert.Equal(t, map[string]string{"a.md": "feedback", "b.md": ""}, entries)
+		assert.Equal(t, map[string]Entry{"a.md": {Type: "feedback"}, "b.md": {}}, entries)
+	})
+
+	t.Run("reads the updated date", func(t *testing.T) {
+		workDir := t.TempDir()
+		writeFile(t, workDir, layout.Note("HOME-dev-app", "a.md"), string(datedContent(olderLine)))
+
+		entries, err := ReadEntries(workDir, "HOME-dev-app")
+		require.NoError(t, err)
+		assert.Equal(t, map[string]Entry{"a.md": datedEntry(olderDate)}, entries)
+	})
+
+	t.Run("an unreadable date is zero", func(t *testing.T) {
+		workDir := t.TempDir()
+		writeFile(t, workDir, layout.Note("HOME-dev-app", "a.md"), string(datedContent("updated: yesterday\n")))
+
+		entries, err := ReadEntries(workDir, "HOME-dev-app")
+		require.NoError(t, err)
+		assert.Equal(t, map[string]Entry{"a.md": {Type: "project"}}, entries)
 	})
 
 	t.Run("missing dir", func(t *testing.T) {
@@ -67,7 +86,7 @@ func TestReadEntries(t *testing.T) {
 func TestValidate(t *testing.T) {
 	t.Run("file names must be normalised", func(t *testing.T) {
 		facts := testFacts(t)
-		facts.Entries["Bad_Name.md"] = "project"
+		facts.Entries["Bad_Name.md"] = Entry{Type: "project"}
 		accepted, rejected := Validate([]Change{
 			{Kind: KindMove, File: "Bad_Name.md", Target: "HOME-dev-lib"},
 			{Kind: KindArchive, File: "reserved-file.md", Reason: archive.ReasonExpired},
@@ -125,6 +144,8 @@ func TestValidate(t *testing.T) {
 
 	t.Run("a used ref may be the file of a merge but not moved archived or absorbed", func(t *testing.T) {
 		facts := testFacts(t)
+		facts.Entries["a.md"] = datedEntry(olderDate)
+		facts.Entries["keep.md"] = datedEntry(newerDate)
 		accepted, rejected := Validate([]Change{
 			{Kind: KindArchive, File: "a.md", Reason: archive.ReasonSuperseded, Ref: "keep.md"},
 			{Kind: KindArchive, File: "keep.md", Reason: archive.ReasonExpired},
@@ -274,7 +295,7 @@ func TestValidate(t *testing.T) {
 
 	t.Run("unknown-type entries are exempt", func(t *testing.T) {
 		facts := testFacts(t)
-		facts.Entries["unk.md"] = frontmatter.TypeUnknown
+		facts.Entries["unk.md"] = Entry{Type: frontmatter.TypeUnknown}
 		accepted, rejected := Validate([]Change{
 			{Kind: KindArchive, File: "unk.md", Reason: archive.ReasonExpired},
 		}, facts)
@@ -285,6 +306,8 @@ func TestValidate(t *testing.T) {
 
 	t.Run("superseded ref must be another entry", func(t *testing.T) {
 		facts := testFacts(t)
+		facts.Entries["c.md"] = datedEntry(olderDate)
+		facts.Entries["keep.md"] = datedEntry(newerDate)
 		accepted, rejected := Validate([]Change{
 			{Kind: KindArchive, File: "a.md", Reason: archive.ReasonSuperseded, Ref: "ghost.md"},
 			{Kind: KindArchive, File: "b.md", Reason: archive.ReasonSuperseded, Ref: "b.md"},
@@ -349,6 +372,72 @@ func TestValidate(t *testing.T) {
 		assert.NotNil(t, rejected)
 		assert.Empty(t, accepted)
 		assert.Empty(t, rejected)
+	})
+
+	t.Run("a newer replacement is accepted", func(t *testing.T) {
+		facts := testFacts(t)
+		facts.Entries["a.md"] = datedEntry(olderDate)
+		facts.Entries["b.md"] = datedEntry(newerDate)
+
+		accepted, rejected := Validate([]Change{{Kind: KindArchive, File: "a.md", Reason: archive.ReasonSuperseded, Ref: "b.md"}}, facts)
+
+		assert.Len(t, accepted, 1)
+		assert.Empty(t, rejected)
+	})
+
+	t.Run("an older replacement is rejected", func(t *testing.T) {
+		facts := testFacts(t)
+		facts.Entries["a.md"] = datedEntry(newerDate)
+		facts.Entries["b.md"] = datedEntry(olderDate)
+
+		accepted, rejected := Validate([]Change{{Kind: KindArchive, File: "a.md", Reason: archive.ReasonSuperseded, Ref: "b.md"}}, facts)
+
+		assert.Empty(t, accepted)
+		assert.Equal(t, []Rejected{{File: "a.md", Reason: "replacement is not newer"}}, rejected)
+	})
+
+	t.Run("a replacement of the same date is rejected", func(t *testing.T) {
+		facts := testFacts(t)
+		facts.Entries["a.md"] = datedEntry(olderDate)
+		facts.Entries["b.md"] = datedEntry(olderDate)
+
+		accepted, rejected := Validate([]Change{{Kind: KindArchive, File: "a.md", Reason: archive.ReasonSuperseded, Ref: "b.md"}}, facts)
+
+		assert.Empty(t, accepted)
+		assert.Equal(t, []Rejected{{File: "a.md", Reason: "replacement is not newer"}}, rejected)
+	})
+
+	t.Run("an undated replacement is rejected", func(t *testing.T) {
+		facts := testFacts(t)
+		facts.Entries["a.md"] = datedEntry(olderDate)
+		facts.Entries["b.md"] = datedEntry(time.Time{})
+
+		accepted, rejected := Validate([]Change{{Kind: KindArchive, File: "a.md", Reason: archive.ReasonSuperseded, Ref: "b.md"}}, facts)
+
+		assert.Empty(t, accepted)
+		assert.Equal(t, []Rejected{{File: "a.md", Reason: "replacement is not newer"}}, rejected)
+	})
+
+	t.Run("an undated archived note is rejected", func(t *testing.T) {
+		facts := testFacts(t)
+		facts.Entries["a.md"] = datedEntry(time.Time{})
+		facts.Entries["b.md"] = datedEntry(newerDate)
+
+		accepted, rejected := Validate([]Change{{Kind: KindArchive, File: "a.md", Reason: archive.ReasonSuperseded, Ref: "b.md"}}, facts)
+
+		assert.Empty(t, accepted)
+		assert.Equal(t, []Rejected{{File: "a.md", Reason: "replacement is not newer"}}, rejected)
+	})
+
+	t.Run("two undated notes are rejected", func(t *testing.T) {
+		facts := testFacts(t)
+		facts.Entries["a.md"] = datedEntry(time.Time{})
+		facts.Entries["b.md"] = datedEntry(time.Time{})
+
+		accepted, rejected := Validate([]Change{{Kind: KindArchive, File: "a.md", Reason: archive.ReasonSuperseded, Ref: "b.md"}}, facts)
+
+		assert.Empty(t, accepted)
+		assert.Equal(t, []Rejected{{File: "a.md", Reason: "replacement is not newer"}}, rejected)
 	})
 }
 
@@ -426,20 +515,26 @@ func TestValidateRewrite(t *testing.T) {
 	})
 
 	t.Run("rewritten file may be the ref of a later superseded archive", func(t *testing.T) {
+		facts := testFacts(t)
+		facts.Entries["b.md"] = datedEntry(olderDate)
+		facts.Entries["a.md"] = datedEntry(newerDate)
 		accepted, rejected := Validate([]Change{
 			{Kind: KindRewrite, File: "a.md", Content: rewriteContent("a", "project")},
 			{Kind: KindArchive, File: "b.md", Reason: archive.ReasonSuperseded, Ref: "a.md"},
-		}, testFacts(t))
+		}, facts)
 
 		assert.Len(t, accepted, 2)
 		assert.Empty(t, rejected)
 	})
 
 	t.Run("a superseded ref may be rewritten later", func(t *testing.T) {
+		facts := testFacts(t)
+		facts.Entries["b.md"] = datedEntry(olderDate)
+		facts.Entries["a.md"] = datedEntry(newerDate)
 		accepted, rejected := Validate([]Change{
 			{Kind: KindArchive, File: "b.md", Reason: archive.ReasonSuperseded, Ref: "a.md"},
 			{Kind: KindRewrite, File: "a.md", Content: rewriteContent("a", "project")},
-		}, testFacts(t))
+		}, facts)
 
 		assert.Len(t, accepted, 2)
 		assert.Empty(t, rejected)

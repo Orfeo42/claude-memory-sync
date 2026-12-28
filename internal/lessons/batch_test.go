@@ -103,6 +103,7 @@ func TestPlan(t *testing.T) {
 		assert.Equal(t, []lessons.Batch{{
 			Project:  planProject,
 			Text:     "=== session 2026-03-01 ===\n\n[user] first\n\n[user] second",
+			Passages: []lessons.PlacedPassage{{At: planTime(1), Text: "[user] first"}, {At: planTime(2), Text: "[user] second"}},
 			Sessions: 1,
 			Read:     map[string]time.Time{planID: planTime(3)},
 		}}, got.Batches)

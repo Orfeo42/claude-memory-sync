@@ -9,8 +9,10 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+	"time"
 
 	"claude-memory-sync/internal/domain"
+	"claude-memory-sync/internal/frontmatter"
 	"claude-memory-sync/internal/gitutil"
 	"claude-memory-sync/internal/guardrails"
 	"claude-memory-sync/internal/layout"
@@ -277,11 +279,19 @@ func writeProposalFiles(files []pipeline.File, dests []string) error {
 		if err := os.MkdirAll(filepath.Dir(dests[i]), 0o750); err != nil {
 			return domain.Error(err, "create proposal target directory failed")
 		}
-		if err := writeProposalContent(dests[i], []byte(f.Content)); err != nil {
+		if err := writeProposalContent(dests[i], datedContent(f)); err != nil {
 			return domain.Error(err, "write proposal file failed")
 		}
 	}
 	return nil
+}
+
+func datedContent(f pipeline.File) []byte {
+	content := []byte(f.Content)
+	if layout.Classify(f.TargetPath).Kind != layout.KindNote {
+		return content
+	}
+	return frontmatter.SetUpdated(content, time.Now())
 }
 
 func removeProposalFile(dest string) error {
