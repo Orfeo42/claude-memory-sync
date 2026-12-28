@@ -10,27 +10,15 @@ that authenticates with its own access token and pushes the
 difference of its listed `~/.claude` state. An async intake pass (the `synth` service) decides what enters the
 shared knowledge base (`canonical`); agents poll it back down.
 
-**This repo is CODE ONLY** (server, agent, deploy, docs). Memory
+**This repo is CODE ONLY** (server, agent, deploy). Memory
 content never lives here. Content locations: live files in `~/.claude`
 per machine; the hub's git-backed storage volume; and a separate
 private GitHub repo (`claude-memory`, content backup) the server
 pushes to daily — backup only, never the sync path.
 
-Multi-step effort, not a one-shot build. Status per phase below.
+## Design and plans
 
-## Phases
-
-| Phase | Doc                                                                                | Status                                                 |
-| ----- | ---------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| 0     | [.docs/00-repo-and-scaffold.md](.docs/00-repo-and-scaffold.md)                     | Done (2026-07-19)                                      |
-| 1     | [.docs/01-hub-sync.md](.docs/01-hub-sync.md)                                       | Superseded by phase 8 (kept as history)                |
-| 2     | [.docs/02-plugin-harness-sharing.md](.docs/02-plugin-harness-sharing.md)           | 2a done (skills/agents sync); rest future              |
-| 3     | [.docs/03-condense-dedup.md](.docs/03-condense-dedup.md)                           | Layer A = intake pass (phase 8); Layer B = synthesizer |
-| 4     | [.docs/04-usage-mining-rules.md](.docs/04-usage-mining-rules.md)                   | Future — context captured, not planned                 |
-| 5     | [.docs/05-hot-cache-rollup.md](.docs/05-hot-cache-rollup.md)                       | Synthesizer done; hot cache + UI future                |
-| 6     | [.docs/06-transcript-knowledge-mining.md](.docs/06-transcript-knowledge-mining.md) | memory-mine skill done; backfill done                  |
-| 7     | [.docs/07-backup-remote.md](.docs/07-backup-remote.md)                             | Future — context captured, not planned                 |
-| 8     | [.docs/08-git-native-sync.md](.docs/08-git-native-sync.md)                         | In implementation (v2 architecture)                    |
+Designs, decisions and open work are GitHub issues, grouped by [milestone](https://github.com/Orfeo42/claude-memory-sync/milestones?state=all). Finished design records are closed and carry the label [`documentation`](https://github.com/Orfeo42/claude-memory-sync/issues?q=label%3Adocumentation). The next step is [one process for all knowledge](https://github.com/Orfeo42/claude-memory-sync/issues/27).
 
 ## Release and deployment
 
@@ -42,7 +30,7 @@ Releases are cut by publishing a GitHub release `vX.Y.Z`. This publishes the thr
   one access token per machine issued on the server's Settings, Machines page
   or with `memoryctl machine-token`; the agent needs no git). GitHub is never the sync path — backup pushes happen
   server-side only. (Replaced the original "local-first P2P" rule,
-  2026-07-19 — see .docs/01.)
+  2026-07-19 — see [#29](https://github.com/Orfeo42/claude-memory-sync/issues/29).)
 - Opt-in by config, not a blacklist: the agent's config file
   (`~/.config/claude-memory-agent/config.yaml`, created with defaults when
   missing) names the roots to sync. Each root has a path, a kind and its own
@@ -64,7 +52,7 @@ Releases are cut by publishing a GitHub release `vX.Y.Z`. This publishes the thr
   files and the store when files enter (intake) and leave (sync API); the
   Claude adapter is the only one today, so a machine still sees exactly
   the `CLAUDE.md`, `rules/`, `skills/` and `memory/` files it had. Another
-  tool is supported by adding one adapter (`.docs/18-tool-neutral-store.md`).
+  tool is supported by adding one adapter ([#46](https://github.com/Orfeo42/claude-memory-sync/issues/46)).
   The store keeps no `MEMORY.md` index: the adapter derives it. The paths
   in a machine's config and in the server lists stay in machine terms.
 - No path list or deny list is hardcoded: the default lists are the only
@@ -77,7 +65,7 @@ Releases are cut by publishing a GitHub release `vX.Y.Z`. This publishes the thr
   because of that, on the machine or on the server side of another machine.
 - Merging, rewriting and forgetting inside a project is done by the `dream` flow, and may auto-apply, with git as the safety
   net: one commit per logical change, reviewable/revertable after the
-  fact (post-hoc audit — decided 2026-07-19, see .docs/05).
+  fact (post-hoc audit — decided 2026-07-19, see [#33](https://github.com/Orfeo42/claude-memory-sync/issues/33)).
   Rule-generation (phase 4) still requires explicit human pre-approval —
   never auto-applied.
 - Machine count/list is intentionally open-ended (1..n) — nothing here

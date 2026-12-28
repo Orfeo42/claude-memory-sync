@@ -8,7 +8,7 @@ paths:
 
 ## Topic layer (`internal/topics`)
 
-- `internal/topics` is the topic layer (phase 16, `.docs/16-topics.md`): knowledge is sorted by subject, not by project.
+- `internal/topics` is the topic layer (phase 16, issue #44): knowledge is sorted by subject, not by project.
 - A topic is one file `layout.Topic(slug)` (`knowledge/topics/<slug>.md`) in the store holding a description, an optional `Parent:` and the store paths of its member notes (`knowledge/projects/<key>/notes/<file>.md`). The `topics/` machine path exists only for the optional agent mirror and is produced by the adapter.
 - Entries are not edited, and an entry with no topic is project-only knowledge.
 - Topics are not a fixed list: the dream creates, links, merges, re-parents and deletes them in two stages after the per-project changes (`internal/flows/dreamtopics.go`).
@@ -21,7 +21,7 @@ paths:
 
 ## Topic pages (phase 17)
 
-- Since phase 17 (`.docs/17-knowledge-pages.md`) a topic file is a readable page with `Parent:`, `## Related`, and the generated `## Sub-topics` and `## Notes` sections.
+- Since phase 17 (issue #45) a topic file is a readable page with `Parent:`, `## Related`, and the generated `## Sub-topics` and `## Notes` sections.
 - `## Related` holds cross links between any two topics, each with a one-line reason, stored on both pages.
 - A `## Facts` section left in a page by an older version is ignored by `topics.Parse`; the next dream drops it from all pages in the `refresh_topics` step.
 - `## Sub-topics` and `## Notes` carry one-line descriptions.

@@ -24,7 +24,7 @@ Deploy or update with:
 
 ## Upgrading to the tool-neutral store
 
-Releases that introduce the tool-neutral store (design, layout and checks: `.docs/18-tool-neutral-store.md`) change the layout of `canonical.git` once. The synth service does it at start-up; until it has, the sync endpoints `manifest` and `files` answer 503 and agents retry on their next cycle (pushes are accepted).
+Releases that introduce the tool-neutral store (design, layout and checks: [#46](https://github.com/Orfeo42/claude-memory-sync/issues/46)) change the layout of `canonical.git` once. The synth service does it at start-up; until it has, the sync endpoints `manifest` and `files` answer 503 and agents retry on their next cycle (pushes are accepted).
 
 1. Back up `/data/repos` (and the pipeline database).
 2. Dry run with the new `memoryctl`, which changes nothing: `memoryctl store-migrate --repos-dir /data/repos --work-dir /data/work/canonical --lock /data/state/canonical.lock --dry-run`. The JSON shows `moved` (files that get a new path), `dropped` (old `MEMORY.md` indexes, one per project) and `unplaced` (files no adapter places; they stay untouched). An error `migrated store renders differently` means a file would change on the machines: fix that file first.
@@ -41,7 +41,7 @@ and a web UI for approving proposals. It talks to `pipeline-api`
 (proposals, run history, settings and prompt overrides live there) and
 reads/writes the memory repos on the shared `memory-data` volume. The
 image is `ghcr.io/orfeo42/claude-memory-sync-synth`; design and cutover
-from Windmill: `.docs/13-drop-windmill.md`.
+from Windmill: [#41](https://github.com/Orfeo42/claude-memory-sync/issues/41).
 
 Start: `docker compose pull pipeline-api synth && docker compose up -d
 pipeline-api synth`.

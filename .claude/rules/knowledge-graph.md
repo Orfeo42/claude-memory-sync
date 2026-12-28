@@ -9,7 +9,7 @@ paths:
 
 ## Graph (`internal/knowgraph`)
 
-- `internal/knowgraph` is the deterministic knowledge graph (design: `.docs/14-knowledge-graph.md`).
+- `internal/knowgraph` is the deterministic knowledge graph (design: issue #42).
 - Nodes are the knowledge files read from the work repo at git `HEAD` (never the working tree, which flows edit before committing), classified by `layout.Classify`; node ids are store paths. Node kinds: `memory`, `rule`, `skill`, `agent`, `instructions`, `topic`, `project`.
 - Edges are `[[slug]]` links (resolved by `name:` then file stem, own project, then files outside any project, then other projects), topic membership and parent links. The store has no notes index, so there are no index nodes or edges and no `index` query parameter.
 - The `[[slug]]` syntax (alias, heading, code exclusion) is parsed by `internal/notelinks`, which `internal/storelinks` also uses to make links follow removed files.
