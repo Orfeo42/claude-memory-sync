@@ -23,7 +23,7 @@ paths:
 
 ## Service and flows
 
-- **`cmd/synth`** is the synthesis service, replacing the retired Windmill pipeline (design: `.docs/13-drop-windmill.md`; cutover runbook in the same doc).
+- **`cmd/synth`** is the synthesis service, replacing the retired Windmill pipeline (design: issue #41; cutover runbook in the same issue).
 - At start-up, before the scheduler starts, it builds the `machinestore.Converter` from `supported.Registry()` and runs the one-time moves of `internal/storemigrate` (`cmd/synth/storemigrate.go`): the store to the tool-neutral layout (`storemigrate.Apply`, see `.claude/rules/store.md`), pending/approved/failed proposals to store paths, and removal of prompt overrides byte-identical to an old default. The converter is passed to the flows, the graph and the usage source. Before the pipeline-state move it waits up to 2 minutes for pipeline-api through `internal/startup.WaitFor` (the only place for such a wait), logging each failed try as a warning, and exits with the last error after that; the limit must stay below the chart's startup probe (30 x 5 s).
 - It is one container with an in-process gocron scheduler (`internal/synthsched`): schedules are stored as settings with defaults `*/45 * * * *` intake, `0 0 * * *` lessons, `0 1 * * *` dream, `*/10 * * * *` proposal-apply; stale runs are marked interrupted at startup; runs older than 90 days are pruned.
 - The flow runner `internal/flows` has four flows: **intake**, **lessons**, **dream** and **proposal-apply**.

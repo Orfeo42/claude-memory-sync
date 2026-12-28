@@ -9,7 +9,7 @@ paths:
 
 # Tool-neutral store and namespaces
 
-Design record: `.docs/18-tool-neutral-store.md`.
+Design record: issue #46.
 
 ## Two namespaces
 

@@ -24,7 +24,7 @@ paths:
 
 ## Deterministic half (`internal/dream`)
 
-- `internal/dream` holds the deterministic half of the **dream** flow (phase 15 D, "Phase D as built" in `.docs/15-knowledge-schema.md`).
+- `internal/dream` holds the deterministic half of the **dream** flow (phase 15 D, "Phase D as built" in issue #43).
 - The text plan contract:
   - `===MERGE: keep.md <= a.md===`…`===END===`
   - `===REWRITE: x.md===`…`===END===`
