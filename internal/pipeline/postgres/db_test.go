@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -29,6 +30,8 @@ func TestOpen(t *testing.T) {
 
 		require.ErrorIs(t, err, domain.ErrValidation)
 		assert.Nil(t, db)
+		var parseErr *pgconn.ParseConfigError
+		assert.NotErrorAs(t, err, &parseErr)
 		assert.NotContains(t, err.Error(), password)
 		assert.Less(t, time.Since(start), beforeFirstRetry)
 	})

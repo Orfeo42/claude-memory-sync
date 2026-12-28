@@ -15,7 +15,7 @@ import (
 func Open(ctx context.Context, databaseURL string) (*sqlx.DB, error) {
 	config, err := pgx.ParseConfig(databaseURL)
 	if err != nil {
-		return nil, domain.Error(domain.ErrValidation, "pipeline database URL is not valid")
+		return nil, domain.Error(domain.ErrValidation, "PIPELINE_DATABASE_URL cannot be used, the reason is hidden because it can contain the password")
 	}
 	db := sqlx.NewDb(stdlib.OpenDB(*config), "pgx")
 	if err := startup.WaitFor(ctx, "pipeline database", db.PingContext); err != nil {
