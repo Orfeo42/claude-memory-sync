@@ -291,6 +291,11 @@ func (c *Client) AddRejection(ctx context.Context, req AddRejectionRequest) erro
 	return err
 }
 
+func (c *Client) Health(ctx context.Context) error {
+	_, _, err := c.do(ctx, "health", http.MethodGet, "/v1/healthz", nil)
+	return err
+}
+
 func proposalPath(id, suffix string) string {
 	return "/v1/proposals/" + url.PathEscape(id) + suffix
 }

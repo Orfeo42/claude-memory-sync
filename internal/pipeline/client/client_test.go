@@ -401,6 +401,40 @@ func TestAddRejection(t *testing.T) {
 	})
 }
 
+func TestHealth(t *testing.T) {
+	t.Run("ok gets the health route", func(t *testing.T) {
+		c, rec := fakeServer(t, http.StatusOK, `{"status":"ok"}`)
+
+		err := c.Health(t.Context())
+
+		require.NoError(t, err)
+		assert.Equal(t, http.MethodGet, rec.method)
+		assert.Equal(t, "/v1/healthz", rec.path)
+	})
+
+	t.Run("503 maps to upstream error with status", func(t *testing.T) {
+		c, _ := fakeServer(t, http.StatusServiceUnavailable, `{"detail":"starting"}`)
+
+		err := c.Health(t.Context())
+
+		require.ErrorIs(t, err, domain.ErrUpstream)
+		var upstream *domain.UpstreamError
+		require.ErrorAs(t, err, &upstream)
+		assert.Equal(t, http.StatusServiceUnavailable, upstream.StatusCode)
+	})
+
+	t.Run("unreachable server maps to unreachable error", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+		c := New(Config{URL: srv.URL, Token: testToken}, srv.Client())
+		srv.Close()
+
+		err := c.Health(t.Context())
+
+		var unreachable *domain.UpstreamUnreachableError
+		require.ErrorAs(t, err, &unreachable)
+	})
+}
+
 func TestUnreachable(t *testing.T) {
 	t.Run("closed server maps to unreachable error", func(t *testing.T) {
 		srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))

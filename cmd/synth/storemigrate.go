@@ -9,6 +9,7 @@ import (
 	"claude-memory-sync/internal/gitserver"
 	"claude-memory-sync/internal/machinestore"
 	"claude-memory-sync/internal/pipeline/client"
+	"claude-memory-sync/internal/startup"
 	"claude-memory-sync/internal/storemigrate"
 )
 
@@ -74,6 +75,9 @@ func renormalizeStore(ctx context.Context, opts storemigrate.Options) error {
 }
 
 func migratePipelineState(ctx context.Context, cfg config, converter machinestore.Converter, pipe *client.Client) error {
+	if err := startup.WaitFor(ctx, "pipeline-api", pipe.Health); err != nil {
+		return err
+	}
 	if err := migrateProposals(ctx, cfg, converter, pipe); err != nil {
 		return err
 	}

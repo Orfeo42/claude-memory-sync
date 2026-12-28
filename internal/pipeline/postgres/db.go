@@ -8,6 +8,7 @@ import (
 	"github.com/jmoiron/sqlx"
 
 	"claude-memory-sync/internal/domain"
+	"claude-memory-sync/internal/startup"
 )
 
 func Open(ctx context.Context, databaseURL string) (*sqlx.DB, error) {
@@ -15,7 +16,7 @@ func Open(ctx context.Context, databaseURL string) (*sqlx.DB, error) {
 	if err != nil {
 		return nil, domain.Error(err, "open pipeline database")
 	}
-	if err := db.PingContext(ctx); err != nil {
+	if err := startup.WaitFor(ctx, "pipeline database", db.PingContext); err != nil {
 		return nil, errors.Join(domain.Error(err, "ping pipeline database"), db.Close())
 	}
 	return db, nil
