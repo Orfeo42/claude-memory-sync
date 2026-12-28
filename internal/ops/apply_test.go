@@ -7,10 +7,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"claude-memory-sync/internal/frontmatter"
 	"claude-memory-sync/internal/guardrails"
 	"claude-memory-sync/internal/layout"
 	"claude-memory-sync/internal/pipeline"
@@ -114,7 +116,7 @@ func TestApply(t *testing.T) {
 
 	t.Run("write failure returns an error and holds nothing", func(t *testing.T) {
 		memoryDir := t.TempDir()
-		require.NoError(t, os.Mkdir(filepath.Join(memoryDir, "foo.md"), 0o750))
+		require.NoError(t, os.Symlink(filepath.Join(memoryDir, "missing", "foo.md"), filepath.Join(memoryDir, "foo.md")))
 
 		input := "===FILE: foo.md===\n" + validEntry + "===END===\n"
 
@@ -340,6 +342,153 @@ func TestApply(t *testing.T) {
 
 		assert.Equal(t, []string{"fresh.md"}, result.Applied)
 		assert.Equal(t, map[string][]string{"dup.md": {"fresh.md"}}, result.Covered)
+	})
+
+	older := time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
+	newer := time.Date(2026, 12, 2, 8, 0, 0, 0, time.UTC)
+	dated := func(at time.Time) string {
+		return string(frontmatter.SetUpdated([]byte(validEntry), at))
+	}
+	applyDated := func(t *testing.T, existing, input string, dates map[string]time.Time) string {
+		t.Helper()
+		memoryDir := t.TempDir()
+		target := filepath.Join(memoryDir, "foo.md")
+		if existing != "" {
+			require.NoError(t, os.WriteFile(target, []byte(existing), 0o600))
+		}
+		_, err := Apply(context.Background(), ApplyOptions{ReservesNoteFile: reservesNothing, MemoryDir: memoryDir, SourceDates: dates}, strings.NewReader(input))
+		require.NoError(t, err)
+		content, err := os.ReadFile(target)
+		require.NoError(t, err)
+		return string(content)
+	}
+	sourced := func(written string) string {
+		return "===FILE: foo.md FROM: a.md, b.md===\n" + written + "===END===\n"
+	}
+
+	t.Run("the newest source date wins", func(t *testing.T) {
+		got := applyDated(t, "", sourced(validEntry), map[string]time.Time{"a.md": older, "b.md": newer})
+
+		assert.Equal(t, dated(newer), got)
+	})
+
+	t.Run("an existing newer note keeps its date", func(t *testing.T) {
+		got := applyDated(t, dated(newer), sourced(validEntry), map[string]time.Time{"a.md": older})
+
+		assert.Equal(t, dated(newer), got)
+	})
+
+	t.Run("without source dates an overwritten note keeps its date", func(t *testing.T) {
+		got := applyDated(t, dated(older), sourced(validEntry), nil)
+
+		assert.Equal(t, dated(older), got)
+	})
+
+	t.Run("without source dates an invented date is removed", func(t *testing.T) {
+		got := applyDated(t, validEntry, sourced(dated(newer)), nil)
+
+		assert.Equal(t, validEntry, got)
+	})
+
+	t.Run("a date written by the model is overwritten", func(t *testing.T) {
+		got := applyDated(t, "", sourced(dated(newer)), map[string]time.Time{"a.md": older})
+
+		assert.Equal(t, dated(older), got)
+	})
+
+	t.Run("without FROM the name of the op is the source", func(t *testing.T) {
+		got := applyDated(t, "", "===FILE: foo.md===\n"+validEntry+"===END===\n", map[string]time.Time{"foo.md": newer})
+
+		assert.Equal(t, dated(newer), got)
+	})
+
+	t.Run("an unknown source removes the date of the existing note", func(t *testing.T) {
+		got := applyDated(t, dated(older), sourced(dated(newer)), map[string]time.Time{"a.md": newer, "b.md": {}})
+
+		assert.Equal(t, validEntry, got)
+	})
+
+	t.Run("dates without any match remove an invented date", func(t *testing.T) {
+		got := applyDated(t, "", sourced(dated(newer)), map[string]time.Time{"other.md": older})
+
+		assert.Equal(t, validEntry, got)
+	})
+
+	t.Run("an unmatched extra source is ignored", func(t *testing.T) {
+		got := applyDated(t, "", sourced(validEntry), map[string]time.Time{"b.md": older})
+
+		assert.Equal(t, dated(older), got)
+	})
+
+	t.Run("a dated source over an undated note of another name gives no date", func(t *testing.T) {
+		got := applyDated(t, validEntry, sourced(validEntry), map[string]time.Time{"a.md": newer})
+
+		assert.Equal(t, validEntry, got)
+	})
+
+	t.Run("a dated source of the own name dates an undated note", func(t *testing.T) {
+		got := applyDated(t, validEntry, "===FILE: foo.md FROM: Foo.md===\n"+validEntry+"===END===\n", map[string]time.Time{"Foo.md": newer})
+
+		assert.Equal(t, dated(newer), got)
+	})
+
+	t.Run("without FROM a candidate that differs only in spelling is the source", func(t *testing.T) {
+		memoryDir := t.TempDir()
+
+		_, err := Apply(context.Background(), ApplyOptions{ReservesNoteFile: reservesNothing, MemoryDir: memoryDir, SourceDates: map[string]time.Time{"Foo_Bar.md": newer}},
+			strings.NewReader("===FILE: foo-bar.md===\n"+validEntry+"===END===\n"))
+
+		require.NoError(t, err)
+		content, err := os.ReadFile(filepath.Join(memoryDir, "foo-bar.md"))
+		require.NoError(t, err)
+		assert.Equal(t, dated(newer), string(content))
+	})
+
+	coveredLine := "===COVERED: dup.md BY: foo.md===\n"
+
+	t.Run("a covered candidate with a later date dates the covering note", func(t *testing.T) {
+		got := applyDated(t, dated(older), coveredLine, map[string]time.Time{"dup.md": newer})
+
+		assert.Equal(t, dated(newer), got)
+	})
+
+	t.Run("a covering note without a date stays without one", func(t *testing.T) {
+		got := applyDated(t, validEntry, coveredLine, map[string]time.Time{"dup.md": older})
+
+		assert.Equal(t, validEntry, got)
+	})
+
+	t.Run("an earlier covered candidate leaves the covering note alone", func(t *testing.T) {
+		got := applyDated(t, dated(newer), coveredLine, map[string]time.Time{"dup.md": older})
+
+		assert.Equal(t, dated(newer), got)
+	})
+
+	t.Run("a covered candidate of unknown date leaves the covering note alone", func(t *testing.T) {
+		got := applyDated(t, dated(older), coveredLine, map[string]time.Time{"dup.md": {}})
+
+		assert.Equal(t, dated(older), got)
+	})
+
+	t.Run("a covered candidate dates a note written by the same answer", func(t *testing.T) {
+		got := applyDated(t, "", sourced(validEntry)+coveredLine, map[string]time.Time{"a.md": older, "dup.md": newer})
+
+		assert.Equal(t, dated(newer), got)
+	})
+
+	t.Run("a covered candidate does not restore a date removed as unknown", func(t *testing.T) {
+		got := applyDated(t, dated(older), sourced(validEntry)+coveredLine, map[string]time.Time{"a.md": {}, "dup.md": newer})
+
+		assert.Equal(t, validEntry, got)
+	})
+
+	t.Run("a covering note that cannot be read returns an error", func(t *testing.T) {
+		memoryDir := t.TempDir()
+		require.NoError(t, os.Mkdir(filepath.Join(memoryDir, "foo.md"), 0o750))
+
+		_, err := Apply(context.Background(), ApplyOptions{ReservesNoteFile: reservesNothing, MemoryDir: memoryDir, SourceDates: map[string]time.Time{"dup.md": newer}}, strings.NewReader(coveredLine))
+
+		require.ErrorContains(t, err, "read memory file failed")
 	})
 }
 

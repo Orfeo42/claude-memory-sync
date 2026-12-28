@@ -1,6 +1,7 @@
 package storemigrate_test
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"os"
@@ -103,7 +104,7 @@ func TestPlanTree(t *testing.T) {
 		target := filepath.Join(workDir, filepath.FromSlash(layout.ArchivedNote("alpha-project", "old.md")))
 		require.NoError(t, os.MkdirAll(filepath.Dir(target), 0o750))
 		require.NoError(t, os.WriteFile(target, move.Content, 0o600))
-		known, err := archive.Known(workDir, "alpha-project", "old.md", body)
+		known, err := archive.Known(workDir, "alpha-project", "old.md", func(_ archive.Record, archived []byte) bool { return bytes.Equal(archived, body) })
 		require.NoError(t, err)
 		require.True(t, known)
 	})

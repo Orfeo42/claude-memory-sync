@@ -2,6 +2,7 @@ package frontmatter
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -79,6 +80,78 @@ func TestParse(t *testing.T) {
 		doc, err := Parse([]byte("---\nname: Foo\n---\n" + body))
 		require.NoError(t, err)
 		assert.Equal(t, body, doc.Body)
+	})
+
+	t.Run("good time is converted to UTC", func(t *testing.T) {
+		doc, err := Parse([]byte("---\nupdated: 2026-12-15T16:58:33.482+01:00\n---\n"))
+		require.NoError(t, err)
+		require.Equal(t, time.Date(2026, 12, 15, 15, 58, 33, 482000000, time.UTC), doc.Updated)
+	})
+
+	t.Run("missing gives the zero time", func(t *testing.T) {
+		doc, err := Parse([]byte("---\nname: a\n---\n"))
+		require.NoError(t, err)
+		require.True(t, doc.Updated.IsZero())
+	})
+
+	t.Run("unreadable gives the zero time", func(t *testing.T) {
+		doc, err := Parse([]byte("---\nupdated: yesterday\n---\n"))
+		require.NoError(t, err)
+		require.True(t, doc.Updated.IsZero())
+	})
+
+	t.Run("quoted gives the zero time", func(t *testing.T) {
+		doc, err := Parse([]byte("---\nupdated: \"2026-12-15T15:58:33Z\"\n---\n"))
+		require.NoError(t, err)
+		require.True(t, doc.Updated.IsZero())
+	})
+
+	t.Run("mapping gives the zero time", func(t *testing.T) {
+		doc, err := Parse([]byte("---\nupdated:\n  a: 1\n---\n"))
+		require.NoError(t, err)
+		require.True(t, doc.Updated.IsZero())
+	})
+
+	t.Run("a date in a one-line mapping is not read", func(t *testing.T) {
+		doc, err := Parse([]byte("---\n{name: a, updated: 2026-12-15T15:58:33Z}\n---\n"))
+		require.NoError(t, err)
+		require.True(t, doc.Updated.IsZero())
+	})
+
+	t.Run("a date in an indented mapping is not read", func(t *testing.T) {
+		doc, err := Parse([]byte("---\n  name: a\n  updated: 2026-12-15T15:58:33Z\n---\n"))
+		require.NoError(t, err)
+		require.True(t, doc.Updated.IsZero())
+	})
+
+	t.Run("line separators in a value do not break the header", func(t *testing.T) {
+		doc, err := Parse([]byte("---\nname: a\ndescription: \"one\u2028two\u2028three\"\ntype: user\n---\n"))
+		require.NoError(t, err)
+		require.Equal(t, "user", doc.Type)
+	})
+
+	t.Run("lone carriage returns in a value do not break the header", func(t *testing.T) {
+		doc, err := Parse([]byte("---\nname: a\ndescription: \"one\rtwo\rthree\"\ntype: user\n---\n"))
+		require.NoError(t, err)
+		require.Equal(t, "user", doc.Type)
+	})
+
+	t.Run("no date is read from a header with a next line character", func(t *testing.T) {
+		doc, err := Parse([]byte("---\nname: \"a\u0085b\"\nupdated: 2026-01-02T10:00:00Z\n---\n"))
+		require.NoError(t, err)
+		require.True(t, doc.Updated.IsZero())
+	})
+
+	t.Run("no date is read from a header with a line separator", func(t *testing.T) {
+		doc, err := Parse([]byte("---\nname: \"a\u2028b\"\nupdated: 2026-01-02T10:00:00Z\n---\n"))
+		require.NoError(t, err)
+		require.True(t, doc.Updated.IsZero())
+	})
+
+	t.Run("no date is read from a header with a paragraph separator", func(t *testing.T) {
+		doc, err := Parse([]byte("---\nname: \"a\u2029b\"\nupdated: 2026-01-02T10:00:00Z\n---\n"))
+		require.NoError(t, err)
+		require.True(t, doc.Updated.IsZero())
 	})
 }
 

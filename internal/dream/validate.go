@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"claude-memory-sync/internal/archive"
 	"claude-memory-sync/internal/domain"
@@ -27,15 +28,21 @@ const (
 	reasonTargetExists   = "target entry exists"
 	reasonProtected      = "feedback and unknown-type entries are exempt"
 	reasonSupersededRef  = "superseded reference missing"
+	reasonNotNewer       = "replacement is not newer"
 	reasonLiftedRef      = "lifted reference missing"
 	reasonArchiveReason  = "invalid archive reason"
 	reasonUnknownKind    = "unknown change kind"
 )
 
+type Entry struct {
+	Type    string
+	Updated time.Time
+}
+
 type Facts struct {
 	WorkDir  string
 	Project  string
-	Entries  map[string]string
+	Entries  map[string]Entry
 	Projects []string
 
 	ReservesNoteFile func(file string) bool
@@ -46,17 +53,17 @@ type Rejected struct {
 	Reason string `json:"reason"`
 }
 
-func ReadEntries(workDir, project string) (map[string]string, error) {
+func ReadEntries(workDir, project string) (map[string]Entry, error) {
 	dir := filepath.Join(workDir, filepath.FromSlash(layout.NotesDir(project)))
 	dirEntries, err := os.ReadDir(dir)
 	if os.IsNotExist(err) {
-		return map[string]string{}, nil
+		return map[string]Entry{}, nil
 	}
 	if err != nil {
 		return nil, domain.Error(err, "read memory directory failed")
 	}
 
-	entries := make(map[string]string, len(dirEntries))
+	entries := make(map[string]Entry, len(dirEntries))
 	for _, dirEntry := range dirEntries {
 		if !isMemoryEntry(dirEntry) {
 			continue
@@ -68,10 +75,10 @@ func ReadEntries(workDir, project string) (map[string]string, error) {
 		}
 		doc, err := frontmatter.Parse(content)
 		if err != nil {
-			entries[name] = ""
+			entries[name] = Entry{}
 			continue
 		}
-		entries[name] = doc.Type
+		entries[name] = Entry{Type: doc.Type, Updated: doc.Updated}
 	}
 	return entries, nil
 }
@@ -209,7 +216,7 @@ func (v *validator) checkRewrite(change Change) string {
 		return reason
 	}
 	doc, err := frontmatter.Parse(change.Content)
-	if err != nil || doc.Type != v.facts.Entries[change.File] {
+	if err != nil || doc.Type != v.facts.Entries[change.File].Type {
 		return reasonTypeChanged
 	}
 	return ""
@@ -242,10 +249,17 @@ func (v *validator) checkMove(change Change) string {
 }
 
 func (v *validator) checkArchive(change Change) string {
-	if frontmatter.Protected(v.facts.Entries[change.File]) && change.Reason != archive.ReasonLifted {
+	if frontmatter.Protected(v.facts.Entries[change.File].Type) && change.Reason != archive.ReasonLifted {
 		return reasonProtected
 	}
-	return v.checkArchiveRef(change)
+	if reason := v.checkArchiveRef(change); reason != "" || change.Reason != archive.ReasonSuperseded {
+		return reason
+	}
+	archived := v.facts.Entries[change.File].Updated
+	if archived.IsZero() || !v.facts.Entries[change.Ref].Updated.After(archived) {
+		return reasonNotNewer
+	}
+	return ""
 }
 
 func (v *validator) checkArchiveRef(change Change) string {

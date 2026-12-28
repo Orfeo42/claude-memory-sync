@@ -153,6 +153,25 @@ func (c Converter) storeEntryToMachineFiles(entry tooladapter.Entry) ([]tooladap
 	return files, nil
 }
 
+func (c Converter) Normalize(entry tooladapter.Entry) (tooladapter.Entry, bool) {
+	rendered := c.StoreEntriesToMachineFiles([]tooladapter.Entry{entry})
+	if len(rendered.Skipped) > 0 {
+		return tooladapter.Entry{}, false
+	}
+	for _, file := range rendered.Files {
+		entries, err := c.MachineFileToStoreEntries(synclist.DefaultClient(), file.Path, file.Content)
+		if err != nil {
+			continue
+		}
+		for _, converted := range entries {
+			if converted.Path == entry.Path {
+				return converted, true
+			}
+		}
+	}
+	return tooladapter.Entry{}, false
+}
+
 func (c Converter) ReservesNoteFile(file string) bool {
 	return c.registry.ReservesNoteFile(file)
 }

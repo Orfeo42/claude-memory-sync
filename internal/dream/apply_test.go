@@ -1,6 +1,7 @@
 package dream
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"testing"
@@ -202,7 +203,7 @@ func TestApply(t *testing.T) {
 		assert.NoFileExists(t, filepath.Join(workDir, memory, "old.md"))
 		archived := readFile(t, workDir, layout.ArchivedNote("HOME-dev-app", "old.md"))
 		assert.Contains(t, archived, "reason: superseded\ndetail: new.md\nrun: run-1\nat: 2026-12-07T03:00:00Z\n")
-		known, err := archive.Known(workDir, "HOME-dev-app", "old.md", []byte(old))
+		known, err := archive.Known(workDir, "HOME-dev-app", "old.md", func(_ archive.Record, archived []byte) bool { return bytes.Equal(archived, []byte(old)) })
 		require.NoError(t, err)
 		assert.True(t, known)
 	})

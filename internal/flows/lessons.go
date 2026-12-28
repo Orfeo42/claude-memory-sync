@@ -201,7 +201,7 @@ func (r *Runner) lessonsFind(ctx context.Context, x *run, batch lessons.Batch, k
 	if err != nil {
 		return lessonsFound{}, err
 	}
-	parsed, err := lessons.Parse(answer, batch.Text)
+	parsed, err := lessons.Parse(answer, batch)
 	if err != nil {
 		return lessonsFound{}, err
 	}

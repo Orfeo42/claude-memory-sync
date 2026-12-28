@@ -26,9 +26,15 @@ type Source interface {
 	ReadLog(ctx context.Context, ref extractstore.LogRef) ([]sessionextract.Entry, error)
 }
 
+type PlacedPassage struct {
+	At   time.Time
+	Text string
+}
+
 type Batch struct {
 	Project  string
 	Text     string
+	Passages []PlacedPassage
 	Sessions int
 	Read     map[string]time.Time
 }
@@ -40,11 +46,12 @@ type Planned struct {
 }
 
 type Lesson struct {
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	Type        string `json:"type"`
-	Evidence    string `json:"evidence"`
-	Text        string `json:"text"`
+	Name        string    `json:"name"`
+	Description string    `json:"description"`
+	Type        string    `json:"type"`
+	Evidence    string    `json:"evidence"`
+	Text        string    `json:"text"`
+	SaidAt      time.Time `json:"-"`
 }
 
 type Dropped struct {

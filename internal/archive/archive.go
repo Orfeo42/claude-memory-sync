@@ -167,7 +167,7 @@ func Move(workDir string, rec Record) (Moved, error) {
 	return Moved{Changed: changed, Replacement: replacement}, err
 }
 
-func Known(workDir, project, file string, content []byte) (bool, error) {
+func Known(workDir, project, file string, same func(rec Record, body []byte) bool) (bool, error) {
 	data, err := os.ReadFile(filepath.Join(workDir, filepath.FromSlash(Path(project, file))))
 	if os.IsNotExist(err) {
 		return false, nil
@@ -176,13 +176,12 @@ func Known(workDir, project, file string, content []byte) (bool, error) {
 		return false, domain.Error(err, "read archive entry failed")
 	}
 
-	archived, err := headerSHA(string(data))
-	if err != nil {
+	rec, recErr := Read(data)
+	body, bodyErr := Body(data)
+	if err := errors.Join(recErr, bodyErr); err != nil {
 		return false, domain.WrapError(err, slog.String("project", project), slog.String("file", file))
 	}
-
-	sum := sha256.Sum256(content)
-	return archived == hex.EncodeToString(sum[:]), nil
+	return same(rec, body), nil
 }
 
 func splitHeader(data string) (string, string, error) {
@@ -202,7 +201,7 @@ func Body(data []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := headerSHA(header); err != nil {
+	if err := checkHeaderSHA(header); err != nil {
 		return nil, err
 	}
 	return []byte(body), nil
@@ -213,7 +212,7 @@ func WithBody(data, body []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := headerSHA(header); err != nil {
+	if err := checkHeaderSHA(header); err != nil {
 		return nil, err
 	}
 	sum := sha256.Sum256(body)
@@ -269,21 +268,21 @@ func Read(data []byte) (Record, error) {
 	return rec, nil
 }
 
-func headerSHA(data string) (string, error) {
+func checkHeaderSHA(data string) error {
 	rest, ok := strings.CutPrefix(data, headerStart)
 	if !ok {
-		return "", ErrMalformedHeader
+		return ErrMalformedHeader
 	}
 	block, _, ok := strings.Cut(rest, headerEnd)
 	if !ok {
-		return "", ErrMalformedHeader
+		return ErrMalformedHeader
 	}
 	for _, line := range strings.Split(block, "\n") {
 		if value, found := strings.CutPrefix(line, shaPrefix); found && value != "" {
-			return value, nil
+			return nil
 		}
 	}
-	return "", ErrMalformedHeader
+	return ErrMalformedHeader
 }
 
 func validate(rec Record) error {

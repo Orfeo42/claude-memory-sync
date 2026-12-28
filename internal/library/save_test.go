@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"claude-memory-sync/internal/workrepo"
 
@@ -14,6 +15,7 @@ import (
 
 	"claude-memory-sync/internal/changes"
 	"claude-memory-sync/internal/domain"
+	"claude-memory-sync/internal/frontmatter"
 	"claude-memory-sync/internal/gitutil/gittest"
 	"claude-memory-sync/internal/layout"
 	"claude-memory-sync/internal/pipeline/client"
@@ -78,7 +80,54 @@ func TestSave(t *testing.T) {
 		_, err := f.service(recordingPipeline(&rec)).Save(context.Background(), SaveRequest{Path: notePath, Content: updated, BaseSHA256: Hash([]byte(note))})
 
 		require.NoError(t, err)
+		assert.Equal(t, updated, string(frontmatter.SetUpdated([]byte(f.originFile(t, notePath)), time.Time{})))
+	})
+
+	t.Run("a saved note is dated now", func(t *testing.T) {
+		f := newFixture(t)
+		var rec client.CreateChangeRequest
+		updated := strings.Replace(note, "body", "new body", 1)
+		before := time.Now().Truncate(time.Millisecond)
+
+		_, err := f.service(recordingPipeline(&rec)).Save(context.Background(), SaveRequest{Path: notePath, Content: updated, BaseSHA256: Hash([]byte(note))})
+
+		require.NoError(t, err)
+		doc, err := frontmatter.Parse([]byte(f.originFile(t, notePath)))
+		require.NoError(t, err)
+		assert.WithinRange(t, doc.Updated, before, time.Now())
+	})
+
+	t.Run("a note date changed by hand is kept", func(t *testing.T) {
+		f := newFixture(t)
+		var rec client.CreateChangeRequest
+		updated := strings.Replace(note, "type: project\n", "type: project\nupdated: 2025-05-05T05:05:05.000Z\n", 1)
+
+		_, err := f.service(recordingPipeline(&rec)).Save(context.Background(), SaveRequest{Path: notePath, Content: updated, BaseSHA256: Hash([]byte(note))})
+
+		require.NoError(t, err)
 		assert.Equal(t, updated, f.originFile(t, notePath))
+	})
+
+	t.Run("a note with a quoted updated key is stored parseable", func(t *testing.T) {
+		f := newFixture(t)
+		var rec client.CreateChangeRequest
+		updated := strings.Replace(note, "type: project\n", "type: project\n\"updated\": 2026-01-01\n", 1)
+
+		_, err := f.service(recordingPipeline(&rec)).Save(context.Background(), SaveRequest{Path: notePath, Content: updated, BaseSHA256: Hash([]byte(note))})
+
+		require.NoError(t, err)
+		_, err = frontmatter.Parse([]byte(f.originFile(t, notePath)))
+		require.NoError(t, err)
+	})
+
+	t.Run("a rule is written as given", func(t *testing.T) {
+		f := newFixture(t)
+		var rec client.CreateChangeRequest
+
+		_, err := f.service(recordingPipeline(&rec)).Save(context.Background(), request(newRuleText))
+
+		require.NoError(t, err)
+		assert.Equal(t, newRuleText, f.originFile(t, rulePath))
 	})
 
 	t.Run("a project note without frontmatter is rejected", func(t *testing.T) {

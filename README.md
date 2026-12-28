@@ -57,7 +57,9 @@ Releases are cut by publishing a GitHub release `vX.Y.Z`. This publishes the thr
   tool's folder. It has its own layout (`knowledge/instructions`,
   `knowledge/rules`, `knowledge/skills`, `knowledge/agents`,
   `knowledge/projects/<key>/notes`, `knowledge/topics`, `knowledge/archive`)
-  and neutral frontmatter (`type`, `applies_to`; keys only one tool knows
+  and neutral frontmatter (`type`, `applies_to`, and `updated`, when the
+  knowledge was last stated rather than last committed, which is
+  `metadata.modified` in a Claude note; keys only one tool knows
   sit under `extra.<tool>`). A tool adapter translates between a machine's
   files and the store when files enter (intake) and leave (sync API); the
   Claude adapter is the only one today, so a machine still sees exactly

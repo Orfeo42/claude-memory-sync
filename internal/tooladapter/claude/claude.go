@@ -102,12 +102,10 @@ func notesIndexFile(toolPath string) tooladapter.File {
 
 func contentToKnowledge(kind layout.Kind, content string) string {
 	switch kind {
-	case layout.KindRule:
-		return frontmatterToNeutral(content, true)
-	case layout.KindSkill, layout.KindAgent, layout.KindNote:
-		return frontmatterToNeutral(content, false)
+	case layout.KindRule, layout.KindSkill, layout.KindAgent, layout.KindNote:
+		return frontmatterToNeutral(content, kind)
 	case layout.KindTopic:
-		return frontmatterToNeutral(linksToKnowledge(content), false)
+		return frontmatterToNeutral(linksToKnowledge(content), kind)
 	default:
 		return content
 	}
@@ -115,12 +113,10 @@ func contentToKnowledge(kind layout.Kind, content string) string {
 
 func contentFromKnowledge(kind layout.Kind, content string) (string, error) {
 	switch kind {
-	case layout.KindRule:
-		return frontmatterFromNeutral(content, true)
-	case layout.KindSkill, layout.KindAgent, layout.KindNote:
-		return frontmatterFromNeutral(content, false)
+	case layout.KindRule, layout.KindSkill, layout.KindAgent, layout.KindNote:
+		return frontmatterFromNeutral(content, kind)
 	case layout.KindTopic:
-		converted, err := frontmatterFromNeutral(content, false)
+		converted, err := frontmatterFromNeutral(content, kind)
 		return linksFromKnowledge(converted), err
 	default:
 		return content, nil

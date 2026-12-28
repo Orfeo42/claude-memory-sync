@@ -15,6 +15,7 @@ import (
 	"claude-memory-sync/internal/changes"
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/extractstore"
+	"claude-memory-sync/internal/frontmatter"
 	"claude-memory-sync/internal/gitutil/gittest"
 	"claude-memory-sync/internal/layout"
 	"claude-memory-sync/internal/lessons"
@@ -208,6 +209,19 @@ func TestRunnerLessons(t *testing.T) {
 		assert.Contains(t, f.requests[1].Prompt, "--- L1 ---")
 		assert.JSONEq(t, lessons.ExtractSchema, f.requests[0].Schema)
 		assert.Contains(t, f.requests[1].Schema, `"enum":["L1"]`)
+	})
+
+	t.Run("a saved lesson carries the time of its message and not of the run", func(t *testing.T) {
+		f := newLessonsFixture(t, map[string]string{})
+		f.addSession(lessonsAlpha, "s1", lessonsQuote)
+		f.extract = lessonsAnswer(lessonsQuote)
+
+		f.run(t)
+
+		require.Equal(t, runs.StatusSucceeded, f.rec.status, string(f.rec.summary))
+		doc, err := frontmatter.Parse([]byte(gittest.RunGit(t, f.bare, nil, "show", "main:"+note)))
+		require.NoError(t, err)
+		assert.Equal(t, f.entries["s1"][0].Time, doc.Updated)
 	})
 
 	t.Run("a known lesson is not saved", func(t *testing.T) {

@@ -85,41 +85,29 @@ func planRewrites(converter machinestore.Converter, files map[string][]byte) (ma
 	unstable := []string{}
 	lossy := []string{}
 	for _, p := range slices.Sorted(maps.Keys(files)) {
-		converted, ok := convertedEntry(converter, tooladapter.Entry{Path: p, Content: files[p]})
+		entry := tooladapter.Entry{Path: p, Content: files[p]}
+		converted, ok := converter.Normalize(entry)
 		if !ok || bytes.Equal(converted.Content, files[p]) {
 			continue
 		}
-		again, ok := convertedEntry(converter, converted)
+		again, ok := converter.Normalize(converted)
 		if !ok || !bytes.Equal(again.Content, converted.Content) {
 			unstable = append(unstable, p)
 			continue
 		}
-		if !frontmatter.Extends(files[p], converted.Content) {
+		sameMachineFiles := slices.EqualFunc(
+			converter.StoreEntriesToMachineFiles([]tooladapter.Entry{entry}).Files,
+			converter.StoreEntriesToMachineFiles([]tooladapter.Entry{converted}).Files,
+			func(a, b tooladapter.File) bool { return a.Path == b.Path && bytes.Equal(a.Content, b.Content) },
+		)
+		moved := sameMachineFiles && frontmatter.ExtendsBesides(files[p], converted.Content, string(synclist.KindClaude))
+		if !moved && !frontmatter.Extends(files[p], converted.Content) {
 			lossy = append(lossy, p)
 			continue
 		}
 		rewrites[p] = converted.Content
 	}
 	return rewrites, unstable, lossy
-}
-
-func convertedEntry(converter machinestore.Converter, entry tooladapter.Entry) (tooladapter.Entry, bool) {
-	rendered := converter.StoreEntriesToMachineFiles([]tooladapter.Entry{entry})
-	if len(rendered.Skipped) > 0 {
-		return tooladapter.Entry{}, false
-	}
-	for _, file := range rendered.Files {
-		entries, err := converter.MachineFileToStoreEntries(synclist.DefaultClient(), file.Path, file.Content)
-		if err != nil {
-			continue
-		}
-		for _, converted := range entries {
-			if converted.Path == entry.Path {
-				return converted, true
-			}
-		}
-	}
-	return tooladapter.Entry{}, false
 }
 
 func writeRewrites(workDir string, rewrites map[string][]byte) error {

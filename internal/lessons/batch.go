@@ -27,11 +27,6 @@ type plannedSession struct {
 	passages []timedPassage
 }
 
-type piece struct {
-	at   time.Time
-	text string
-}
-
 type packer struct {
 	batches []Batch
 	open    map[string]int
@@ -108,21 +103,22 @@ func readSession(ctx context.Context, source Source, ref extractstore.LogRef, re
 
 func (p *packer) add(session plannedSession) {
 	header := "=== session " + session.first.UTC().Format(time.DateOnly) + " ==="
-	pieces := make([]piece, 0, len(session.passages))
+	pieces := make([]PlacedPassage, 0, len(session.passages))
 	for _, timed := range session.passages {
-		pieces = append(pieces, piece{at: timed.at, text: "[" + string(timed.passage.Category) + "] " + timed.passage.Text})
+		pieces = append(pieces, PlacedPassage{At: timed.at, Text: "[" + string(timed.passage.Category) + "] " + timed.passage.Text})
 	}
 	placed := 0
 	for placed < len(pieces) {
-		batch := p.batchWithRoom(session.project, len(header)+len(blockSeparator)+len(pieces[placed].text))
+		batch := p.batchWithRoom(session.project, len(header)+len(blockSeparator)+len(pieces[placed].Text))
 		var block strings.Builder
 		if batch.Text != "" {
 			block.WriteString(blockSeparator)
 		}
 		block.WriteString(header)
-		for first := true; placed < len(pieces) && (first || len(batch.Text)+block.Len()+len(blockSeparator)+len(pieces[placed].text) <= maxBatchChars); first = false {
+		for first := true; placed < len(pieces) && (first || len(batch.Text)+block.Len()+len(blockSeparator)+len(pieces[placed].Text) <= maxBatchChars); first = false {
 			block.WriteString(blockSeparator)
-			block.WriteString(pieces[placed].text)
+			block.WriteString(pieces[placed].Text)
+			batch.Passages = append(batch.Passages, pieces[placed])
 			placed++
 		}
 		batch.Text += block.String()
@@ -145,17 +141,17 @@ func (p *packer) batchWithRoom(project string, size int) *Batch {
 	return &p.batches[index]
 }
 
-func coveredUntil(pieces []piece, placed int, last time.Time) (time.Time, bool) {
+func coveredUntil(pieces []PlacedPassage, placed int, last time.Time) (time.Time, bool) {
 	if placed == len(pieces) {
 		return last, true
 	}
-	byTime := func(a, b piece) int { return a.at.Compare(b.at) }
-	uncovered := slices.MinFunc(pieces[placed:], byTime).at
+	byTime := func(a, b PlacedPassage) int { return a.At.Compare(b.At) }
+	uncovered := slices.MinFunc(pieces[placed:], byTime).At
 	var covered time.Time
 	found := false
 	for _, done := range pieces[:placed] {
-		if done.at.Before(uncovered) && (!found || done.at.After(covered)) {
-			covered, found = done.at, true
+		if done.At.Before(uncovered) && (!found || done.At.After(covered)) {
+			covered, found = done.At, true
 		}
 	}
 	return covered, found

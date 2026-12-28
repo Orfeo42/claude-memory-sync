@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"claude-memory-sync/internal/frontmatter"
 	"claude-memory-sync/internal/layout"
 
 	"github.com/stretchr/testify/assert"
@@ -46,6 +47,57 @@ func TestApplyApproved(t *testing.T) {
 		content, err := os.ReadFile(filepath.Join(workDir, filepath.FromSlash(layout.Rule("one.md"))))
 		require.NoError(t, err)
 		assert.Equal(t, "one\n", string(content))
+	})
+
+	t.Run("an applied note is dated now", func(t *testing.T) {
+		fake, c := newFakePipeline(t)
+		_, workDir, lock := newWorkRepo(t)
+		target := layout.Note("alpha-project", "a.md")
+		seedStore(t, workDir, map[string]string{target: "---\nname: a\nupdated: 2026-01-02T10:00:00.000Z\n---\nold\n"})
+		content := "---\nname: a\nupdated: 2026-01-02T10:00:00.000Z\n---\nnew\n"
+		fake.claims = []pipeline.Proposal{{ID: "p1", Kind: pipeline.KindRule, Name: "a.md", Files: []pipeline.File{{TargetPath: target, Content: content}}}}
+		before := time.Now().Truncate(time.Millisecond)
+
+		_, err := ApplyApproved(t.Context(), c, ApplyApprovedOptions{WorkDir: workDir, Lock: lock, Worker: "w1"})
+
+		require.NoError(t, err)
+		doc, err := frontmatter.Parse([]byte(readStore(t, workDir, target)))
+		require.NoError(t, err)
+		assert.WithinRange(t, doc.Updated, before, time.Now())
+		assert.Equal(t, "new\n", doc.Body)
+	})
+
+	t.Run("an applied new note is dated now", func(t *testing.T) {
+		fake, c := newFakePipeline(t)
+		_, workDir, lock := newWorkRepo(t)
+		target := layout.Note("alpha-project", "a.md")
+		fake.claims = []pipeline.Proposal{{ID: "p1", Kind: pipeline.KindRule, Name: "a.md", Files: []pipeline.File{{TargetPath: target, Content: "---\nname: a\n---\nnew\n"}}}}
+		before := time.Now().Truncate(time.Millisecond)
+
+		_, err := ApplyApproved(t.Context(), c, ApplyApprovedOptions{WorkDir: workDir, Lock: lock, Worker: "w1"})
+
+		require.NoError(t, err)
+		doc, err := frontmatter.Parse([]byte(readStore(t, workDir, target)))
+		require.NoError(t, err)
+		assert.WithinRange(t, doc.Updated, before, time.Now())
+	})
+
+	t.Run("an applied note ignores a date the proposal changed", func(t *testing.T) {
+		fake, c := newFakePipeline(t)
+		_, workDir, lock := newWorkRepo(t)
+		target := layout.Note("alpha-project", "a.md")
+		seedStore(t, workDir, map[string]string{target: "---\nname: a\nupdated: 2026-01-02T10:00:00.000Z\n---\nold\n"})
+		content := "---\nname: a\nupdated: 2025-05-05T05:05:05.000Z\n---\nnew\n"
+		fake.claims = []pipeline.Proposal{{ID: "p1", Kind: pipeline.KindRule, Name: "a.md", Files: []pipeline.File{{TargetPath: target, Content: content}}}}
+		before := time.Now().Truncate(time.Millisecond)
+
+		_, err := ApplyApproved(t.Context(), c, ApplyApprovedOptions{WorkDir: workDir, Lock: lock, Worker: "w1"})
+
+		require.NoError(t, err)
+		doc, err := frontmatter.Parse([]byte(readStore(t, workDir, target)))
+		require.NoError(t, err)
+		assert.WithinRange(t, doc.Updated, before, time.Now())
+		assert.Equal(t, "new\n", doc.Body)
 	})
 
 	t.Run("reason becomes the commit body wrapped at 72 columns", func(t *testing.T) {

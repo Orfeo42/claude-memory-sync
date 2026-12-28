@@ -13,12 +13,14 @@ Input sections, in this order:
   - `===MERGE-INTO: <file>.md => <project key>===`, the full new content, `===END===`: the new content replaces the entry `<project key>/<file>` shown in `SAME NAME IN OTHER PROJECTS`, and the entry of this project is removed.
   - `===ARCHIVE: <file>.md <reason> [<reference>]===`: the entry is removed from the project. Reasons: `superseded <newer>.md`, `expired`, `lifted <rule path>` (the path from the rule's header), `unused`.
 
+An entry can have `updated` in its frontmatter: the time its knowledge was last stated. The date of new content is set by code, so a changed or missing `updated` in new content is never a reason to block.
+
 Block a change when:
 
-- **Merge**: a concrete fact (rule, decision, value, name, path, command, gotcha, or the reason behind a rule) present in `<keep>.md` or in one of the absorbed files in BEFORE does not appear in the new content, not even reworded; or the new content states something none of them said.
+- **Merge**: a concrete fact (rule, decision, value, name, path, command, gotcha, or the reason behind a rule) present in `<keep>.md` or in one of the absorbed files in BEFORE does not appear in the new content, not even reworded; or the new content states something none of them said. The one exception, for entries that are not of type `feedback` or `unknown`: an old value replaced by the value that the entry with the later `updated` gives for the same thing is not a lost fact.
 - **Rewrite**: a concrete fact present in the entry in BEFORE does not appear in the new content, not even reworded; or the new content states something the entry did not say; or the `type` changed.
-- **Merge into another project**: a concrete fact present in the entry of this project in BEFORE, or in the entry `<project key>/<file>` in `SAME NAME IN OTHER PROJECTS`, does not appear in the new content, not even reworded; or the new content states something neither of them said; or the two entries are not about the same knowledge.
-- **Archive `superseded`**: the newer entry does not contradict or replace the archived one, or a fact of the archived entry that is still true is missing from the newer entry.
+- **Merge into another project**: a concrete fact present in the entry of this project in BEFORE, or in the entry `<project key>/<file>` in `SAME NAME IN OTHER PROJECTS`, does not appear in the new content, not even reworded; or the new content states something neither of them said; or the two entries are not about the same knowledge. The exception for an old value under **Merge** applies here too.
+- **Archive `superseded`**: the newer entry does not have a later `updated` than the archived one, or does not contradict or replace it, or a fact of the archived entry that is still true is missing from the newer entry.
 - **Archive `expired`**: the entry is not a dated status note, plan or reminder whose date has passed according to `TODAY`, or it holds knowledge that is still useful.
 - **Archive `lifted`**: the referenced rule is not among `RULES CITING THIS PROJECT`, or it does not state everything the entry says.
 - **Archive `unused`**: never block; that reason is established from usage data, not from the text.

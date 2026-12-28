@@ -251,6 +251,25 @@ func TestRunnerDream(t *testing.T) {
 		assert.Equal(t, 1, f.judgeCalls)
 	})
 
+	t.Run("a planned merge is judged and committed with the newest date of its notes", func(t *testing.T) {
+		const newest = "updated: 2026-09-01T08:00:00.000Z\n"
+		seed := dreamSeed()
+		seed[noteA] = strings.Replace(dreamEntry("a"), "type: project\n", "type: project\nupdated: 2026-03-01T08:00:00.000Z\n", 1)
+		seed[noteB] = strings.Replace(dreamEntry("b"), "type: project\n", "type: project\n"+newest, 1)
+		f := newDreamFixture(t, seed)
+		f.plans[dreamApp] = dreamMerge
+
+		f.run(t)
+
+		assert.Equal(t, runs.StatusSucceeded, f.rec.status)
+		require.Len(t, f.created, 1)
+		assert.Contains(t, gittest.RunGit(t, f.cfg.WorkDir, nil, "show", f.created[0].CommitSHA+":"+noteA), newest)
+		require.Len(t, f.judgeInputs, 1)
+		_, judged, found := strings.Cut(f.judgeInputs[0], "=== CHANGES ===\n")
+		require.True(t, found)
+		assert.Contains(t, judged, newest)
+	})
+
 	t.Run("judge blocks one change and the others are applied", func(t *testing.T) {
 		f := newDreamFixture(t, dreamSeed())
 		f.plans[dreamApp] = dreamMerge + dreamExpire
