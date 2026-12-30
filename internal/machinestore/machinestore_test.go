@@ -49,6 +49,10 @@ func (secondAdapter) DerivedFile(string) (tooladapter.File, bool) {
 	return tooladapter.File{}, false
 }
 
+func (secondAdapter) DerivedFiles([]tooladapter.Entry) []tooladapter.File {
+	return nil
+}
+
 func clientWithPlainRoot() synclist.Client {
 	client := synclist.DefaultClient()
 	client.Roots["scripts"] = synclist.Root{Path: "/alpha/scripts", Kind: synclist.KindPlain}
@@ -297,6 +301,25 @@ func TestStoreEntriesToMachineFiles(t *testing.T) {
 			machinelayout.Note("alpha-project", "two.md"),
 		}, paths)
 		require.Empty(t, rendered.Skipped)
+	})
+	t.Run("notes index names both notes of a project", func(t *testing.T) {
+		rendered := converter.StoreEntriesToMachineFiles([]tooladapter.Entry{
+			{Path: layout.Note("alpha-project", "one.md"), Content: []byte("one\n")},
+			{Path: layout.Note("alpha-project", "two.md"), Content: []byte("two\n")},
+		})
+		require.Equal(t, machinelayout.NotesIndex("alpha-project"), rendered.Files[0].Path)
+		require.Contains(t, string(rendered.Files[0].Content), "\n- one.md, two.md\n")
+		require.Empty(t, rendered.Skipped)
+	})
+	t.Run("unconvertible note is skipped and not indexed", func(t *testing.T) {
+		rendered := converter.StoreEntriesToMachineFiles([]tooladapter.Entry{
+			{Path: layout.Note("alpha-project", "good.md"), Content: []byte("good\n")},
+			{Path: layout.Note("alpha-project", "bad.md"), Content: []byte("---\ntype: a\n  more\n---\nbody\n")},
+		})
+		require.Equal(t, []machinestore.Skipped{{Path: layout.Note("alpha-project", "bad.md"), Reason: "unconvertible"}}, rendered.Skipped)
+		require.Equal(t, machinelayout.NotesIndex("alpha-project"), rendered.Files[0].Path)
+		require.Contains(t, string(rendered.Files[0].Content), "good.md")
+		require.NotContains(t, string(rendered.Files[0].Content), "bad.md")
 	})
 	t.Run("conflicting duplicates keep the first", func(t *testing.T) {
 		conflicting := machinestore.New(tooladapter.NewRegistry(claude.New(), secondAdapter{

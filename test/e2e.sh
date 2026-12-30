@@ -475,8 +475,10 @@ scenario_old_store() {
 }
 
 assertions_after_downsync_d() {
-  assert_eq "8: fresh machine D receives the derived MEMORY.md with the stub content" \
+  assert_contains "8: fresh machine D receives the derived MEMORY.md with the index header" \
     "${INDEX_STUB}" "$(cat "${FIXTURE_D}/projects/${SLUG_D}/memory/MEMORY.md" 2>/dev/null || true)"
+  assert_contains "8: the derived MEMORY.md of fresh machine D names merged-entry.md" \
+    "merged-entry.md" "$(cat "${FIXTURE_D}/projects/${SLUG_D}/memory/MEMORY.md" 2>/dev/null || true)"
   assert_true "8: fresh machine D receives merged-entry.md" \
     test -f "${FIXTURE_D}/projects/${SLUG_D}/memory/merged-entry.md"
 }

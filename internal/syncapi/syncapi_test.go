@@ -509,6 +509,8 @@ func TestPush(t *testing.T) {
 	})
 }
 
+const factIndex = "# Memory index\n\nNotes of this project by topic. Read a file in this folder when its subject comes up. This list is generated from the note files and overwritten, so keep knowledge in its own file, not only in a line here.\n\n## other\n- fact.md\n"
+
 func (e *env) pushNotesIndex(token string) {
 	e.t.Helper()
 
@@ -551,7 +553,7 @@ func TestManifest(t *testing.T) {
 			manifestEntry("global/rules/bravo.md", "bravo\n"),
 			manifestEntry("global/skills/alpha-skill/SKILL.md", "skill\n"),
 			manifestEntry("global/skills/alpha-skill/run.sh", "echo\n"),
-			manifestEntry(machinelayout.NotesIndex("alpha-project"), "# Memory index\n"),
+			manifestEntry(machinelayout.NotesIndex("alpha-project"), factIndex),
 			manifestEntry(machinelayout.Note("alpha-project", "fact.md"), "fact\n"),
 			manifestEntry("roots/scripts/bin/run.sh", "plain\n"),
 			manifestEntry("topics/alpha-topic.md", "topic\n"),
@@ -625,7 +627,7 @@ func TestManifest(t *testing.T) {
 		resp := decode[syncwire.ManifestResponse](t, e.do(http.MethodGet, syncwire.PathManifest, e.alphaTok, nil))
 
 		assert.Equal(t, []syncwire.Entry{
-			manifestEntry(machinelayout.NotesIndex("alpha-project"), "# Memory index\n"),
+			manifestEntry(machinelayout.NotesIndex("alpha-project"), factIndex),
 			manifestEntry(machinelayout.Note("alpha-project", "fact.md"), "fact\n"),
 		}, resp.Files)
 	})
@@ -759,7 +761,7 @@ func TestFiles(t *testing.T) {
 		rec := e.post(syncwire.PathFiles, e.alphaTok, syncwire.FilesRequest{Version: head, Paths: []string{machinelayout.NotesIndex("alpha-project")}})
 
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-		assert.Equal(t, "# Memory index\n", string(*decode[syncwire.FilesResponse](t, rec).Files[0].Content))
+		assert.Equal(t, factIndex, string(*decode[syncwire.FilesResponse](t, rec).Files[0].Content))
 	})
 
 	t.Run("serves a derived file the machine holds and the store has no note for", func(t *testing.T) {
