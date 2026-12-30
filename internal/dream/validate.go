@@ -29,6 +29,7 @@ const (
 	reasonProtected      = "feedback and unknown-type entries are exempt"
 	reasonSupersededRef  = "superseded reference missing"
 	reasonNotNewer       = "replacement is not newer"
+	reasonNotPreference  = "only a newer preference replaces a feedback entry"
 	reasonLiftedRef      = "lifted reference missing"
 	reasonArchiveReason  = "invalid archive reason"
 	reasonUnknownKind    = "unknown change kind"
@@ -249,14 +250,24 @@ func (v *validator) checkMove(change Change) string {
 }
 
 func (v *validator) checkArchive(change Change) string {
-	if frontmatter.Protected(v.facts.Entries[change.File].Type) && change.Reason != archive.ReasonLifted {
+	noteType := v.facts.Entries[change.File].Type
+	preference := noteType == frontmatter.TypeFeedback
+	replaceable := change.Reason == archive.ReasonLifted || preference && change.Reason == archive.ReasonSuperseded
+	if frontmatter.Protected(noteType) && !replaceable {
 		return reasonProtected
 	}
 	if reason := v.checkArchiveRef(change); reason != "" || change.Reason != archive.ReasonSuperseded {
 		return reason
 	}
-	archived := v.facts.Entries[change.File].Updated
-	if archived.IsZero() || !v.facts.Entries[change.Ref].Updated.After(archived) {
+	return v.checkSuperseded(change)
+}
+
+func (v *validator) checkSuperseded(change Change) string {
+	archivedEntry, replacement := v.facts.Entries[change.File], v.facts.Entries[change.Ref]
+	if archivedEntry.Type == frontmatter.TypeFeedback && replacement.Type != frontmatter.TypeFeedback {
+		return reasonNotPreference
+	}
+	if archivedEntry.Updated.IsZero() || !replacement.Updated.After(archivedEntry.Updated) {
 		return reasonNotNewer
 	}
 	return ""
