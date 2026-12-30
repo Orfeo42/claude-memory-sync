@@ -7,15 +7,18 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/gitutil"
+	"claude-memory-sync/internal/guardrails"
 )
 
 const (
 	commitRetryAttempts = 3
 	commitRetryDelay    = 2 * time.Second
+	rawDiffFields       = 5
 )
 
 type CommitOptions struct {
@@ -29,12 +32,59 @@ func Commit(ctx context.Context, opts CommitOptions) (bool, error) {
 	committed := false
 
 	err := gitutil.WithFileLock(opts.Lock, func() error {
-		var err error
-		committed, err = CommitPathspecs(ctx, opts.WorkDir, opts.Message, []string{opts.Pathspec})
-		return err
+		existing, err := stagePathspecs(ctx, opts.WorkDir, []string{opts.Pathspec})
+		if err != nil || len(existing) == 0 {
+			return err
+		}
+		if err := checkStagedContent(ctx, opts.WorkDir, existing); err != nil {
+			if resetErr := gitutil.Run(ctx, opts.WorkDir, append([]string{"reset", "-q", "--"}, existing...)...); resetErr != nil {
+				return errors.Join(err, resetErr)
+			}
+			return err
+		}
+		if err := commitWithRetry(ctx, opts.WorkDir, opts.Message, existing); err != nil {
+			return err
+		}
+		committed = true
+		return nil
 	})
 
 	return committed, err
+}
+
+func checkStagedContent(ctx context.Context, workDir string, pathspecs []string) error {
+	args := append([]string{"diff", "--cached", "--raw", "-z", "--no-abbrev", "--find-renames=100%", "--diff-filter=AMT", "--"}, pathspecs...)
+	out, err := gitutil.RunInput(ctx, workDir, nil, args...)
+	if err != nil {
+		return domain.WrapError(err, slog.String("work_dir", workDir))
+	}
+
+	for len(out) > 0 {
+		meta, rest, metaFound := bytes.Cut(out, []byte{0})
+		name, rest, nameFound := bytes.Cut(rest, []byte{0})
+		fields := strings.Fields(string(meta))
+		if !metaFound || !nameFound || len(fields) != rawDiffFields {
+			return domain.Error(domain.ErrInternal, "unexpected git diff output", slog.String("entry", string(meta)))
+		}
+		out = rest
+
+		oldSHA, newSHA, path := fields[2], fields[3], string(name)
+		if oldSHA == newSHA {
+			continue
+		}
+		content, err := gitutil.RunInput(ctx, workDir, nil, "cat-file", "blob", newSHA)
+		if err != nil {
+			return domain.WrapError(err, slog.String("path", path))
+		}
+		err = guardrails.ScanHidden(content)
+		if err == nil {
+			err = guardrails.ScanSecrets(content)
+		}
+		if err != nil {
+			return domain.WrapError(err, slog.String("path", path))
+		}
+	}
+	return nil
 }
 
 type WriteOptions struct {
@@ -61,30 +111,38 @@ func WriteAndCommit(ctx context.Context, opts WriteOptions, write func() error) 
 }
 
 func CommitPathspecs(ctx context.Context, workDir, message string, pathspecs []string) (bool, error) {
-	existing, err := existingPathspecs(ctx, workDir, pathspecs)
-	if err != nil {
+	existing, err := stagePathspecs(ctx, workDir, pathspecs)
+	if err != nil || len(existing) == 0 {
 		return false, err
-	}
-	if len(existing) == 0 {
-		return false, nil
-	}
-
-	if err := gitutil.Run(ctx, workDir, append([]string{"add", "-A", "-f", "--"}, existing...)...); err != nil {
-		return false, domain.Error(err, "git add failed")
-	}
-
-	has, err := gitutil.HasStagedChanges(ctx, workDir)
-	if err != nil {
-		return false, domain.Error(err, "check staged changes failed")
-	}
-	if !has {
-		return false, nil
 	}
 
 	if err := commitWithRetry(ctx, workDir, message, existing); err != nil {
 		return false, err
 	}
 	return true, nil
+}
+
+func stagePathspecs(ctx context.Context, workDir string, pathspecs []string) ([]string, error) {
+	existing, err := existingPathspecs(ctx, workDir, pathspecs)
+	if err != nil {
+		return nil, err
+	}
+	if len(existing) == 0 {
+		return nil, nil
+	}
+
+	if err := gitutil.Run(ctx, workDir, append([]string{"add", "-A", "-f", "--"}, existing...)...); err != nil {
+		return nil, domain.Error(err, "git add failed")
+	}
+
+	has, err := gitutil.HasStagedChanges(ctx, workDir)
+	if err != nil {
+		return nil, domain.Error(err, "check staged changes failed")
+	}
+	if !has {
+		return nil, nil
+	}
+	return existing, nil
 }
 
 func existingPathspecs(ctx context.Context, workDir string, pathspecs []string) ([]string, error) {

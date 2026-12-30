@@ -5,6 +5,9 @@ import "unicode/utf8"
 const (
 	verticalTab        rune = 0x0B
 	formFeed           rune = 0x0C
+	nextLine           rune = 0x85
+	lineSeparator      rune = 0x2028
+	paragraphSeparator rune = 0x2029
 	hangulChoseongFill rune = 0x115F
 	hangulJungseongFil rune = 0x1160
 	hangulFiller       rune = 0x3164
@@ -43,7 +46,7 @@ func cleanPass(data []byte) []byte {
 		switch {
 		case !isOffending(r, prev, next, offset):
 			out = append(out, data[offset:offset+size]...)
-		case r == verticalTab || r == formFeed:
+		case r == verticalTab, r == formFeed, r == nextLine, r == lineSeparator, r == paragraphSeparator:
 			out = append(out, '\n')
 		case r == hangulChoseongFill, r == hangulJungseongFil, r == hangulFiller, r == halfwidthHangul, r == mongolianSeparator:
 			out = append(out, ' ')

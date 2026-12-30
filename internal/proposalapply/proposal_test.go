@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"claude-memory-sync/internal/domain"
+	"claude-memory-sync/internal/guardrails"
 )
 
 const validEntry = "---\n" +
@@ -78,5 +79,19 @@ func TestApplyFile(t *testing.T) {
 
 		err := ApplyFile(workDir, flattened)
 		require.ErrorIs(t, err, domain.ErrValidation)
+	})
+
+	t.Run("a hidden character is rejected and nothing is written", func(t *testing.T) {
+		workDir := t.TempDir()
+		proposalsDir := t.TempDir()
+
+		flattened := filepath.Join(proposalsDir, "bad-rule.md")
+		require.NoError(t, os.WriteFile(flattened, []byte(validEntry+"a\u200Bb\n"), 0o600))
+		require.NoError(t, os.WriteFile(flattened+".path", []byte(layout.Rule("bad-rule.md")), 0o600))
+
+		err := ApplyFile(workDir, flattened)
+
+		require.ErrorIs(t, err, guardrails.ErrHiddenCharacter)
+		assert.NoFileExists(t, filepath.Join(workDir, filepath.FromSlash(layout.Rule("bad-rule.md"))))
 	})
 }

@@ -72,4 +72,37 @@ func TestClean(t *testing.T) {
 		once := hiddentext.Clean([]byte("a\u200Bb\vc\u3164d\u200De"))
 		assert.Equal(t, once, hiddentext.Clean(once))
 	})
+
+	t.Run("bytes hidden as variation selectors removed", func(t *testing.T) {
+		assert.Equal(t, "ab", string(hiddentext.Clean([]byte("a\U000E0148\U000E0155b"))))
+	})
+
+	t.Run("run of directional marks and joiners passes find", func(t *testing.T) {
+		out := hiddentext.Clean([]byte("é\u200E\u200F\u200D\u061C\u200C\u200Eé"))
+		_, found := hiddentext.Find(out)
+		assert.False(t, found)
+		assert.Equal(t, "é\u200Eé", string(out))
+	})
+
+	t.Run("next line becomes newline", func(t *testing.T) {
+		assert.Equal(t, "a\nb", string(hiddentext.Clean([]byte("a\u0085b"))))
+	})
+
+	t.Run("line and paragraph separators become newline", func(t *testing.T) {
+		assert.Equal(t, "a\nb\nc", string(hiddentext.Clean([]byte("a\u2028b\u2029c"))))
+	})
+
+	t.Run("joiners between no-break spaces removed", func(t *testing.T) {
+		out := hiddentext.Clean([]byte("a\u00A0\u200D\u00A0\u200C\u00A0b"))
+		assert.Equal(t, "a\u00A0\u00A0\u00A0b", string(out))
+	})
+
+	t.Run("heart on fire unchanged", func(t *testing.T) {
+		in := []byte("\u2764\uFE0F\u200D\U0001F525")
+		assert.Equal(t, in, hiddentext.Clean(in))
+	})
+
+	t.Run("joiner after a removed selector is removed", func(t *testing.T) {
+		assert.Equal(t, "a\u00E9", string(hiddentext.Clean([]byte("a\uFE0F\u200D\u00E9"))))
+	})
 }
