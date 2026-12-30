@@ -105,4 +105,4 @@ paths:
 ## Helper packages
 
 - `internal/frontmatter` is the only YAML frontmatter reader (`go.yaml.in/yaml/v4`) and reads the neutral keys `type` and `applies_to`; tool-shaped `metadata` and `paths` are rejected (see `.claude/rules/store.md`).
-- `internal/hiddentext` is the single source of the hidden-character guard (bidi controls, tag characters, zero-width characters, stray control characters), applied in the sync push validation (`internal/syncapi`), `ops-apply` and proposal create/revise.
+- `internal/hiddentext` is the single source of the hidden-character guard (it rejects invisible characters by Unicode property: control, format, variation selector, default-ignorable, except in the positions `isOffending` allows), applied in the sync push validation (`internal/syncapi`), `ops-apply` and proposal create/revise.

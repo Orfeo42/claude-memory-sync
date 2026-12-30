@@ -2,18 +2,22 @@ package hiddentext
 
 import (
 	"fmt"
+	"unicode"
 	"unicode/utf8"
 )
 
 const (
-	zwnj         rune = 0x200C
-	zwj          rune = 0x200D
-	vs15         rune = 0xFE0E
-	vs16         rune = 0xFE0F
-	bom          rune = 0xFEFF
-	maxASCII     rune = 0x7F
-	noRune       rune = -1
-	minCodeWidth      = 4
+	arabicLetterMark rune = 0x061C
+	zwnj             rune = 0x200C
+	zwj              rune = 0x200D
+	leftToRightMark  rune = 0x200E
+	rightToLeftMark  rune = 0x200F
+	vs15             rune = 0xFE0E
+	vs16             rune = 0xFE0F
+	bom              rune = 0xFEFF
+	maxASCII         rune = 0x7F
+	noRune           rune = -1
+	minCodeWidth          = 4
 )
 
 type Finding struct {
@@ -60,39 +64,23 @@ func isOffending(r, prev, next rune, offset int) bool {
 		return !isPlainNonASCII(prev) || !isPlainNonASCII(next)
 	case vs15, vs16:
 		return !isPlainNonASCII(prev) && !isKeycapBase(prev)
+	case arabicLetterMark, leftToRightMark, rightToLeftMark:
+		return isInvisible(prev)
 	}
 
-	return isRejected(r)
+	return isInvisible(r)
 }
 
-func isRejected(r rune) bool {
-	switch {
-	case r <= 0x08, r == 0x0B, r == 0x0C, r >= 0x0E && r <= 0x1F, r == 0x7F:
-		return true
-	case r >= 0xE0000 && r <= 0xE007F:
-		return true
-	}
-
-	return isInvisibleFormat(r)
-}
-
-func isInvisibleFormat(r rune) bool {
-	switch {
-	case r == 0x200B, r >= 0x2060 && r <= 0x2064, r == 0x180E, r == 0x034F:
-		return true
-	case r >= 0x202A && r <= 0x202E, r >= 0x2066 && r <= 0x2069:
-		return true
-	}
-
-	return r == 0x115F || r == 0x1160 || r == 0x3164 || r == 0xFFA0
-}
-
-func isPlainNonASCII(r rune) bool {
-	if r <= maxASCII {
+func isInvisible(r rune) bool {
+	if r == '\t' || r == '\n' || r == '\r' || unicode.Is(unicode.Prepended_Concatenation_Mark, r) {
 		return false
 	}
 
-	return !isRejected(r) && r != zwnj && r != zwj && r != vs15 && r != vs16 && r != bom
+	return unicode.In(r, unicode.Cc, unicode.Cf, unicode.Variation_Selector, unicode.Other_Default_Ignorable_Code_Point)
+}
+
+func isPlainNonASCII(r rune) bool {
+	return r > maxASCII && !isInvisible(r)
 }
 
 func isKeycapBase(r rune) bool {

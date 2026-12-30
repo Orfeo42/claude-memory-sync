@@ -74,9 +74,9 @@ func TestFind(t *testing.T) {
 		assert.True(t, foundHigh)
 	})
 
-	t.Run("U+2065 is allowed", func(t *testing.T) {
+	t.Run("U+2065 is rejected", func(t *testing.T) {
 		_, found := hiddentext.Find([]byte("a\u2065"))
-		assert.False(t, found)
+		assert.True(t, found)
 	})
 
 	t.Run("mongolian vowel separator is rejected", func(t *testing.T) {
@@ -111,9 +111,9 @@ func TestFind(t *testing.T) {
 		assert.True(t, foundHigh)
 	})
 
-	t.Run("rune just after tag range is allowed", func(t *testing.T) {
+	t.Run("rune just after tag range is rejected", func(t *testing.T) {
 		_, found := hiddentext.Find([]byte("a\U000E0080"))
-		assert.False(t, found)
+		assert.True(t, found)
 	})
 
 	t.Run("Hangul fillers are rejected", func(t *testing.T) {
@@ -243,6 +243,83 @@ func TestFind(t *testing.T) {
 	t.Run("literal replacement character is allowed", func(t *testing.T) {
 		_, found := hiddentext.Find([]byte("a\uFFFDb"))
 		assert.False(t, found)
+	})
+
+	t.Run("variation selector 1 after ASCII letter is rejected", func(t *testing.T) {
+		got, found := hiddentext.Find([]byte("a\uFE00"))
+		require.True(t, found)
+		assert.Equal(t, "U+FE00", got.CodePoint())
+	})
+
+	t.Run("variation selector 14 after non-ASCII letter is rejected", func(t *testing.T) {
+		got, found := hiddentext.Find([]byte("é\uFE0D"))
+		require.True(t, found)
+		assert.Equal(t, "U+FE0D", got.CodePoint())
+	})
+
+	t.Run("first supplementary variation selector is rejected", func(t *testing.T) {
+		got, found := hiddentext.Find([]byte("a\U000E0100"))
+		require.True(t, found)
+		assert.Equal(t, "U+E0100", got.CodePoint())
+	})
+
+	t.Run("last supplementary variation selector is rejected", func(t *testing.T) {
+		got, found := hiddentext.Find([]byte("a\U000E01EF"))
+		require.True(t, found)
+		assert.Equal(t, "U+E01EF", got.CodePoint())
+	})
+
+	t.Run("first supplementary variation selector after non-ASCII is rejected", func(t *testing.T) {
+		got, found := hiddentext.Find([]byte("é\U000E0100"))
+		require.True(t, found)
+		assert.Equal(t, "U+E0100", got.CodePoint())
+	})
+
+	t.Run("last supplementary variation selector after non-ASCII is rejected", func(t *testing.T) {
+		got, found := hiddentext.Find([]byte("é\U000E01EF"))
+		require.True(t, found)
+		assert.Equal(t, "U+E01EF", got.CodePoint())
+	})
+
+	t.Run("soft hyphen is rejected", func(t *testing.T) {
+		got, found := hiddentext.Find([]byte("a\u00ADb"))
+		require.True(t, found)
+		assert.Equal(t, "U+00AD", got.CodePoint())
+	})
+
+	t.Run("C1 control is rejected", func(t *testing.T) {
+		got, found := hiddentext.Find([]byte("a\u0085b"))
+		require.True(t, found)
+		assert.Equal(t, "U+0085", got.CodePoint())
+	})
+
+	t.Run("Arabic number sign is allowed", func(t *testing.T) {
+		_, found := hiddentext.Find([]byte("\u0600\u0661"))
+		assert.False(t, found)
+	})
+
+	t.Run("Arabic letter mark after a letter is allowed", func(t *testing.T) {
+		_, found := hiddentext.Find([]byte("a\u061Cb"))
+		assert.False(t, found)
+	})
+
+	t.Run("directional mark after another directional mark is rejected", func(t *testing.T) {
+		got, found := hiddentext.Find([]byte("a\u200E\u200Fb"))
+		require.True(t, found)
+		assert.Equal(t, 4, got.Offset)
+		assert.Equal(t, "U+200F", got.CodePoint())
+	})
+
+	t.Run("joiner between two directional marks is rejected", func(t *testing.T) {
+		got, found := hiddentext.Find([]byte("é\u200E\u200D\u200Eé"))
+		require.True(t, found)
+		assert.Equal(t, "U+200D", got.CodePoint())
+	})
+
+	t.Run("variation selector 16 after a directional mark is rejected", func(t *testing.T) {
+		got, found := hiddentext.Find([]byte("é\u200E\uFE0F"))
+		require.True(t, found)
+		assert.Equal(t, "U+FE0F", got.CodePoint())
 	})
 }
 

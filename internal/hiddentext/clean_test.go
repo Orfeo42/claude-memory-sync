@@ -72,4 +72,19 @@ func TestClean(t *testing.T) {
 		once := hiddentext.Clean([]byte("a\u200Bb\vc\u3164d\u200De"))
 		assert.Equal(t, once, hiddentext.Clean(once))
 	})
+
+	t.Run("bytes hidden as variation selectors removed", func(t *testing.T) {
+		assert.Equal(t, "ab", string(hiddentext.Clean([]byte("a\U000E0148\U000E0155b"))))
+	})
+
+	t.Run("run of directional marks and joiners passes find", func(t *testing.T) {
+		out := hiddentext.Clean([]byte("é\u200E\u200F\u200D\u061C\u200C\u200Eé"))
+		_, found := hiddentext.Find(out)
+		assert.False(t, found)
+		assert.Equal(t, "é\u200Eé", string(out))
+	})
+
+	t.Run("next line becomes newline", func(t *testing.T) {
+		assert.Equal(t, "a\nb", string(hiddentext.Clean([]byte("a\u0085b"))))
+	})
 }
