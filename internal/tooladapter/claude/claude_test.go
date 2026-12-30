@@ -104,14 +104,6 @@ func TestDerivedFile(t *testing.T) {
 		require.Equal(t, indexPath, file.Path)
 		require.Equal(t, "# Memory index\n", string(file.Content))
 	})
-	t.Run("same content as the index derived from a note", func(t *testing.T) {
-		indexPath := machinelayout.NotesIndex("alpha-project")
-		derived, ok := claude.New().DerivedFile(indexPath)
-		require.True(t, ok)
-		files, err := claude.New().FromKnowledge([]tooladapter.Entry{{Path: layout.Note("alpha-project", "fact.md"), Content: []byte("fact\n")}})
-		require.NoError(t, err)
-		require.Contains(t, files, derived)
-	})
 	t.Run("note", func(t *testing.T) {
 		_, ok := claude.New().DerivedFile(machinelayout.Note("alpha-project", "fact.md"))
 		require.False(t, ok)
@@ -281,7 +273,7 @@ func TestToKnowledgeTopicLinks(t *testing.T) {
 }
 
 func TestFromKnowledge(t *testing.T) {
-	t.Run("every kind maps back with derived index and sorted", func(t *testing.T) {
+	t.Run("every kind maps back sorted", func(t *testing.T) {
 		entries := []tooladapter.Entry{
 			{Path: layout.TopicsIndex(), Content: []byte("t\n")},
 			{Path: layout.Topic("release"), Content: []byte("t\n")},
@@ -300,14 +292,13 @@ func TestFromKnowledge(t *testing.T) {
 			{Path: "global/rules/go.md", Content: []byte("r\n")},
 			{Path: "global/skills/deploy-checks/SKILL.md", Content: []byte("k\n")},
 			{Path: "global/skills/deploy-checks/scripts/run.sh", Content: []byte("s\n")},
-			{Path: "projects/alpha-project/memory/MEMORY.md", Content: []byte("# Memory index\n")},
 			{Path: "projects/alpha-project/memory/deploy.md", Content: []byte("n\n")},
 			{Path: "topics/INDEX.md", Content: []byte("t\n")},
 			{Path: "topics/release.md", Content: []byte("t\n")},
 		}
 		require.Equal(t, want, files)
 	})
-	t.Run("one index per project", func(t *testing.T) {
+	t.Run("notes of several projects add no index", func(t *testing.T) {
 		entries := []tooladapter.Entry{
 			{Path: layout.Note("beta-project", "a.md"), Content: []byte("a")},
 			{Path: layout.Note("alpha-project", "a.md"), Content: []byte("a")},
@@ -320,10 +311,8 @@ func TestFromKnowledge(t *testing.T) {
 			paths = append(paths, f.Path)
 		}
 		require.Equal(t, []string{
-			"projects/alpha-project/memory/MEMORY.md",
 			"projects/alpha-project/memory/a.md",
 			"projects/alpha-project/memory/b.md",
-			"projects/beta-project/memory/MEMORY.md",
 			"projects/beta-project/memory/a.md",
 		}, paths)
 	})

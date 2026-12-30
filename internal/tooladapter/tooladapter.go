@@ -29,4 +29,5 @@ type Adapter interface {
 	FromKnowledgePath(storePath string) (string, bool)
 	ReservesNoteFile(file string) bool
 	DerivedFile(toolPath string) (File, bool)
+	DerivedFiles(entries []Entry) []File
 }

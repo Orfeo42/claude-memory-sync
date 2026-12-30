@@ -59,7 +59,6 @@ func (Adapter) ToKnowledge(file tooladapter.File) ([]tooladapter.Entry, error) {
 func (adapter Adapter) FromKnowledge(entries []tooladapter.Entry) ([]tooladapter.File, error) {
 	files := []tooladapter.File{}
 	seen := map[string]bool{}
-	projects := map[string]bool{}
 	for _, entry := range entries {
 		if seen[entry.Path] {
 			return nil, domain.Error(tooladapter.ErrMalformed, "duplicate entry", slog.String("path", entry.Path))
@@ -75,12 +74,6 @@ func (adapter Adapter) FromKnowledge(entries []tooladapter.Entry) ([]tooladapter
 			return nil, domain.Error(err, "convert entry failed", slog.String("path", entry.Path))
 		}
 		files = append(files, tooladapter.File{Path: toolPath, Content: []byte(content)})
-		if place.Kind == layout.KindNote {
-			projects[place.Project] = true
-		}
-	}
-	for project := range projects {
-		files = append(files, notesIndexFile(machinelayout.NotesIndex(project)))
 	}
 	slices.SortFunc(files, func(a, b tooladapter.File) int {
 		return strings.Compare(a.Path, b.Path)
@@ -93,11 +86,7 @@ func (Adapter) DerivedFile(toolPath string) (tooladapter.File, bool) {
 	if !ok || place.kind != notesIndex {
 		return tooladapter.File{}, false
 	}
-	return notesIndexFile(toolPath), true
-}
-
-func notesIndexFile(toolPath string) tooladapter.File {
-	return tooladapter.File{Path: toolPath, Content: []byte(indexContent)}
+	return tooladapter.File{Path: toolPath, Content: []byte(indexContent)}, true
 }
 
 func contentToKnowledge(kind layout.Kind, content string) string {

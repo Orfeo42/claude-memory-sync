@@ -109,23 +109,32 @@ func (c Converter) StorePathToMachinePath(storePath string) (string, bool) {
 
 func (c Converter) StoreEntriesToMachineFiles(entries []tooladapter.Entry) Rendered {
 	rendered := Rendered{Files: []tooladapter.File{}, Skipped: []Skipped{}}
-	contents := map[string][]byte{}
+	produced := []tooladapter.File{}
+	indexable := []tooladapter.Entry{}
 	for _, entry := range entries {
 		files, err := c.storeEntryToMachineFiles(entry)
 		if err != nil {
 			rendered.Skipped = append(rendered.Skipped, Skipped{Path: entry.Path, Reason: reasonUnconvertible})
 			continue
 		}
-		for _, file := range files {
-			existing, seen := contents[file.Path]
-			if !seen {
-				contents[file.Path] = file.Content
-				rendered.Files = append(rendered.Files, file)
-				continue
-			}
-			if !bytes.Equal(existing, file.Content) {
-				rendered.Skipped = append(rendered.Skipped, Skipped{Path: file.Path, Reason: reasonConflicting})
-			}
+		produced = append(produced, files...)
+		if layout.Classify(entry.Path).Kind != layout.KindPlain {
+			indexable = append(indexable, entry)
+		}
+	}
+	for _, adapter := range c.registry.Adapters() {
+		produced = append(produced, adapter.DerivedFiles(indexable)...)
+	}
+	contents := map[string][]byte{}
+	for _, file := range produced {
+		existing, seen := contents[file.Path]
+		if !seen {
+			contents[file.Path] = file.Content
+			rendered.Files = append(rendered.Files, file)
+			continue
+		}
+		if !bytes.Equal(existing, file.Content) {
+			rendered.Skipped = append(rendered.Skipped, Skipped{Path: file.Path, Reason: reasonConflicting})
 		}
 	}
 	slices.SortFunc(rendered.Files, func(a, b tooladapter.File) int {
