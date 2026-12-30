@@ -310,6 +310,18 @@ func TestFind(t *testing.T) {
 		assert.Equal(t, "U+200F", got.CodePoint())
 	})
 
+	t.Run("directional mark after variation selector 16 is rejected", func(t *testing.T) {
+		got, found := hiddentext.Find([]byte("\u2764\uFE0F\u200F"))
+		require.True(t, found)
+		assert.Equal(t, "U+200F", got.CodePoint())
+	})
+
+	t.Run("directional mark after a leading byte order mark is rejected", func(t *testing.T) {
+		got, found := hiddentext.Find([]byte("\uFEFF\u200E"))
+		require.True(t, found)
+		assert.Equal(t, "U+200E", got.CodePoint())
+	})
+
 	t.Run("joiner between two directional marks is rejected", func(t *testing.T) {
 		got, found := hiddentext.Find([]byte("é\u200E\u200D\u200Eé"))
 		require.True(t, found)
