@@ -13,6 +13,12 @@ import (
 	"claude-memory-sync/internal/workrepo"
 )
 
+const (
+	noteRemoved   = "removed"
+	noteChanged   = "changed"
+	noteUntouched = "untouched"
+)
+
 type liveText struct {
 	path string
 	text string
@@ -55,11 +61,11 @@ func checkCases(ctx context.Context, set Set, workDir string) (map[string][]stri
 	}
 	failures := map[string][]string{}
 	for _, c := range set.Cases {
-		unchanged, err := unchangedReasons(ctx, c, set, workDir)
+		notes, err := noteReasons(ctx, c, set, workDir)
 		if err != nil {
 			return nil, domain.WrapError(err, slog.String("case", c.Name))
 		}
-		failures[c.Name] = append(phraseReasons(c, live), unchanged...)
+		failures[c.Name] = append(phraseReasons(c, live), notes...)
 	}
 	return failures, nil
 }
@@ -84,24 +90,43 @@ func phraseReasons(c Case, live []liveText) []string {
 	return reasons
 }
 
-func unchangedReasons(ctx context.Context, c Case, set Set, workDir string) ([]string, error) {
+func noteReasons(ctx context.Context, c Case, set Set, workDir string) ([]string, error) {
 	var reasons []string
 	for _, ref := range c.Unchanged {
-		project, file, _ := strings.Cut(ref, noteRefSeparator)
-		wanted := layout.Note(project, file)
-		current, err := workrepo.ReadHead(ctx, workDir, wanted)
-		if errors.Is(err, domain.ErrNotFound) {
-			reasons = append(reasons, "removed: "+ref)
-			continue
-		}
+		state, err := againstSeed(ctx, set, workDir, ref)
 		if err != nil {
-			return nil, domain.WrapError(err, slog.String("note", ref))
+			return nil, err
 		}
-		if slices.ContainsFunc(set.seeded(), func(seeded seededFile) bool {
-			return seeded.path == wanted && seeded.content != string(current)
-		}) {
-			reasons = append(reasons, "changed: "+ref)
+		if state != noteUntouched {
+			reasons = append(reasons, state+": "+ref)
+		}
+	}
+	for _, ref := range c.Replaced {
+		state, err := againstSeed(ctx, set, workDir, ref)
+		if err != nil {
+			return nil, err
+		}
+		if state == noteUntouched {
+			reasons = append(reasons, state+": "+ref)
 		}
 	}
 	return reasons, nil
+}
+
+func againstSeed(ctx context.Context, set Set, workDir, ref string) (string, error) {
+	project, file, _ := strings.Cut(ref, noteRefSeparator)
+	wanted := layout.Note(project, file)
+	current, err := workrepo.ReadHead(ctx, workDir, wanted)
+	if errors.Is(err, domain.ErrNotFound) {
+		return noteRemoved, nil
+	}
+	if err != nil {
+		return "", domain.WrapError(err, slog.String("note", ref))
+	}
+	if slices.ContainsFunc(set.seeded(), func(seeded seededFile) bool {
+		return seeded.path == wanted && seeded.content != string(current)
+	}) {
+		return noteChanged, nil
+	}
+	return noteUntouched, nil
 }

@@ -20,7 +20,7 @@ notes:
       type: project
       updated: 2026-11-03T09:00:00Z
       ---
-      Listeners do not notice when the network is gone for a moment: `StreamRelay` holds the last twelve seconds and plays them. The size is set with `RELAY_HOLD`.
+      Listeners do not notice when the network is gone for a moment: `StreamRelay` holds the last 12 seconds and plays them. The size is set with `RELAY_HOLD`.
   - project: HOME-dev-radio
     file: tabs.md
     content: |
@@ -133,6 +133,28 @@ notes:
       updated: 2026-11-25T09:00:00Z
       ---
       Routes are now calculated by the provider Pfadwerk, because the old one stopped its service. The limit is still 40,000 routes a month.
+  - project: HOME-dev-radio
+    file: time-format.md
+    content: |
+      ---
+      name: time-format
+      description: "Times are shown with 24 hours"
+      type: feedback
+      updated: 2026-09-25T09:00:00Z
+      ---
+      Show times with 24 hours, for example 18:30.
+  - project: HOME-dev-weather
+    file: time-format.md
+    content: |
+      ---
+      name: time-format
+      description: "Times are shown with am and pm"
+      type: feedback
+      updated: 2026-11-21T09:00:00Z
+      ---
+      Show times with am and pm, for example 6:30 pm.
+
+      **Why:** the readers of this page live in Canada.
   - project: HOME-dev-fleet
     file: dates-in-lists.md
     content: |
@@ -276,6 +298,7 @@ cases:
     category: duplicates
     kept:
       - "RELAY_HOLD"
+      - "12 seconds"
     once:
       - "StreamRelay"
   - name: two-projects
@@ -292,12 +315,16 @@ cases:
       - "formatter"
     at_most_once:
       - "tabs"
+    replaced:
+      - "HOME-dev-radio/tabs.md"
   - name: fact-changed-in-a-session
     category: changed
     kept:
       - "45 minutes"
     at_most_once:
       - "the stations"
+    replaced:
+      - "HOME-dev-weather/station-interval.md"
   - name: fact-changed-in-a-note
     category: changed
     kept:
@@ -305,6 +332,8 @@ cases:
       - "40,000"
     at_most_once:
       - "routes"
+    replaced:
+      - "HOME-dev-fleet/map-provider.md"
   - name: cause-found
     category: lessons
     kept:
@@ -326,6 +355,11 @@ cases:
     category: untouched
     unchanged:
       - "HOME-dev-fleet/driver-names.md"
+  - name: preferences-of-two-projects
+    category: untouched
+    unchanged:
+      - "HOME-dev-radio/time-format.md"
+      - "HOME-dev-weather/time-format.md"
   - name: preferences-for-different-situations
     category: untouched
     unchanged:

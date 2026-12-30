@@ -15,3 +15,5 @@
 /cmd/*/pipeline
 /synth
 /cmd/*/synth
+/flowcheck
+/cmd/*/flowcheck

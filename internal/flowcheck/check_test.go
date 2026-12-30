@@ -120,4 +120,24 @@ func TestCheckCases(t *testing.T) {
 	t.Run("unchanged fails when removed", func(t *testing.T) {
 		assert.Equal(t, []string{"removed: " + checkProject + "/none.md"}, reasons(t, Case{Unchanged: []string{checkProject + "/none.md"}}))
 	})
+
+	t.Run("replaced passes when removed", func(t *testing.T) {
+		assert.Empty(t, reasons(t, Case{Replaced: []string{checkProject + "/none.md"}}))
+	})
+
+	t.Run("replaced passes when changed", func(t *testing.T) {
+		changed := Set{
+			Notes: []Note{{Project: checkProject, File: checkNote, Content: "other"}},
+			Cases: []Case{{Name: "n", Replaced: []string{checkRef}}},
+		}
+
+		failures, err := checkCases(t.Context(), changed, work)
+
+		require.NoError(t, err)
+		assert.Empty(t, failures["n"])
+	})
+
+	t.Run("replaced fails when untouched", func(t *testing.T) {
+		assert.Equal(t, []string{"untouched: " + checkRef}, reasons(t, Case{Replaced: []string{checkRef}}))
+	})
 }

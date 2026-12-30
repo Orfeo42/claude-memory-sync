@@ -338,6 +338,8 @@ func TestLoginModels(t *testing.T) {
 		script := "#!/usr/bin/env bash\ncat > /dev/null\nprintf '%s ' \"$@\"\npwd\n"
 		require.NoError(t, os.WriteFile(filepath.Join(bin, "claude"), []byte(script), 0o700))
 		t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+		t.Setenv("HOME", t.TempDir())
+		t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
 		t.Setenv("ANTHROPIC_API_KEY", "")
 		dir, err := filepath.EvalSymlinks(t.TempDir())
 		require.NoError(t, err)

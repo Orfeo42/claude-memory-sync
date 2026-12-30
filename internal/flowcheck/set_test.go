@@ -79,9 +79,9 @@ cases:
 		assertInvalid(t, "cases:\n  - {name: n, category: c}\n", "case without an expectation", "case=n")
 	})
 
-	t.Run("unchanged names no seeded note", func(t *testing.T) {
+	t.Run("case names no seeded note", func(t *testing.T) {
 		assertInvalid(t, "cases:\n  - {name: n, category: c, unchanged: [HOME-made-up/none.md]}\n",
-			"unchanged names no seeded note", "case=n", "note=HOME-made-up/none.md")
+			"case names no seeded note", "case=n", "note=HOME-made-up/none.md")
 	})
 
 	t.Run("unknown phrase in kept", func(t *testing.T) {
@@ -106,6 +106,23 @@ cases:
 	t.Run("empty phrase in at_most_once", func(t *testing.T) {
 		assertInvalid(t, "rules: [{file: a.md, content: text}]\ncases:\n  - {name: n, category: c, at_most_once: ['']}\n",
 			"phrase is in no seeded text", "case=n")
+	})
+
+	t.Run("replaced alone is an expectation", func(t *testing.T) {
+		set, err := Parse([]byte("notes: [{project: p, file: a.md, content: x}]\ncases:\n  - {name: n, category: c, replaced: [p/a.md]}\n"))
+
+		require.NoError(t, err)
+		assert.Equal(t, []string{"p/a.md"}, set.Cases[0].Replaced)
+	})
+
+	t.Run("replaced names no seeded note", func(t *testing.T) {
+		assertInvalid(t, "cases:\n  - {name: n, category: c, replaced: [HOME-made-up/none.md]}\n",
+			"case names no seeded note", "case=n", "note=HOME-made-up/none.md")
+	})
+
+	t.Run("empty note in replaced", func(t *testing.T) {
+		assertInvalid(t, "rules: [{file: a.md, content: text}]\ncases:\n  - {name: n, category: c, replaced: ['']}\n",
+			"case names no seeded note", "case=n")
 	})
 
 	t.Run("unknown phrase in gone", func(t *testing.T) {
@@ -146,7 +163,7 @@ cases:
 
 	t.Run("empty note in unchanged", func(t *testing.T) {
 		assertInvalid(t, "rules: [{file: a.md, content: text}]\ncases:\n  - {name: n, category: c, unchanged: ['']}\n",
-			"unchanged names no seeded note", "case=n")
+			"case names no seeded note", "case=n")
 	})
 
 	t.Run("unknown session kind", func(t *testing.T) {

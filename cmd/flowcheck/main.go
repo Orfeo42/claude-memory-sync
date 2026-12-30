@@ -127,7 +127,7 @@ func run(ctx context.Context, cfg config, set flowcheck.Set, models flowcheck.Mo
 
 	var jsonFile *os.File
 	if cfg.jsonFile != "" {
-		jsonFile, err = os.OpenFile(cfg.jsonFile, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, reportPerm)
+		jsonFile, err = os.OpenFile(cfg.jsonFile, os.O_WRONLY|os.O_CREATE, reportPerm)
 		if err != nil {
 			return flowcheck.Report{}, domain.Error(err, "open report file failed", slog.String("file", cfg.jsonFile))
 		}
@@ -152,7 +152,13 @@ func writeReport(file *os.File, report flowcheck.Report) error {
 	if err != nil {
 		return domain.Error(err, "encode report failed")
 	}
-	_, err = file.Write(append(encoded, '\n'))
+	info, err := file.Stat()
+	if err == nil && info.Mode().IsRegular() {
+		err = file.Truncate(0)
+	}
+	if err == nil {
+		_, err = file.Write(append(encoded, '\n'))
+	}
 	if err := errors.Join(err, file.Close()); err != nil {
 		return domain.Error(err, "write report file failed", slog.String("file", file.Name()))
 	}

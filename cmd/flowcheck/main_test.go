@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -75,6 +76,43 @@ func TestExecute(t *testing.T) {
 
 	t.Run("long help", func(t *testing.T) {
 		assert.Equal(t, 0, execute([]string{"--help"}))
+	})
+
+	fakeClaude := func(t *testing.T, script string) string {
+		t.Helper()
+		bin := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(bin, "claude"), []byte("#!/usr/bin/env bash\ncat > /dev/null\n"+script), 0o700))
+		t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+		t.Setenv("HOME", t.TempDir())
+		t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+		t.Setenv("ANTHROPIC_API_KEY", "")
+		t.Setenv("TMPDIR", t.TempDir())
+		return filepath.Join(t.TempDir(), "report.json")
+	}
+
+	t.Run("a model that cannot be called", func(t *testing.T) {
+		file := fakeClaude(t, "exit 1\n")
+
+		assert.Equal(t, 1, execute([]string{"--runs", "1", "--json", file}))
+	})
+
+	t.Run("failed cases of a measured run", func(t *testing.T) {
+		file := fakeClaude(t, `if [[ "$*" == *--json-schema* ]]; then
+	printf '%s' '{"subtype":"success","is_error":false,"structured_output":{"lessons":[]}}'
+else
+	printf 'NOTHING'
+fi
+`)
+
+		assert.Equal(t, 0, execute([]string{"--runs", "1", "--json", file}))
+
+		written, err := os.ReadFile(file)
+		require.NoError(t, err)
+		var report flowcheck.Report
+		require.NoError(t, json.Unmarshal(written, &report))
+		require.Len(t, report.Runs, 1)
+		assert.Empty(t, report.Runs[0].NotMeasured)
+		assert.True(t, slices.ContainsFunc(report.Cases, func(c flowcheck.CaseResult) bool { return c.Measured == 1 && c.Passed == 0 }))
 	})
 }
 
@@ -158,6 +196,36 @@ func TestRun(t *testing.T) {
 		assert.Empty(t, unused.InCalls())
 	})
 
+	earlier := strings.Repeat("earlier report\n", 1000)
+
+	t.Run("an earlier longer report is replaced", func(t *testing.T) {
+		file := filepath.Join(t.TempDir(), "report.json")
+		require.NoError(t, os.WriteFile(file, []byte(earlier), 0o600))
+
+		report, err := run(t.Context(), config{runs: 1, jsonFile: file}, set, models, io.Discard)
+
+		require.NoError(t, err)
+		written, err := os.ReadFile(file)
+		require.NoError(t, err)
+		var decoded flowcheck.Report
+		require.NoError(t, json.Unmarshal(written, &decoded))
+		assert.Equal(t, report.Cases, decoded.Cases)
+	})
+
+	t.Run("a cancelled run keeps the earlier report", func(t *testing.T) {
+		file := filepath.Join(t.TempDir(), "report.json")
+		require.NoError(t, os.WriteFile(file, []byte(earlier), 0o600))
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+
+		_, err := run(ctx, config{runs: 1, jsonFile: file}, set, models, io.Discard)
+
+		require.ErrorIs(t, err, context.Canceled)
+		written, err := os.ReadFile(file)
+		require.NoError(t, err)
+		assert.Equal(t, earlier, string(written))
+	})
+
 	t.Run("removes the temporary directory", func(t *testing.T) {
 		temp := t.TempDir()
 		t.Setenv("TMPDIR", temp)
@@ -176,5 +244,14 @@ func TestRun(t *testing.T) {
 		_, err := run(t.Context(), cfg, set, &flowcheck.MockModels{}, io.Discard)
 
 		require.ErrorIs(t, err, domain.ErrValidation)
+	})
+}
+
+func TestWriteReport(t *testing.T) {
+	t.Run("a target that cannot be emptied", func(t *testing.T) {
+		device, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+		require.NoError(t, err)
+
+		require.NoError(t, writeReport(device, flowcheck.Report{}))
 	})
 }
