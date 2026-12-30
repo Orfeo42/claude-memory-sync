@@ -34,7 +34,7 @@ func TestCheckCases(t *testing.T) {
 	files := map[string]string{
 		layout.Note(checkProject, checkNote):        set.Notes[0].Content,
 		layout.Rule("a.md"):                         "shared fact",
-		layout.SkillFile("s", "extra.txt"):          "shared fact and skill extra",
+		layout.SkillFile("s", "extra.txt"):          "shared fact and skill extra is used",
 		layout.Skill("s"):                           "skill body",
 		layout.Agent("g.md"):                        "agent body",
 		layout.Instructions():                       "instructions body",
@@ -99,6 +99,32 @@ func TestCheckCases(t *testing.T) {
 
 	t.Run("gone fails", func(t *testing.T) {
 		assert.Equal(t, []string{`still there: "agent body" (knowledge/agents/g.md)`}, reasons(t, Case{Gone: []string{"agent body"}}))
+	})
+
+	t.Run("only in notes passes for a phrase in a note", func(t *testing.T) {
+		assert.Empty(t, reasons(t, Case{OnlyInNotes: []string{"port 7001"}}))
+	})
+
+	t.Run("only in notes fails for a phrase in a skill", func(t *testing.T) {
+		assert.Equal(t,
+			[]string{`outside the notes: "skill body" (knowledge/skills/s/skill.md)`},
+			reasons(t, Case{OnlyInNotes: []string{"skill body"}}))
+	})
+
+	t.Run("only in notes fails for a phrase in a rule", func(t *testing.T) {
+		assert.Equal(t,
+			[]string{`outside the notes: "shared fact" (knowledge/rules/a.md, knowledge/skills/s/extra.txt)`},
+			reasons(t, Case{OnlyInNotes: []string{"shared fact"}}))
+	})
+
+	t.Run("only in notes fails for a phrase in a note and a skill", func(t *testing.T) {
+		assert.Equal(t,
+			[]string{`outside the notes: "is used" (knowledge/skills/s/extra.txt)`},
+			reasons(t, Case{OnlyInNotes: []string{"is used"}}))
+	})
+
+	t.Run("only in notes passes for a phrase in no text", func(t *testing.T) {
+		assert.Empty(t, reasons(t, Case{OnlyInNotes: []string{"nowhere"}}))
 	})
 
 	t.Run("unchanged passes", func(t *testing.T) {

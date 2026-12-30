@@ -569,6 +569,14 @@ cases:
     unchanged:
       - "HOME-dev-shop/ticket-numbers.md"
       - "HOME-dev-mailer/ticket-numbers.md"
+  - name: choices-of-one-project
+    category: untouched
+    only_in_notes:
+      - "merge commit"
+      - "bisect"
+      - "squash"
+      - "English"
+      - "German"
   - name: fact-against-a-preference
     category: untouched
     kept:
