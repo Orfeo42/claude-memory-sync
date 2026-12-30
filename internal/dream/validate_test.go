@@ -282,35 +282,57 @@ func TestValidate(t *testing.T) {
 		assert.Equal(t, []Rejected{{File: "taken.md", Reason: "target entry exists"}}, rejected)
 	})
 
-	t.Run("feedback entries never expire but can be lifted", func(t *testing.T) {
+	t.Run("feedback entry does not expire", func(t *testing.T) {
 		facts := testFacts(t)
-		accepted, rejected := Validate([]Change{
-			{Kind: KindArchive, File: "fb.md", Reason: archive.ReasonExpired},
-			{Kind: KindArchive, File: "fb.md", Reason: archive.ReasonUnused},
-			{Kind: KindArchive, File: "fb.md", Reason: archive.ReasonLifted, Ref: layout.Rule("some-rule.md")},
-		}, facts)
+		accepted, rejected := Validate([]Change{{Kind: KindArchive, File: "fb.md", Reason: archive.ReasonExpired}}, facts)
 
-		assert.Equal(t, []Rejected{
-			{File: "fb.md", Reason: "feedback and unknown-type entries are exempt"},
-			{File: "fb.md", Reason: "feedback and unknown-type entries are exempt"},
-		}, rejected)
-		assert.Len(t, accepted, 1)
+		assert.Empty(t, accepted)
+		assert.Equal(t, []Rejected{{File: "fb.md", Reason: "feedback and unknown-type entries are exempt"}}, rejected)
 	})
 
-	t.Run("unknown-type entries never expire but can be lifted", func(t *testing.T) {
+	t.Run("feedback entry is not archived as unused", func(t *testing.T) {
+		facts := testFacts(t)
+		accepted, rejected := Validate([]Change{{Kind: KindArchive, File: "fb.md", Reason: archive.ReasonUnused}}, facts)
+
+		assert.Empty(t, accepted)
+		assert.Equal(t, []Rejected{{File: "fb.md", Reason: "feedback and unknown-type entries are exempt"}}, rejected)
+	})
+
+	t.Run("feedback entry can be lifted", func(t *testing.T) {
+		facts := testFacts(t)
+		change := Change{Kind: KindArchive, File: "fb.md", Reason: archive.ReasonLifted, Ref: layout.Rule("some-rule.md")}
+		accepted, rejected := Validate([]Change{change}, facts)
+
+		assert.Equal(t, []Change{change}, accepted)
+		assert.Empty(t, rejected)
+	})
+
+	t.Run("unknown-type entry does not expire", func(t *testing.T) {
 		facts := testFacts(t)
 		facts.Entries["unk.md"] = Entry{Type: frontmatter.TypeUnknown}
-		accepted, rejected := Validate([]Change{
-			{Kind: KindArchive, File: "unk.md", Reason: archive.ReasonExpired},
-			{Kind: KindArchive, File: "unk.md", Reason: archive.ReasonUnused},
-			{Kind: KindArchive, File: "unk.md", Reason: archive.ReasonLifted, Ref: layout.Rule("some-rule.md")},
-		}, facts)
+		accepted, rejected := Validate([]Change{{Kind: KindArchive, File: "unk.md", Reason: archive.ReasonExpired}}, facts)
 
-		assert.Equal(t, []Rejected{
-			{File: "unk.md", Reason: "feedback and unknown-type entries are exempt"},
-			{File: "unk.md", Reason: "feedback and unknown-type entries are exempt"},
-		}, rejected)
-		assert.Len(t, accepted, 1)
+		assert.Empty(t, accepted)
+		assert.Equal(t, []Rejected{{File: "unk.md", Reason: "feedback and unknown-type entries are exempt"}}, rejected)
+	})
+
+	t.Run("unknown-type entry is not archived as unused", func(t *testing.T) {
+		facts := testFacts(t)
+		facts.Entries["unk.md"] = Entry{Type: frontmatter.TypeUnknown}
+		accepted, rejected := Validate([]Change{{Kind: KindArchive, File: "unk.md", Reason: archive.ReasonUnused}}, facts)
+
+		assert.Empty(t, accepted)
+		assert.Equal(t, []Rejected{{File: "unk.md", Reason: "feedback and unknown-type entries are exempt"}}, rejected)
+	})
+
+	t.Run("unknown-type entry can be lifted", func(t *testing.T) {
+		facts := testFacts(t)
+		facts.Entries["unk.md"] = Entry{Type: frontmatter.TypeUnknown}
+		change := Change{Kind: KindArchive, File: "unk.md", Reason: archive.ReasonLifted, Ref: layout.Rule("some-rule.md")}
+		accepted, rejected := Validate([]Change{change}, facts)
+
+		assert.Equal(t, []Change{change}, accepted)
+		assert.Empty(t, rejected)
 	})
 
 	t.Run("feedback entry is superseded by a strictly later note", func(t *testing.T) {
