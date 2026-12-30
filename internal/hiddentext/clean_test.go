@@ -87,4 +87,13 @@ func TestClean(t *testing.T) {
 	t.Run("next line becomes newline", func(t *testing.T) {
 		assert.Equal(t, "a\nb", string(hiddentext.Clean([]byte("a\u0085b"))))
 	})
+
+	t.Run("line and paragraph separators become newline", func(t *testing.T) {
+		assert.Equal(t, "a\nb\nc", string(hiddentext.Clean([]byte("a\u2028b\u2029c"))))
+	})
+
+	t.Run("joiners between no-break spaces removed", func(t *testing.T) {
+		out := hiddentext.Clean([]byte("a\u00A0\u200D\u00A0\u200C\u00A0b"))
+		assert.Equal(t, "a\u00A0\u00A0\u00A0b", string(out))
+	})
 }

@@ -76,11 +76,11 @@ func isInvisible(r rune) bool {
 		return false
 	}
 
-	return unicode.In(r, unicode.Cc, unicode.Cf, unicode.Variation_Selector, unicode.Other_Default_Ignorable_Code_Point)
+	return unicode.In(r, unicode.Cc, unicode.Cf, unicode.Variation_Selector, unicode.Other_Default_Ignorable_Code_Point, unicode.Zl, unicode.Zp)
 }
 
 func isPlainNonASCII(r rune) bool {
-	return r > maxASCII && !isInvisible(r)
+	return r > maxASCII && !isInvisible(r) && !unicode.IsSpace(r)
 }
 
 func isKeycapBase(r rune) bool {

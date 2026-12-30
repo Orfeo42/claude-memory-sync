@@ -321,6 +321,46 @@ func TestFind(t *testing.T) {
 		require.True(t, found)
 		assert.Equal(t, "U+FE0F", got.CodePoint())
 	})
+
+	t.Run("line separator is rejected", func(t *testing.T) {
+		got, found := hiddentext.Find([]byte("a\u2028b"))
+		require.True(t, found)
+		assert.Equal(t, "U+2028", got.CodePoint())
+	})
+
+	t.Run("paragraph separator is rejected", func(t *testing.T) {
+		got, found := hiddentext.Find([]byte("a\u2029b"))
+		require.True(t, found)
+		assert.Equal(t, "U+2029", got.CodePoint())
+	})
+
+	t.Run("ZWJ between no-break spaces is rejected", func(t *testing.T) {
+		got, found := hiddentext.Find([]byte("\u00A0\u200D\u00A0"))
+		require.True(t, found)
+		assert.Equal(t, "U+200D", got.CodePoint())
+	})
+
+	t.Run("ZWNJ next to an ideographic space is rejected", func(t *testing.T) {
+		got, found := hiddentext.Find([]byte("é\u200C\u3000"))
+		require.True(t, found)
+		assert.Equal(t, "U+200C", got.CodePoint())
+	})
+
+	t.Run("variation selector 16 after a no-break space is rejected", func(t *testing.T) {
+		got, found := hiddentext.Find([]byte("\u00A0\uFE0F"))
+		require.True(t, found)
+		assert.Equal(t, "U+FE0F", got.CodePoint())
+	})
+
+	t.Run("no-break space between letters is allowed", func(t *testing.T) {
+		_, found := hiddentext.Find([]byte("a\u00A0b"))
+		assert.False(t, found)
+	})
+
+	t.Run("directional mark after a space is allowed", func(t *testing.T) {
+		_, found := hiddentext.Find([]byte("a \u200Fb"))
+		assert.False(t, found)
+	})
 }
 
 func TestFindingCodePoint(t *testing.T) {
