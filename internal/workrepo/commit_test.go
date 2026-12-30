@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"claude-memory-sync/internal/gitutil"
+	"claude-memory-sync/internal/guardrails"
 	"claude-memory-sync/internal/layout"
 
 	"github.com/stretchr/testify/assert"
@@ -367,5 +368,195 @@ func TestIgnoredContent(t *testing.T) {
 
 		require.NoError(t, err)
 		assert.NoFileExists(t, filepath.Join(workDir, "skill", "data.txt"))
+	})
+}
+
+func TestCommitContentCheck(t *testing.T) {
+	const hidden = "note\u200Btext"
+
+	write := func(t *testing.T, workDir, name, content string) {
+		t.Helper()
+		require.NoError(t, os.WriteFile(filepath.Join(workDir, name), []byte(content), 0o600))
+	}
+	commit := func(t *testing.T, workDir string) (bool, error) {
+		t.Helper()
+		lock := filepath.Join(t.TempDir(), "canonical.lock")
+		return Commit(t.Context(), CommitOptions{WorkDir: workDir, Lock: lock, Message: "change", Pathspec: "."})
+	}
+
+	t.Run("a new file with a hidden character is refused", func(t *testing.T) {
+		workDir := newTestWorkDir(t)
+		head := gittest.RunGit(t, workDir, nil, "rev-parse", "HEAD")
+		write(t, workDir, "new.md", hidden)
+
+		committed, err := commit(t, workDir)
+
+		require.ErrorIs(t, err, guardrails.ErrHiddenCharacter)
+		assert.False(t, committed)
+		assert.Equal(t, head, gittest.RunGit(t, workDir, nil, "rev-parse", "HEAD"))
+		assert.FileExists(t, filepath.Join(workDir, "new.md"))
+		assert.Equal(t, "?? new.md", strings.TrimSpace(gittest.RunGit(t, workDir, nil, "status", "--porcelain")))
+	})
+
+	t.Run("a changed tracked file with a hidden character is refused", func(t *testing.T) {
+		workDir := newTestWorkDir(t)
+		head := gittest.RunGit(t, workDir, nil, "rev-parse", "HEAD")
+		write(t, workDir, "README.md", hidden)
+
+		committed, err := commit(t, workDir)
+
+		require.ErrorIs(t, err, guardrails.ErrHiddenCharacter)
+		assert.False(t, committed)
+		assert.Equal(t, head, gittest.RunGit(t, workDir, nil, "rev-parse", "HEAD"))
+		assert.Empty(t, gittest.RunGit(t, workDir, nil, "diff", "--cached", "--name-only"))
+	})
+
+	t.Run("an already staged new file with a hidden character is refused", func(t *testing.T) {
+		workDir := newTestWorkDir(t)
+		head := gittest.RunGit(t, workDir, nil, "rev-parse", "HEAD")
+		write(t, workDir, "new.md", hidden)
+		gittest.RunGit(t, workDir, nil, "add", "-A")
+
+		committed, err := commit(t, workDir)
+
+		require.ErrorIs(t, err, guardrails.ErrHiddenCharacter)
+		assert.False(t, committed)
+		assert.Equal(t, head, gittest.RunGit(t, workDir, nil, "rev-parse", "HEAD"))
+		assert.Equal(t, "?? new.md", strings.TrimSpace(gittest.RunGit(t, workDir, nil, "status", "--porcelain")))
+	})
+
+	t.Run("a secret is refused", func(t *testing.T) {
+		workDir := newTestWorkDir(t)
+		head := gittest.RunGit(t, workDir, nil, "rev-parse", "HEAD")
+		write(t, workDir, "new.md", "ghp_"+strings.Repeat("a", 24))
+
+		committed, err := commit(t, workDir)
+
+		require.ErrorIs(t, err, guardrails.ErrSecretDetected)
+		assert.False(t, committed)
+		assert.Equal(t, head, gittest.RunGit(t, workDir, nil, "rev-parse", "HEAD"))
+	})
+
+	t.Run("an unchanged file with a hidden character does not block another file", func(t *testing.T) {
+		workDir := newTestWorkDir(t)
+		commitFile(t, workDir, "old.md", hidden)
+		write(t, workDir, "new.md", "new")
+
+		committed, err := commit(t, workDir)
+
+		require.NoError(t, err)
+		assert.True(t, committed)
+		assert.Equal(t, "new", gittest.RunGit(t, workDir, nil, "show", "HEAD:new.md"))
+	})
+
+	t.Run("the deletion of a file with a hidden character is committed", func(t *testing.T) {
+		workDir := newTestWorkDir(t)
+		commitFile(t, workDir, "old.md", hidden)
+		require.NoError(t, os.Remove(filepath.Join(workDir, "old.md")))
+
+		committed, err := commit(t, workDir)
+
+		require.NoError(t, err)
+		assert.True(t, committed)
+		assert.Empty(t, gittest.RunGit(t, workDir, nil, "ls-files", "old.md"))
+	})
+
+	t.Run("a staged file is checked when the work dir is a subdirectory", func(t *testing.T) {
+		workDir := newTestWorkDir(t)
+		sub := filepath.Join(workDir, "sub")
+		require.NoError(t, os.MkdirAll(sub, 0o750))
+		write(t, sub, "new.md", hidden)
+		gittest.RunGit(t, workDir, nil, "add", "-A")
+
+		committed, err := commit(t, sub)
+
+		require.ErrorIs(t, err, guardrails.ErrHiddenCharacter)
+		assert.False(t, committed)
+	})
+
+	t.Run("a directory replaced by a clean file is committed", func(t *testing.T) {
+		workDir := newTestWorkDir(t)
+		commitFile(t, workDir, "dir/a.md", "a")
+		require.NoError(t, os.RemoveAll(filepath.Join(workDir, "dir")))
+		write(t, workDir, "dir", "now a file")
+
+		committed, err := commit(t, workDir)
+
+		require.NoError(t, err)
+		assert.True(t, committed)
+		assert.Equal(t, "now a file", gittest.RunGit(t, workDir, nil, "show", "HEAD:dir"))
+	})
+
+	t.Run("a symlink to a directory is committed", func(t *testing.T) {
+		workDir := newTestWorkDir(t)
+		commitFile(t, workDir, "dir/a.md", "a")
+		require.NoError(t, os.Symlink("dir", filepath.Join(workDir, "link")))
+
+		committed, err := commit(t, workDir)
+
+		require.NoError(t, err)
+		assert.True(t, committed)
+		assert.Equal(t, "dir", gittest.RunGit(t, workDir, nil, "show", "HEAD:link"))
+	})
+
+	t.Run("a dangling symlink with a hidden character in its target is refused", func(t *testing.T) {
+		workDir := newTestWorkDir(t)
+		require.NoError(t, os.Symlink(hidden, filepath.Join(workDir, "link")))
+
+		committed, err := commit(t, workDir)
+
+		require.ErrorIs(t, err, guardrails.ErrHiddenCharacter)
+		assert.False(t, committed)
+		assert.Empty(t, gittest.RunGit(t, workDir, nil, "diff", "--cached", "--name-only"))
+	})
+
+	t.Run("a mode change of a file with a hidden character is committed", func(t *testing.T) {
+		workDir := newTestWorkDir(t)
+		commitFile(t, workDir, "old.sh", hidden)
+		require.NoError(t, os.Chmod(filepath.Join(workDir, "old.sh"), 0o700))
+
+		committed, err := commit(t, workDir)
+
+		require.NoError(t, err)
+		assert.True(t, committed)
+		assert.Contains(t, gittest.RunGit(t, workDir, nil, "ls-files", "--stage", "old.sh"), "100755")
+	})
+
+	t.Run("a pure rename of a file with a hidden character is committed", func(t *testing.T) {
+		workDir := newTestWorkDir(t)
+		commitFile(t, workDir, "old.md", hidden)
+		require.NoError(t, os.Rename(filepath.Join(workDir, "old.md"), filepath.Join(workDir, "moved.md")))
+
+		committed, err := commit(t, workDir)
+
+		require.NoError(t, err)
+		assert.True(t, committed)
+		assert.Equal(t, "moved.md", strings.TrimSpace(gittest.RunGit(t, workDir, nil, "ls-files", "moved.md", "old.md")))
+	})
+
+	t.Run("a parent pathspec from a subdirectory checks the parent file", func(t *testing.T) {
+		workDir := newTestWorkDir(t)
+		sub := filepath.Join(workDir, "sub")
+		require.NoError(t, os.MkdirAll(sub, 0o750))
+		write(t, workDir, "new.md", hidden)
+		gittest.RunGit(t, workDir, nil, "add", "-A")
+		lock := filepath.Join(t.TempDir(), "canonical.lock")
+
+		committed, err := Commit(t.Context(), CommitOptions{WorkDir: sub, Lock: lock, Message: "change", Pathspec: ".."})
+
+		require.ErrorIs(t, err, guardrails.ErrHiddenCharacter)
+		assert.False(t, committed)
+	})
+
+	t.Run("a refusal in a repository without commits leaves nothing staged", func(t *testing.T) {
+		reposDir, _, workDir := newEmptyStoreFixture(t)
+		require.NoError(t, EnsureWork(t.Context(), reposDir, workDir))
+		write(t, workDir, "new.md", hidden)
+
+		committed, err := commit(t, workDir)
+
+		require.ErrorIs(t, err, guardrails.ErrHiddenCharacter)
+		assert.False(t, committed)
+		assert.Empty(t, gittest.RunGit(t, workDir, nil, "ls-files", "--cached"))
 	})
 }
