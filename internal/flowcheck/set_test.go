@@ -58,7 +58,8 @@ func TestParse(t *testing.T) {
 	})
 
 	t.Run("case without a name", func(t *testing.T) {
-		assertInvalid(t, "cases:\n  - {category: c, kept: [x]}\n", "case without a name", "case=")
+		assertInvalid(t, "rules: [{file: a.md, content: text}]\ncases:\n  - {name: n, category: c, kept: [text]}\n  - {category: c, kept: [text]}\n",
+			"case without a name", "position=2")
 	})
 
 	t.Run("case name used twice", func(t *testing.T) {
@@ -89,6 +90,22 @@ cases:
 
 	t.Run("unknown phrase in once", func(t *testing.T) {
 		assertInvalid(t, "cases:\n  - {name: n, category: c, once: [typo]}\n", "phrase is in no seeded text", "case=n")
+	})
+
+	t.Run("at_most_once alone is an expectation", func(t *testing.T) {
+		set, err := Parse([]byte("rules: [{file: a.md, content: text}]\ncases:\n  - {name: n, category: c, at_most_once: [text]}\n"))
+
+		require.NoError(t, err)
+		assert.Equal(t, []string{"text"}, set.Cases[0].AtMostOnce)
+	})
+
+	t.Run("unknown phrase in at_most_once", func(t *testing.T) {
+		assertInvalid(t, "cases:\n  - {name: n, category: c, at_most_once: [typo]}\n", "phrase is in no seeded text", "case=n")
+	})
+
+	t.Run("empty phrase in at_most_once", func(t *testing.T) {
+		assertInvalid(t, "rules: [{file: a.md, content: text}]\ncases:\n  - {name: n, category: c, at_most_once: ['']}\n",
+			"phrase is in no seeded text", "case=n")
 	})
 
 	t.Run("unknown phrase in gone", func(t *testing.T) {

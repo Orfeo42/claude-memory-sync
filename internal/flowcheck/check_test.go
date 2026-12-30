@@ -79,6 +79,20 @@ func TestCheckCases(t *testing.T) {
 			reasons(t, Case{Once: []string{"shared fact"}}))
 	})
 
+	t.Run("at most once passes in no text", func(t *testing.T) {
+		assert.Empty(t, reasons(t, Case{AtMostOnce: []string{"nowhere"}}))
+	})
+
+	t.Run("at most once passes in one text", func(t *testing.T) {
+		assert.Empty(t, reasons(t, Case{AtMostOnce: []string{"port 7001"}}))
+	})
+
+	t.Run("at most once fails when in two texts", func(t *testing.T) {
+		assert.Equal(t,
+			[]string{`in 2 texts: "shared fact" (knowledge/rules/a.md, knowledge/skills/s/extra.txt)`},
+			reasons(t, Case{AtMostOnce: []string{"shared fact"}}))
+	})
+
 	t.Run("gone passes for topic pages, archive and plain files", func(t *testing.T) {
 		assert.Empty(t, reasons(t, Case{Gone: []string{"only in topic", "only in archive", "only in plain"}}))
 	})

@@ -62,12 +62,13 @@ type Entry struct {
 }
 
 type Case struct {
-	Name      string   `yaml:"name"`
-	Category  string   `yaml:"category"`
-	Kept      []string `yaml:"kept"`
-	Once      []string `yaml:"once"`
-	Gone      []string `yaml:"gone"`
-	Unchanged []string `yaml:"unchanged"`
+	Name       string   `yaml:"name"`
+	Category   string   `yaml:"category"`
+	Kept       []string `yaml:"kept"`
+	Once       []string `yaml:"once"`
+	AtMostOnce []string `yaml:"at_most_once"`
+	Gone       []string `yaml:"gone"`
+	Unchanged  []string `yaml:"unchanged"`
 }
 
 type seededFile struct {
@@ -148,9 +149,9 @@ func (s Set) validateCases(paths map[string]bool, texts []string) error {
 		return domain.Error(domain.ErrValidation, "set without cases")
 	}
 	names := map[string]bool{}
-	for _, c := range s.Cases {
+	for i, c := range s.Cases {
 		if c.Name == "" {
-			return domain.Error(domain.ErrValidation, "case without a name", slog.String("case", c.Name))
+			return domain.Error(domain.ErrValidation, "case without a name", slog.Int("position", i+1))
 		}
 		if names[c.Name] {
 			return domain.Error(domain.ErrValidation, "case name used twice", slog.String("case", c.Name))
@@ -184,7 +185,7 @@ func (c Case) validate(paths map[string]bool, texts []string) error {
 	if c.Category == "" {
 		return domain.Error(domain.ErrValidation, "case without a category")
 	}
-	if len(c.Kept)+len(c.Once)+len(c.Gone)+len(c.Unchanged) == 0 {
+	if len(c.Kept)+len(c.Once)+len(c.AtMostOnce)+len(c.Gone)+len(c.Unchanged) == 0 {
 		return domain.Error(domain.ErrValidation, "case without an expectation")
 	}
 	for _, ref := range c.Unchanged {
@@ -193,7 +194,7 @@ func (c Case) validate(paths map[string]bool, texts []string) error {
 			return domain.Error(domain.ErrValidation, "unchanged names no seeded note", slog.String("note", ref))
 		}
 	}
-	for _, phrase := range slices.Concat(c.Kept, c.Once, c.Gone) {
+	for _, phrase := range slices.Concat(c.Kept, c.Once, c.AtMostOnce, c.Gone) {
 		wanted := normalize(phrase)
 		known := slices.ContainsFunc(texts, func(text string) bool { return strings.Contains(text, wanted) })
 		if wanted == "" || !known {

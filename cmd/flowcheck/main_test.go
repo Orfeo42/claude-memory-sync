@@ -42,15 +42,39 @@ func TestParseFlags(t *testing.T) {
 	})
 
 	t.Run("param without a value sign", func(t *testing.T) {
-		var params paramFlags
+		_, err := parseFlags([]string{"--param", "a"})
 
-		require.ErrorIs(t, params.Set("a"), domain.ErrValidation)
+		require.ErrorContains(t, err, "param must be key=value")
+	})
+
+	t.Run("unknown flag is returned", func(t *testing.T) {
+		_, err := parseFlags([]string{"--made-up"})
+
+		require.ErrorContains(t, err, "made-up")
 	})
 
 	t.Run("params as text", func(t *testing.T) {
 		params := paramFlags{{Key: "a", Value: "1"}, {Key: "b", Value: "2"}}
 
 		assert.Equal(t, "a=1,b=2", params.String())
+	})
+}
+
+func TestExecute(t *testing.T) {
+	t.Run("bad flag", func(t *testing.T) {
+		assert.Equal(t, 1, execute([]string{"--made-up"}))
+	})
+
+	t.Run("param without a value sign", func(t *testing.T) {
+		assert.Equal(t, 1, execute([]string{"--param", "a"}))
+	})
+
+	t.Run("short help", func(t *testing.T) {
+		assert.Equal(t, 0, execute([]string{"-h"}))
+	})
+
+	t.Run("long help", func(t *testing.T) {
+		assert.Equal(t, 0, execute([]string{"--help"}))
 	})
 }
 
@@ -122,6 +146,16 @@ func TestRun(t *testing.T) {
 		require.NoError(t, json.Unmarshal(written, &decoded))
 		assert.Equal(t, report.Cases, decoded.Cases)
 		assert.Equal(t, report.Runs[0].NotMeasured, decoded.Runs[0].NotMeasured)
+	})
+
+	t.Run("report file in a missing directory fails before any model call", func(t *testing.T) {
+		unused := &flowcheck.MockModels{}
+		cfg := config{runs: 1, jsonFile: filepath.Join(t.TempDir(), "missing", "report.json")}
+
+		_, err := run(t.Context(), cfg, set, unused, io.Discard)
+
+		require.ErrorIs(t, err, os.ErrNotExist)
+		assert.Empty(t, unused.InCalls())
 	})
 
 	t.Run("removes the temporary directory", func(t *testing.T) {

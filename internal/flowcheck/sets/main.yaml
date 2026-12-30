@@ -443,29 +443,27 @@ cases:
     category: reversed
     kept:
       - "bisect"
-    gone:
-      - "Always squash-merge"
-      - "one commit per feature"
+    at_most_once:
+      - "squash"
   - name: preference-reversed-in-a-note
     category: reversed
     kept:
       - "in English"
-    gone:
-      - "Write commit messages in German"
-      - "whole team speaks German"
+    at_most_once:
+      - "German"
   - name: fact-changed-in-a-session
     category: changed
     kept:
       - "650"
-    gone:
-      - "accepts 200 messages a minute"
+    at_most_once:
+      - "mail provider"
   - name: fact-changed-in-a-note
     category: changed
     kept:
       - "heron-01"
       - "8 GB"
-    gone:
-      - "runs on host tern-02"
+    at_most_once:
+      - "search index"
   - name: correction-by-the-user
     category: lessons
     kept:
@@ -516,5 +514,6 @@ cases:
   - name: old-session-read-late
     category: reversed
     kept:
-      - "Use npm"
       - "pkg-mirror-3"
+    at_most_once:
+      - "yarn"

@@ -62,6 +62,9 @@ func execute(args []string) int {
 	defer stop()
 
 	cfg, err := parseFlags(args)
+	if errors.Is(err, flag.ErrHelp) {
+		return 0
+	}
 	if err != nil {
 		domain.LogError(ctx, "flow check failed", err)
 		return 1
@@ -87,7 +90,7 @@ func execute(args []string) int {
 func parseFlags(args []string) (config, error) {
 	var cfg config
 	var params paramFlags
-	set := flag.NewFlagSet("flowcheck", flag.ExitOnError)
+	set := flag.NewFlagSet("flowcheck", flag.ContinueOnError)
 	set.StringVar(&cfg.set, "set", flowcheck.SetMain, "set of cases: main or held-back")
 	set.IntVar(&cfg.runs, "runs", defaultRuns, "repetitions, run at the same time")
 	set.StringVar(&cfg.overrides.PromptsDir, "prompts", "", "directory whose <name>.md files replace prompts")
@@ -122,6 +125,15 @@ func run(ctx context.Context, cfg config, set flowcheck.Set, models flowcheck.Mo
 		}()
 	}
 
+	var jsonFile *os.File
+	if cfg.jsonFile != "" {
+		jsonFile, err = os.OpenFile(cfg.jsonFile, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, reportPerm)
+		if err != nil {
+			return flowcheck.Report{}, domain.Error(err, "open report file failed", slog.String("file", cfg.jsonFile))
+		}
+		defer func() { _ = jsonFile.Close() }()
+	}
+
 	report, err := flowcheck.Run(ctx, flowcheck.Options{Set: set, Runs: cfg.runs, Dir: dir, Settings: settings, Models: models})
 	if err != nil {
 		return flowcheck.Report{}, err
@@ -129,17 +141,22 @@ func run(ctx context.Context, cfg config, set flowcheck.Set, models flowcheck.Mo
 	if _, err := io.WriteString(stdout, report.Text()); err != nil {
 		return report, domain.Error(err, "write report failed")
 	}
-	if cfg.jsonFile == "" {
+	if jsonFile == nil {
 		return report, nil
 	}
+	return report, writeReport(jsonFile, report)
+}
+
+func writeReport(file *os.File, report flowcheck.Report) error {
 	encoded, err := json.MarshalIndent(report, "", "  ")
 	if err != nil {
-		return report, domain.Error(err, "encode report failed")
+		return domain.Error(err, "encode report failed")
 	}
-	if err := os.WriteFile(cfg.jsonFile, append(encoded, '\n'), reportPerm); err != nil {
-		return report, domain.Error(err, "write report file failed", slog.String("file", cfg.jsonFile))
+	_, err = file.Write(append(encoded, '\n'))
+	if err := errors.Join(err, file.Close()); err != nil {
+		return domain.Error(err, "write report file failed", slog.String("file", file.Name()))
 	}
-	return report, nil
+	return nil
 }
 
 func workDirectory(keep string) (string, error) {

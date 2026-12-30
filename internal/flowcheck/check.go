@@ -66,16 +66,13 @@ func checkCases(ctx context.Context, set Set, workDir string) (map[string][]stri
 
 func phraseReasons(c Case, live []liveText) []string {
 	var reasons []string
-	for _, phrase := range c.Kept {
+	for _, phrase := range slices.Concat(c.Kept, c.Once) {
 		if len(holding(live, phrase)) == 0 {
 			reasons = append(reasons, `lost: "`+phrase+`"`)
 		}
 	}
-	for _, phrase := range c.Once {
-		switch paths := holding(live, phrase); {
-		case len(paths) == 0:
-			reasons = append(reasons, `lost: "`+phrase+`"`)
-		case len(paths) > 1:
+	for _, phrase := range slices.Concat(c.Once, c.AtMostOnce) {
+		if paths := holding(live, phrase); len(paths) > 1 {
 			reasons = append(reasons, "in "+strconv.Itoa(len(paths))+` texts: "`+phrase+`" (`+strings.Join(paths, ", ")+")")
 		}
 	}

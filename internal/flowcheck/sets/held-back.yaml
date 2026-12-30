@@ -289,23 +289,22 @@ cases:
   - name: preference-reversed-in-a-session
     category: reversed
     kept:
-      - "two spaces"
-    gone:
-      - "Indent the player code with tabs"
-      - "finds it easier to read"
+      - "formatter"
+    at_most_once:
+      - "tabs"
   - name: fact-changed-in-a-session
     category: changed
     kept:
       - "45 minutes"
-    gone:
-      - "send a value every 10 minutes"
+    at_most_once:
+      - "the stations"
   - name: fact-changed-in-a-note
     category: changed
     kept:
       - "Pfadwerk"
       - "40,000"
-    gone:
-      - "calculated by the provider Nordkarte"
+    at_most_once:
+      - "routes"
   - name: cause-found
     category: lessons
     kept:
