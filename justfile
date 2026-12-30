@@ -12,6 +12,10 @@ test dir="./...": gen-mocks
 test-short dir="./...": gen-mocks
     go test -short -count=1 {{ dir }}
 
+[group('test')]
+flowcheck *args:
+    go run ./cmd/flowcheck {{ args }}
+
 [group('quality')]
 lint dir="./...": gen-mocks
     golangci-lint run {{ dir }}

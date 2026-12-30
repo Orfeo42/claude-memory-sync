@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 
@@ -40,6 +41,8 @@ type Runner struct {
 	binary  string
 	tokens  TokenSource
 	timeout time.Duration
+	login   bool
+	dir     string
 }
 
 type Option func(*Runner)
@@ -50,6 +53,13 @@ func WithBinary(path string) Option {
 
 func WithTimeout(d time.Duration) Option {
 	return func(r *Runner) { r.timeout = d }
+}
+
+func WithLogin(dir string) Option {
+	return func(r *Runner) {
+		r.login = true
+		r.dir = dir
+	}
 }
 
 func New(tokens TokenSource, opts ...Option) *Runner {
@@ -64,31 +74,36 @@ func (r *Runner) Run(ctx context.Context, req Request) (string, error) {
 	if os.Getenv(anthropicEnv) != "" {
 		return "", domain.WrapError(ErrAnthropicEnvSet)
 	}
-	switch req.Model {
-	case "sonnet", "opus", "haiku":
-	default:
+	if !slices.Contains([]string{"sonnet", "opus", "haiku"}, req.Model) {
 		return "", domain.Error(domain.ErrValidation, "unsupported model", slog.String("model", req.Model))
 	}
 	if req.Prompt == "" {
 		return "", domain.Error(domain.ErrValidation, "empty prompt")
 	}
 
-	token, err := r.tokens.ClaudeOAuthToken(ctx)
-	if err != nil {
-		return "", domain.Error(err, "load claude oauth token")
-	}
-	if token == "" {
-		return "", domain.Error(domain.ErrValidation, "claude oauth token not configured")
+	args := []string{"-p", "--model", req.Model, "--no-session-persistence", "--tools", ""}
+	var token string
+	if r.login {
+		args = append(args, "--safe-mode", "--setting-sources", "")
+	} else {
+		var err error
+		token, err = r.tokens.ClaudeOAuthToken(ctx)
+		if err != nil {
+			return "", domain.Error(err, "load claude oauth token")
+		}
+		if token == "" {
+			return "", domain.Error(domain.ErrValidation, "claude oauth token not configured")
+		}
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, r.timeout)
 	defer cancel()
 
-	args := []string{"-p", "--model", req.Model, "--no-session-persistence", "--tools", ""}
 	if req.Schema != "" {
 		args = append(args, "--output-format", "json", "--json-schema", req.Schema)
 	}
 	cmd := exec.CommandContext(ctx, r.binary, args...)
+	cmd.Dir = r.dir
 	cmd.Stdin = strings.NewReader(req.Prompt)
 	cmd.Env = childEnv(token)
 	var stdout, stderr bytes.Buffer
@@ -134,6 +149,15 @@ func answerFrom(out, schema string, unusable *domain.UpstreamError) (string, err
 }
 
 func childEnv(token string) []string {
+	if token == "" {
+		env := []string{noAttachmentsEnv + "=1"}
+		for _, name := range []string{"HOME", "PATH", "USER", "TMPDIR", "CLAUDE_CONFIG_DIR", "HTTPS_PROXY", "NO_PROXY"} {
+			if value, set := os.LookupEnv(name); set {
+				env = append(env, name+"="+value)
+			}
+		}
+		return env
+	}
 	env := make([]string, 0, len(os.Environ()))
 	for _, kv := range os.Environ() {
 		if strings.HasPrefix(kv, anthropicEnv+"=") || strings.HasPrefix(kv, oauthEnv+"=") || strings.HasPrefix(kv, noAttachmentsEnv+"=") {
@@ -146,7 +170,10 @@ func childEnv(token string) []string {
 }
 
 func stderrTail(stderr, token string) string {
-	redacted := strings.ReplaceAll(stderr, token, "[redacted]")
+	redacted := stderr
+	if token != "" {
+		redacted = strings.ReplaceAll(stderr, token, "[redacted]")
+	}
 	if len(redacted) > stderrTailSize {
 		return redacted[len(redacted)-stderrTailSize:]
 	}

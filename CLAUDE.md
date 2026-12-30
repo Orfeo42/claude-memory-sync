@@ -17,6 +17,7 @@ go test -short -run 'TestName' ./internal/syncer/  # single test
 golangci-lint run --fix ./internal/api/            # lint + autofix one package
 golangci-lint fmt                   # format (gofumpt + goimports via config), same as just fmt
 ./test/e2e.sh                       # end-to-end test — requires Docker + Go, builds server image + agent and memoryctl binaries
+just flowcheck [flags]              # run lessons + dream on a made-up store with real models (costs model calls)
 just web-check                      # web/ SPA: eslint, tsc, vitest, build
 ```
 
@@ -24,7 +25,7 @@ golangci-lint is **v2** (config `version: "2"` in `.golangci.yml`). The VS Code 
 
 ## Architecture
 
-Hub-and-spoke sync of Claude Code memory files (`~/.claude` content) across machines, **git-native since v2** (design record: issue #36). This repo is **code only** — memory content never lives here. Five Go binaries (server, agent, memoryctl, pipeline-api, synth) plus a React SPA; server, pipeline-api and synth are containerized (`build/*.Dockerfile`, `deploy/server/compose.yaml`), `memoryctl` is run by hand, and the agent is a source-built Arch package (`packaging/arch/`). The server side (memory-server, pipeline-api, its Postgres, synth) ships as a Helm chart in `deploy/chart` deployed to the homelab k3s cluster. Images and chart are published to GHCR only when a GitHub release `vX.Y.Z` is published (version = tag without `v`, amd64 only, no `latest` tag); the same workflow's `package` job then bumps `pkgver`, the checksum and `.SRCINFO` in `packaging/arch/` and pushes them to `main` (machines update the agent with `paru -Syu` from the paru PKGBUILD repository pointing at `packaging/arch`):
+Hub-and-spoke sync of Claude Code memory files (`~/.claude` content) across machines, **git-native since v2** (design record: issue #36). This repo is **code only** — memory content never lives here. Five Go binaries (server, agent, memoryctl, pipeline-api, synth) plus a React SPA, and `cmd/flowcheck`, a tool started by hand that checks the flows on a made-up store; server, pipeline-api and synth are containerized (`build/*.Dockerfile`, `deploy/server/compose.yaml`), `memoryctl` is run by hand, and the agent is a source-built Arch package (`packaging/arch/`). The server side (memory-server, pipeline-api, its Postgres, synth) ships as a Helm chart in `deploy/chart` deployed to the homelab k3s cluster. Images and chart are published to GHCR only when a GitHub release `vX.Y.Z` is published (version = tag without `v`, amd64 only, no `latest` tag); the same workflow's `package` job then bumps `pkgver`, the checksum and `.SRCINFO` in `packaging/arch/` and pushes them to `main` (machines update the agent with `paru -Syu` from the paru PKGBUILD repository pointing at `packaging/arch`):
 
 - **`internal/gitutil`** — shared git shell-out helpers (`Run`, `RunOutput`, `HasStagedChanges`); the only place allowed to exec git.
 - **Tool-neutral store** (design record: issue #46, rules: `.claude/rules/store.md`) — the server's knowledge base (`canonical.git`, the "store") is not a copy of one tool's folder. Two namespaces: the store (`internal/layout` is the only owner of its paths: `knowledge/instructions/main.md`, `knowledge/rules`, `knowledge/skills/<name>/skill.md`, `knowledge/agents`, `knowledge/projects/<key>/notes`, `knowledge/topics`, `knowledge/archive`, `plain/<root>`) and the machine namespace that agents, usage, deletions and the server sync lists use (`internal/machinelayout`: `global/...`, `projects/<key>/memory/...`, `roots/<name>/...`, unchanged for agents).
@@ -58,5 +59,6 @@ Each file under `.claude/rules/` loads by itself when a file matching its paths 
 | `.claude/rules/topics.md` | `internal/topics/**`, `internal/flows/dreamtopics.go` | topic layer and pages |
 | `.claude/rules/rules-lift.md` | `internal/lift/**`, `internal/flows/dreamrules.go`, `internal/dream/rulesretry.go` | rules stage: notes to skills and rules |
 | `.claude/rules/skill-review.md` | `internal/skillreview/**`, `internal/flows/dreamskills.go`, `internal/dream/skillsreview.go`, `internal/flows/prompts/dream-skills-*.md` | skills review stage: merge, split, generalise, retire as proposals |
+| `.claude/rules/flowcheck.md` | `cmd/flowcheck/**`, `internal/flowcheck/**` | flow check on a made-up store: set format, expectations, isolation |
 | `.claude/rules/web.md` | `web/**` | React SPA |
 | `.claude/rules/go.md` | `**/*.go`, `.golangci.yml` | error handling and lint/style constraints |

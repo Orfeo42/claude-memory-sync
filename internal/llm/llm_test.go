@@ -17,7 +17,11 @@ import (
 )
 
 const fakeScript = `#!/usr/bin/env bash
+FAKE_DIR="$(dirname "$0")"
+if [[ -f "$FAKE_DIR/vars" ]]; then source "$FAKE_DIR/vars"; fi
+env > "$FAKE_DIR/env"
 printf '%s\n' "$@" > "$FAKE_DIR/args"
+pwd > "$FAKE_DIR/pwd"
 cat > "$FAKE_DIR/stdin"
 printf '%s' "${ANTHROPIC_API_KEY-unset}" > "$FAKE_DIR/apikey"
 printf '%s' "${CLAUDE_CODE_OAUTH_TOKEN-unset}" > "$FAKE_DIR/token"
@@ -235,5 +239,91 @@ func TestRun(t *testing.T) {
 
 		require.ErrorIs(t, err, domain.ErrUpstream)
 		assert.NotContains(t, err.Error(), "private answer")
+	})
+
+	login := func(t *testing.T) (*llm.Runner, string, string) {
+		t.Helper()
+		_, dir := setup(t, "tok-123")
+		t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "old-token")
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "vars"), []byte("FAKE_STDOUT=answer\n"), 0o600))
+		work, err := filepath.EvalSymlinks(t.TempDir())
+		require.NoError(t, err)
+		return llm.New(nil, llm.WithBinary(filepath.Join(dir, "claude")), llm.WithLogin(work)), dir, work
+	}
+	const loginArgs = "-p\n--model\nsonnet\n--no-session-persistence\n--tools\n\n--safe-mode\n--setting-sources\n\n"
+
+	t.Run("login runs in the directory in safe mode without settings or a token", func(t *testing.T) {
+		r, dir, work := login(t)
+
+		out, err := r.Run(t.Context(), req)
+
+		require.NoError(t, err)
+		assert.Equal(t, "answer", out)
+		assert.Equal(t, loginArgs, readFile(t, dir, "args"))
+		assert.Equal(t, work+"\n", readFile(t, dir, "pwd"))
+		assert.Equal(t, "unset", readFile(t, dir, "token"))
+		assert.Equal(t, "1", readFile(t, dir, "noattachments"))
+	})
+
+	t.Run("login passes only the allowed environment", func(t *testing.T) {
+		r, dir, _ := login(t)
+		home := t.TempDir()
+		t.Setenv("HOME", home)
+		t.Setenv("HTTPS_PROXY", "http://proxy.invalid:1")
+		t.Setenv("CLAUDE_EFFORT", "max")
+		t.Setenv("CLAUDECODE", "1")
+
+		_, err := r.Run(t.Context(), req)
+
+		require.NoError(t, err)
+		env := readFile(t, dir, "env")
+		assert.Contains(t, env, "HOME="+home+"\n")
+		assert.Contains(t, env, "PATH=")
+		assert.Contains(t, env, "HTTPS_PROXY=http://proxy.invalid:1\n")
+		assert.NotContains(t, env, "CLAUDE_EFFORT")
+		assert.NotContains(t, env, "CLAUDECODE=")
+		assert.NotContains(t, env, "FAKE_STDOUT=  answer")
+		assert.NotContains(t, env, "CLAUDE_CODE_OAUTH_TOKEN")
+	})
+
+	t.Run("without login the environment is passed on", func(t *testing.T) {
+		r, dir := setup(t, "tok-123")
+		t.Setenv("CLAUDE_EFFORT", "max")
+
+		_, err := r.Run(t.Context(), req)
+
+		require.NoError(t, err)
+		assert.Contains(t, readFile(t, dir, "env"), "CLAUDE_EFFORT=max\n")
+	})
+
+	t.Run("login flags come before the schema flags", func(t *testing.T) {
+		r, dir, _ := login(t)
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "vars"),
+			[]byte(`FAKE_STDOUT='{"subtype":"success","is_error":false,"structured_output":{}}'`), 0o600))
+
+		_, err := r.Run(t.Context(), llm.Request{Model: "sonnet", Prompt: "x", Schema: `{"type":"object"}`})
+
+		require.NoError(t, err)
+		assert.Equal(t, loginArgs+"--output-format\njson\n--json-schema\n{\"type\":\"object\"}\n", readFile(t, dir, "args"))
+	})
+
+	t.Run("login stderr is not rewritten", func(t *testing.T) {
+		r, dir, _ := login(t)
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "vars"), []byte("FAKE_EXIT=3\nFAKE_STDERR='not logged in'\n"), 0o600))
+
+		_, err := r.Run(t.Context(), req)
+
+		require.ErrorIs(t, err, domain.ErrUpstream)
+		assert.Contains(t, err.Error(), "not logged in")
+		assert.NotContains(t, err.Error(), "[redacted]")
+	})
+
+	t.Run("login still refuses a set api key", func(t *testing.T) {
+		r, _, _ := login(t)
+		t.Setenv("ANTHROPIC_API_KEY", "sk-x")
+
+		_, err := r.Run(t.Context(), req)
+
+		require.ErrorIs(t, err, llm.ErrAnthropicEnvSet)
 	})
 }
