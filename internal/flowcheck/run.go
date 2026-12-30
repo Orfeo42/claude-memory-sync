@@ -11,6 +11,7 @@ import (
 
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/flows"
+	"claude-memory-sync/internal/gitserver"
 	"claude-memory-sync/internal/gitutil"
 	"claude-memory-sync/internal/knowgraph"
 	"claude-memory-sync/internal/layout"
@@ -94,7 +95,6 @@ func repeat(ctx context.Context, opts Options, number int) (Repetition, error) {
 	model := &countingModel{model: opts.Models.In(space.dir)}
 	recorder := &memoryRecorder{}
 	proposals := &memoryPipeline{}
-	graph := knowgraph.NewStore(space.work, filepath.Join(dir, "graph.json"), usage.Source{ReposDir: space.repos, Converter: converter})
 	runner := flows.New(
 		flows.Config{ReposDir: space.repos, WorkDir: space.work, Lock: space.lock, Worker: machineName, Converter: converter},
 		flows.Deps{
@@ -103,7 +103,7 @@ func repeat(ctx context.Context, opts Options, number int) (Repetition, error) {
 			Settings: opts.Settings,
 			Pipeline: proposals,
 			Notifier: silentNotifier{},
-			Graph:    graph,
+			Graph:    knowgraph.NewStore(space.work, filepath.Join(dir, "graph.json"), usage.Source{ReposDir: space.repos, Converter: converter}),
 			Sessions: newMemorySessions(opts.Set.Sessions),
 			Progress: lessons.Progress{File: filepath.Join(dir, "lessons-progress.json")},
 		},
@@ -113,9 +113,10 @@ func repeat(ctx context.Context, opts Options, number int) (Repetition, error) {
 		model.calls = 0
 		recorder.status = runs.StatusFailed
 		runID, err := runner.Run(ctx, flow, runs.TriggerManual)
+		if err != nil && runID == "" {
+			return repetition, domain.Error(err, "flow did not start", slog.Int("run", number), slog.String("flow", string(flow)))
+		}
 		switch {
-		case err != nil && runID == "":
-			repetition.NotMeasured = string(flow) + " did not start: " + domain.UserMessage(err)
 		case model.err != nil:
 			repetition.NotMeasured = string(flow) + ": a model call failed: " + model.err.Error()
 		case model.calls == 0:
@@ -141,15 +142,14 @@ func repeat(ctx context.Context, opts Options, number int) (Repetition, error) {
 }
 
 func seed(ctx context.Context, set Set, space workspace) error {
-	if err := os.MkdirAll(space.repos, dirPerm); err != nil {
-		return domain.Error(err, "create repository directory failed", slog.String("dir", space.repos))
-	}
-	bare := filepath.Join(space.repos, "canonical.git")
-	if err := gitutil.Run(ctx, "", "init", "--bare", "--initial-branch=main", bare); err != nil {
-		return domain.Error(err, "create store repository failed", slog.String("repo", bare))
+	if err := gitserver.EnsureCanonical(ctx, space.repos); err != nil {
+		return err
 	}
 	if err := workrepo.EnsureWork(ctx, space.repos, space.work); err != nil {
 		return err
+	}
+	if err := gitutil.Run(ctx, space.work, "config", "commit.gpgsign", "false"); err != nil {
+		return domain.Error(err, "turn off commit signing failed", slog.String("work_dir", space.work))
 	}
 	options := workrepo.WriteOptions{WorkDir: space.work, Lock: space.lock, Message: seedMessage, Pathspecs: []string{layout.KnowledgeDir()}}
 	err := workrepo.WriteAndCommit(ctx, options, func() error {

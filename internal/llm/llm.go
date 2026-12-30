@@ -43,7 +43,6 @@ type Runner struct {
 	timeout time.Duration
 	login   bool
 	dir     string
-	mode    []string
 }
 
 type Option func(*Runner)
@@ -60,7 +59,6 @@ func WithLogin(dir string) Option {
 	return func(r *Runner) {
 		r.login = true
 		r.dir = dir
-		r.mode = []string{"--safe-mode"}
 	}
 }
 
@@ -83,8 +81,11 @@ func (r *Runner) Run(ctx context.Context, req Request) (string, error) {
 		return "", domain.Error(domain.ErrValidation, "empty prompt")
 	}
 
+	args := []string{"-p", "--model", req.Model, "--no-session-persistence", "--tools", ""}
 	var token string
-	if !r.login {
+	if r.login {
+		args = append(args, "--safe-mode", "--setting-sources", "")
+	} else {
 		var err error
 		token, err = r.tokens.ClaudeOAuthToken(ctx)
 		if err != nil {
@@ -98,8 +99,6 @@ func (r *Runner) Run(ctx context.Context, req Request) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, r.timeout)
 	defer cancel()
 
-	args := []string{"-p", "--model", req.Model, "--no-session-persistence", "--tools", ""}
-	args = append(args, r.mode...)
 	if req.Schema != "" {
 		args = append(args, "--output-format", "json", "--json-schema", req.Schema)
 	}
@@ -150,6 +149,15 @@ func answerFrom(out, schema string, unusable *domain.UpstreamError) (string, err
 }
 
 func childEnv(token string) []string {
+	if token == "" {
+		env := []string{noAttachmentsEnv + "=1"}
+		for _, name := range []string{"HOME", "PATH", "USER", "TMPDIR", "CLAUDE_CONFIG_DIR", "HTTPS_PROXY", "NO_PROXY"} {
+			if value, set := os.LookupEnv(name); set {
+				env = append(env, name+"="+value)
+			}
+		}
+		return env
+	}
 	env := make([]string, 0, len(os.Environ()))
 	for _, kv := range os.Environ() {
 		if strings.HasPrefix(kv, anthropicEnv+"=") || strings.HasPrefix(kv, oauthEnv+"=") || strings.HasPrefix(kv, noAttachmentsEnv+"=") {
@@ -158,9 +166,6 @@ func childEnv(token string) []string {
 		env = append(env, kv)
 	}
 	env = append(env, noAttachmentsEnv+"=1")
-	if token == "" {
-		return env
-	}
 	return append(env, oauthEnv+"="+token)
 }
 

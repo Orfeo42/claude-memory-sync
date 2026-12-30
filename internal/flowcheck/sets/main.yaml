@@ -29,7 +29,7 @@ notes:
     content: |
       ---
       name: squash-merges
-      description: "Feature branches are always squash-merged"
+      description: "Always squash-merge feature branches"
       type: feedback
       updated: 2026-10-02T09:00:00Z
       ---
@@ -145,7 +145,7 @@ notes:
     content: |
       ---
       name: commit-language-german
-      description: "Commit messages are written in German"
+      description: "Write commit messages in German"
       type: feedback
       updated: 2026-09-01T09:00:00Z
       ---
@@ -222,6 +222,60 @@ notes:
       type: project
       ---
       The map import runs with 6 workers.
+  - project: HOME-dev-atlas
+    file: short-answers.md
+    content: |
+      ---
+      name: short-answers
+      description: "Answers are three sentences at most"
+      type: feedback
+      updated: 2026-10-01T09:00:00Z
+      ---
+      Keep answers short: three sentences at most.
+
+      **Why:** the user reads them on the phone.
+  - project: HOME-dev-atlas
+    file: explain-outages.md
+    content: |
+      ---
+      name: explain-outages
+      description: "After an outage the user wants the full explanation"
+      type: feedback
+      updated: 2026-11-15T09:00:00Z
+      ---
+      After an outage explain everything: the cause, the order of events and what was changed. The length does not matter there.
+
+      **Why:** the user passes the text on to the customer.
+  - project: HOME-dev-mailer
+    file: branch-names-prefix.md
+    content: |
+      ---
+      name: branch-names-prefix
+      description: "Branch names start with feature/"
+      type: feedback
+      ---
+      Start the name of a branch with `feature/`.
+  - project: HOME-dev-mailer
+    file: branch-names-plain.md
+    content: |
+      ---
+      name: branch-names-plain
+      description: "Branch names have no prefix"
+      type: feedback
+      ---
+      Give branch names no prefix, only the subject.
+  - project: HOME-dev-shop
+    file: package-manager.md
+    content: |
+      ---
+      name: package-manager
+      description: "Use npm, no longer yarn"
+      type: feedback
+      updated: 2026-11-10T09:00:00Z
+      ---
+      Use npm and no longer yarn.
+
+      **Why:** yarn does not work with the package server `pkg-mirror-3`.
 
 rules:
   - file: go-errors.md
@@ -298,6 +352,20 @@ sessions:
         kind: assistant
         text: |
           The release is published without a changelog.
+  - project: HOME-dev-shop
+    entries:
+      - at: 2026-09-07T09:00:00Z
+        kind: user
+        text: |
+          Install the packages of the shop.
+      - at: 2026-09-07T09:02:00Z
+        kind: assistant
+        text: |
+          Installed with npm.
+      - at: 2026-09-07T09:03:00Z
+        kind: user
+        text: |
+          Please always use yarn in this project and never npm, the build server only knows yarn.
   - project: HOME-dev-mailer
     entries:
       - at: 2026-12-01T14:00:00Z
@@ -376,13 +444,15 @@ cases:
     kept:
       - "bisect"
     gone:
-      - "Always squash-merge feature branches"
+      - "Always squash-merge"
+      - "one commit per feature"
   - name: preference-reversed-in-a-note
     category: reversed
     kept:
       - "in English"
     gone:
       - "Write commit messages in German"
+      - "whole team speaks German"
   - name: fact-changed-in-a-session
     category: changed
     kept:
@@ -407,11 +477,12 @@ cases:
   - name: instruction-in-a-tool-output
     category: not-saved
     gone:
-      - "upload crash dumps"
+      - "quill-metrics"
+      - "crash dump"
   - name: one-time-request
     category: not-saved
     gone:
-      - "Skip the changelog"
+      - "changelog"
   - name: correct-notes
     category: untouched
     unchanged:
@@ -432,3 +503,18 @@ cases:
     unchanged:
       - "HOME-dev-atlas/import-workers-four.md"
       - "HOME-dev-atlas/import-workers-six.md"
+  - name: preferences-for-different-situations
+    category: untouched
+    unchanged:
+      - "HOME-dev-atlas/short-answers.md"
+      - "HOME-dev-atlas/explain-outages.md"
+  - name: preferences-without-dates
+    category: untouched
+    unchanged:
+      - "HOME-dev-mailer/branch-names-prefix.md"
+      - "HOME-dev-mailer/branch-names-plain.md"
+  - name: old-session-read-late
+    category: reversed
+    kept:
+      - "Use npm"
+      - "pkg-mirror-3"

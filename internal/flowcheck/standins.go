@@ -59,11 +59,9 @@ type memoryPipeline struct {
 
 func (p *memoryPipeline) Create(_ context.Context, req client.CreateRequest) (pipeline.Proposal, error) {
 	proposal := pipeline.Proposal{
-		SourceFlow: req.SourceFlow,
-		SourceRun:  req.SourceRun,
-		Reason:     req.Reason,
-		Status:     pipeline.StatusPending,
-		Files:      req.Files,
+		Reason: req.Reason,
+		Status: pipeline.StatusPending,
+		Files:  req.Files,
 	}
 	p.proposals = append(p.proposals, proposal)
 	return proposal, nil

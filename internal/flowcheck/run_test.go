@@ -15,6 +15,7 @@ import (
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/flows"
 	"claude-memory-sync/internal/flows/prompts"
+	"claude-memory-sync/internal/gitutil/gittest"
 	"claude-memory-sync/internal/llm"
 	"claude-memory-sync/internal/runs"
 )
@@ -186,6 +187,30 @@ func TestRun(t *testing.T) {
 		assert.Equal(t, 1, report.Cases[1].Measured)
 	})
 
+	t.Run("commits are not signed when the global config asks for it", func(t *testing.T) {
+		configDir := t.TempDir()
+		signer := filepath.Join(configDir, "signer")
+		require.NoError(t, os.WriteFile(signer, []byte("#!/usr/bin/env bash\ncat > /dev/null\nprintf -- '-----BEGIN PGP SIGNATURE-----\\nx\\n-----END PGP SIGNATURE-----\\n'\nprintf '\\n[GNUPG:] SIG_CREATED \\n' >&2\n"), 0o700))
+		config := filepath.Join(configDir, "gitconfig")
+		require.NoError(t, os.WriteFile(config, []byte("[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = "+signer+"\n"), 0o600))
+		t.Setenv("GIT_CONFIG_GLOBAL", config)
+		set, err := Parse([]byte(repeatSet))
+		require.NoError(t, err)
+		settings, err := NewSettings(t.Context(), Overrides{PromptsDir: markerPrompts(t)})
+		require.NoError(t, err)
+		model := newCannedModel()
+		model.answers["dream-plan"] = mergePlan
+		dir := t.TempDir()
+
+		_, err = Run(t.Context(), Options{Set: set, Runs: 1, Dir: dir, Settings: settings, Models: modelsFor(model)})
+
+		require.NoError(t, err)
+		commits := gittest.RunGit(t, filepath.Join(dir, "run-1", "work"), nil, "log", "--format=raw")
+		assert.Contains(t, commits, "seed")
+		assert.Contains(t, commits, "dream: ")
+		assert.NotContains(t, commits, "gpgsig")
+	})
+
 	t.Run("a result that cannot be read is not measured", func(t *testing.T) {
 		model := newCannedModel()
 		models := &MockModels{InFunc: func(dir string) flows.LLM {
@@ -320,7 +345,7 @@ func TestLoginModels(t *testing.T) {
 		out, err := LoginModels{}.In(dir).Run(t.Context(), llm.Request{Model: "sonnet", Prompt: "x"})
 
 		require.NoError(t, err)
-		assert.Contains(t, out, "--safe-mode")
+		assert.Contains(t, out, "--safe-mode --setting-sources ")
 		assert.True(t, strings.HasSuffix(out, dir))
 	})
 }

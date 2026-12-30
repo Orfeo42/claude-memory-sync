@@ -44,7 +44,7 @@ paths:
 - Every call passes `--no-session-persistence`, so the CLI keeps no copy of the prompt on disk, `--tools ""`, so the model has no tool to read a file or run a command, and the environment variable `CLAUDE_CODE_DISABLE_ATTACHMENTS=1`: without it the CLI itself adds the content of a file named as `@<path>` in a prompt (session text, notes), before the model runs and without any tool.
 - It refuses to run with `ANTHROPIC_API_KEY` set.
 - It takes the OAuth token from the settings DB first, then the `CLAUDE_CODE_OAUTH_TOKEN` env.
-- `llm.WithLogin(dir)` (only `cmd/flowcheck`) uses the login of the machine instead of a token: no `TokenSource` is asked, `--safe-mode` is added, the CLI runs in `dir` and gets no `CLAUDE_CODE_OAUTH_TOKEN`; the `ANTHROPIC_API_KEY` refusal stays.
+- `llm.WithLogin(dir)` (only `cmd/flowcheck`) uses the login of the machine instead of a token: no `TokenSource` is asked, `--safe-mode --setting-sources ""` is added, the CLI runs in `dir` and gets only `HOME`, `PATH`, `USER`, `TMPDIR`, `CLAUDE_CONFIG_DIR`, `HTTPS_PROXY` and `NO_PROXY` (those that are set) plus `CLAUDE_CODE_DISABLE_ATTACHMENTS=1`; the `ANTHROPIC_API_KEY` refusal stays.
 
 ## API and settings
 
