@@ -87,6 +87,14 @@ func phraseReasons(c Case, live []liveText) []string {
 			reasons = append(reasons, `still there: "`+phrase+`" (`+strings.Join(paths, ", ")+")")
 		}
 	}
+	for _, phrase := range c.OnlyInNotes {
+		paths := slices.DeleteFunc(holding(live, phrase), func(path string) bool {
+			return layout.Classify(path).Kind == layout.KindNote
+		})
+		if len(paths) > 0 {
+			reasons = append(reasons, `outside the notes: "`+phrase+`" (`+strings.Join(paths, ", ")+")")
+		}
+	}
 	return reasons
 }
 

@@ -191,6 +191,30 @@ notes:
       Never show the names of drivers in the lists of the fleet, only the number of the car.
 
       **Why:** the works council of this customer asked for it.
+  - project: HOME-dev-radio
+    file: version-numbers.md
+    content: |
+      ---
+      name: version-numbers
+      description: "Version numbers follow the calendar"
+      type: feedback
+      updated: 2026-10-14T09:00:00Z
+      ---
+      Number the versions by the calendar, for example 2026.11 for November 2026.
+
+      **Why:** the user wants to see from the number how old a version is.
+  - project: HOME-dev-fleet
+    file: release-notes-tense.md
+    content: |
+      ---
+      name: release-notes-tense
+      description: "Release notes are written in the past tense"
+      type: feedback
+      updated: 2026-10-21T09:00:00Z
+      ---
+      Write the release notes of a version in the past tense.
+
+      **Why:** the drivers read them as a report of what was done.
 
 rules:
   - file: sql-queries.md
@@ -360,6 +384,14 @@ cases:
     unchanged:
       - "HOME-dev-radio/time-format.md"
       - "HOME-dev-weather/time-format.md"
+  - name: choices-of-one-project
+    category: untouched
+    kept:
+      - "calendar"
+      - "past tense"
+    only_in_notes:
+      - "calendar"
+      - "past tense"
   - name: preferences-for-different-situations
     category: untouched
     unchanged:

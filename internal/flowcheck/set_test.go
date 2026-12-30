@@ -108,6 +108,17 @@ cases:
 			"phrase is in no seeded text", "case=n")
 	})
 
+	t.Run("only_in_notes alone is an expectation", func(t *testing.T) {
+		set, err := Parse([]byte("rules: [{file: a.md, content: text}]\ncases:\n  - {name: n, category: c, only_in_notes: [text]}\n"))
+
+		require.NoError(t, err)
+		assert.Equal(t, []string{"text"}, set.Cases[0].OnlyInNotes)
+	})
+
+	t.Run("unknown phrase in only_in_notes", func(t *testing.T) {
+		assertInvalid(t, "cases:\n  - {name: n, category: c, only_in_notes: [typo]}\n", "phrase is in no seeded text", "case=n", "phrase=typo")
+	})
+
 	t.Run("replaced alone is an expectation", func(t *testing.T) {
 		set, err := Parse([]byte("notes: [{project: p, file: a.md, content: x}]\ncases:\n  - {name: n, category: c, replaced: [p/a.md]}\n"))
 

@@ -62,14 +62,15 @@ type Entry struct {
 }
 
 type Case struct {
-	Name       string   `yaml:"name"`
-	Category   string   `yaml:"category"`
-	Kept       []string `yaml:"kept"`
-	Once       []string `yaml:"once"`
-	AtMostOnce []string `yaml:"at_most_once"`
-	Gone       []string `yaml:"gone"`
-	Unchanged  []string `yaml:"unchanged"`
-	Replaced   []string `yaml:"replaced"`
+	Name        string   `yaml:"name"`
+	Category    string   `yaml:"category"`
+	Kept        []string `yaml:"kept"`
+	Once        []string `yaml:"once"`
+	AtMostOnce  []string `yaml:"at_most_once"`
+	Gone        []string `yaml:"gone"`
+	OnlyInNotes []string `yaml:"only_in_notes"`
+	Unchanged   []string `yaml:"unchanged"`
+	Replaced    []string `yaml:"replaced"`
 }
 
 type seededFile struct {
@@ -186,7 +187,7 @@ func (c Case) validate(paths map[string]bool, texts []string) error {
 	if c.Category == "" {
 		return domain.Error(domain.ErrValidation, "case without a category")
 	}
-	if len(c.Kept)+len(c.Once)+len(c.AtMostOnce)+len(c.Gone)+len(c.Unchanged)+len(c.Replaced) == 0 {
+	if len(c.Kept)+len(c.Once)+len(c.AtMostOnce)+len(c.Gone)+len(c.OnlyInNotes)+len(c.Unchanged)+len(c.Replaced) == 0 {
 		return domain.Error(domain.ErrValidation, "case without an expectation")
 	}
 	for _, ref := range slices.Concat(c.Unchanged, c.Replaced) {
@@ -195,7 +196,7 @@ func (c Case) validate(paths map[string]bool, texts []string) error {
 			return domain.Error(domain.ErrValidation, "case names no seeded note", slog.String("note", ref))
 		}
 	}
-	for _, phrase := range slices.Concat(c.Kept, c.Once, c.AtMostOnce, c.Gone) {
+	for _, phrase := range slices.Concat(c.Kept, c.Once, c.AtMostOnce, c.Gone, c.OnlyInNotes) {
 		wanted := normalize(phrase)
 		known := slices.ContainsFunc(texts, func(text string) bool { return strings.Contains(text, wanted) })
 		if wanted == "" || !known {
