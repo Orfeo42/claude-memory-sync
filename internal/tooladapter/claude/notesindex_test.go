@@ -14,7 +14,12 @@ import (
 	"claude-memory-sync/internal/tooladapter/claude"
 )
 
-const indexHead = "# Memory index\n\nNotes of this project by topic. Read a file in this folder when its subject comes up. This list is generated: a line added here is sorted in after the next sync.\n\n"
+const indexHead = "# Memory index\n\nNotes of this project by topic. Read a file in this folder when its subject comes up. This list is generated from the note files and overwritten, so keep knowledge in its own file, not only in a line here.\n\n"
+
+const (
+	byteLimit = 16000
+	lineLimit = 150
+)
 
 func noteEntry(file, content string) tooladapter.Entry {
 	return tooladapter.Entry{Path: layout.Note("alpha-project", file), Content: []byte(content)}
@@ -95,36 +100,41 @@ func TestDerivedFiles(t *testing.T) {
 			entries = append(entries, noteEntry(fmt.Sprintf("note-%03d.md", i), "text\n"))
 		}
 		content := singleIndex(t, entries)
-		require.LessOrEqual(t, len(content), 16000)
-		require.LessOrEqual(t, strings.Count(content, "\n"), 150)
+		require.LessOrEqual(t, len(content), byteLimit)
+		require.LessOrEqual(t, strings.Count(content, "\n"), lineLimit)
 		require.NotContains(t, content, "not listed")
 		for i := range 200 {
 			require.Equal(t, 1, strings.Count(content, fmt.Sprintf("note-%03d.md", i)))
 		}
 	})
 	t.Run("all notes are listed when they fit only without the last line", func(t *testing.T) {
-		namesLength := 16000 - len(indexHead) - len("## other\n- \n")
-		count := (namesLength + 2) / 20
-		entries := make([]tooladapter.Entry, 0, count)
-		for i := range count - 1 {
-			entries = append(entries, noteEntry(fmt.Sprintf("note-%010d.md", i), "text\n"))
+		const shortName = "note-%010d.md"
+		remaining := byteLimit - len(indexHead+"## other\n- \n")
+		var entries []tooladapter.Entry
+		for remaining >= 2*len(fmt.Sprintf(shortName, 0)+", ") {
+			name := fmt.Sprintf(shortName, len(entries))
+			entries = append(entries, noteEntry(name, "text\n"))
+			remaining -= len(name + ", ")
 		}
-		last := strings.Repeat("z", 15+(namesLength+2)%20) + ".md"
+		last := strings.Repeat("z", remaining-len(".md")) + ".md"
 		entries = append(entries, noteEntry(last, "text\n"))
 		content := singleIndex(t, entries)
-		require.Len(t, content, 16000)
+		require.Len(t, content, byteLimit)
 		require.True(t, strings.HasSuffix(content, ", "+last+"\n"))
 	})
 	t.Run("line limit applies to many topics", func(t *testing.T) {
-		entries := make([]tooladapter.Entry, 0, 200)
-		for i := range 100 {
+		const topicCount, linesPerTopic, lastLines = 100, 2, 1
+		listed := (lineLimit - strings.Count(indexHead, "\n") - lastLines) / linesPerTopic
+		entries := make([]tooladapter.Entry, 0, 2*topicCount)
+		for i := range topicCount {
 			file := fmt.Sprintf("n%03d.md", i)
 			entries = append(entries, noteEntry(file, "text\n"), topicEntry(fmt.Sprintf("t%03d", i), "", file))
 		}
 		content := singleIndex(t, entries)
-		require.Equal(t, 149, strings.Count(content, "\n"))
-		require.Less(t, len(content), 16000)
-		require.True(t, strings.HasSuffix(content, "## t071\n- n071.md\n28 older notes are not listed. List this folder to see them.\n"))
+		require.Equal(t, strings.Count(indexHead, "\n")+listed*linesPerTopic+lastLines, strings.Count(content, "\n"))
+		require.Less(t, len(content), byteLimit)
+		require.True(t, strings.HasSuffix(content, fmt.Sprintf("## t%03d\n- n%03d.md\n%d older notes are not listed. List this folder to see them.\n",
+			listed-1, listed-1, topicCount-listed)))
 	})
 	t.Run("too many names give the number of older notes", func(t *testing.T) {
 		entries := make([]tooladapter.Entry, 0, 2000)
@@ -133,8 +143,8 @@ func TestDerivedFiles(t *testing.T) {
 				fmt.Sprintf("---\nupdated: 2026-01-%02dT%02d:%02d:00Z\n---\n", 1+i/1440, (i/60)%24, i%60)))
 		}
 		content := singleIndex(t, entries)
-		require.LessOrEqual(t, len(content), 16000)
-		require.LessOrEqual(t, strings.Count(content, "\n"), 150)
+		require.LessOrEqual(t, len(content), byteLimit)
+		require.LessOrEqual(t, strings.Count(content, "\n"), lineLimit)
 		require.Contains(t, content, "note-1999.md")
 		require.NotContains(t, content, "note-0000.md")
 		require.True(t, strings.HasSuffix(content, fmt.Sprintf("\n%d older notes are not listed. List this folder to see them.\n", 2000-strings.Count(content, "note-"))))

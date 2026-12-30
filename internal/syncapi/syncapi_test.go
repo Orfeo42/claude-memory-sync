@@ -509,7 +509,7 @@ func TestPush(t *testing.T) {
 	})
 }
 
-const factIndex = "# Memory index\n\nNotes of this project by topic. Read a file in this folder when its subject comes up. This list is generated: a line added here is sorted in after the next sync.\n\n## other\n- fact.md\n"
+const factIndex = "# Memory index\n\nNotes of this project by topic. Read a file in this folder when its subject comes up. This list is generated from the note files and overwritten, so keep knowledge in its own file, not only in a line here.\n\n## other\n- fact.md\n"
 
 func (e *env) pushNotesIndex(token string) {
 	e.t.Helper()
