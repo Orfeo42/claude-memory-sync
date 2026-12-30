@@ -60,8 +60,10 @@ func isOffending(r, prev, next rune, offset int) bool {
 	switch r {
 	case bom:
 		return offset != 0
-	case zwnj, zwj:
+	case zwnj:
 		return !isPlainNonASCII(prev) || !isPlainNonASCII(next)
+	case zwj:
+		return !isPlainNonASCII(prev) && prev != vs16 || !isPlainNonASCII(next)
 	case vs15, vs16:
 		return !isPlainNonASCII(prev) && !isKeycapBase(prev)
 	case arabicLetterMark, leftToRightMark, rightToLeftMark:

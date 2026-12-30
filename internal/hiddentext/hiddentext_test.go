@@ -373,6 +373,45 @@ func TestFind(t *testing.T) {
 		_, found := hiddentext.Find([]byte("a \u200Fb"))
 		assert.False(t, found)
 	})
+
+	t.Run("heart on fire is allowed", func(t *testing.T) {
+		_, found := hiddentext.Find([]byte("\u2764\uFE0F\u200D\U0001F525"))
+		assert.False(t, found)
+	})
+
+	t.Run("rainbow flag is allowed", func(t *testing.T) {
+		_, found := hiddentext.Find([]byte("\U0001F3F3\uFE0F\u200D\U0001F308"))
+		assert.False(t, found)
+	})
+
+	t.Run("eye in speech bubble is allowed", func(t *testing.T) {
+		_, found := hiddentext.Find([]byte("\U0001F441\uFE0F\u200D\U0001F5E8\uFE0F"))
+		assert.False(t, found)
+	})
+
+	t.Run("ZWNJ after variation selector 16 is rejected", func(t *testing.T) {
+		got, found := hiddentext.Find([]byte("\u2764\uFE0F\u200C\U0001F525"))
+		require.True(t, found)
+		assert.Equal(t, "U+200C", got.CodePoint())
+	})
+
+	t.Run("ZWJ after variation selector 15 is rejected", func(t *testing.T) {
+		got, found := hiddentext.Find([]byte("\u2764\uFE0E\u200D\U0001F525"))
+		require.True(t, found)
+		assert.Equal(t, "U+200D", got.CodePoint())
+	})
+
+	t.Run("ZWJ after variation selector 16 before an ASCII letter is rejected", func(t *testing.T) {
+		got, found := hiddentext.Find([]byte("\u2764\uFE0F\u200Da"))
+		require.True(t, found)
+		assert.Equal(t, "U+200D", got.CodePoint())
+	})
+
+	t.Run("ZWJ after variation selector 16 before another selector is rejected", func(t *testing.T) {
+		got, found := hiddentext.Find([]byte("\u2764\uFE0F\u200D\uFE0F"))
+		require.True(t, found)
+		assert.Equal(t, "U+200D", got.CodePoint())
+	})
 }
 
 func TestFindingCodePoint(t *testing.T) {

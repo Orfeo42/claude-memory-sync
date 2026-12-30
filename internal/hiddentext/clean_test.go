@@ -96,4 +96,13 @@ func TestClean(t *testing.T) {
 		out := hiddentext.Clean([]byte("a\u00A0\u200D\u00A0\u200C\u00A0b"))
 		assert.Equal(t, "a\u00A0\u00A0\u00A0b", string(out))
 	})
+
+	t.Run("heart on fire unchanged", func(t *testing.T) {
+		in := []byte("\u2764\uFE0F\u200D\U0001F525")
+		assert.Equal(t, in, hiddentext.Clean(in))
+	})
+
+	t.Run("joiner after a removed selector is removed", func(t *testing.T) {
+		assert.Equal(t, "a\u00E9", string(hiddentext.Clean([]byte("a\uFE0F\u200D\u00E9"))))
+	})
 }
