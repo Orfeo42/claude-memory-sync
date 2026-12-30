@@ -17,6 +17,7 @@ go test -short -run 'TestName' ./internal/syncer/  # single test
 golangci-lint run --fix ./internal/api/            # lint + autofix one package
 golangci-lint fmt                   # format (gofumpt + goimports via config), same as just fmt
 ./test/e2e.sh                       # end-to-end test — requires Docker + Go, builds server image + agent and memoryctl binaries
+just flowcheck [flags]              # run lessons + dream on a made-up store with real models (costs model calls)
 just web-check                      # web/ SPA: eslint, tsc, vitest, build
 ```
 
@@ -58,5 +59,6 @@ Each file under `.claude/rules/` loads by itself when a file matching its paths 
 | `.claude/rules/topics.md` | `internal/topics/**`, `internal/flows/dreamtopics.go` | topic layer and pages |
 | `.claude/rules/rules-lift.md` | `internal/lift/**`, `internal/flows/dreamrules.go`, `internal/dream/rulesretry.go` | rules stage: notes to skills and rules |
 | `.claude/rules/skill-review.md` | `internal/skillreview/**`, `internal/flows/dreamskills.go`, `internal/dream/skillsreview.go`, `internal/flows/prompts/dream-skills-*.md` | skills review stage: merge, split, generalise, retire as proposals |
+| `.claude/rules/flowcheck.md` | `cmd/flowcheck/**`, `internal/flowcheck/**` | flow check on a made-up store: set format, expectations, isolation |
 | `.claude/rules/web.md` | `web/**` | React SPA |
 | `.claude/rules/go.md` | `**/*.go`, `.golangci.yml` | error handling and lint/style constraints |

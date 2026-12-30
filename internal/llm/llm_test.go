@@ -18,6 +18,7 @@ import (
 
 const fakeScript = `#!/usr/bin/env bash
 printf '%s\n' "$@" > "$FAKE_DIR/args"
+pwd > "$FAKE_DIR/pwd"
 cat > "$FAKE_DIR/stdin"
 printf '%s' "${ANTHROPIC_API_KEY-unset}" > "$FAKE_DIR/apikey"
 printf '%s' "${CLAUDE_CODE_OAUTH_TOKEN-unset}" > "$FAKE_DIR/token"
@@ -235,5 +236,61 @@ func TestRun(t *testing.T) {
 
 		require.ErrorIs(t, err, domain.ErrUpstream)
 		assert.NotContains(t, err.Error(), "private answer")
+	})
+}
+
+func TestRunWithLogin(t *testing.T) {
+	req := llm.Request{Model: "sonnet", Prompt: "hello prompt"}
+	login := func(t *testing.T) (*llm.Runner, string, string) {
+		t.Helper()
+		_, dir := setup(t, "tok-123")
+		t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "old-token")
+		work, err := filepath.EvalSymlinks(t.TempDir())
+		require.NoError(t, err)
+		return llm.New(nil, llm.WithBinary(filepath.Join(dir, "claude")), llm.WithLogin(work)), dir, work
+	}
+
+	t.Run("runs in the directory in safe mode without a token", func(t *testing.T) {
+		r, dir, work := login(t)
+
+		out, err := r.Run(t.Context(), req)
+
+		require.NoError(t, err)
+		assert.Equal(t, "answer", out)
+		assert.Equal(t, "-p\n--model\nsonnet\n--no-session-persistence\n--tools\n\n--safe-mode\n", readFile(t, dir, "args"))
+		assert.Equal(t, work+"\n", readFile(t, dir, "pwd"))
+		assert.Equal(t, "unset", readFile(t, dir, "token"))
+		assert.Equal(t, "1", readFile(t, dir, "noattachments"))
+	})
+
+	t.Run("safe mode comes before the schema flags", func(t *testing.T) {
+		r, dir, _ := login(t)
+		t.Setenv("FAKE_STDOUT", `{"subtype":"success","is_error":false,"structured_output":{}}`)
+
+		_, err := r.Run(t.Context(), llm.Request{Model: "sonnet", Prompt: "x", Schema: `{"type":"object"}`})
+
+		require.NoError(t, err)
+		assert.Equal(t, "-p\n--model\nsonnet\n--no-session-persistence\n--tools\n\n--safe-mode\n--output-format\njson\n--json-schema\n{\"type\":\"object\"}\n", readFile(t, dir, "args"))
+	})
+
+	t.Run("stderr is not rewritten", func(t *testing.T) {
+		r, _, _ := login(t)
+		t.Setenv("FAKE_EXIT", "3")
+		t.Setenv("FAKE_STDERR", "not logged in")
+
+		_, err := r.Run(t.Context(), req)
+
+		require.ErrorIs(t, err, domain.ErrUpstream)
+		assert.Contains(t, err.Error(), "not logged in")
+		assert.NotContains(t, err.Error(), "[redacted]")
+	})
+
+	t.Run("api key set is still refused", func(t *testing.T) {
+		r, _, _ := login(t)
+		t.Setenv("ANTHROPIC_API_KEY", "sk-x")
+
+		_, err := r.Run(t.Context(), req)
+
+		require.ErrorIs(t, err, llm.ErrAnthropicEnvSet)
 	})
 }
