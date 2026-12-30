@@ -283,4 +283,63 @@ func TestMergeConfig(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "newer", string(content))
 	})
+
+	t.Run("a hidden character is removed from a config file", func(t *testing.T) {
+		reposDir := filepath.Join(t.TempDir(), "repos")
+		workDir := t.TempDir()
+
+		repoA := filepath.Join(reposDir, "clients", "client-a.git")
+		gittest.InitBareRepo(t, repoA)
+		headA := gittest.CommitFiles(t, repoA, map[string]string{
+			"global/rules/foo.md": "a\uFE00b",
+		}, "seed", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+
+		scan := ScanResult{Clients: []ClientScan{
+			{
+				ID:     "client-a",
+				Head:   headA,
+				Client: synclist.DefaultClient(),
+				Config: []ConfigCandidate{
+					{Path: "global/rules/foo.md", StorePath: layout.Rule("foo.md"), Timestamp: 1000, Deleted: false},
+				},
+			},
+		}}
+
+		result, err := MergeConfig(context.Background(), reposDir, workDir, scan, newConverter())
+		require.NoError(t, err)
+		assert.Equal(t, []string{layout.Rule("foo.md")}, result.Changed)
+		assert.Empty(t, result.Skipped)
+		content, err := os.ReadFile(filepath.Join(workDir, filepath.FromSlash(layout.Rule("foo.md"))))
+		require.NoError(t, err)
+		assert.Equal(t, "ab", string(content))
+	})
+
+	t.Run("a secret split by a hidden character is skipped", func(t *testing.T) {
+		reposDir := filepath.Join(t.TempDir(), "repos")
+		workDir := t.TempDir()
+
+		repoA := filepath.Join(reposDir, "clients", "client-a.git")
+		gittest.InitBareRepo(t, repoA)
+		headA := gittest.CommitFiles(t, repoA, map[string]string{
+			"global/rules/foo.md": "tok\u200Ben: abcdefghijklmnop1234",
+		}, "seed", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+
+		scan := ScanResult{Clients: []ClientScan{
+			{
+				ID:     "client-a",
+				Head:   headA,
+				Client: synclist.DefaultClient(),
+				Config: []ConfigCandidate{
+					{Path: "global/rules/foo.md", StorePath: layout.Rule("foo.md"), Timestamp: 1000, Deleted: false},
+				},
+			},
+		}}
+
+		result, err := MergeConfig(context.Background(), reposDir, workDir, scan, newConverter())
+		require.NoError(t, err)
+		assert.Empty(t, result.Changed)
+		require.Len(t, result.Skipped, 1)
+		assert.Equal(t, "secret", result.Skipped[0].Reason)
+		assert.NoFileExists(t, filepath.Join(workDir, filepath.FromSlash(layout.Rule("foo.md"))))
+	})
 }

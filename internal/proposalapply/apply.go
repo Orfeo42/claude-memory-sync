@@ -134,6 +134,9 @@ func resolveProposalDests(workDir string, proposal pipeline.Proposal) ([]string,
 			if err := guardrails.ScanSecrets([]byte(f.Content)); err != nil {
 				return nil, domain.Error(err, "proposal secret scan failed")
 			}
+			if err := guardrails.ScanHidden([]byte(f.Content)); err != nil {
+				return nil, domain.Error(err, "proposal hidden character scan failed")
+			}
 		}
 		dest, err := resolveProposalDest(workDir, f.TargetPath)
 		if err != nil {

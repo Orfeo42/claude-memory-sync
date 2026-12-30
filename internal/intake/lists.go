@@ -13,6 +13,7 @@ import (
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/githook"
 	"claude-memory-sync/internal/gitutil"
+	"claude-memory-sync/internal/hiddentext"
 	"claude-memory-sync/internal/layout"
 	"claude-memory-sync/internal/machinestore"
 	"claude-memory-sync/internal/synclist"
@@ -240,6 +241,7 @@ func writeRestored(ctx context.Context, reposDir, workDir string, winner restore
 	if err != nil {
 		return false, err
 	}
+	raw = hiddentext.Clean(raw)
 	if githook.ContainsSecret(raw) {
 		return false, nil
 	}

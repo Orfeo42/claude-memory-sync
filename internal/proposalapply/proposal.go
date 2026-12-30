@@ -28,6 +28,9 @@ func ApplyFile(workDir, flattenedFile string) error {
 	if err := guardrails.ScanSecrets(content); err != nil {
 		return domain.Error(err, "proposal secret scan failed")
 	}
+	if err := guardrails.ScanHidden(content); err != nil {
+		return domain.Error(err, "proposal hidden character scan failed")
+	}
 
 	dest, err := resolveProposalDest(workDir, realPath)
 	if err != nil {

@@ -144,6 +144,21 @@ func TestApplyApproved(t *testing.T) {
 		assert.True(t, os.IsNotExist(statErr))
 	})
 
+	t.Run("proposal with a hidden character is marked failed and writes nothing", func(t *testing.T) {
+		fake, c := newFakePipeline(t)
+		_, workDir, lock := newWorkRepo(t)
+		fake.claims = []pipeline.Proposal{ruleProposal("bad", "bad.md", "a\u200Bb\n")}
+		before := strings.TrimSpace(gittest.RunGit(t, workDir, nil, "rev-parse", "HEAD"))
+
+		result, err := ApplyApproved(t.Context(), c, ApplyApprovedOptions{WorkDir: workDir, Lock: lock, Worker: "w1"})
+
+		require.ErrorIs(t, err, ErrProposalsFailed)
+		assert.Equal(t, []string{"bad"}, result.Failed)
+		assert.Contains(t, fake.failed["bad"], "hidden character")
+		assert.Equal(t, before, strings.TrimSpace(gittest.RunGit(t, workDir, nil, "rev-parse", "HEAD")))
+		assert.NoFileExists(t, filepath.Join(workDir, filepath.FromSlash(layout.Rule("bad.md"))))
+	})
+
 	t.Run("push failure marks every committed proposal failed and returns error", func(t *testing.T) {
 		fake, c := newFakePipeline(t)
 		bare, workDir, lock := newWorkRepo(t)

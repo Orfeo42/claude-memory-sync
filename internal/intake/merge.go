@@ -8,6 +8,7 @@ import (
 
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/githook"
+	"claude-memory-sync/internal/hiddentext"
 	"claude-memory-sync/internal/machinestore"
 	"claude-memory-sync/internal/synclist"
 	"claude-memory-sync/internal/tooladapter"
@@ -105,6 +106,7 @@ func applyConfigWinner(ctx context.Context, reposDir, workDir string, winner con
 		return configApplyOutcome{}, err
 	}
 
+	raw = hiddentext.Clean(raw)
 	if githook.ContainsSecret(raw) {
 		return configApplyOutcome{Skip: &MergeSkip{Path: winner.MachinePath, Reason: skipReasonSecret}}, nil
 	}

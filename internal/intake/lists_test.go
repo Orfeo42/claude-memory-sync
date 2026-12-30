@@ -197,6 +197,23 @@ func TestApplyLists(t *testing.T) {
 		assert.Equal(t, "canonical", string(content))
 	})
 
+	t.Run("restore removes a hidden character", func(t *testing.T) {
+		f := newListsFixture(t)
+		f.addClient(t, "alpha-pc", map[string]string{
+			"global/skills/a/SKILL.md": "a\uFE00b",
+			"sync.yaml":                "conflict: local\n",
+		}, f.now.Add(-24*time.Hour))
+		f.writeLists(t, noSkills)
+
+		result, err := ApplyLists(ctx, f.reposDir, f.workDir, defaults, f.scan(ctx, t), f.now, newConverter())
+
+		require.NoError(t, err)
+		assert.Equal(t, []string{layout.Skill("a")}, result.Restored)
+		content, err := os.ReadFile(f.storeFile(layout.Skill("a")))
+		require.NoError(t, err)
+		assert.Equal(t, "ab", string(content))
+	})
+
 	t.Run("secret content is skipped on restore", func(t *testing.T) {
 		f := newListsFixture(t)
 		f.addClient(t, "alpha-pc", map[string]string{
