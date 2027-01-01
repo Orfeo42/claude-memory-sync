@@ -1106,7 +1106,7 @@ func TestSendExtracts(t *testing.T) {
 		assert.Len(t, recordedLogs(t, cfg), 2)
 	})
 
-	t.Run("reads a state written before positions", func(t *testing.T) {
+	t.Run("reads records without a position", func(t *testing.T) {
 		agent, cfg, srv := newExtractAgent(t, `["*"]`)
 		path := writeExtractLog(t, cfg, alphaRel(firstUUID), userRecord(t, "first"), olderAge)
 		writeExtractLog(t, cfg, alphaRel(secondUUID), userRecord(t, "second"), oldAge)
@@ -1114,7 +1114,7 @@ func TestSendExtracts(t *testing.T) {
 		require.NoError(t, err)
 		stamp, err := info.ModTime().MarshalText()
 		require.NoError(t, err)
-		old := `{"version":2,"logs":{"` + keyPrefix + alphaRel(firstUUID) + `":{"size":` + strconv.FormatInt(info.Size(), 10) + `,"mod_time":"` + string(stamp) + `"},"` +
+		old := `{"version":3,"logs":{"` + keyPrefix + alphaRel(firstUUID) + `":{"size":` + strconv.FormatInt(info.Size(), 10) + `,"mod_time":"` + string(stamp) + `"},"` +
 			keyPrefix + alphaRel(secondUUID) + `":{"size":0,"mod_time":"0001-01-01T00:00:00Z","failed_at":"2026-01-02T03:04:05Z"}}}`
 		require.NoError(t, os.WriteFile(filepath.Join(cfg.StateDir, extractStateFile), []byte(old), 0o600))
 		logs := captureLogs(t)
@@ -1201,6 +1201,24 @@ func TestSendExtracts(t *testing.T) {
 		assert.Equal(t, []string{alphaMainLog}, recordedLogs(t, cfg))
 	})
 
+	t.Run("sends every session complete again on a state of version 2", func(t *testing.T) {
+		agent, cfg, srv := newExtractAgent(t, `["*"]`)
+		long := strings.Repeat("a", 5000)
+		path := writeExtractLog(t, cfg, alphaMainLog, userRecord(t, long), oldAge)
+		info, err := os.Stat(path)
+		require.NoError(t, err)
+		old, err := json.Marshal(extractState{Version: 2, Logs: map[string]extractRecord{keyPrefix + alphaMainLog: {Size: info.Size(), ModTime: info.ModTime(), Position: info.Size(), Sum: "sent before"}}})
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(filepath.Join(cfg.StateDir, extractStateFile), old, 0o600))
+
+		require.NoError(t, agent.SendExtracts(ctx))
+		require.NoError(t, agent.SendExtracts(ctx))
+
+		require.Len(t, srv.received(), 1)
+		assert.Equal(t, int64(0), srv.received()[0].header.From)
+		assert.Equal(t, long, sentTexts(t, srv.received()[0].content))
+	})
+
 	t.Run("reports an older state once when nothing is due", func(t *testing.T) {
 		agent, cfg, srv := newExtractAgent(t, `["*"]`)
 		writeExtractLog(t, cfg, alphaMainLog, userRecord(t, "hello"), youngAge)
@@ -1218,7 +1236,7 @@ func TestSendExtracts(t *testing.T) {
 	t.Run("warns once about a state of a newer version", func(t *testing.T) {
 		agent, cfg, _ := newExtractAgent(t, `["*"]`)
 		writeExtractLog(t, cfg, alphaMainLog, userRecord(t, "hello"), youngAge)
-		require.NoError(t, os.WriteFile(filepath.Join(cfg.StateDir, extractStateFile), []byte(`{"version":3,"logs":{}}`), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(cfg.StateDir, extractStateFile), []byte(`{"version":4,"logs":{}}`), 0o600))
 		logs := captureLogs(t)
 
 		require.NoError(t, agent.SendExtracts(ctx))

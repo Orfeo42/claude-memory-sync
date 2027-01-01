@@ -27,12 +27,11 @@ import (
 )
 
 const (
-	extractStateFile         = "extracts.json"
-	extractStateVersion      = 2
-	extractStateOlderVersion = 1
-	extractQuietPeriod       = 30 * time.Minute
-	lineSearchChunk          = 64 << 10
-	stateSaveInterval        = time.Second
+	extractStateFile    = "extracts.json"
+	extractStateVersion = 3
+	extractQuietPeriod  = 30 * time.Minute
+	lineSearchChunk     = 64 << 10
+	stateSaveInterval   = time.Second
 )
 
 type sessionLog struct {
@@ -191,6 +190,10 @@ func (a *Agent) listSessionLogs(ctx context.Context, roots rootSet) (sessionLogs
 	return found, errors.Join(errs...)
 }
 
+func (s extractState) isOlder() bool {
+	return s.Version > 0 && s.Version < extractStateVersion
+}
+
 func (a *Agent) loadExtractState(ctx context.Context, listed map[string]map[string]bool) (extractState, error) {
 	path := filepath.Join(a.cfg.StateDir, extractStateFile)
 	empty := extractState{Version: extractStateVersion, Logs: map[string]extractRecord{}}
@@ -204,7 +207,7 @@ func (a *Agent) loadExtractState(ctx context.Context, listed map[string]map[stri
 
 	var state extractState
 	parsed := json.Unmarshal(data, &state) == nil
-	if parsed && state.Version == extractStateOlderVersion {
+	if parsed && state.isOlder() {
 		slog.InfoContext(ctx, "extract state has an older format, sending all sessions once more", slog.String("path", path))
 		return empty, a.saveExtractState(empty)
 	}

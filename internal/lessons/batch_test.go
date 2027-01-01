@@ -245,6 +245,14 @@ func TestPlan(t *testing.T) {
 		assert.Equal(t, map[string]time.Time{planID: planTime(1)}, got.Batches[1].Read)
 	})
 
+	t.Run("session read before is not read again when it is sent complete later", func(t *testing.T) {
+		source := &memorySource{}
+		source.add(planProject, "one", userAt(1, "the complete text of a message that was stored shortened before"))
+		got, err := lessons.Plan(ctx, source, map[string]time.Time{planID: planTime(1)})
+		require.NoError(t, err)
+		assert.Empty(t, got.Batches)
+		assert.Empty(t, got.Empty)
+	})
 	t.Run("oversized passage gets a batch of its own and is not cut", func(t *testing.T) {
 		source := &memorySource{}
 		huge := strings.Repeat("è", planBatchBytes)
