@@ -24,6 +24,8 @@ const (
 	KindToolOutput Kind = "tool_output"
 )
 
+const InterruptionText = "[interrupted by the user]"
+
 const (
 	minKnownSecretRunes = 8
 	maxDecodeDepth      = 2

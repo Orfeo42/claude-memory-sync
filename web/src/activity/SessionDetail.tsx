@@ -107,7 +107,7 @@ export const SessionDetail = ({ id, place, onDeleted }: Props): JSX.Element => {
         <ConfirmButton
           label="Delete session"
           title="Delete this session?"
-          message="It cannot be undone, and this session does not come back when it is resumed."
+          message="It cannot be undone, and this session does not come back when it is resumed. Its corrections under Habits are deleted too."
           danger
           loading={deleting}
           onConfirm={() => {

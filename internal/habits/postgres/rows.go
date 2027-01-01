@@ -37,13 +37,13 @@ type caseRow struct {
 }
 
 type weekRow struct {
-	Start          string `db:"start"`
-	Messages       int    `db:"messages"`
-	Commands       int    `db:"commands"`
-	FailedCommands int    `db:"failed_commands"`
-	Corrections    int    `db:"corrections"`
-	WithoutHabit   int    `db:"without_habit"`
-	Habits         []byte `db:"habits"`
+	Start              string `db:"start"`
+	Messages           int    `db:"messages"`
+	Commands           int    `db:"commands"`
+	CommandsWithErrors int    `db:"commands_with_errors"`
+	Corrections        int    `db:"corrections"`
+	WithoutHabit       int    `db:"without_habit"`
+	Habits             []byte `db:"habits"`
 }
 
 type updateHabitArgs struct {
@@ -59,11 +59,12 @@ type addCasesArgs struct {
 }
 
 type listCasesArgs struct {
-	HabitID *string    `db:"habit_id"`
-	NoHabit bool       `db:"no_habit"`
-	Verdict string     `db:"verdict"`
-	Before  *time.Time `db:"before"`
-	Limit   int        `db:"limit"`
+	HabitID  *string    `db:"habit_id"`
+	NoHabit  bool       `db:"no_habit"`
+	Verdict  string     `db:"verdict"`
+	Before   *time.Time `db:"before"`
+	BeforeID *string    `db:"before_id"`
+	Limit    int        `db:"limit"`
 }
 
 type decideArgs struct {
@@ -74,6 +75,12 @@ type decideArgs struct {
 
 type storeDaysArgs struct {
 	Days string `db:"days"`
+}
+
+type deleteSessionDataArgs struct {
+	Machine string `db:"machine"`
+	Project string `db:"project"`
+	Session string `db:"session"`
 }
 
 type listWeeksArgs struct {
@@ -130,12 +137,12 @@ func (r weekRow) toWeek() (habits.Week, error) {
 		return habits.Week{}, domain.Error(err, "decode week habit counts")
 	}
 	return habits.Week{
-		Start:          r.Start,
-		Messages:       r.Messages,
-		Commands:       r.Commands,
-		FailedCommands: r.FailedCommands,
-		Corrections:    r.Corrections,
-		WithoutHabit:   r.WithoutHabit,
-		Habits:         counts,
+		Start:              r.Start,
+		Messages:           r.Messages,
+		Commands:           r.Commands,
+		CommandsWithErrors: r.CommandsWithErrors,
+		Corrections:        r.Corrections,
+		WithoutHabit:       r.WithoutHabit,
+		Habits:             counts,
 	}, nil
 }

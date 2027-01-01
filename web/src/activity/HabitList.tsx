@@ -1,4 +1,4 @@
-import { Group, NavLink, Paper, Stack, Text } from "@mantine/core";
+import { Group, NavLink, Paper, Stack, Text, VisuallyHidden } from "@mantine/core";
 import { IconChecklist } from "@tabler/icons-react";
 import type { JSX } from "react";
 import { listHabits } from "../api";
@@ -85,10 +85,10 @@ export const HabitList = ({ selected, revision, onOpen }: Props): JSX.Element =>
       )}
       {completeWeeks.length > 0 && (
         <Text c="dimmed">
-          {`Failed commands per 100 commands: ${completeWeeks
+          {`Commands with an error in the output, per 100: ${completeWeeks
             .map(
               (week) =>
-                `${week.failed_per_100_commands?.toFixed(RATE_DIGITS) ?? "too few commands"} (week of ${weekLabel(week.start)})`,
+                `${week.commands_with_errors_per_100?.toFixed(RATE_DIGITS) ?? "too few commands"} (week of ${weekLabel(week.start)})`,
             )
             .join(", ")}`}
         </Text>
@@ -116,7 +116,14 @@ export const HabitList = ({ selected, revision, onOpen }: Props): JSX.Element =>
                         {weekLabel(week.start)}
                       </Text>
                       <Text span size="sm" fw={600}>
-                        {cases}
+                        {week.messages === 0 ? (
+                          <>
+                            <span aria-hidden>–</span>
+                            <VisuallyHidden>no messages read</VisuallyHidden>
+                          </>
+                        ) : (
+                          cases
+                        )}
                       </Text>
                     </Stack>
                   ))}

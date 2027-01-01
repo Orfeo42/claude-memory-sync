@@ -25,7 +25,7 @@ describe("habit guards", () => {
     { ...makeHabitList(), weeks: [{ ...makeHabitWeek(), habits: [{ habit_id: "h1" }] }] },
     { ...makeHabitList(), habits: [{}] },
     { ...makeHabitList(), weeks: [{ ...makeHabitWeek(), complete: undefined }] },
-    { ...makeHabitList(), weeks: [{ ...makeHabitWeek(), failed_per_100_commands: "1" }] },
+    { ...makeHabitList(), weeks: [{ ...makeHabitWeek(), commands_with_errors_per_100: "1" }] },
     { ...makeHabitList(), weeks: [{ ...makeHabitWeek(), without_habit_per_100_messages: undefined }] },
     { ...makeHabitList(), weeks: [{ ...makeHabitWeek(), habits: [{ habit_id: "h1", cases: 1 }] }] },
     { habits: [] },
@@ -38,6 +38,7 @@ describe("habit guards", () => {
     { ...makeHabitCase(), habit_id: 1 },
     { ...makeHabitCase(), decided_at: undefined },
     { ...makeHabitCase(), user: null },
+    { ...makeHabitCase(), session_id: undefined },
   ])("rejects the case %j", (value) => {
     expect(isHabitCase(value)).toBe(false);
     expect(isHabitCaseList({ cases: [value] })).toBe(false);

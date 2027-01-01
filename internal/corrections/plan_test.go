@@ -114,8 +114,8 @@ func TestPlanMoments(t *testing.T) {
 	t.Run("skips interruption markers and empty messages", func(t *testing.T) {
 		source := &memorySource{}
 		source.add("one", extractstore.MainLog,
-			user(0, "[Request interrupted by user]"), user(1, "start"), said(2, "done"),
-			user(3, "[Request interrupted by user for tool use]"), user(4, "  "), user(5, "no"))
+			user(0, sessionextract.InterruptionText), user(1, "start"), said(2, "done"),
+			user(3, " "+sessionextract.InterruptionText+"\n"), user(4, "  "), user(5, "no"))
 
 		got := plan(t, source, nil)
 
@@ -198,14 +198,14 @@ func TestPlanDays(t *testing.T) {
 	t.Run("counts the whole session per UTC day", func(t *testing.T) {
 		source := &memorySource{}
 		source.add("one", extractstore.MainLog,
-			user(0, "start"), shell(1, 1, "a"), result(1, 1, "alpha: failed"), user(2, "[Request interrupted by user]"),
+			user(0, "start"), shell(1, 1, "a"), result(1, 1, "alpha: failed"), user(2, sessionextract.InterruptionText),
 			user(24*60, "next day"), shell(24*60+1, 2, "b"), result(24*60+1, 2, "fine"))
 		source.add("one", "agent-a", user(3, "task"), shell(4, 1, "c"), result(4, 1, "fine"), shell(5, 2, "d"), result(5, 2, "delta: not found"))
 
 		got := plan(t, source, map[string]time.Time{oneID + "/main": at(2)})
 
 		assert.Equal(t, []habits.SessionDay{
-			{Machine: "alpha-pc", Project: "HOME-alpha-project", Session: "one", Day: "2026-03-01", Messages: 1, Commands: 3, FailedCommands: 2},
+			{Machine: "alpha-pc", Project: "HOME-alpha-project", Session: "one", Day: "2026-03-01", Messages: 1, Commands: 3, CommandsWithErrors: 2},
 			{Machine: "alpha-pc", Project: "HOME-alpha-project", Session: "one", Day: "2026-03-02", Messages: 1, Commands: 1},
 		}, got.Days)
 	})
@@ -219,6 +219,103 @@ func TestPlanDays(t *testing.T) {
 
 		assert.Len(t, got.Days, 1)
 		assert.Equal(t, map[string]time.Time{oneID + "/main": at(0), oneID + "/agent-a": at(5)}, got.Read)
+	})
+}
+
+func sessionDay(session string, messages, commands, withErrors int) habits.SessionDay {
+	return habits.SessionDay{
+		Machine: "alpha-pc", Project: "HOME-alpha-project", Session: session, Day: "2026-03-01",
+		Messages: messages, Commands: commands, CommandsWithErrors: withErrors,
+	}
+}
+
+func TestPlanCopies(t *testing.T) {
+	t.Run("counts copied messages and commands once, in the earlier session", func(t *testing.T) {
+		source := &memorySource{}
+		source.add("two", extractstore.MainLog,
+			shell(1, 1, "a"), result(1, 1, "alpha: failed"), user(2, "no"), user(5, "own"), shell(6, 2, "b"))
+		source.add("one", extractstore.MainLog,
+			user(0, "start"), shell(1, 1, "a"), result(1, 1, "alpha: failed"), user(2, "no"))
+
+		got := plan(t, source, nil)
+
+		assert.Equal(t, []habits.SessionDay{sessionDay("one", 2, 1, 1), sessionDay("two", 1, 1, 0)}, got.Days)
+		assert.Equal(t, []string{"no", "own"}, users(got.Moments))
+		assert.Equal(t, "one", got.Moments[0].Session)
+		assert.Equal(t, "two", got.Moments[1].Session)
+	})
+
+	t.Run("knows a copy of a session read on an earlier night", func(t *testing.T) {
+		source := &memorySource{}
+		source.add("one", extractstore.MainLog, user(0, "start"), shell(1, 1, "a"), user(2, "no"))
+		source.add("two", extractstore.MainLog, shell(1, 1, "a"), user(2, "no"), user(5, "own"))
+
+		got := plan(t, source, map[string]time.Time{oneID + "/main": at(2)})
+
+		assert.Equal(t, []string{"own"}, users(got.Moments))
+		assert.Equal(t, []habits.SessionDay{sessionDay("two", 1, 0, 0)}, got.Days)
+		assert.Equal(t, map[string]time.Time{twoID + "/main": at(5)}, got.Read)
+	})
+
+	t.Run("gives a whole copy with the same first time to the session that ends earlier", func(t *testing.T) {
+		source := &memorySource{}
+		source.add("one", extractstore.MainLog, user(0, "start"), user(1, "no"), user(5, "own"))
+		source.add("two", extractstore.MainLog, user(0, "start"), user(1, "no"))
+
+		got := plan(t, source, nil)
+
+		assert.Equal(t, []habits.SessionDay{sessionDay("two", 2, 0, 0), sessionDay("one", 1, 0, 0)}, got.Days)
+		require.Len(t, got.Moments, 2)
+		assert.Equal(t, "two", got.Moments[0].Session)
+		assert.Equal(t, "one", got.Moments[1].Session)
+	})
+
+	t.Run("counts equal entries inside one session both", func(t *testing.T) {
+		source := &memorySource{}
+		source.add("one", extractstore.MainLog,
+			user(0, "start"), user(1, "no"), user(1, "no"), shell(2, 1, "a"), shell(2, 1, "a"))
+
+		got := plan(t, source, nil)
+
+		assert.Equal(t, []habits.SessionDay{sessionDay("one", 3, 2, 0)}, got.Days)
+		assert.Equal(t, []string{"no", "no"}, users(got.Moments))
+	})
+
+	t.Run("gives the first own message after a copied block the copied context", func(t *testing.T) {
+		source := &memorySource{}
+		source.add("one", extractstore.MainLog, user(0, "start"), user(1, "do it"), shell(2, 1, "a"), said(3, "done"))
+		source.add("two", extractstore.MainLog, user(1, "do it"), shell(2, 1, "a"), said(3, "done"), user(4, "wrong"), said(5, "sorry"))
+
+		got := plan(t, source, map[string]time.Time{oneID + "/main": at(3)})
+
+		assert.Equal(t, []habits.Moment{{
+			Machine: "alpha-pc", Project: "HOME-alpha-project", Session: "two", At: at(4),
+			Asked: "do it", Did: "shell: a", Said: "done", User: "wrong", Afterward: "sorry",
+		}}, got.Moments)
+	})
+
+	t.Run("gives the first own message a moment when the copied block has no user message", func(t *testing.T) {
+		source := &memorySource{}
+		source.add("one", extractstore.MainLog, user(0, "start"), shell(2, 1, "a"), said(3, "done"))
+		source.add("two", extractstore.MainLog, shell(2, 1, "a"), said(3, "done"), user(4, "wrong"))
+
+		got := plan(t, source, map[string]time.Time{oneID + "/main": at(3)})
+
+		assert.Equal(t, []string{"wrong"}, users(got.Moments))
+		assert.Equal(t, "done", got.Moments[0].Said)
+		assert.Equal(t, "shell: a", got.Moments[0].Did)
+	})
+
+	t.Run("keeps the entries of an unreadable session as its own", func(t *testing.T) {
+		source := &memorySource{broken: map[string]error{"one/agent-a": errors.New("broken")}}
+		source.add("one", extractstore.MainLog, user(0, "start"), user(1, "no"))
+		source.add("one", "agent-a")
+		source.add("two", extractstore.MainLog, user(1, "no"), user(5, "own"))
+
+		got := plan(t, source, nil)
+
+		assert.Equal(t, []string{"own"}, users(got.Moments))
+		assert.Equal(t, []habits.SessionDay{sessionDay("two", 1, 0, 0)}, got.Days)
 	})
 }
 

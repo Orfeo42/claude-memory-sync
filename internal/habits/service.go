@@ -144,11 +144,11 @@ func (s *Service) StoreSessionDays(ctx context.Context, days []SessionDay) (int,
 		return 0, nil
 	}
 	for i, d := range days {
-		if d.Messages < 0 || d.Commands < 0 || d.FailedCommands < 0 {
+		if d.Messages < 0 || d.Commands < 0 || d.CommandsWithErrors < 0 {
 			return 0, domain.Error(domain.ErrValidation, "session day numbers must not be negative", slog.Int("day_index", i))
 		}
-		if d.FailedCommands > d.Commands {
-			return 0, domain.Error(domain.ErrValidation, "failed commands exceed commands", slog.Int("day_index", i))
+		if d.CommandsWithErrors > d.Commands {
+			return 0, domain.Error(domain.ErrValidation, "commands with errors exceed commands", slog.Int("day_index", i))
 		}
 		if _, err := time.Parse(time.DateOnly, d.Day); err != nil {
 			return 0, domain.Error(domain.ErrValidation, "day must be YYYY-MM-DD", slog.Int("day_index", i))
@@ -164,6 +164,24 @@ func (s *Service) StoreSessionDays(ctx context.Context, days []SessionDay) (int,
 	}
 	slog.InfoContext(ctx, "session days stored", slog.Int("stored", stored))
 	return stored, nil
+}
+
+func (s *Service) DeleteSessionData(ctx context.Context, scope SessionScope) (int, error) {
+	if strings.TrimSpace(scope.Project) == "" {
+		return 0, domain.Error(domain.ErrValidation, "project is required")
+	}
+	if (scope.Machine == "") != (scope.Session == "") {
+		return 0, domain.Error(domain.ErrValidation, "machine and session must be set together")
+	}
+	if err := validateSource(scope.Machine, scope.Project, scope.Session); err != nil {
+		return 0, domain.WrapError(err)
+	}
+	deleted, err := s.repo.DeleteSessionData(ctx, scope)
+	if err != nil {
+		return 0, domain.WrapError(err)
+	}
+	slog.InfoContext(ctx, "session data deleted", slog.Int("deleted_cases", deleted))
+	return deleted, nil
 }
 
 func (s *Service) ListWeeks(ctx context.Context, weeks int) ([]Week, error) {
@@ -185,7 +203,7 @@ func (s *Service) ListWeeks(ctx context.Context, weeks int) ([]Week, error) {
 			return nil, domain.Error(err, "parse week start", slog.String("start", week.Start))
 		}
 		list[i].Complete = !now.Before(start.AddDate(0, 0, 7))
-		list[i].FailedPerHundred = perHundred(week.FailedCommands, week.Commands)
+		list[i].CommandsWithErrorsPerHundred = perHundred(week.CommandsWithErrors, week.Commands)
 		list[i].WithoutHabitPerHundred = perHundred(week.WithoutHabit, week.Messages)
 		for j, habit := range week.Habits {
 			list[i].Habits[j].PerHundredMessage = perHundred(habit.Cases, week.Messages)

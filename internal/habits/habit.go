@@ -57,22 +57,33 @@ type Decision struct {
 	Verdict Verdict `json:"verdict"`
 }
 
+type CaseCursor struct {
+	At time.Time
+	ID string
+}
+
 type CaseFilter struct {
 	HabitID *string
 	NoHabit bool
 	Verdict Verdict
-	Before  *time.Time
+	Before  *CaseCursor
 	Limit   int
 }
 
+type SessionScope struct {
+	Machine string `json:"machine"`
+	Project string `json:"project"`
+	Session string `json:"session"`
+}
+
 type SessionDay struct {
-	Machine        string `json:"machine"`
-	Project        string `json:"project"`
-	Session        string `json:"session"`
-	Day            string `json:"day"`
-	Messages       int    `json:"messages"`
-	Commands       int    `json:"commands"`
-	FailedCommands int    `json:"failed_commands"`
+	Machine            string `json:"machine"`
+	Project            string `json:"project"`
+	Session            string `json:"session"`
+	Day                string `json:"day"`
+	Messages           int    `json:"messages"`
+	Commands           int    `json:"commands"`
+	CommandsWithErrors int    `json:"commands_with_errors"`
 }
 
 type HabitCount struct {
@@ -82,14 +93,14 @@ type HabitCount struct {
 }
 
 type Week struct {
-	Start                  string       `json:"start"`
-	Complete               bool         `json:"complete"`
-	Messages               int          `json:"messages"`
-	Commands               int          `json:"commands"`
-	FailedCommands         int          `json:"failed_commands"`
-	FailedPerHundred       *float64     `json:"failed_per_100_commands"`
-	Corrections            int          `json:"corrections"`
-	WithoutHabit           int          `json:"without_habit"`
-	WithoutHabitPerHundred *float64     `json:"without_habit_per_100_messages"`
-	Habits                 []HabitCount `json:"habits"`
+	Start                        string       `json:"start"`
+	Complete                     bool         `json:"complete"`
+	Messages                     int          `json:"messages"`
+	Commands                     int          `json:"commands"`
+	CommandsWithErrors           int          `json:"commands_with_errors"`
+	CommandsWithErrorsPerHundred *float64     `json:"commands_with_errors_per_100"`
+	Corrections                  int          `json:"corrections"`
+	WithoutHabit                 int          `json:"without_habit"`
+	WithoutHabitPerHundred       *float64     `json:"without_habit_per_100_messages"`
+	Habits                       []HabitCount `json:"habits"`
 }

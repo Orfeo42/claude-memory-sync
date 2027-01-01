@@ -20,9 +20,10 @@ import (
 )
 
 const (
-	writerToken = "writer-token"
-	adminToken  = "admin-token"
-	caseBody    = `{"machine":"m","project":"p","session":"s","at":"2026-01-01T10:00:00Z","asked":"","did":"","said":"","user":"stop","afterward":"","habit_id":null,"second_habit_id":null,"verdict":"counted"}`
+	writerToken   = "writer-token"
+	adminToken    = "admin-token"
+	missingCaseID = "00000000-0000-0000-0000-000000000000"
+	caseBody      = `{"machine":"m","project":"p","session":"s","at":"2026-01-01T10:00:00Z","asked":"","did":"","said":"","user":"stop","afterward":"","habit_id":null,"second_habit_id":null,"verdict":"counted"}`
 )
 
 func newHandler(repo *habits.MockRepository) http.Handler {
@@ -93,7 +94,7 @@ func TestLists(t *testing.T) {
 
 		rec := do(t, newHandler(repo), http.MethodGet, "/v1/habit-weeks", writerToken, "")
 		require.Equal(t, http.StatusOK, rec.Code)
-		assert.Contains(t, rec.Body.String(), `"failed_per_100_commands":null`)
+		assert.Contains(t, rec.Body.String(), `"commands_with_errors_per_100":null`)
 		assert.Contains(t, rec.Body.String(), `"without_habit_per_100_messages":null`)
 		assert.Contains(t, rec.Body.String(), `"per_100_messages":null`)
 	})
@@ -102,12 +103,33 @@ func TestLists(t *testing.T) {
 		repo := emptyRepo()
 
 		rec := do(t, newHandler(repo), http.MethodGet,
-			"/v1/habit-cases?habit_id=overbuilds&no_habit=true&verdict=counted&before=2026-01-02T00:00:00Z&limit=5", writerToken, "")
+			"/v1/habit-cases?habit_id=overbuilds&no_habit=true&verdict=counted&before=2026-01-02T00:00:00Z&before_id="+missingCaseID+"&limit=5", writerToken, "")
 		require.Equal(t, http.StatusOK, rec.Code)
 		habit := "overbuilds"
 		before := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
-		assert.Equal(t, habits.CaseFilter{HabitID: &habit, NoHabit: true, Verdict: habits.VerdictCounted, Before: &before, Limit: 5},
+		assert.Equal(t, habits.CaseFilter{HabitID: &habit, NoHabit: true, Verdict: habits.VerdictCounted, Before: &habits.CaseCursor{At: before, ID: missingCaseID}, Limit: 5},
 			repo.ListCasesCalls()[0].Filter)
+	})
+
+	t.Run("before without before_id is rejected", func(t *testing.T) {
+		repo := emptyRepo()
+
+		rec := do(t, newHandler(repo), http.MethodGet, "/v1/habit-cases?before=2026-01-02T00:00:00Z", writerToken, "")
+		assert.Equal(t, http.StatusBadRequest, rec.Code)
+		assert.Empty(t, repo.ListCasesCalls())
+	})
+
+	t.Run("before_id without before is rejected", func(t *testing.T) {
+		repo := emptyRepo()
+
+		rec := do(t, newHandler(repo), http.MethodGet, "/v1/habit-cases?before_id="+missingCaseID, writerToken, "")
+		assert.Equal(t, http.StatusBadRequest, rec.Code)
+		assert.Empty(t, repo.ListCasesCalls())
+	})
+
+	t.Run("malformed before_id is rejected", func(t *testing.T) {
+		rec := do(t, h, http.MethodGet, "/v1/habit-cases?before=2026-01-02T00:00:00Z&before_id=nope", writerToken, "")
+		assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
 	})
 
 	t.Run("limit above 500 is rejected", func(t *testing.T) {
@@ -152,11 +174,22 @@ func TestWrites(t *testing.T) {
 	})
 
 	t.Run("stores session days", func(t *testing.T) {
-		body := `{"days":[{"machine":"m","project":"p","session":"s","day":"2026-01-01","messages":1,"commands":0,"failed_commands":0}]}`
+		body := `{"days":[{"machine":"m","project":"p","session":"s","day":"2026-01-01","messages":1,"commands":0,"commands_with_errors":0}]}`
 
 		rec := do(t, newHandler(emptyRepo()), http.MethodPut, "/v1/session-days", writerToken, body)
 		require.Equal(t, http.StatusOK, rec.Code)
 		assert.Contains(t, rec.Body.String(), `"stored":1`)
+	})
+
+	t.Run("deletes session data", func(t *testing.T) {
+		repo := &habits.MockRepository{DeleteSessionDataFunc: func(_ context.Context, _ habits.SessionScope) (int, error) {
+			return 2, nil
+		}}
+
+		rec := do(t, newHandler(repo), http.MethodPost, "/v1/habit-cases/delete", writerToken, `{"machine":"","project":"p","session":""}`)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		assert.Contains(t, rec.Body.String(), `"deleted":2`)
+		assert.Equal(t, habits.SessionScope{Project: "p"}, repo.DeleteSessionDataCalls()[0].Scope)
 	})
 
 	t.Run("updates a habit", func(t *testing.T) {

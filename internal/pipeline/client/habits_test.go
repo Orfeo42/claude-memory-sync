@@ -69,10 +69,10 @@ func TestListCases(t *testing.T) {
 		habit := "overbuilds"
 		before := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
 
-		got, err := c.ListCases(t.Context(), habits.CaseFilter{HabitID: &habit, NoHabit: true, Verdict: habits.VerdictCounted, Before: &before, Limit: 5})
+		got, err := c.ListCases(t.Context(), habits.CaseFilter{HabitID: &habit, NoHabit: true, Verdict: habits.VerdictCounted, Before: &habits.CaseCursor{At: before, ID: "c1"}, Limit: 5})
 		require.NoError(t, err)
 		assert.Equal(t, []habits.Case{}, got)
-		assert.Equal(t, "before=2026-01-02T00%3A00%3A00Z&habit_id=overbuilds&limit=5&no_habit=true&verdict=counted", rec.query)
+		assert.Equal(t, "before=2026-01-02T00%3A00%3A00Z&before_id=c1&habit_id=overbuilds&limit=5&no_habit=true&verdict=counted", rec.query)
 	})
 }
 
@@ -97,6 +97,26 @@ func TestStoreSessionDays(t *testing.T) {
 		assert.Equal(t, 1, got)
 		assert.Equal(t, http.MethodPut, rec.method)
 		assert.Equal(t, "/v1/session-days", rec.path)
+	})
+}
+
+func TestDeleteSessionData(t *testing.T) {
+	t.Run("posts the scope and returns the count", func(t *testing.T) {
+		c, rec := fakeServer(t, http.StatusOK, `{"deleted":3}`)
+
+		got, err := c.DeleteSessionData(t.Context(), habits.SessionScope{Machine: "m1", Project: "p", Session: "s1"})
+		require.NoError(t, err)
+		assert.Equal(t, 3, got)
+		assert.Equal(t, http.MethodPost, rec.method)
+		assert.Equal(t, "/v1/habit-cases/delete", rec.path)
+		assert.Equal(t, map[string]any{"machine": "m1", "project": "p", "session": "s1"}, rec.body)
+	})
+
+	t.Run("rejection is returned", func(t *testing.T) {
+		c, _ := fakeServer(t, http.StatusBadRequest, `{"detail":"project is required"}`)
+
+		_, err := c.DeleteSessionData(t.Context(), habits.SessionScope{})
+		require.Error(t, err)
 	})
 }
 

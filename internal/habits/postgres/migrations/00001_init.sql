@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS habit_cases (
     CONSTRAINT habit_cases_moment_key UNIQUE (machine, project, session, at)
 );
 
-CREATE INDEX IF NOT EXISTS habit_cases_at_idx ON habit_cases (at DESC);
+CREATE INDEX IF NOT EXISTS habit_cases_at_idx ON habit_cases (at DESC, id DESC);
 
 CREATE TABLE IF NOT EXISTS session_days (
     machine         text NOT NULL,
@@ -39,7 +39,7 @@ CREATE TABLE IF NOT EXISTS session_days (
     day             date NOT NULL,
     messages        bigint NOT NULL,
     commands        bigint NOT NULL,
-    failed_commands bigint NOT NULL,
+    commands_with_errors bigint NOT NULL,
     PRIMARY KEY (machine, project, session, day)
 );
 

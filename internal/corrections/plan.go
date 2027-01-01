@@ -3,6 +3,8 @@ package corrections
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/binary"
 	"errors"
 	"log/slog"
 	"maps"
@@ -19,25 +21,46 @@ import (
 )
 
 const (
-	interruptionMarker = "[Request interrupted by user"
-	maxCallRunes       = 80
-	maxCalls           = 4
-	callSeparator      = "; "
+	maxCallRunes  = 80
+	maxCalls      = 4
+	callSeparator = "; "
 )
+
+type identity [sha256.Size]byte
+
+type mark struct {
+	id        identity
+	at        time.Time
+	moment    *habits.Moment
+	main      bool
+	opening   bool
+	message   bool
+	command   bool
+	withError bool
+}
 
 type storedSession struct {
 	key       extractstore.Key
 	id        string
-	main      []sessionextract.Entry
-	subagents [][]sessionextract.Entry
 	first     time.Time
+	last      time.Time
 	lastByLog map[string]time.Time
+	marks     []mark
 }
 
 type exchange struct {
 	asked string
 	said  string
 	calls []string
+}
+
+type conversation struct {
+	key     extractstore.Key
+	readAt  time.Time
+	seen    bool
+	spoken  bool
+	current exchange
+	waiting *habits.Moment
 }
 
 func Plan(ctx context.Context, source lessons.Source, read map[string]time.Time) (Planned, error) {
@@ -53,30 +76,33 @@ func Plan(ctx context.Context, source lessons.Source, read map[string]time.Time)
 	planned := Planned{Read: map[string]time.Time{}}
 	var sessions []storedSession
 	for _, sessionRefs := range grouped {
-		session, unreadable := readSession(ctx, source, sessionRefs)
+		session, unreadable := readSession(ctx, source, sessionRefs, read)
 		if err := ctx.Err(); err != nil {
 			return Planned{}, domain.WrapError(err)
 		}
 		planned.Unreadable += unreadable
-		if unreadable == 0 && session.hasNew(read) {
-			sessions = append(sessions, session)
+		if unreadable > 0 || !session.hasNew(read) {
+			session.keepOwnershipOnly()
 		}
+		sessions = append(sessions, session)
 	}
 
 	slices.SortFunc(sessions, func(a, b storedSession) int {
-		return cmp.Or(a.first.Compare(b.first), cmp.Compare(a.id, b.id))
+		return cmp.Or(a.first.Compare(b.first), a.last.Compare(b.last), cmp.Compare(a.id, b.id))
 	})
-	for _, session := range sessions {
+	owners := map[identity]int{}
+	for index, session := range sessions {
 		for log, last := range session.lastByLog {
 			planned.Read[session.id+"/"+log] = last
 		}
-		planned.Days = append(planned.Days, session.days()...)
-		planned.Moments = append(planned.Moments, session.moments(read)...)
+		days, moments := session.resolve(owners, index)
+		planned.Days = append(planned.Days, days...)
+		planned.Moments = append(planned.Moments, moments...)
 	}
 	return planned, nil
 }
 
-func readSession(ctx context.Context, source lessons.Source, refs []extractstore.LogRef) (storedSession, int) {
+func readSession(ctx context.Context, source lessons.Source, refs []extractstore.LogRef, read map[string]time.Time) (storedSession, int) {
 	key := refs[0].Key
 	session := storedSession{key: key, id: sessionID(key.Machine, key.Project, key.Session), lastByLog: map[string]time.Time{}}
 	unreadable := 0
@@ -96,25 +122,82 @@ func readSession(ctx context.Context, source lessons.Source, refs []extractstore
 			unreadable++
 			continue
 		}
-		session.add(ref.Log, entries)
+		session.add(ref.Log, entries, read)
 	}
 	return session, unreadable
 }
 
-func (s *storedSession) add(log string, entries []sessionextract.Entry) {
+func (s *storedSession) add(log string, entries []sessionextract.Entry, read map[string]time.Time) {
+	failed := map[int]bool{}
 	for _, entry := range entries {
-		if len(s.lastByLog) == 0 || entry.Time.Before(s.first) {
-			s.first = entry.Time
-		}
-		if last, ok := s.lastByLog[log]; !ok || entry.Time.After(last) {
-			s.lastByLog[log] = entry.Time
+		if entry.Call != 0 && repeats.HasShellError(entry) {
+			failed[entry.Call] = true
 		}
 	}
-	if log == extractstore.MainLog {
-		s.main = entries
-		return
+
+	readAt, seen := read[s.id+"/"+log]
+	talk := conversation{key: s.key, readAt: readAt, seen: seen}
+	for _, entry := range entries {
+		s.observe(log, entry.Time)
+		data := binary.BigEndian.AppendUint64(nil, uint64(entry.Time.UnixNano()))
+		data = append(data, entry.Kind...)
+		data = append(data, 0)
+		data = append(data, entry.Text...)
+		marked := mark{id: sha256.Sum256(data), at: entry.Time, main: log == extractstore.MainLog}
+		if entry.Kind == sessionextract.KindToolCall && entry.Tool == sessionextract.ToolShell {
+			marked.command = true
+			marked.withError = failed[entry.Call]
+		}
+		if marked.main {
+			marked = talk.follow(entry, marked)
+		}
+		s.marks = append(s.marks, marked)
 	}
-	s.subagents = append(s.subagents, entries)
+}
+
+func (s *storedSession) observe(log string, at time.Time) {
+	if len(s.lastByLog) == 0 || at.Before(s.first) {
+		s.first = at
+	}
+	if len(s.lastByLog) == 0 || at.After(s.last) {
+		s.last = at
+	}
+	if last, ok := s.lastByLog[log]; !ok || at.After(last) {
+		s.lastByLog[log] = at
+	}
+}
+
+func (c *conversation) follow(entry sessionextract.Entry, marked mark) mark {
+	switch {
+	case entry.Kind == sessionextract.KindToolCall:
+		c.current.addCall(entry)
+	case entry.Kind == sessionextract.KindAssistant && strings.TrimSpace(entry.Text) != "":
+		c.current.said = strings.TrimSpace(entry.Text)
+		if c.waiting != nil {
+			c.waiting.Afterward = c.current.said
+			c.waiting = nil
+		}
+	case isMessage(entry):
+		marked.message = true
+		c.waiting = nil
+		if !c.seen || entry.Time.After(c.readAt) {
+			c.waiting = &habits.Moment{
+				Machine: c.key.Machine,
+				Project: c.key.Project,
+				Session: c.key.Session,
+				At:      entry.Time,
+				Asked:   c.current.asked,
+				Did:     strings.Join(c.current.calls, callSeparator),
+				Said:    c.current.said,
+				User:    strings.TrimSpace(entry.Text),
+			}
+			marked.moment = c.waiting
+			marked.opening = !c.spoken
+		}
+		c.spoken = true
+		c.current = exchange{asked: strings.TrimSpace(entry.Text)}
+	}
+	return marked
 }
 
 func sessionID(machine, project, session string) string {
@@ -131,95 +214,56 @@ func (s *storedSession) hasNew(read map[string]time.Time) bool {
 	return false
 }
 
-func (s *storedSession) days() []habits.SessionDay {
+func (s *storedSession) keepOwnershipOnly() {
+	for i, marked := range s.marks {
+		s.marks[i] = mark{id: marked.id}
+	}
+	s.lastByLog = nil
+}
+
+func (s *storedSession) resolve(owners map[identity]int, index int) ([]habits.SessionDay, []habits.Moment) {
 	counted := map[string]habits.SessionDay{}
-	for _, entry := range s.main {
-		if !isMessage(entry) {
+	var moments []habits.Moment
+	continued := false
+	for _, marked := range s.marks {
+		if owner, ok := owners[marked.id]; ok && owner != index {
+			continued = continued || marked.main
 			continue
 		}
-		day := s.day(counted, entry.Time)
-		day.Messages++
-		counted[day.Day] = day
-	}
-	for _, entries := range append([][]sessionextract.Entry{s.main}, s.subagents...) {
-		s.countCommands(counted, entries)
+		owners[marked.id] = index
+		if marked.moment != nil && (!marked.opening || continued) {
+			moments = append(moments, *marked.moment)
+		}
+		s.count(counted, marked)
 	}
 
 	days := make([]habits.SessionDay, 0, len(counted))
 	for _, name := range slices.Sorted(maps.Keys(counted)) {
 		days = append(days, counted[name])
 	}
-	return days
-}
-
-func (s *storedSession) countCommands(counted map[string]habits.SessionDay, entries []sessionextract.Entry) {
-	failed := map[int]bool{}
-	for _, entry := range entries {
-		if entry.Call != 0 && repeats.HasShellError(entry) {
-			failed[entry.Call] = true
-		}
-	}
-	for _, entry := range entries {
-		if entry.Kind != sessionextract.KindToolCall || entry.Tool != sessionextract.ToolShell {
-			continue
-		}
-		day := s.day(counted, entry.Time)
-		day.Commands++
-		if failed[entry.Call] {
-			day.FailedCommands++
-		}
-		counted[day.Day] = day
-	}
-}
-
-func (s *storedSession) day(counted map[string]habits.SessionDay, at time.Time) habits.SessionDay {
-	name := at.UTC().Format(time.DateOnly)
-	if day, ok := counted[name]; ok {
-		return day
-	}
-	return habits.SessionDay{Machine: s.key.Machine, Project: s.key.Project, Session: s.key.Session, Day: name}
-}
-
-func (s *storedSession) moments(read map[string]time.Time) []habits.Moment {
-	readAt, seen := read[s.id+"/"+extractstore.MainLog]
-	var moments []habits.Moment
-	var current exchange
-	messages := 0
-	waiting := false
-	for _, entry := range s.main {
-		switch {
-		case entry.Kind == sessionextract.KindToolCall:
-			current.addCall(entry)
-		case entry.Kind == sessionextract.KindAssistant && strings.TrimSpace(entry.Text) != "":
-			current.said = strings.TrimSpace(entry.Text)
-			if waiting {
-				moments[len(moments)-1].Afterward = current.said
-				waiting = false
-			}
-		case isMessage(entry):
-			waiting = messages > 0 && (!seen || entry.Time.After(readAt))
-			if waiting {
-				moments = append(moments, s.moment(entry, current))
-			}
-			messages++
-			current = exchange{asked: strings.TrimSpace(entry.Text)}
-		}
-	}
 	slices.SortStableFunc(moments, func(a, b habits.Moment) int { return a.At.Compare(b.At) })
-	return moments
+	return days, moments
 }
 
-func (s *storedSession) moment(entry sessionextract.Entry, before exchange) habits.Moment {
-	return habits.Moment{
-		Machine: s.key.Machine,
-		Project: s.key.Project,
-		Session: s.key.Session,
-		At:      entry.Time,
-		Asked:   before.asked,
-		Did:     strings.Join(before.calls, callSeparator),
-		Said:    before.said,
-		User:    strings.TrimSpace(entry.Text),
+func (s *storedSession) count(counted map[string]habits.SessionDay, marked mark) {
+	if !marked.message && !marked.command {
+		return
 	}
+	name := marked.at.UTC().Format(time.DateOnly)
+	day, ok := counted[name]
+	if !ok {
+		day = habits.SessionDay{Machine: s.key.Machine, Project: s.key.Project, Session: s.key.Session, Day: name}
+	}
+	if marked.message {
+		day.Messages++
+	}
+	if marked.command {
+		day.Commands++
+	}
+	if marked.withError {
+		day.CommandsWithErrors++
+	}
+	counted[name] = day
 }
 
 func (e *exchange) addCall(entry sessionextract.Entry) {
@@ -230,5 +274,5 @@ func (e *exchange) addCall(entry sessionextract.Entry) {
 
 func isMessage(entry sessionextract.Entry) bool {
 	text := strings.TrimSpace(entry.Text)
-	return entry.Kind == sessionextract.KindUser && text != "" && !strings.HasPrefix(text, interruptionMarker)
+	return entry.Kind == sessionextract.KindUser && text != "" && text != sessionextract.InterruptionText
 }

@@ -113,7 +113,7 @@ describe("HabitDetail", () => {
     await user.click(await screen.findByRole("button", { name: "Load more" }));
     expect(await screen.findByText("An older one")).toBeInTheDocument();
     expect(api.listHabitCases).toHaveBeenLastCalledWith(
-      { habitId: "h1", verdict: "counted", limit: 20, before: "2026-12-22T10:00:40Z" },
+      { habitId: "h1", verdict: "counted", limit: 20, before: "2026-12-22T10:00:40Z", beforeId: "c19" },
       expect.any(AbortSignal),
     );
     expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();

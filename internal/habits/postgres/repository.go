@@ -50,8 +50,8 @@ FROM habit_cases
 WHERE (CAST(:habit_id AS text) IS NULL OR habit_id = CAST(:habit_id AS text))
     AND (NOT CAST(:no_habit AS boolean) OR habit_id IS NULL)
     AND (CAST(:verdict AS text) = '' OR verdict = CAST(:verdict AS text))
-    AND (CAST(:before AS timestamptz) IS NULL OR at < CAST(:before AS timestamptz))
-ORDER BY at DESC, id
+    AND (CAST(:before AS timestamptz) IS NULL OR (at, id) < (CAST(:before AS timestamptz), CAST(:before_id AS uuid)))
+ORDER BY at DESC, id DESC
 LIMIT :limit`
 
 const decideCaseQuery = `
@@ -64,16 +64,29 @@ WHERE id = CAST(:id AS uuid)
 RETURNING ` + caseColumns
 
 const storeSessionDaysQuery = `
-INSERT INTO session_days (machine, project, session, day, messages, commands, failed_commands)
+INSERT INTO session_days (machine, project, session, day, messages, commands, commands_with_errors)
 SELECT DISTINCT ON (1, 2, 3, 4)
     d ->> 'machine', d ->> 'project', d ->> 'session', CAST(d ->> 'day' AS date),
-    CAST(d ->> 'messages' AS bigint), CAST(d ->> 'commands' AS bigint), CAST(d ->> 'failed_commands' AS bigint)
+    CAST(d ->> 'messages' AS bigint), CAST(d ->> 'commands' AS bigint), CAST(d ->> 'commands_with_errors' AS bigint)
 FROM jsonb_array_elements(CAST(:days AS jsonb)) WITH ORDINALITY AS t(d, n)
 ORDER BY 1, 2, 3, 4, n DESC
 ON CONFLICT (machine, project, session, day) DO UPDATE SET
     messages = EXCLUDED.messages,
     commands = EXCLUDED.commands,
-    failed_commands = EXCLUDED.failed_commands`
+    commands_with_errors = EXCLUDED.commands_with_errors`
+
+const deleteSessionDataQuery = `
+WITH deleted_cases AS (
+    DELETE FROM habit_cases
+    WHERE project = :project
+        AND (CAST(:machine AS text) = '' OR (machine = :machine AND session = :session))
+    RETURNING id
+), deleted_days AS (
+    DELETE FROM session_days
+    WHERE project = :project
+        AND (CAST(:machine AS text) = '' OR (machine = :machine AND session = :session))
+)
+SELECT count(*) FROM deleted_cases`
 
 const listWeeksQuery = `
 WITH weeks AS (
@@ -91,7 +104,7 @@ SELECT
     to_char(w.first_day, 'YYYY-MM-DD') AS start,
     days.messages,
     days.commands,
-    days.failed_commands,
+    days.commands_with_errors,
     cases.corrections,
     cases.without_habit,
     counts.habits
@@ -100,7 +113,7 @@ CROSS JOIN LATERAL (
     SELECT
         CAST(COALESCE(sum(d.messages), 0) AS bigint) AS messages,
         CAST(COALESCE(sum(d.commands), 0) AS bigint) AS commands,
-        CAST(COALESCE(sum(d.failed_commands), 0) AS bigint) AS failed_commands
+        CAST(COALESCE(sum(d.commands_with_errors), 0) AS bigint) AS commands_with_errors
     FROM session_days d
     WHERE d.day >= w.first_day AND d.day < w.first_day + 7
 ) AS days
@@ -196,13 +209,17 @@ func (r *Repository) AddCases(ctx context.Context, cases []habits.NewCase) (int,
 }
 
 func (r *Repository) ListCases(ctx context.Context, filter habits.CaseFilter) ([]habits.Case, error) {
-	query, args, err := r.db.BindNamed(listCasesQuery, listCasesArgs{
+	bound := listCasesArgs{
 		HabitID: filter.HabitID,
 		NoHabit: filter.NoHabit,
 		Verdict: string(filter.Verdict),
-		Before:  filter.Before,
 		Limit:   filter.Limit,
-	})
+	}
+	if filter.Before != nil {
+		bound.Before = &filter.Before.At
+		bound.BeforeID = &filter.Before.ID
+	}
+	query, args, err := r.db.BindNamed(listCasesQuery, bound)
 	if err != nil {
 		return nil, domain.Error(err, "bind list habit cases")
 	}
@@ -254,6 +271,22 @@ func (r *Repository) StoreSessionDays(ctx context.Context, days []habits.Session
 		return 0, domain.Error(err, "count stored session days")
 	}
 	return int(stored), nil
+}
+
+func (r *Repository) DeleteSessionData(ctx context.Context, scope habits.SessionScope) (int, error) {
+	query, args, err := r.db.BindNamed(deleteSessionDataQuery, deleteSessionDataArgs{
+		Machine: scope.Machine,
+		Project: scope.Project,
+		Session: scope.Session,
+	})
+	if err != nil {
+		return 0, domain.Error(err, "bind delete session data")
+	}
+	var deleted int
+	if err := r.db.GetContext(ctx, &deleted, query, args...); err != nil {
+		return 0, domain.Error(err, "delete session data")
+	}
+	return deleted, nil
 }
 
 func (r *Repository) ListWeeks(ctx context.Context, weeks int) ([]habits.Week, error) {

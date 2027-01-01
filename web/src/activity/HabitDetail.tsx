@@ -49,7 +49,7 @@ export const HabitDetail = ({ id, onChanged }: Props): JSX.Element => {
       const cases = [...first];
       let last = first.length === PAGE_SIZE ? first.at(-1) : undefined;
       for (let page = 1; page < pages && last !== undefined; page += 1) {
-        const next = await listHabitCases({ ...query, before: last.at }, signal);
+        const next = await listHabitCases({ ...query, before: last.at, beforeId: last.id }, signal);
         cases.push(...next);
         last = next.length === PAGE_SIZE ? next.at(-1) : undefined;
       }

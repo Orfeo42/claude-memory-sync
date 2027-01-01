@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"claude-memory-sync/internal/domain"
+	"claude-memory-sync/internal/extractstore"
 	"claude-memory-sync/internal/habits"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -19,6 +20,7 @@ type Habits interface {
 	UpdateHabit(ctx context.Context, id string, text habits.HabitText) (habits.Habit, error)
 	ListCases(ctx context.Context, filter habits.CaseFilter) ([]habits.Case, error)
 	DecideCase(ctx context.Context, id string, decision habits.Decision) (habits.Case, error)
+	DeleteSessionData(ctx context.Context, scope habits.SessionScope) (int, error)
 	ListWeeks(ctx context.Context, weeks int) ([]habits.Week, error)
 }
 
@@ -50,16 +52,22 @@ type updateHabitOutput struct {
 }
 
 type listHabitCasesInput struct {
-	HabitID string    `query:"habit_id" pattern:"^[a-z0-9]+(-[a-z0-9]+)*$"`
-	NoHabit bool      `query:"no_habit"`
-	Verdict string    `query:"verdict" enum:"counted,not_correction"`
-	Before  time.Time `query:"before" format:"date-time"`
-	Limit   int       `query:"limit" minimum:"1" maximum:"100" default:"20"`
+	HabitID  string    `query:"habit_id" pattern:"^[a-z0-9]+(-[a-z0-9]+)*$"`
+	NoHabit  bool      `query:"no_habit"`
+	Verdict  string    `query:"verdict" enum:"counted,not_correction"`
+	Before   time.Time `query:"before" format:"date-time"`
+	BeforeID string    `query:"before_id" format:"uuid"`
+	Limit    int       `query:"limit" minimum:"1" maximum:"100" default:"20"`
+}
+
+type habitCaseBody struct {
+	habits.Case
+	SessionID string `json:"session_id"`
 }
 
 type listHabitCasesOutput struct {
 	Body struct {
-		Cases []habits.Case `json:"cases"`
+		Cases []habitCaseBody `json:"cases"`
 	}
 }
 
@@ -69,7 +77,7 @@ type decideHabitCaseInput struct {
 }
 
 type decideHabitCaseOutput struct {
-	Body habits.Case
+	Body habitCaseBody
 }
 
 func (s *server) registerHabits(api huma.API) {
@@ -87,6 +95,11 @@ func withHabitLists(habit habits.Habit) habits.Habit {
 		habit.NotThis = []string{}
 	}
 	return habit
+}
+
+func withSessionID(found habits.Case) habitCaseBody {
+	key := extractstore.Key{Machine: found.Machine, Project: found.Project, Session: found.Session}
+	return habitCaseBody{Case: found, SessionID: key.ID()}
 }
 
 func (s *server) listHabits(ctx context.Context, in *listHabitsInput) (*listHabitsOutput, error) {
@@ -138,22 +151,25 @@ func (s *server) listHabitCases(ctx context.Context, in *listHabitCasesInput) (*
 	if in.HabitID != "" && in.NoHabit {
 		return nil, toHumaError(ctx, domain.Error(domain.ErrValidation, "habit_id and no_habit exclude each other"))
 	}
+	if in.Before.IsZero() != (in.BeforeID == "") {
+		return nil, toHumaError(ctx, domain.Error(domain.ErrValidation, "before and before_id belong together"))
+	}
 	filter := habits.CaseFilter{NoHabit: in.NoHabit, Verdict: habits.Verdict(in.Verdict), Limit: in.Limit}
 	if in.HabitID != "" {
 		filter.HabitID = &in.HabitID
 	}
 	if !in.Before.IsZero() {
-		filter.Before = &in.Before
+		filter.Before = &habits.CaseCursor{At: in.Before, ID: in.BeforeID}
 	}
 	list, err := s.Habits.ListCases(ctx, filter)
 	if err != nil {
 		return nil, toHumaError(ctx, err)
 	}
-	if list == nil {
-		list = []habits.Case{}
-	}
 	out := &listHabitCasesOutput{}
-	out.Body.Cases = list
+	out.Body.Cases = make([]habitCaseBody, 0, len(list))
+	for _, found := range list {
+		out.Body.Cases = append(out.Body.Cases, withSessionID(found))
+	}
 	return out, nil
 }
 
@@ -165,5 +181,5 @@ func (s *server) decideHabitCase(ctx context.Context, in *decideHabitCaseInput) 
 	if err != nil {
 		return nil, toHumaError(ctx, err)
 	}
-	return &decideHabitCaseOutput{Body: decided}, nil
+	return &decideHabitCaseOutput{Body: withSessionID(decided)}, nil
 }

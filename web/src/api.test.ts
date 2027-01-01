@@ -785,10 +785,16 @@ describe("habits api", () => {
   it("lists cases with each filter", async () => {
     fetchMock.mockImplementation(() => Promise.resolve(json({ cases: [makeHabitCase()] })));
     await expect(
-      listHabitCases({ habitId: "h1", verdict: "counted", before: "2026-12-22T10:00:00Z", limit: 20 }),
+      listHabitCases({
+        habitId: "h1",
+        verdict: "counted",
+        before: "2026-12-22T10:00:00Z",
+        beforeId: "c1",
+        limit: 20,
+      }),
     ).resolves.toEqual([makeHabitCase()]);
     expect(lastCall().url).toBe(
-      "/api/habit-cases?habit_id=h1&verdict=counted&before=2026-12-22T10%3A00%3A00Z&limit=20",
+      "/api/habit-cases?habit_id=h1&verdict=counted&before=2026-12-22T10%3A00%3A00Z&before_id=c1&limit=20",
     );
     await listHabitCases({ noHabit: true, verdict: "counted", limit: 20 });
     expect(lastCall().url).toBe("/api/habit-cases?no_habit=true&verdict=counted&limit=20");

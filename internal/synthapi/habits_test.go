@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"claude-memory-sync/internal/domain"
+	"claude-memory-sync/internal/extractstore"
 	"claude-memory-sync/internal/habits"
 
 	"github.com/stretchr/testify/assert"
@@ -20,6 +21,14 @@ const (
 	habitCaseID = "0f8fad5b-d9cb-469f-a165-70867728950e"
 	habitBody   = `{"name":"Guesses","definition":"Says without reading","signs":["no source"],"not_this":["asked to guess"]}`
 )
+
+func habitCaseOfSession() habits.Case {
+	return habits.Case{ID: habitCaseID, NewCase: habits.NewCase{Moment: habits.Moment{Machine: "alpha-pc", Project: "HOME-alpha-project", Session: "alpha-session"}}}
+}
+
+func habitCaseSessionID() string {
+	return extractstore.Key{Machine: "alpha-pc", Project: "HOME-alpha-project", Session: "alpha-session"}.ID()
+}
 
 func TestListHabits(t *testing.T) {
 	stored := func() *MockHabits {
@@ -189,7 +198,7 @@ func TestUpdateHabit(t *testing.T) {
 func TestListHabitCases(t *testing.T) {
 	listing := func() *MockHabits {
 		return &MockHabits{ListCasesFunc: func(context.Context, habits.CaseFilter) ([]habits.Case, error) {
-			return []habits.Case{{ID: habitCaseID}}, nil
+			return []habits.Case{habitCaseOfSession()}, nil
 		}}
 	}
 	rejected := func(t *testing.T, query string) {
@@ -203,14 +212,16 @@ func TestListHabitCases(t *testing.T) {
 
 	t.Run("passes the filters", func(t *testing.T) {
 		found := listing()
-		rec := do(t, New(Deps{Habits: found}), http.MethodGet, "/api/habit-cases?habit_id="+habitID+"&verdict=counted&before=2026-12-30T10:00:00Z&limit=100", "")
+		rec := do(t, New(Deps{Habits: found}), http.MethodGet, "/api/habit-cases?habit_id="+habitID+"&verdict=counted&before=2026-12-30T10:00:00Z&before_id="+habitCaseID+"&limit=100", "")
 
 		require.Equal(t, http.StatusOK, rec.Code)
 		require.Len(t, found.ListCasesCalls(), 1)
 		id := habitID
 		before := time.Date(2026, 12, 30, 10, 0, 0, 0, time.UTC)
-		assert.Equal(t, habits.CaseFilter{HabitID: &id, Verdict: habits.VerdictCounted, Before: &before, Limit: 100}, found.ListCasesCalls()[0].Filter)
+		assert.Equal(t, habits.CaseFilter{HabitID: &id, Verdict: habits.VerdictCounted, Before: &habits.CaseCursor{At: before, ID: habitCaseID}, Limit: 100}, found.ListCasesCalls()[0].Filter)
 		assert.Contains(t, rec.Body.String(), `"id":"`+habitCaseID+`"`)
+		assert.Contains(t, rec.Body.String(), `"session":"alpha-session"`)
+		assert.Contains(t, rec.Body.String(), `"session_id":"`+habitCaseSessionID()+`"`)
 	})
 
 	t.Run("applies the defaults", func(t *testing.T) {
@@ -255,6 +266,18 @@ func TestListHabitCases(t *testing.T) {
 		rejected(t, "before=yesterday")
 	})
 
+	t.Run("before without before_id is 422", func(t *testing.T) {
+		rejected(t, "before=2026-12-30T10:00:00Z")
+	})
+
+	t.Run("before_id without before is 422", func(t *testing.T) {
+		rejected(t, "before_id="+habitCaseID)
+	})
+
+	t.Run("a malformed before_id is 422", func(t *testing.T) {
+		rejected(t, "before=2026-12-30T10:00:00Z&before_id=not-a-uuid")
+	})
+
 	t.Run("a limit of 0 is 422", func(t *testing.T) {
 		rejected(t, "limit=0")
 	})
@@ -276,7 +299,9 @@ func TestDecideHabitCase(t *testing.T) {
 	path := "/api/habit-cases/" + habitCaseID + "/decision"
 	deciding := func() *MockHabits {
 		return &MockHabits{DecideCaseFunc: func(_ context.Context, id string, _ habits.Decision) (habits.Case, error) {
-			return habits.Case{ID: id}, nil
+			found := habitCaseOfSession()
+			found.ID = id
+			return found, nil
 		}}
 	}
 
@@ -290,6 +315,7 @@ func TestDecideHabitCase(t *testing.T) {
 		assert.Equal(t, habitCaseID, found.DecideCaseCalls()[0].ID)
 		assert.Equal(t, habits.Decision{HabitID: &id, Verdict: habits.VerdictCounted}, found.DecideCaseCalls()[0].Decision)
 		assert.Contains(t, rec.Body.String(), `"id":"`+habitCaseID+`"`)
+		assert.Contains(t, rec.Body.String(), `"session_id":"`+habitCaseSessionID()+`"`)
 	})
 
 	t.Run("passes a decision without a habit", func(t *testing.T) {

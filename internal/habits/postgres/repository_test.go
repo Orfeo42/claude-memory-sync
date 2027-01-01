@@ -213,8 +213,23 @@ func TestRepositoryListCases(t *testing.T) {
 
 	t.Run("before and limit", func(t *testing.T) {
 		ctx, repo := seed(t)
-		before := base.Add(2 * time.Hour)
+		before := habits.CaseCursor{At: base.Add(2 * time.Hour), ID: missingID}
 		assert.Equal(t, []string{"s2"}, sessions(t, ctx, repo, habits.CaseFilter{Before: &before, Limit: 1}))
+	})
+
+	t.Run("two cases with the same time on a page border are both listed", func(t *testing.T) {
+		ctx := t.Context()
+		repo := setup(ctx, t)
+		_, err := repo.AddCases(ctx, []habits.NewCase{newCase("s1", base, ""), newCase("s2", base, "")})
+		require.NoError(t, err)
+
+		first, err := repo.ListCases(ctx, habits.CaseFilter{Limit: 1})
+		require.NoError(t, err)
+		require.Len(t, first, 1)
+		second, err := repo.ListCases(ctx, habits.CaseFilter{Before: &habits.CaseCursor{At: first[0].At, ID: first[0].ID}, Limit: 1})
+		require.NoError(t, err)
+		require.Len(t, second, 1)
+		assert.ElementsMatch(t, []string{"s1", "s2"}, []string{first[0].Session, second[0].Session})
 	})
 }
 
@@ -259,6 +274,91 @@ func TestRepositoryDecideCase(t *testing.T) {
 	})
 }
 
+func TestRepositoryDeleteSessionData(t *testing.T) {
+	at := time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC)
+	source := func(machine, project, session string) habits.SessionScope {
+		return habits.SessionScope{Machine: machine, Project: project, Session: session}
+	}
+	seed := func(t *testing.T) (context.Context, *Repository) {
+		t.Helper()
+		ctx := t.Context()
+		repo := setup(ctx, t)
+		moment := func(machine, project, session string, at time.Time) habits.NewCase {
+			c := newCase(session, at, "")
+			c.Machine = machine
+			c.Project = project
+			return c
+		}
+		_, err := repo.AddCases(ctx, []habits.NewCase{
+			moment("m1", "p", "s1", at),
+			moment("m1", "p", "s1", at.Add(time.Minute)),
+			moment("m1", "p", "s2", at),
+			moment("m2", "p", "s1", at),
+			moment("m1", "other", "s1", at),
+		})
+		require.NoError(t, err)
+		day := func(machine, project, session string) habits.SessionDay {
+			return habits.SessionDay{Machine: machine, Project: project, Session: session, Day: "2026-01-01", Messages: 1}
+		}
+		_, err = repo.StoreSessionDays(ctx, []habits.SessionDay{
+			day("m1", "p", "s1"), day("m1", "p", "s2"), day("m2", "p", "s1"), day("m1", "other", "s1"),
+		})
+		require.NoError(t, err)
+		return ctx, repo
+	}
+	caseSources := func(ctx context.Context, t *testing.T, repo *Repository) []habits.SessionScope {
+		t.Helper()
+		list := listAll(ctx, t, repo)
+		out := make([]habits.SessionScope, 0, len(list))
+		for _, c := range list {
+			out = append(out, source(c.Machine, c.Project, c.Session))
+		}
+		return out
+	}
+	daySources := func(ctx context.Context, t *testing.T) []habits.SessionScope {
+		t.Helper()
+		var rows []deleteSessionDataArgs
+		require.NoError(t, testDB.SelectContext(ctx, &rows, "SELECT machine, project, session FROM session_days"))
+		out := make([]habits.SessionScope, 0, len(rows))
+		for _, row := range rows {
+			out = append(out, source(row.Machine, row.Project, row.Session))
+		}
+		return out
+	}
+
+	t.Run("one session", func(t *testing.T) {
+		ctx, repo := seed(t)
+
+		deleted, err := repo.DeleteSessionData(ctx, source("m1", "p", "s1"))
+		require.NoError(t, err)
+		assert.Equal(t, 2, deleted)
+		left := []habits.SessionScope{source("m1", "p", "s2"), source("m2", "p", "s1"), source("m1", "other", "s1")}
+		assert.ElementsMatch(t, left, caseSources(ctx, t, repo))
+		assert.ElementsMatch(t, left, daySources(ctx, t))
+	})
+
+	t.Run("a whole project on all machines", func(t *testing.T) {
+		ctx, repo := seed(t)
+
+		deleted, err := repo.DeleteSessionData(ctx, source("", "p", ""))
+		require.NoError(t, err)
+		assert.Equal(t, 4, deleted)
+		left := []habits.SessionScope{source("m1", "other", "s1")}
+		assert.Equal(t, left, caseSources(ctx, t, repo))
+		assert.Equal(t, left, daySources(ctx, t))
+	})
+
+	t.Run("unknown source deletes nothing", func(t *testing.T) {
+		ctx, repo := seed(t)
+
+		deleted, err := repo.DeleteSessionData(ctx, source("", "nope", ""))
+		require.NoError(t, err)
+		assert.Zero(t, deleted)
+		assert.Len(t, caseSources(ctx, t, repo), 5)
+		assert.Len(t, daySources(ctx, t), 4)
+	})
+}
+
 func TestRepositoryWeeks(t *testing.T) {
 	t.Run("returns empty weeks with every habit", func(t *testing.T) {
 		ctx := t.Context()
@@ -282,7 +382,7 @@ func TestRepositoryWeeks(t *testing.T) {
 		monday := currentMonday()
 		sunday := monday.AddDate(0, 0, -1)
 		day := func(session string, d time.Time, n int) habits.SessionDay {
-			return habits.SessionDay{Machine: "m", Project: "p", Session: session, Day: d.Format(time.DateOnly), Messages: n, Commands: 2 * n, FailedCommands: n}
+			return habits.SessionDay{Machine: "m", Project: "p", Session: session, Day: d.Format(time.DateOnly), Messages: n, Commands: 2 * n, CommandsWithErrors: n}
 		}
 		_, err := repo.StoreSessionDays(ctx, []habits.SessionDay{day("a", sunday, 1), day("b", sunday, 2), day("a", monday, 5)})
 		require.NoError(t, err)
@@ -299,8 +399,8 @@ func TestRepositoryWeeks(t *testing.T) {
 		weeks, err := repo.ListWeeks(ctx, 2)
 		require.NoError(t, err)
 		require.Len(t, weeks, 2)
-		assert.Equal(t, []int{3, 6, 3, 1, 0}, []int{weeks[0].Messages, weeks[0].Commands, weeks[0].FailedCommands, weeks[0].Corrections, weeks[0].WithoutHabit})
-		assert.Equal(t, []int{5, 10, 5, 2, 1}, []int{weeks[1].Messages, weeks[1].Commands, weeks[1].FailedCommands, weeks[1].Corrections, weeks[1].WithoutHabit})
+		assert.Equal(t, []int{3, 6, 3, 1, 0}, []int{weeks[0].Messages, weeks[0].Commands, weeks[0].CommandsWithErrors, weeks[0].Corrections, weeks[0].WithoutHabit})
+		assert.Equal(t, []int{5, 10, 5, 2, 1}, []int{weeks[1].Messages, weeks[1].Commands, weeks[1].CommandsWithErrors, weeks[1].Corrections, weeks[1].WithoutHabit})
 		assert.Equal(t, habits.HabitCount{HabitID: "overbuilds", Cases: 1}, weeks[0].Habits[3])
 		assert.Equal(t, habits.HabitCount{HabitID: "overbuilds", Cases: 1}, weeks[1].Habits[3])
 	})

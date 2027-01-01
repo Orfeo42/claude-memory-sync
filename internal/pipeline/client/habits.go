@@ -37,6 +37,10 @@ type storeSessionDaysResponse struct {
 	Stored int `json:"stored"`
 }
 
+type deleteSessionDataResponse struct {
+	Deleted int `json:"deleted"`
+}
+
 type listWeeksResponse struct {
 	Weeks []habits.Week `json:"weeks"`
 }
@@ -100,7 +104,8 @@ func (c *Client) ListCases(ctx context.Context, filter habits.CaseFilter) ([]hab
 		query.Set("verdict", string(filter.Verdict))
 	}
 	if filter.Before != nil {
-		query.Set("before", filter.Before.Format(time.RFC3339Nano))
+		query.Set("before", filter.Before.At.Format(time.RFC3339Nano))
+		query.Set("before_id", filter.Before.ID)
 	}
 	if filter.Limit > 0 {
 		query.Set("limit", strconv.Itoa(filter.Limit))
@@ -150,6 +155,22 @@ func (c *Client) StoreSessionDays(ctx context.Context, days []habits.SessionDay)
 		return 0, domain.Error(err, "decode store session days response failed", slog.String("operation", "store_session_days"))
 	}
 	return resp.Stored, nil
+}
+
+func (c *Client) DeleteSessionData(ctx context.Context, scope habits.SessionScope) (int, error) {
+	body, err := json.Marshal(scope)
+	if err != nil {
+		return 0, domain.Error(err, "encode delete session data request failed")
+	}
+	data, _, err := c.do(ctx, "delete_session_data", http.MethodPost, "/v1/habit-cases/delete", body)
+	if err != nil {
+		return 0, err
+	}
+	var resp deleteSessionDataResponse
+	if err := json.Unmarshal(data, &resp); err != nil {
+		return 0, domain.Error(err, "decode delete session data response failed", slog.String("operation", "delete_session_data"))
+	}
+	return resp.Deleted, nil
 }
 
 func (c *Client) ListWeeks(ctx context.Context, weeks int) ([]habits.Week, error) {

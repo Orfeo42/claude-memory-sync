@@ -7,6 +7,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/habits"
 	pipelineapi "claude-memory-sync/internal/pipeline/httpapi"
 )
@@ -45,11 +46,12 @@ type addCasesOutput struct {
 }
 
 type listCasesInput struct {
-	HabitID string    `query:"habit_id"`
-	NoHabit bool      `query:"no_habit"`
-	Verdict string    `query:"verdict" enum:"counted,not_correction"`
-	Before  time.Time `query:"before" format:"date-time"`
-	Limit   int       `query:"limit" minimum:"1" maximum:"500" default:"100"`
+	HabitID  string    `query:"habit_id"`
+	NoHabit  bool      `query:"no_habit"`
+	Verdict  string    `query:"verdict" enum:"counted,not_correction"`
+	Before   time.Time `query:"before" format:"date-time"`
+	BeforeID string    `query:"before_id" format:"uuid"`
+	Limit    int       `query:"limit" minimum:"1" maximum:"500" default:"100"`
 }
 
 type listCasesOutput struct {
@@ -79,6 +81,16 @@ type storeDaysOutput struct {
 	}
 }
 
+type deleteSessionDataInput struct {
+	Body habits.SessionScope
+}
+
+type deleteSessionDataOutput struct {
+	Body struct {
+		Deleted int `json:"deleted"`
+	}
+}
+
 type listWeeksInput struct {
 	Weeks int `query:"weeks" minimum:"1" maximum:"52" default:"12"`
 }
@@ -101,6 +113,7 @@ func Register(svc *habits.Service) pipelineapi.Registrar {
 		huma.Register(api, pipelineapi.Operation("list-habit-cases", http.MethodGet, "/v1/habit-cases", pipelineapi.RoleWriter, http.StatusOK), c.listCases)
 		huma.Register(api, pipelineapi.Operation("decide-habit-case", http.MethodPost, "/v1/habit-cases/{id}/decision", pipelineapi.RoleWriter, http.StatusOK), c.decideCase)
 		huma.Register(api, pipelineapi.Operation("store-session-days", http.MethodPut, "/v1/session-days", pipelineapi.RoleWriter, http.StatusOK), c.storeDays)
+		huma.Register(api, pipelineapi.Operation("delete-session-data", http.MethodPost, "/v1/habit-cases/delete", pipelineapi.RoleWriter, http.StatusOK), c.deleteSessionData)
 		huma.Register(api, pipelineapi.Operation("list-habit-weeks", http.MethodGet, "/v1/habit-weeks", pipelineapi.RoleWriter, http.StatusOK), c.listWeeks)
 	}
 }
@@ -138,8 +151,11 @@ func (c *controller) listCases(ctx context.Context, in *listCasesInput) (*listCa
 	if in.HabitID != "" {
 		filter.HabitID = &in.HabitID
 	}
+	if in.Before.IsZero() != (in.BeforeID == "") {
+		return nil, pipelineapi.ToHumaError(ctx, domain.Error(domain.ErrValidation, "before and before_id must be set together"))
+	}
 	if !in.Before.IsZero() {
-		filter.Before = &in.Before
+		filter.Before = &habits.CaseCursor{At: in.Before, ID: in.BeforeID}
 	}
 
 	list, err := c.svc.ListCases(ctx, filter)
@@ -166,6 +182,16 @@ func (c *controller) storeDays(ctx context.Context, in *storeDaysInput) (*storeD
 	}
 	out := &storeDaysOutput{}
 	out.Body.Stored = stored
+	return out, nil
+}
+
+func (c *controller) deleteSessionData(ctx context.Context, in *deleteSessionDataInput) (*deleteSessionDataOutput, error) {
+	deleted, err := c.svc.DeleteSessionData(ctx, in.Body)
+	if err != nil {
+		return nil, pipelineapi.ToHumaError(ctx, err)
+	}
+	out := &deleteSessionDataOutput{}
+	out.Body.Deleted = deleted
 	return out, nil
 }
 

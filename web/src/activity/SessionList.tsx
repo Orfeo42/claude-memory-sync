@@ -123,7 +123,7 @@ export const SessionList = ({
           <ConfirmButton
             label="Delete all sessions of this project"
             title="Delete all sessions of this project?"
-            message={`This deletes every session of ${projectLabel(chosen.project)} from every machine: ${counted(chosen.sessions, "session")}, ${formatBytes(chosen.bytes)}. It cannot be undone, and these sessions do not come back when they are resumed.`}
+            message={`This deletes every session of ${projectLabel(chosen.project)} from every machine: ${counted(chosen.sessions, "session")}, ${formatBytes(chosen.bytes)}. It cannot be undone, and these sessions do not come back when they are resumed. Their corrections under Habits are deleted too.`}
             confirmLabel="Delete sessions"
             danger
             redTrigger

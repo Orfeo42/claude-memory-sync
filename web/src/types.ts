@@ -1391,8 +1391,8 @@ export type HabitWeek = {
   complete: boolean;
   messages: number;
   commands: number;
-  failed_commands: number;
-  failed_per_100_commands: number | null;
+  commands_with_errors: number;
+  commands_with_errors_per_100: number | null;
   corrections: number;
   without_habit: number;
   without_habit_per_100_messages: number | null;
@@ -1411,6 +1411,7 @@ export type HabitCase = {
   machine: string;
   project: string;
   session: string;
+  session_id: string;
   at: string;
   asked: string;
   did: string;
@@ -1454,8 +1455,8 @@ const isHabitWeek = (value: unknown): value is HabitWeek =>
   typeof value.complete === "boolean" &&
   typeof value.messages === "number" &&
   typeof value.commands === "number" &&
-  typeof value.failed_commands === "number" &&
-  isNumberOrNull(value.failed_per_100_commands) &&
+  typeof value.commands_with_errors === "number" &&
+  isNumberOrNull(value.commands_with_errors_per_100) &&
   typeof value.corrections === "number" &&
   typeof value.without_habit === "number" &&
   isNumberOrNull(value.without_habit_per_100_messages) &&
@@ -1470,6 +1471,7 @@ export const isHabitCase = (value: unknown): value is HabitCase =>
   typeof value.machine === "string" &&
   typeof value.project === "string" &&
   typeof value.session === "string" &&
+  typeof value.session_id === "string" &&
   typeof value.at === "string" &&
   typeof value.asked === "string" &&
   typeof value.did === "string" &&

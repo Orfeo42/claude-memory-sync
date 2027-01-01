@@ -384,7 +384,7 @@ func TestServiceDecideCase(t *testing.T) {
 }
 
 func TestServiceStoreSessionDays(t *testing.T) {
-	day := SessionDay{Machine: "m", Project: "p", Session: "s", Day: "2026-01-02", Messages: 1, Commands: 2, FailedCommands: 2}
+	day := SessionDay{Machine: "m", Project: "p", Session: "s", Day: "2026-01-02", Messages: 1, Commands: 2, CommandsWithErrors: 2}
 
 	t.Run("valid day is stored", func(t *testing.T) {
 		stored, err := NewService(repoWithHabits()).StoreSessionDays(t.Context(), []SessionDay{day})
@@ -442,7 +442,7 @@ func TestServiceStoreSessionDays(t *testing.T) {
 
 	t.Run("more failed commands than commands is rejected", func(t *testing.T) {
 		d := day
-		d.FailedCommands = 3
+		d.CommandsWithErrors = 3
 
 		_, err := NewService(repoWithHabits()).StoreSessionDays(t.Context(), []SessionDay{d})
 		require.ErrorIs(t, err, domain.ErrValidation)
@@ -454,6 +454,71 @@ func TestServiceStoreSessionDays(t *testing.T) {
 
 		_, err := NewService(repoWithHabits()).StoreSessionDays(t.Context(), []SessionDay{d})
 		require.ErrorIs(t, err, domain.ErrValidation)
+	})
+}
+
+func TestServiceDeleteSessionData(t *testing.T) {
+	deleting := func() *MockRepository {
+		return &MockRepository{DeleteSessionDataFunc: func(_ context.Context, _ SessionScope) (int, error) { return 2, nil }}
+	}
+
+	t.Run("one session is passed on", func(t *testing.T) {
+		repo := deleting()
+		scope := SessionScope{Machine: "m", Project: "p", Session: "s"}
+
+		got, err := NewService(repo).DeleteSessionData(t.Context(), scope)
+		require.NoError(t, err)
+		assert.Equal(t, 2, got)
+		assert.Equal(t, scope, repo.DeleteSessionDataCalls()[0].Scope)
+	})
+
+	t.Run("a whole project is passed on", func(t *testing.T) {
+		repo := deleting()
+
+		_, err := NewService(repo).DeleteSessionData(t.Context(), SessionScope{Project: "p"})
+		require.NoError(t, err)
+		assert.Equal(t, SessionScope{Project: "p"}, repo.DeleteSessionDataCalls()[0].Scope)
+	})
+
+	t.Run("blank project is rejected", func(t *testing.T) {
+		repo := deleting()
+
+		_, err := NewService(repo).DeleteSessionData(t.Context(), SessionScope{Machine: "m", Project: " ", Session: "s"})
+		require.ErrorIs(t, err, domain.ErrValidation)
+		assert.Empty(t, repo.DeleteSessionDataCalls())
+	})
+
+	t.Run("machine without session is rejected", func(t *testing.T) {
+		repo := deleting()
+
+		_, err := NewService(repo).DeleteSessionData(t.Context(), SessionScope{Machine: "m", Project: "p"})
+		require.ErrorIs(t, err, domain.ErrValidation)
+		assert.Empty(t, repo.DeleteSessionDataCalls())
+	})
+
+	t.Run("session without machine is rejected", func(t *testing.T) {
+		repo := deleting()
+
+		_, err := NewService(repo).DeleteSessionData(t.Context(), SessionScope{Project: "p", Session: "s"})
+		require.ErrorIs(t, err, domain.ErrValidation)
+		assert.Empty(t, repo.DeleteSessionDataCalls())
+	})
+
+	t.Run("NUL in the project is rejected", func(t *testing.T) {
+		repo := deleting()
+
+		_, err := NewService(repo).DeleteSessionData(t.Context(), SessionScope{Project: "p\x00"})
+		require.ErrorIs(t, err, domain.ErrValidation)
+		assert.Empty(t, repo.DeleteSessionDataCalls())
+	})
+
+	t.Run("repository error is returned", func(t *testing.T) {
+		repo := &MockRepository{DeleteSessionDataFunc: func(_ context.Context, _ SessionScope) (int, error) {
+			return 0, errors.New("down")
+		}}
+
+		_, err := NewService(repo).DeleteSessionData(t.Context(), SessionScope{Project: "p"})
+		require.Error(t, err)
 	})
 }
 
@@ -484,12 +549,12 @@ func TestServiceListWeeksRates(t *testing.T) {
 	monday := time.Date(2026, 1, 12, 0, 0, 0, 0, time.UTC)
 	week := func(messages, commands int) Week {
 		return Week{
-			Start:          "2026-01-05",
-			Messages:       messages,
-			Commands:       commands,
-			FailedCommands: 1,
-			WithoutHabit:   2,
-			Habits:         []HabitCount{{HabitID: "overbuilds", Cases: 1}},
+			Start:              "2026-01-05",
+			Messages:           messages,
+			Commands:           commands,
+			CommandsWithErrors: 1,
+			WithoutHabit:       2,
+			Habits:             []HabitCount{{HabitID: "overbuilds", Cases: 1}},
 		}
 	}
 
@@ -510,7 +575,7 @@ func TestServiceListWeeksRates(t *testing.T) {
 		require.NoError(t, err)
 		assert.Nil(t, got[0].WithoutHabitPerHundred)
 		assert.Nil(t, got[0].Habits[0].PerHundredMessage)
-		assert.Equal(t, rate(2), got[0].FailedPerHundred)
+		assert.Equal(t, rate(2), got[0].CommandsWithErrorsPerHundred)
 	})
 
 	t.Run("50 messages give message rates", func(t *testing.T) {
@@ -518,7 +583,7 @@ func TestServiceListWeeksRates(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, rate(4), got[0].WithoutHabitPerHundred)
 		assert.Equal(t, rate(2), got[0].Habits[0].PerHundredMessage)
-		assert.Nil(t, got[0].FailedPerHundred)
+		assert.Nil(t, got[0].CommandsWithErrorsPerHundred)
 	})
 
 	t.Run("rates are rounded to one decimal", func(t *testing.T) {
@@ -526,6 +591,6 @@ func TestServiceListWeeksRates(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, rate(0.7), got[0].WithoutHabitPerHundred)
 		assert.Equal(t, rate(0.3), got[0].Habits[0].PerHundredMessage)
-		assert.Equal(t, rate(1.4), got[0].FailedPerHundred)
+		assert.Equal(t, rate(1.4), got[0].CommandsWithErrorsPerHundred)
 	})
 }

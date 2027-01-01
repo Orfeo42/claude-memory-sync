@@ -9,6 +9,7 @@ import (
 
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/extractstore"
+	"claude-memory-sync/internal/habits"
 	"claude-memory-sync/internal/sessionextract"
 
 	"github.com/stretchr/testify/assert"
@@ -193,38 +194,107 @@ func TestGetExtractEntries(t *testing.T) {
 }
 
 func TestDeleteExtract(t *testing.T) {
-	t.Run("deletes and answers 204", func(t *testing.T) {
-		extracts := &MockExtracts{DeleteFunc: func(context.Context, string) error { return nil }}
-		rec := do(t, New(Deps{Extracts: extracts}), http.MethodDelete, "/api/extracts/"+extractID, "")
+	stored := func(order *[]string) *MockExtracts {
+		return &MockExtracts{
+			GetFunc: func(context.Context, string) (extractstore.SessionDetail, error) {
+				return extractstore.SessionDetail{Session: extractstore.Session{ID: extractID, Machine: "alpha-pc", Project: "HOME-alpha-project", Session: "alpha-session"}}, nil
+			},
+			DeleteFunc: func(context.Context, string) error {
+				*order = append(*order, "session")
+				return nil
+			},
+		}
+	}
+	corrections := func(order *[]string) *MockHabits {
+		return &MockHabits{DeleteSessionDataFunc: func(context.Context, habits.SessionScope) (int, error) {
+			*order = append(*order, "corrections")
+			return 2, nil
+		}}
+	}
+
+	t.Run("deletes the corrections, then the session, and answers 204", func(t *testing.T) {
+		var order []string
+		extracts := stored(&order)
+		found := corrections(&order)
+		rec := do(t, New(Deps{Extracts: extracts, Habits: found}), http.MethodDelete, "/api/extracts/"+extractID, "")
 
 		require.Equal(t, http.StatusNoContent, rec.Code)
+		assert.Equal(t, []string{"corrections", "session"}, order)
+		require.Len(t, found.DeleteSessionDataCalls(), 1)
+		assert.Equal(t, habits.SessionScope{Machine: "alpha-pc", Project: "HOME-alpha-project", Session: "alpha-session"}, found.DeleteSessionDataCalls()[0].Scope)
 		require.Len(t, extracts.DeleteCalls(), 1)
 		assert.Equal(t, extractID, extracts.DeleteCalls()[0].ID)
 	})
 
-	t.Run("an unknown id is 404", func(t *testing.T) {
-		extracts := &MockExtracts{DeleteFunc: func(context.Context, string) error { return domain.Error(domain.ErrNotFound, "no session") }}
-		rec := do(t, New(Deps{Extracts: extracts}), http.MethodDelete, "/api/extracts/"+extractID, "")
+	t.Run("keeps the session when the corrections cannot be deleted", func(t *testing.T) {
+		var order []string
+		extracts := stored(&order)
+		found := &MockHabits{DeleteSessionDataFunc: func(context.Context, habits.SessionScope) (int, error) {
+			return 0, domain.Error(domain.ErrUpstream, "pipeline-api down")
+		}}
+		rec := do(t, New(Deps{Extracts: extracts, Habits: found}), http.MethodDelete, "/api/extracts/"+extractID, "")
+
+		assert.Equal(t, http.StatusBadGateway, rec.Code)
+		assert.Empty(t, extracts.DeleteCalls())
+	})
+
+	t.Run("an unknown id is 404 and deletes nothing", func(t *testing.T) {
+		extracts := &MockExtracts{GetFunc: func(context.Context, string) (extractstore.SessionDetail, error) {
+			return extractstore.SessionDetail{}, domain.Error(domain.ErrNotFound, "no session")
+		}}
+		found := &MockHabits{}
+		rec := do(t, New(Deps{Extracts: extracts, Habits: found}), http.MethodDelete, "/api/extracts/"+extractID, "")
+
 		assert.Equal(t, http.StatusNotFound, rec.Code)
+		assert.Empty(t, found.DeleteSessionDataCalls())
+		assert.Empty(t, extracts.DeleteCalls())
 	})
 }
 
 func TestDeleteProjectExtracts(t *testing.T) {
-	t.Run("returns the deleted count", func(t *testing.T) {
-		extracts := &MockExtracts{DeleteProjectFunc: func(context.Context, string) (int, error) { return 4, nil }}
-		rec := do(t, New(Deps{Extracts: extracts}), http.MethodPost, "/api/extracts/delete-project", `{"project":"HOME-alpha-project"}`)
+	deletingCorrections := func() *MockHabits {
+		return &MockHabits{DeleteSessionDataFunc: func(context.Context, habits.SessionScope) (int, error) { return 2, nil }}
+	}
+
+	t.Run("deletes the corrections, then the sessions, and returns the deleted count", func(t *testing.T) {
+		var order []string
+		extracts := &MockExtracts{DeleteProjectFunc: func(context.Context, string) (int, error) {
+			order = append(order, "sessions")
+			return 4, nil
+		}}
+		found := &MockHabits{DeleteSessionDataFunc: func(context.Context, habits.SessionScope) (int, error) {
+			order = append(order, "corrections")
+			return 2, nil
+		}}
+		rec := do(t, New(Deps{Extracts: extracts, Habits: found}), http.MethodPost, "/api/extracts/delete-project", `{"project":"HOME-alpha-project"}`)
 
 		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Equal(t, []string{"corrections", "sessions"}, order)
+		require.Len(t, found.DeleteSessionDataCalls(), 1)
+		assert.Equal(t, habits.SessionScope{Project: "HOME-alpha-project"}, found.DeleteSessionDataCalls()[0].Scope)
 		require.Len(t, extracts.DeleteProjectCalls(), 1)
 		assert.Equal(t, "HOME-alpha-project", extracts.DeleteProjectCalls()[0].Project)
 		assert.JSONEq(t, `{"deleted":4}`, rec.Body.String())
 	})
 
+	t.Run("keeps the sessions when the corrections cannot be deleted", func(t *testing.T) {
+		extracts := &MockExtracts{}
+		found := &MockHabits{DeleteSessionDataFunc: func(context.Context, habits.SessionScope) (int, error) {
+			return 0, domain.Error(domain.ErrUpstream, "pipeline-api down")
+		}}
+		rec := do(t, New(Deps{Extracts: extracts, Habits: found}), http.MethodPost, "/api/extracts/delete-project", `{"project":"HOME-alpha-project"}`)
+
+		assert.Equal(t, http.StatusBadGateway, rec.Code)
+		assert.Empty(t, extracts.DeleteProjectCalls())
+	})
+
 	t.Run("an empty name is 422", func(t *testing.T) {
 		extracts := &MockExtracts{}
-		rec := do(t, New(Deps{Extracts: extracts}), http.MethodPost, "/api/extracts/delete-project", `{"project":""}`)
+		found := &MockHabits{}
+		rec := do(t, New(Deps{Extracts: extracts, Habits: found}), http.MethodPost, "/api/extracts/delete-project", `{"project":""}`)
 
 		assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
+		assert.Empty(t, found.DeleteSessionDataCalls())
 		assert.Empty(t, extracts.DeleteProjectCalls())
 	})
 
@@ -232,7 +302,7 @@ func TestDeleteProjectExtracts(t *testing.T) {
 		extracts := &MockExtracts{DeleteProjectFunc: func(context.Context, string) (int, error) {
 			return 0, domain.Error(errors.New("remove /data/extracts: permission denied"), "delete extracts failed", slog.String("dir", "/data/extracts"))
 		}}
-		rec := do(t, New(Deps{Extracts: extracts}), http.MethodPost, "/api/extracts/delete-project", `{"project":"HOME-alpha-project"}`)
+		rec := do(t, New(Deps{Extracts: extracts, Habits: deletingCorrections()}), http.MethodPost, "/api/extracts/delete-project", `{"project":"HOME-alpha-project"}`)
 
 		require.Equal(t, http.StatusInternalServerError, rec.Code)
 		assert.NotContains(t, rec.Body.String(), "/data/extracts")

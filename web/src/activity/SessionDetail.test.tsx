@@ -218,6 +218,7 @@ describe("SessionDetail", () => {
     await user.click(await screen.findByRole("button", { name: "Delete session" }));
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveTextContent("does not come back when it is resumed");
+    expect(dialog).toHaveTextContent("Its corrections under Habits are deleted too.");
     expect(api.deleteExtract).not.toHaveBeenCalled();
     await user.click(within(dialog).getByRole("button", { name: "Delete session" }));
     expect(onDeleted).toHaveBeenCalled();

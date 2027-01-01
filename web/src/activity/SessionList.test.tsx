@@ -176,6 +176,7 @@ describe("ActivityPage sessions", () => {
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveTextContent("alpha-project from every machine: 3 sessions, 4.0 KiB.");
     expect(dialog).toHaveTextContent("do not come back when they are resumed");
+    expect(dialog).toHaveTextContent("Their corrections under Habits are deleted too.");
     expect(api.deleteExtractProject).not.toHaveBeenCalled();
     await user.click(within(dialog).getByRole("button", { name: "Delete sessions" }));
     expect(api.deleteExtractProject).toHaveBeenCalledWith("HOME-alpha-project");

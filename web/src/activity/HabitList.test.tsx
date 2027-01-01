@@ -56,7 +56,7 @@ describe("HabitList", () => {
             complete: start !== "2026-12-28",
             ...(start === "2026-12-14"
               ? {
-                  failed_per_100_commands: null,
+                  commands_with_errors_per_100: null,
                   without_habit_per_100_messages: null,
                   habits: [{ habit_id: "h1", cases: 4, per_100_messages: null }],
                 }
@@ -76,7 +76,7 @@ describe("HabitList", () => {
     );
     expect(
       screen.getByText(
-        "Failed commands per 100 commands: 2.5 (week of 21 Dec), too few commands (week of 14 Dec)",
+        "Commands with an error in the output, per 100: 2.5 (week of 21 Dec), too few commands (week of 14 Dec)",
       ),
     ).toBeInTheDocument();
     expect(row(/No habit fits/)).toHaveAttribute("href", "#/activity/habits/none");
@@ -101,6 +101,32 @@ describe("HabitList", () => {
       "#/activity/habits/not-corrections",
     ]);
     expect(row(/Second/)).toHaveTextContent("21 Dec0");
+  });
+
+  it("shows a dash for a week in which no message was read", async () => {
+    vi.mocked(api.listHabits).mockResolvedValue(
+      makeHabitList({
+        weeks: [makeHabitWeek({ start: "2026-12-14", messages: 0, without_habit: 0, habits: [] })],
+      }),
+    );
+    renderList();
+    const habit = await screen.findByRole("link", { name: /Guesses/ });
+    expect(habit).toHaveTextContent("14 Dec–no messages read");
+    expect(habit).not.toHaveTextContent("14 Dec0");
+    expect(within(habit).getByText("–")).toHaveAttribute("aria-hidden", "true");
+    expect(row(/No habit fits/)).toHaveTextContent("14 Dec–no messages read");
+  });
+
+  it("shows zero for a read week without cases", async () => {
+    vi.mocked(api.listHabits).mockResolvedValue(
+      makeHabitList({
+        weeks: [makeHabitWeek({ start: "2026-12-14", messages: 5, without_habit: 0, habits: [] })],
+      }),
+    );
+    renderList();
+    const habit = await screen.findByRole("link", { name: /Guesses/ });
+    expect(habit).toHaveTextContent("14 Dec0");
+    expect(habit).not.toHaveTextContent("no messages read");
   });
 
   it("says when cases appear before any session was read", async () => {

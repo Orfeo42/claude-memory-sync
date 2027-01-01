@@ -850,6 +850,7 @@ export type HabitCaseQuery = {
   noHabit?: boolean;
   verdict: HabitVerdict;
   before?: string;
+  beforeId?: string;
   limit: number;
 };
 
@@ -867,6 +868,9 @@ export const listHabitCases = async (
   params.set("verdict", query.verdict);
   if (query.before !== undefined) {
     params.set("before", query.before);
+  }
+  if (query.beforeId !== undefined) {
+    params.set("before_id", query.beforeId);
   }
   params.set("limit", String(query.limit));
   const data = await request("GET", `/habit-cases?${params.toString()}`, undefined, signal);

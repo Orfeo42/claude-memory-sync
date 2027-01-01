@@ -83,7 +83,7 @@ export const HabitCaseItem = ({ habitCase, targets, secondName, onDecided }: Pro
         </details>
       )}
       <Anchor
-        href={hrefFor({ section: "activity", view: "sessions", id: habitCase.session })}
+        href={hrefFor({ section: "activity", view: "sessions", id: habitCase.session_id })}
         style={{ alignSelf: "flex-start" }}
       >
         Open in session

@@ -32,6 +32,9 @@ const (
 	shellTool          = "Bash"
 	errorTagOpen       = "<tool_use_error>"
 	errorTagClose      = "</tool_use_error>"
+
+	interruption        = "[Request interrupted by user]"
+	interruptionOfTools = "[Request interrupted by user for tool use]"
 )
 
 var (
@@ -239,6 +242,9 @@ func (s *scan) addUser(at time.Time, text string) {
 	}
 	if text == "" || injectedTextPattern.MatchString(text) {
 		return
+	}
+	if text == interruption || text == interruptionOfTools {
+		text = sessionextract.InterruptionText
 	}
 	s.sink.Event(sessionextract.Event{Time: at, Kind: sessionextract.KindUser, Text: text, Offset: s.offset})
 }

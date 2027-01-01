@@ -371,3 +371,23 @@ func TestReadHeadless(t *testing.T) {
 		assert.Empty(t, got.skips)
 	})
 }
+
+func TestReadInterruption(t *testing.T) {
+	t.Run("turns the interruption text into the neutral one", func(t *testing.T) {
+		got := read(t, userLine(t, "u1", "[Request interrupted by user]"))
+
+		assert.Equal(t, []string{sessionextract.InterruptionText}, texts(got))
+	})
+
+	t.Run("turns the tool use interruption text into the neutral one", func(t *testing.T) {
+		got := read(t, userLine(t, "u1", []any{textBlock("[Request interrupted by user for tool use]")}))
+
+		assert.Equal(t, []string{sessionextract.InterruptionText}, texts(got))
+	})
+
+	t.Run("keeps a longer text that starts with the same words", func(t *testing.T) {
+		got := read(t, userLine(t, "u1", "[Request interrupted by user] why did you stop"))
+
+		assert.Equal(t, []string{"[Request interrupted by user] why did you stop"}, texts(got))
+	})
+}
