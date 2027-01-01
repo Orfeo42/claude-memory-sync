@@ -34,9 +34,7 @@ func selectTimed(entries []sessionextract.Entry) []timedPassage {
 	})
 	var passages []timedPassage
 	for i, entry := range dialog {
-		if entry.Cut == 0 {
-			entry.Text = sessionextract.Shorten(entry.Text)
-		}
+		entry.Text = sessionextract.FitOneCall(entry.Text)
 		passage := Passage{Category: CategoryUser, Text: strings.TrimSpace(entry.Text)}
 		if entry.Kind == sessionextract.KindAssistant {
 			passage = Passage{Category: CategoryBetween, Text: signalSentences(entry.Text)}

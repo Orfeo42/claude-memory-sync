@@ -330,23 +330,23 @@ func TestRead(t *testing.T) {
 	})
 }
 
-func TestShorten(t *testing.T) {
+func TestFitOneCall(t *testing.T) {
 	t.Run("keeps a short text", func(t *testing.T) {
-		assert.Equal(t, "use the other port", sessionextract.Shorten("use the other port"))
+		assert.Equal(t, "use the other port", sessionextract.FitOneCall("use the other port"))
 	})
 
 	t.Run("keeps a text of exactly the limit", func(t *testing.T) {
-		text := strings.Repeat("é", 4000)
+		text := strings.Repeat("é", 400_000)
 
-		assert.Equal(t, text, sessionextract.Shorten(text))
+		assert.Equal(t, text, sessionextract.FitOneCall(text))
 	})
 
 	t.Run("cuts a longer text on rune boundaries", func(t *testing.T) {
-		text := strings.Repeat("é", 2500) + strings.Repeat("a", 700) + strings.Repeat("ü", 1500)
+		text := strings.Repeat("é", 250_000) + strings.Repeat("a", 700) + strings.Repeat("ü", 150_000)
 
-		got := sessionextract.Shorten(text)
+		got := sessionextract.FitOneCall(text)
 
-		assert.Equal(t, strings.Repeat("é", 2500)+"\n[... 700 characters cut ...]\n"+strings.Repeat("ü", 1500), got)
+		assert.Equal(t, strings.Repeat("é", 250_000)+"\n[... 700 characters cut ...]\n"+strings.Repeat("ü", 150_000), got)
 		assert.True(t, utf8.ValidString(got))
 	})
 }

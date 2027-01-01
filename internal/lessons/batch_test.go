@@ -67,10 +67,6 @@ func userAt(minute int, text string) sessionextract.Entry {
 	return sessionextract.Entry{Time: planTime(minute), Kind: sessionextract.KindUser, Text: text}
 }
 
-func cutAt(minute int, text string) sessionextract.Entry {
-	return sessionextract.Entry{Time: planTime(minute), Kind: sessionextract.KindUser, Text: text, Cut: 1}
-}
-
 func toolAt(minute int) sessionextract.Entry {
 	return sessionextract.Entry{Time: planTime(minute), Kind: sessionextract.KindToolCall, Text: "ls"}
 }
@@ -228,7 +224,7 @@ func TestPlan(t *testing.T) {
 	t.Run("session is split between passages", func(t *testing.T) {
 		source := &memorySource{}
 		long := strings.Repeat("a", planHalfBytes)
-		source.add(planProject, "one", cutAt(1, long), cutAt(2, long), toolAt(3))
+		source.add(planProject, "one", userAt(1, long), userAt(2, long), toolAt(3))
 		got, err := lessons.Plan(ctx, source, nil)
 		require.NoError(t, err)
 		require.Len(t, got.Batches, 2)
@@ -241,7 +237,7 @@ func TestPlan(t *testing.T) {
 	t.Run("shared time is not claimed while partly uncovered", func(t *testing.T) {
 		source := &memorySource{}
 		long := strings.Repeat("a", planHalfBytes)
-		source.add(planProject, "one", cutAt(1, long), cutAt(1, long))
+		source.add(planProject, "one", userAt(1, long), userAt(1, long))
 		got, err := lessons.Plan(ctx, source, nil)
 		require.NoError(t, err)
 		require.Len(t, got.Batches, 2)
@@ -252,7 +248,7 @@ func TestPlan(t *testing.T) {
 	t.Run("oversized passage gets a batch of its own and is not cut", func(t *testing.T) {
 		source := &memorySource{}
 		huge := strings.Repeat("è", planBatchBytes)
-		source.add(planProject, "one", userAt(1, "small"), cutAt(2, huge), userAt(3, "after"))
+		source.add(planProject, "one", userAt(1, "small"), userAt(2, huge), userAt(3, "after"))
 		got, err := lessons.Plan(ctx, source, nil)
 		require.NoError(t, err)
 		require.Len(t, got.Batches, 3)
@@ -308,19 +304,17 @@ func TestPlan(t *testing.T) {
 		assert.Empty(t, planText(t, assistantSaid("Run this.\n```\nnever\n```\nDone.\n```\nmust stay open")))
 	})
 
-	t.Run("long user text is shortened", func(t *testing.T) {
-		head := strings.Repeat("é", 2500)
-		tail := strings.Repeat("ü", 1500)
-		got := planText(t, userSaid(head+strings.Repeat("a", 700)+tail))
-		assert.Equal(t, planUndated+"[user] "+head+"\n[... 700 characters cut ...]\n"+tail, got)
+	t.Run("long texts are passed on complete", func(t *testing.T) {
+		text := "It must start.\n" + strings.Repeat("a", 169_000) + "\nNever in the middle."
+		assert.Equal(t, planUndated+"[user] "+text, planText(t, userSaid(text)))
+		assert.Contains(t, planText(t, assistantSaid(text)), "Never in the middle.")
 	})
 
-	t.Run("long assistant text is shortened before its sentences are selected", func(t *testing.T) {
-		text := "It must start.\n" + strings.Repeat("a", 3000) + "\nNever in the middle.\n" + strings.Repeat("b", 3000) + "\nIt must end."
-		got := planText(t, assistantSaid(text))
-		assert.NotContains(t, got, "Never in the middle.")
-		assert.Contains(t, got, "It must start.")
-		assert.Contains(t, got, "It must end.")
+	t.Run("text larger than one model call keeps its start and end", func(t *testing.T) {
+		head := strings.Repeat("é", 250_000)
+		tail := strings.Repeat("ü", 150_000)
+		got := planText(t, userSaid(head+strings.Repeat("a", 700)+tail))
+		assert.Equal(t, planUndated+"[user] "+head+"\n[... 700 characters cut ...]\n"+tail, got)
 	})
 
 	t.Run("text of an already cut entry is passed on unchanged", func(t *testing.T) {

@@ -8,9 +8,9 @@ import (
 )
 
 const (
-	maxTextRunes     = 4000
-	headRunes        = 2500
-	tailRunes        = maxTextRunes - headRunes
+	maxModelRunes    = 400_000
+	headRunes        = 250_000
+	tailRunes        = maxModelRunes - headRunes
 	maxCallRunes     = 200
 	gitleaksReason   = "gitleaks: "
 	replacerPairSize = 2
@@ -68,12 +68,12 @@ func (s *session) keep(entry Entry, cleaned string) {
 	s.result.Entries = append(s.result.Entries, entry)
 }
 
-func Shorten(text string) string {
+func FitOneCall(text string) string {
 	runes := []rune(text)
-	if len(runes) <= maxTextRunes {
+	if len(runes) <= maxModelRunes {
 		return text
 	}
 	return string(runes[:headRunes]) +
-		"\n[... " + strconv.Itoa(len(runes)-maxTextRunes) + " characters cut ...]\n" +
+		"\n[... " + strconv.Itoa(len(runes)-maxModelRunes) + " characters cut ...]\n" +
 		string(runes[len(runes)-tailRunes:])
 }
