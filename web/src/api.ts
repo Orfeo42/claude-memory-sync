@@ -15,6 +15,10 @@ import {
   isFootprint,
   isGraph,
   isGraphReport,
+  isHabit,
+  isHabitCase,
+  isHabitCaseList,
+  isHabitList,
   isLibrary,
   isLibraryContent,
   isLibraryRevision,
@@ -55,6 +59,12 @@ import type {
   Footprint,
   Graph,
   GraphReport,
+  Habit,
+  HabitCase,
+  HabitDecision,
+  HabitList,
+  HabitText,
+  HabitVerdict,
   Library,
   LibraryContent,
   LibraryRevision,
@@ -817,4 +827,59 @@ export const dismissRepeat = async (id: string): Promise<void> => {
 
 export const restoreRepeat = async (id: string): Promise<void> => {
   await request("POST", `/repeats/${enc(id)}/restore`);
+};
+
+export const listHabits = async (weeks: number, signal?: AbortSignal): Promise<HabitList> => {
+  const data = await request("GET", `/habits?weeks=${String(weeks)}`, undefined, signal);
+  if (!isHabitList(data)) {
+    throw malformed("habits");
+  }
+  return data;
+};
+
+export const saveHabit = async (id: string, text: HabitText): Promise<Habit> => {
+  const data = await request("PUT", `/habits/${enc(id)}`, text);
+  if (!isHabit(data)) {
+    throw malformed("habit");
+  }
+  return data;
+};
+
+export type HabitCaseQuery = {
+  habitId?: string;
+  noHabit?: boolean;
+  verdict: HabitVerdict;
+  before?: string;
+  limit: number;
+};
+
+export const listHabitCases = async (
+  query: HabitCaseQuery,
+  signal?: AbortSignal,
+): Promise<HabitCase[]> => {
+  const params = new URLSearchParams();
+  if (query.habitId !== undefined) {
+    params.set("habit_id", query.habitId);
+  }
+  if (query.noHabit === true) {
+    params.set("no_habit", "true");
+  }
+  params.set("verdict", query.verdict);
+  if (query.before !== undefined) {
+    params.set("before", query.before);
+  }
+  params.set("limit", String(query.limit));
+  const data = await request("GET", `/habit-cases?${params.toString()}`, undefined, signal);
+  if (!isHabitCaseList(data)) {
+    throw malformed("habit cases");
+  }
+  return data.cases;
+};
+
+export const decideHabitCase = async (id: string, decision: HabitDecision): Promise<HabitCase> => {
+  const data = await request("POST", `/habit-cases/${enc(id)}/decision`, decision);
+  if (!isHabitCase(data)) {
+    throw malformed("habit case");
+  }
+  return data;
 };

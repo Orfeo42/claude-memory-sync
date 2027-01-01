@@ -10,6 +10,7 @@ import (
 
 	"claude-memory-sync/internal/changes"
 	"claude-memory-sync/internal/domain"
+	"claude-memory-sync/internal/habits"
 	"claude-memory-sync/internal/knowgraph"
 	"claude-memory-sync/internal/lessons"
 	"claude-memory-sync/internal/llm"
@@ -30,6 +31,7 @@ const (
 	ProposalApply Name = "proposal-apply"
 	Dream         Name = "dream"
 	Lessons       Name = "lessons"
+	Habits        Name = "habits"
 )
 
 const (
@@ -43,6 +45,9 @@ const (
 	ParamSyncExclude            = "sync_exclude"
 	ParamLessonsModel           = "lessons_model"
 	ParamLessonsMaxCalls        = "lessons_max_calls"
+	ParamHabitsMarkModel        = "habits_mark_model"
+	ParamHabitsSortModel        = "habits_sort_model"
+	ParamHabitsMaxCalls         = "habits_max_calls"
 
 	SkillReviewDaysTitle = "Days between skill reviews"
 
@@ -50,7 +55,7 @@ const (
 )
 
 func Names() []Name {
-	return []Name{Intake, Lessons, Dream, ProposalApply}
+	return []Name{Intake, Lessons, Habits, Dream, ProposalApply}
 }
 
 func ParseName(raw string) (Name, error) {
@@ -62,7 +67,7 @@ func ParseName(raw string) (Name, error) {
 	return "", domain.Error(domain.ErrValidation, "unknown flow", slog.String("flow", raw))
 }
 
-//go:generate go tool moq -out flows_mock.go . LLM:MockLLM Recorder:MockRecorder Settings:MockSettings Pipeline:MockPipeline Notifier:MockNotifier Graph:MockGraph Sessions:MockSessions LessonsProgress:MockLessonsProgress
+//go:generate go tool moq -out flows_mock.go . LLM:MockLLM Recorder:MockRecorder Settings:MockSettings Pipeline:MockPipeline Notifier:MockNotifier Graph:MockGraph Sessions:MockSessions LessonsProgress:MockLessonsProgress HabitStore:MockHabitStore
 
 type LLM interface {
 	Run(ctx context.Context, req llm.Request) (string, error)
@@ -112,6 +117,12 @@ type LessonsProgress interface {
 	Advance(read map[string]time.Time) error
 }
 
+type HabitStore interface {
+	ListHabits(ctx context.Context) ([]habits.Habit, error)
+	AddCases(ctx context.Context, cases []habits.NewCase) (int, error)
+	StoreSessionDays(ctx context.Context, days []habits.SessionDay) (int, error)
+}
+
 type Config struct {
 	ReposDir  string
 	WorkDir   string
@@ -129,6 +140,9 @@ type Deps struct {
 	Graph    Graph
 	Sessions Sessions
 	Progress LessonsProgress
+
+	Habits         HabitStore
+	HabitsProgress LessonsProgress
 }
 
 type Runner struct {
@@ -185,6 +199,8 @@ func (r *Runner) body(flow Name) (func(context.Context, *run) error, error) {
 		return r.dream, nil
 	case Lessons:
 		return r.lessons, nil
+	case Habits:
+		return r.habits, nil
 	}
 	return nil, domain.Error(domain.ErrValidation, "unknown flow", slog.String("flow", string(flow)))
 }

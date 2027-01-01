@@ -57,6 +57,11 @@ func errorsIn(entries []sessionextract.Entry) []occurrence {
 	return found
 }
 
+func HasShellError(entry sessionextract.Entry) bool {
+	return entry.Kind == sessionextract.KindToolOutput && entry.Tool == sessionextract.ToolShell &&
+		len(outputErrors(0, entry, "", strings.Split(failureKeywords, "|"))) > 0
+}
+
 func outputErrors(position int, entry sessionextract.Entry, command string, keywords []string) []occurrence {
 	text := entry.Text
 	shell := entry.Tool == sessionextract.ToolShell

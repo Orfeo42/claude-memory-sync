@@ -1373,3 +1373,114 @@ export const isExtractEntries = (value: unknown): value is ExtractEntries =>
 
 export const isExtractDeleted = (value: unknown): value is { deleted: number } =>
   isRecord(value) && typeof value.deleted === "number";
+
+export type Habit = {
+  id: string;
+  name: string;
+  definition: string;
+  signs: string[];
+  not_this: string[];
+  position: number;
+  updated_at: string;
+};
+
+export type HabitText = Pick<Habit, "name" | "definition" | "signs" | "not_this">;
+
+export type HabitWeek = {
+  start: string;
+  complete: boolean;
+  messages: number;
+  commands: number;
+  failed_commands: number;
+  failed_per_100_commands: number | null;
+  corrections: number;
+  without_habit: number;
+  without_habit_per_100_messages: number | null;
+  habits: { habit_id: string; cases: number; per_100_messages: number | null }[];
+};
+
+export type HabitList = {
+  habits: Habit[];
+  weeks: HabitWeek[];
+};
+
+export type HabitVerdict = "counted" | "not_correction";
+
+export type HabitCase = {
+  id: string;
+  machine: string;
+  project: string;
+  session: string;
+  at: string;
+  asked: string;
+  did: string;
+  said: string;
+  user: string;
+  afterward: string;
+  habit_id: string | null;
+  second_habit_id: string | null;
+  verdict: HabitVerdict;
+  created_at: string;
+  decided_at: string | null;
+};
+
+export type HabitDecision = {
+  habit_id: string | null;
+  verdict: HabitVerdict;
+};
+
+export const isHabit = (value: unknown): value is Habit =>
+  isRecord(value) &&
+  typeof value.id === "string" &&
+  typeof value.name === "string" &&
+  typeof value.definition === "string" &&
+  isStringArray(value.signs) &&
+  isStringArray(value.not_this) &&
+  typeof value.position === "number" &&
+  typeof value.updated_at === "string";
+
+const isNumberOrNull = (value: unknown): value is number | null =>
+  value === null || typeof value === "number";
+
+const isHabitCount = (value: unknown): value is HabitWeek["habits"][number] =>
+  isRecord(value) &&
+  typeof value.habit_id === "string" &&
+  typeof value.cases === "number" &&
+  isNumberOrNull(value.per_100_messages);
+
+const isHabitWeek = (value: unknown): value is HabitWeek =>
+  isRecord(value) &&
+  typeof value.start === "string" &&
+  typeof value.complete === "boolean" &&
+  typeof value.messages === "number" &&
+  typeof value.commands === "number" &&
+  typeof value.failed_commands === "number" &&
+  isNumberOrNull(value.failed_per_100_commands) &&
+  typeof value.corrections === "number" &&
+  typeof value.without_habit === "number" &&
+  isNumberOrNull(value.without_habit_per_100_messages) &&
+  isArrayOf(value.habits, isHabitCount);
+
+export const isHabitList = (value: unknown): value is HabitList =>
+  isRecord(value) && isArrayOf(value.habits, isHabit) && isArrayOf(value.weeks, isHabitWeek);
+
+export const isHabitCase = (value: unknown): value is HabitCase =>
+  isRecord(value) &&
+  typeof value.id === "string" &&
+  typeof value.machine === "string" &&
+  typeof value.project === "string" &&
+  typeof value.session === "string" &&
+  typeof value.at === "string" &&
+  typeof value.asked === "string" &&
+  typeof value.did === "string" &&
+  typeof value.said === "string" &&
+  typeof value.user === "string" &&
+  typeof value.afterward === "string" &&
+  isStringOrNull(value.habit_id) &&
+  isStringOrNull(value.second_habit_id) &&
+  (value.verdict === "counted" || value.verdict === "not_correction") &&
+  typeof value.created_at === "string" &&
+  isStringOrNull(value.decided_at);
+
+export const isHabitCaseList = (value: unknown): value is { cases: HabitCase[] } =>
+  isRecord(value) && isArrayOf(value.cases, isHabitCase);

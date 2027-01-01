@@ -31,6 +31,7 @@ func TestLoadConfig(t *testing.T) {
 
 			repeatsDismissed: "/data/state/repeats-dismissed.json",
 			lessonsProgress:  "/data/state/lessons.json",
+			habitsProgress:   "/data/state/habits.json",
 		}, cfg)
 	})
 
@@ -78,6 +79,17 @@ func TestLoadConfig(t *testing.T) {
 		assert.Equal(t, "/srv/data/state/lessons.json", cfg.lessonsProgress)
 	})
 
+	t.Run("habits progress file defaults next to the repos directory", func(t *testing.T) {
+		t.Setenv("PIPELINE_URL", "http://p")
+		t.Setenv("PIPELINE_TOKEN", "admin")
+		t.Setenv("MEMORY_REPOS_DIR", "/srv/data/repos")
+
+		cfg, err := loadConfig()
+
+		require.NoError(t, err)
+		assert.Equal(t, "/srv/data/state/habits.json", cfg.habitsProgress)
+	})
+
 	t.Run("overrides are read", func(t *testing.T) {
 		t.Setenv("PIPELINE_URL", "http://p")
 		t.Setenv("PIPELINE_TOKEN", "admin")
@@ -92,11 +104,12 @@ func TestLoadConfig(t *testing.T) {
 		t.Setenv("MEMORY_EXTRACTS_DIR", "/e")
 		t.Setenv("MEMORY_REPEATS_DISMISSED_FILE", "/d.json")
 		t.Setenv("MEMORY_LESSONS_FILE", "/s.json")
+		t.Setenv("MEMORY_HABITS_FILE", "/h.json")
 
 		cfg, err := loadConfig()
 
 		require.NoError(t, err)
-		assert.Equal(t, config{addr: ":9000", webDir: "/web", pipeline: "http://p", token: "admin", reposDir: "/r", workDir: "/w", lock: "/l", oauthToken: "bootstrap", graphFile: "/g.json", machines: "/m.json", extracts: "/e", repeatsDismissed: "/d.json", lessonsProgress: "/s.json"}, cfg)
+		assert.Equal(t, config{addr: ":9000", webDir: "/web", pipeline: "http://p", token: "admin", reposDir: "/r", workDir: "/w", lock: "/l", oauthToken: "bootstrap", graphFile: "/g.json", machines: "/m.json", extracts: "/e", repeatsDismissed: "/d.json", lessonsProgress: "/s.json", habitsProgress: "/h.json"}, cfg)
 	})
 
 	t.Run("missing pipeline url is a validation error", func(t *testing.T) {

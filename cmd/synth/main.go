@@ -76,7 +76,7 @@ func run(ctx context.Context) error {
 	extracts := extractstore.Store{Dir: cfg.extracts}
 	flowRunner := flows.New(
 		flows.Config{ReposDir: cfg.reposDir, Converter: converter, WorkDir: cfg.workDir, Lock: cfg.lock, Worker: worker},
-		flows.Deps{LLM: runner, Recorder: recorder{store: pipe}, Settings: settings, Pipeline: pipe, Notifier: notify.NewSender(), Graph: graph, Sessions: extracts, Progress: lessons.Progress{File: cfg.lessonsProgress}},
+		flows.Deps{LLM: runner, Recorder: recorder{store: pipe}, Settings: settings, Pipeline: pipe, Notifier: notify.NewSender(), Graph: graph, Sessions: extracts, Progress: lessons.Progress{File: cfg.lessonsProgress}, Habits: pipe, HabitsProgress: lessons.Progress{File: cfg.habitsProgress}},
 	)
 
 	sched, err := synthsched.New(settings, flowRunner, pipe, extracts)
@@ -108,6 +108,7 @@ func run(ctx context.Context) error {
 			Registry:   registry,
 			Extracts:   extracts,
 			Repeats:    repeated,
+			Habits:     pipe,
 			WorkDir:    cfg.workDir,
 			WebDir:     cfg.webDir,
 			LogoutURL:  cfg.logoutURL,

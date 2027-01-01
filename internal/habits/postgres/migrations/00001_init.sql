@@ -1,0 +1,166 @@
+-- +goose Up
+CREATE TABLE IF NOT EXISTS habits (
+    id         text PRIMARY KEY,
+    name       text NOT NULL,
+    definition text NOT NULL,
+    signs      text[] NOT NULL,
+    not_this   text[] NOT NULL,
+    position   integer NOT NULL,
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    CONSTRAINT habits_id_chk CHECK (id ~ '^[a-z0-9]+(-[a-z0-9]+)*$')
+);
+
+CREATE TABLE IF NOT EXISTS habit_cases (
+    id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    machine         text NOT NULL,
+    project         text NOT NULL,
+    session         text NOT NULL,
+    at              timestamptz NOT NULL,
+    asked           text NOT NULL,
+    did             text NOT NULL,
+    said            text NOT NULL,
+    user_message    text NOT NULL,
+    afterward       text NOT NULL,
+    habit_id        text REFERENCES habits (id),
+    second_habit_id text REFERENCES habits (id),
+    verdict         text NOT NULL,
+    created_at      timestamptz NOT NULL DEFAULT now(),
+    decided_at      timestamptz,
+    CONSTRAINT habit_cases_verdict_chk CHECK (verdict IN ('counted','not_correction')),
+    CONSTRAINT habit_cases_moment_key UNIQUE (machine, project, session, at)
+);
+
+CREATE INDEX IF NOT EXISTS habit_cases_at_idx ON habit_cases (at DESC);
+
+CREATE TABLE IF NOT EXISTS session_days (
+    machine         text NOT NULL,
+    project         text NOT NULL,
+    session         text NOT NULL,
+    day             date NOT NULL,
+    messages        bigint NOT NULL,
+    commands        bigint NOT NULL,
+    failed_commands bigint NOT NULL,
+    PRIMARY KEY (machine, project, session, day)
+);
+
+CREATE INDEX IF NOT EXISTS session_days_day_idx ON session_days (day);
+
+INSERT INTO habits (id, name, definition, signs, not_this, position) VALUES
+    (
+        'drops-stated-instructions', 'Drops stated instructions',
+        'The assistant does not apply an instruction, decision, standing rule or fact that the user already gave clearly, or asks again about something already settled. The user has to repeat it or point out that it was ignored.',
+        ARRAY[
+            'The user says so explicitly: ''I already told you'', ''as I said before'', ''did you even listen'', ''I said to use...''.',
+            'The user asks where an existing rule went, or whether the requested items were done.',
+            'The assistant asks for a choice or confirmation that an earlier message already settled.',
+            'The output contradicts or leaves out a specific element the user had named.'
+        ],
+        ARRAY[
+            'The earlier message could reasonably be read in two ways and the user is clarifying it now: Misreads the request.',
+            'The user states a preference or rule for the first time: Delivers in the wrong form if it is about text or presentation, otherwise the habit that the new rule corrects.',
+            'The assistant forgot nothing but did additional work nobody asked for: Overbuilds and overreaches.'
+        ],
+        1
+    ),
+    (
+        'ignores-what-exists', 'Ignores what exists',
+        'The assistant creates, designs or proposes something new although a component, helper, tool, issue, branch, convention or earlier work already does the job or has the right place for it. The user points to the existing thing.',
+        ARRAY[
+            'The user names something that is already there: ''we already have'', ''there is already an issue'', ''use the existing one''.',
+            'The user asks why there are two of the same, or why it was not added to the place that owns it.',
+            'The user asks whether a ready tool or standard solution exists instead of the self-made one.'
+        ],
+        ARRAY[
+            'The assistant stated something false about the current state, without building anything new: Claims without checking.',
+            'The user had already told the assistant to use that existing thing: Drops stated instructions.',
+            'The new thing duplicates nothing but is too much: Overbuilds and overreaches.'
+        ],
+        2
+    ),
+    (
+        'wrong-form', 'Delivers in the wrong form',
+        'The assistant''s content is broadly right, but the way it is presented does not suit the user or the reader: too long, too dense, unclear, in the wrong voice, format or place, or with details that should not be there. The user asks for the same content in another form.',
+        ARRAY[
+            'The user asks for it shorter, simpler, clearer, or as just the command or a summary.',
+            'The user asks for their own writing voice or style in a comment, message or description.',
+            'The user asks to remove, add or move a detail in a drafted text, such as links, numbers, names or sections.',
+            'The user cannot decide or follow because the explanation or display is hard to read.'
+        ],
+        ARRAY[
+            'The user says the answer is about the wrong thing, not just badly presented: Misreads the request.',
+            'The user wants less work, code or process rather than less text: Overbuilds and overreaches.',
+            'The user had already given this exact style instruction before: Drops stated instructions.'
+        ],
+        3
+    ),
+    (
+        'overbuilds', 'Overbuilds and overreaches',
+        'The assistant does or proposes more than the need calls for: extra actions, wider scope, unrelated changes, heavy machinery, costly processes, or irreversible and shared steps without the user''s go-ahead. The user cuts it back, stops it or puts a limit on it.',
+        ARRAY[
+            'The user says the action was not requested, or tells the assistant to stop, revert or leave something out.',
+            'The user asks whether all this code, process or machinery is needed, or complains about its cost, time or maintenance.',
+            'The user limits the scope: ''just this change'', ''only the one we added'', ''this does not belong here''.',
+            'The user demands confirmation or a local trial before a release, push or similar step.'
+        ],
+        ARRAY[
+            'The user wants a deeper or cleaner solution rather than a smaller one: Patches instead of structure.',
+            'Only the message or draft text is too long, while the work itself is fine: Delivers in the wrong form.',
+            'The limit had already been stated earlier and was ignored: Drops stated instructions.'
+        ],
+        4
+    ),
+    (
+        'patches-instead-of-structure', 'Patches instead of structure',
+        'The assistant proposes or builds the nearest local fix (a special case, extra check, cast, loose type, duplicated logic or delete-and-redo trick) instead of solving the cause at its source with a clean design. The user rejects the quality or shape of the solution, not its facts or its size.',
+        ARRAY[
+            'The user calls it a workaround, patchy, fragile, ugly or not structural, or asks for a proper fix.',
+            'The user asks why the logic, type or error handling is not placed at the source, in one place, or in a structured type.',
+            'The user proposes a cleaner design in the form ''is it not better/cleaner to...''.',
+            'The user asks for a general rule so that the same kind of defect does not come back.'
+        ],
+        ARRAY[
+            'The user objects that there is too much code, process or machinery for the need: Overbuilds and overreaches.',
+            'The design is sound but solves a different goal from the one the user has: Misreads the request.',
+            'The fix simply does not work or rests on a false fact: Claims without checking.'
+        ],
+        5
+    ),
+    (
+        'misreads-the-request', 'Misreads the request',
+        'The assistant picks one interpretation of an ambiguous or short message, or of the user''s underlying goal, and answers or builds on it, so the result addresses the wrong object, direction, scope or purpose. The user has to restate what was meant.',
+        ARRAY[
+            'The user rephrases the same request: ''I mean...'', ''what I mean is...'', ''no, the other way around'', ''you don''t get my question''.',
+            'The assistant''s answer is coherent but about another object, place, environment or direction than the user intended.',
+            'The user explains the purpose again with an example or analogy, or says the result is not what they need.'
+        ],
+        ARRAY[
+            'The instruction was clear and had already been given, and the assistant did not apply it: Drops stated instructions.',
+            'The user understood the same thing but finds the explanation too dense, long or unclear: Delivers in the wrong form.',
+            'The assistant understood the topic but stated something untrue about it: Claims without checking.'
+        ],
+        6
+    ),
+    (
+        'claims-without-checking', 'Claims without checking',
+        'The assistant states something as fact, or reports work as done, correct or complete, when it has not checked it against the real state (running system, screen, repository, existing branches, logs, its own output). The user''s correction supplies evidence or a domain fact that shows the statement or result is wrong or unproven.',
+        ARRAY[
+            'The user contradicts a factual statement: ''this is false'', ''you are wrong'', ''it was always like that'', ''that does not exist''.',
+            'The user pastes an error, log, screenshot or URL showing that something reported as done, fixed or explained still fails or looks different.',
+            'The user asks whether it was really tested, or tells the assistant to check better or look at the page itself.',
+            'The user points to data or a system constraint that makes the assistant''s case impossible.'
+        ],
+        ARRAY[
+            'The facts are right but the solution only treats the symptom: Patches instead of structure.',
+            'The assistant answered correctly about a different thing than the user meant: Misreads the request.',
+            'The user had already told the assistant this fact or decision earlier: Drops stated instructions.'
+        ],
+        7
+    )
+ON CONFLICT DO NOTHING;
+
+-- +goose Down
+DROP INDEX IF EXISTS session_days_day_idx;
+DROP TABLE IF EXISTS session_days;
+DROP INDEX IF EXISTS habit_cases_at_idx;
+DROP TABLE IF EXISTS habit_cases;
+DROP TABLE IF EXISTS habits;

@@ -49,6 +49,28 @@ describe("labels", () => {
     ]);
   });
 
+  it("words the counters of the habits flow", () => {
+    const summary = {
+      batches_waiting: 0,
+      corrections_found: 2,
+      corrections_without_habit: 1,
+      messages_read: 40,
+    };
+    expect(summaryParts(makeRun({ flow: "habits", summary }))).toEqual([
+      "2 corrections found",
+      "1 correction without a habit",
+      "40 messages read",
+    ]);
+  });
+
+  it("names the steps of the habits flow", () => {
+    expect(stepName("habits:3")).toEqual({
+      name: "Count corrections",
+      subject: "3",
+      projectKey: null,
+    });
+  });
+
   it("names the steps of the lessons flow", () => {
     expect(stepName("pick_sessions").name).toBe("Pick new sessions");
     expect(stepName("lessons:HOME-dev-app")).toEqual({

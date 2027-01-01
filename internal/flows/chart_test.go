@@ -24,6 +24,7 @@ func TestChart(t *testing.T) {
 		assert.Equal(t, []string{"prepare", "notes", "topics", "arrange", "rules", "skills", "skill_changes", "publish"}, ids(Dream))
 		assert.Equal(t, []string{"prepare", "apply", "cleanup"}, ids(ProposalApply))
 		assert.Equal(t, []string{"collect", "learn"}, ids(Lessons))
+		assert.Equal(t, []string{"collect", "count"}, ids(Habits))
 	})
 
 	t.Run("stage and step ids are unique per flow", func(t *testing.T) {
@@ -123,11 +124,11 @@ func TestPromptFlow(t *testing.T) {
 		assert.Equal(t, ProposalApply, flow)
 	})
 
-	t.Run("every intake, lessons and dream prompt has a flow", func(t *testing.T) {
+	t.Run("every intake, lessons, habits and dream prompt has a flow", func(t *testing.T) {
 		for _, name := range prompts.Names() {
 			info, err := prompts.Describe(name)
 			require.NoError(t, err)
-			if !slices.Contains([]string{"Intake", "Lessons", "Dream"}, info.Section) {
+			if !slices.Contains([]string{"Intake", "Lessons", "Habits", "Dream"}, info.Section) {
 				continue
 			}
 			_, ok := PromptFlow(name)

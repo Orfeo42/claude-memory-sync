@@ -3,11 +3,12 @@ import { useEffect, useRef, useState } from "react";
 import type { JSX } from "react";
 import { formatTime } from "../format";
 import type { ExtractEntry, ExtractEntryKind } from "../types";
-import { Markdown } from "../ui/Markdown";
+import { LongText } from "../ui/LongText";
 import classes from "./ActivityPage.module.css";
 
 const COLLAPSED_LINES = 6;
 const COLLAPSED_CHARACTERS = 600;
+const MESSAGE_LIMIT = 4000;
 
 const KIND_LABELS: Record<ExtractEntryKind, string> = {
   user: "User",
@@ -62,7 +63,7 @@ export const EntryItem = ({ entry, marked }: Props): JSX.Element => {
             </span>
           </Code>
         ) : (
-          <Markdown content={text} imagesAsText />
+          <LongText content={text} limit={MESSAGE_LIMIT} keepLineBreaks={false} />
         )}
         {long && (
           <Button

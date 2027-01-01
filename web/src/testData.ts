@@ -11,6 +11,10 @@ import type {
   RepeatPlace,
   Flow,
   FlowChart,
+  Habit,
+  HabitCase,
+  HabitList,
+  HabitWeek,
   LibraryFile,
   Param,
   Prompt,
@@ -335,5 +339,55 @@ export const makeRepeatPlace = (overrides: Partial<RepeatPlace> = {}): RepeatPla
 export const makeRepeatDetail = (overrides: Partial<RepeatDetail> = {}): RepeatDetail => ({
   ...makeRepeatCandidate(),
   places: [makeRepeatPlace()],
+  ...overrides,
+});
+
+export const makeHabit = (overrides: Partial<Habit> = {}): Habit => ({
+  id: "h1",
+  name: "Guesses instead of reading",
+  definition: "It states a fact it did not check.",
+  signs: ["No file was read"],
+  not_this: ["A question to the user"],
+  position: 1,
+  updated_at: "2026-12-01T10:00:00Z",
+  ...overrides,
+});
+
+export const makeHabitWeek = (overrides: Partial<HabitWeek> = {}): HabitWeek => ({
+  start: "2026-12-21",
+  complete: true,
+  messages: 200,
+  commands: 400,
+  failed_commands: 10,
+  failed_per_100_commands: 2.5,
+  corrections: 5,
+  without_habit: 1,
+  without_habit_per_100_messages: 0.5,
+  habits: [{ habit_id: "h1", cases: 4, per_100_messages: 2 }],
+  ...overrides,
+});
+
+export const makeHabitList = (overrides: Partial<HabitList> = {}): HabitList => ({
+  habits: [makeHabit()],
+  weeks: [makeHabitWeek()],
+  ...overrides,
+});
+
+export const makeHabitCase = (overrides: Partial<HabitCase> = {}): HabitCase => ({
+  id: "c1",
+  machine: "alpha-pc",
+  project: "HOME-alpha-project",
+  session: "x1",
+  at: "2026-12-22T10:00:00Z",
+  asked: "Fix the build",
+  did: "make build",
+  said: "It is fixed.",
+  user: "You did not run it.",
+  afterward: "It ran the build.",
+  habit_id: "h1",
+  second_habit_id: null,
+  verdict: "counted",
+  created_at: "2026-12-23T02:00:00Z",
+  decided_at: null,
   ...overrides,
 });

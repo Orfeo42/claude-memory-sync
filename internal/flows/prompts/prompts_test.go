@@ -24,6 +24,8 @@ func TestNames(t *testing.T) {
 			"dream-skills-rewrite",
 			"dream-topics",
 			"dream-topics-curate",
+			"habits-mark",
+			"habits-sort",
 			"intake-judge",
 			"lessons-check",
 			"lessons-extract",
@@ -44,7 +46,7 @@ func TestDescribe(t *testing.T) {
 			require.NoError(t, err, name)
 			assert.NotEmpty(t, info.Description, name)
 			assert.LessOrEqual(t, len(info.Description), maxDescriptionChars, name)
-			assert.Contains(t, []string{"Intake", "Lessons", "Dream", "Library", "Proposals"}, info.Section, name)
+			assert.Contains(t, []string{"Intake", "Lessons", "Dream", "Library", "Proposals", "Habits"}, info.Section, name)
 		}
 	})
 

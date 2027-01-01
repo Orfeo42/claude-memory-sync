@@ -23,6 +23,10 @@ const FLOWS: Partial<Record<string, FlowText>> = {
     name: "Lessons",
     description: "Reads new work sessions and saves lasting lessons as notes.",
   },
+  habits: {
+    name: "Habits",
+    description: "Counts how often the assistant repeats each bad habit, from the messages that correct it.",
+  },
   "daily-synth": { name: "Daily synthesis", description: "" },
   taskmine: { name: "Task mining", description: "" },
   [LIBRARY_FLOW]: { name: "Library edit", description: "" },

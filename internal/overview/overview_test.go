@@ -140,7 +140,7 @@ func assertEmptyStore(t *testing.T, got Overview) {
 }
 
 func TestBuild(t *testing.T) {
-	t.Run("empty sources give empty arrays and the four flows", func(t *testing.T) {
+	t.Run("empty sources give empty arrays and the five flows", func(t *testing.T) {
 		got, err := newFixture(t).service().Build(t.Context(), testNow)
 
 		require.NoError(t, err)
@@ -153,6 +153,7 @@ func TestBuild(t *testing.T) {
 		assert.Equal(t, []Flow{
 			{Name: "intake", NextRun: &next},
 			{Name: "lessons", NextRun: &next},
+			{Name: "habits", NextRun: &next},
 			{Name: "dream", NextRun: &next},
 			{Name: "proposal-apply", NextRun: &next},
 		}, got.Flows)
@@ -234,7 +235,7 @@ func TestBuild(t *testing.T) {
 		got := buildWith(t, f)
 
 		assert.Equal(t, []runs.Run{}, got.Attention.FailedRuns)
-		assert.Equal(t, "ok", got.Flows[2].LastRun.ID)
+		assert.Equal(t, "ok", got.Flows[3].LastRun.ID)
 	})
 
 	t.Run("running after failed still lists the failed one", func(t *testing.T) {
@@ -247,7 +248,7 @@ func TestBuild(t *testing.T) {
 
 		require.Len(t, got.Attention.FailedRuns, 1)
 		assert.Equal(t, "bad", got.Attention.FailedRuns[0].ID)
-		assert.Equal(t, "now", got.Flows[2].LastRun.ID)
+		assert.Equal(t, "now", got.Flows[3].LastRun.ID)
 	})
 
 	t.Run("reports flows with running flag and last run", func(t *testing.T) {
@@ -267,6 +268,7 @@ func TestBuild(t *testing.T) {
 		assert.Equal(t, []Flow{
 			{Name: "intake", LastRun: &runs.Run{ID: "last"}},
 			{Name: "lessons"},
+			{Name: "habits"},
 			{Name: "dream", Running: true},
 			{Name: "proposal-apply"},
 		}, got.Flows)

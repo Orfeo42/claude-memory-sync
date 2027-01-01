@@ -7,6 +7,8 @@ import { PageHeader } from "../ui/PageHeader";
 import classes from "./ActivityPage.module.css";
 import { ChangeList } from "./ChangeList";
 import type { ChangeFilters } from "./ChangeList";
+import { HabitDetail } from "./HabitDetail";
+import { HabitList } from "./HabitList";
 import { RepeatDetail } from "./RepeatDetail";
 import { RepeatList } from "./RepeatList";
 import type { RepeatFilters } from "./RepeatList";
@@ -23,18 +25,19 @@ const VIEWS = [
   { value: "changes", label: "Changes" },
   { value: "sessions", label: "Sessions" },
   { value: "repeated", label: "Repeated" },
+  { value: "habits", label: "Habits" },
 ] as const;
 
 type View = (typeof VIEWS)[number]["value"];
 
 type Props = {
-  view: "runs" | "sessions" | "repeated";
+  view: "runs" | "sessions" | "repeated" | "habits";
   id: string | null;
   place?: SessionPlace | undefined;
 };
 
 export const ActivityPage = ({ view: routeView, id, place }: Props): JSX.Element => {
-  const [view, setView] = useState<Exclude<View, "sessions" | "repeated">>("runs");
+  const [view, setView] = useState<Exclude<View, "sessions" | "repeated" | "habits">>("runs");
   const [runFilters, setRunFilters] = useState<RunFilters>({
     flow: "",
     status: "",
@@ -59,6 +62,7 @@ export const ActivityPage = ({ view: routeView, id, place }: Props): JSX.Element
     pages: 1,
   });
   const [repeatRevision, setRepeatRevision] = useState(0);
+  const [habitRevision, setHabitRevision] = useState(0);
   const listScroll = useRef(0);
   const runsShown = id === null ? view : "runs";
   const shown = routeView === "runs" ? runsShown : routeView;
@@ -75,6 +79,10 @@ export const ActivityPage = ({ view: routeView, id, place }: Props): JSX.Element
 
   const showRepeatList = (): void => {
     window.location.hash = hrefFor({ section: "activity", view: "repeated", id: null });
+  };
+
+  const showHabitList = (): void => {
+    window.location.hash = hrefFor({ section: "activity", view: "habits", id: null });
   };
 
   useLayoutEffect(() => {
@@ -106,6 +114,10 @@ export const ActivityPage = ({ view: routeView, id, place }: Props): JSX.Element
               }
               if (next.value === "repeated") {
                 showRepeatList();
+                return;
+              }
+              if (next.value === "habits") {
+                showHabitList();
                 return;
               }
               setView(next.value);
@@ -182,6 +194,24 @@ export const ActivityPage = ({ view: routeView, id, place }: Props): JSX.Element
                 onChanged={() => {
                   setRepeatRevision((current) => current + 1);
                   showRepeatList();
+                }}
+              />
+            </Box>
+          )}
+        </div>
+      )}
+      {shown === "habits" && (
+        <div className={id === null ? undefined : classes.split}>
+          <Box miw={0} {...(id === null ? {} : { visibleFrom: "md" })}>
+            <HabitList selected={id} revision={habitRevision} onOpen={keepScroll} />
+          </Box>
+          {id !== null && (
+            <Box miw={0} className={classes.panel}>
+              <HabitDetail
+                key={id}
+                id={id}
+                onChanged={() => {
+                  setHabitRevision((current) => current + 1);
                 }}
               />
             </Box>

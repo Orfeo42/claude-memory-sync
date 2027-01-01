@@ -29,6 +29,13 @@ const ROUTES: [string, Route][] = [
   ],
   ["#/activity/repeated", { section: "activity", view: "repeated", id: null }],
   ["#/activity/repeated/r%2F1", { section: "activity", view: "repeated", id: "r/1" }],
+  ["#/activity/habits", { section: "activity", view: "habits", id: null }],
+  ["#/activity/habits/h%2F1", { section: "activity", view: "habits", id: "h/1" }],
+  ["#/activity/habits/none", { section: "activity", view: "habits", id: "none" }],
+  [
+    "#/activity/habits/not-corrections",
+    { section: "activity", view: "habits", id: "not-corrections" },
+  ],
   ["#/settings/general", { section: "settings", page: "general" }],
   ["#/settings/flows", { section: "settings", page: "flows", flow: null }],
   ["#/settings/flows/dream", { section: "settings", page: "flows", flow: "dream" }],

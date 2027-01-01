@@ -311,3 +311,22 @@ func TestNormalise(t *testing.T) {
 		assert.Equal(t, "(eval):#: no matches found: <glob>", normalise("(eval):1: no matches found: https://alpha.test/x?y=1"))
 	})
 }
+
+func TestHasShellError(t *testing.T) {
+	t.Run("shell output with an error line", func(t *testing.T) {
+		assert.True(t, HasShellError(output("ok\nalpha: failed")))
+	})
+
+	t.Run("shell output without an error line", func(t *testing.T) {
+		assert.False(t, HasShellError(output("ok")))
+	})
+
+	t.Run("shell call is not an output", func(t *testing.T) {
+		assert.False(t, HasShellError(call("alpha: failed")))
+	})
+
+	t.Run("failed output of another tool", func(t *testing.T) {
+		entry := sessionextract.Entry{Kind: sessionextract.KindToolOutput, Tool: "editor", Text: "alpha: failed", Failed: true}
+		assert.False(t, HasShellError(entry))
+	})
+}

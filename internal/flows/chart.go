@@ -5,7 +5,11 @@ import (
 	"strconv"
 )
 
-const chartApplyID = "apply"
+const (
+	chartApplyID      = "apply"
+	chartCollectID    = "collect"
+	chartCollectTitle = "Collect"
+)
 
 const (
 	stepSyncRules          = "sync_rules"
@@ -35,6 +39,7 @@ const (
 	stepNotify             = "notify"
 	stepPickSessions       = "pick_sessions"
 	stepLessonsPrefix      = "lessons:"
+	stepHabitsPrefix       = "habits:"
 )
 
 type ChartStep struct {
@@ -60,6 +65,8 @@ func Chart(flow Name) []ChartStage {
 		return intakeChart()
 	case Lessons:
 		return lessonsChart()
+	case Habits:
+		return habitsChart()
 	case Dream:
 		return slices.Concat(dreamNotesChart(), dreamKnowledgeChart())
 	case ProposalApply:
@@ -87,7 +94,7 @@ func PromptFlow(prompt string) (Name, bool) {
 
 func intakeChart() []ChartStage {
 	return []ChartStage{
-		{ID: "collect", Title: "Collect", Steps: []ChartStep{
+		{ID: chartCollectID, Title: chartCollectTitle, Steps: []ChartStep{
 			{ID: "scan", Title: "Read new files", Description: "Reads the files your machines sent since the last run.", Runs: []string{stepScan}},
 			{ID: "drop_archived", Title: "Skip known notes", Description: "Ignores notes that were already archived or did not change; a newer date is still saved.", Runs: []string{stepDropArchived}},
 			{ID: "config_merge", Title: "Merge settings files", Description: "Takes over changed instructions, rules, skills and agents, keeping the newest version of each file.", Runs: []string{stepConfigMerge}},
@@ -106,13 +113,26 @@ func intakeChart() []ChartStage {
 
 func lessonsChart() []ChartStage {
 	return []ChartStage{
-		{ID: "collect", Title: "Collect", Steps: []ChartStep{
+		{ID: chartCollectID, Title: chartCollectTitle, Steps: []ChartStep{
 			{ID: "pick_sessions", Title: "Pick sessions", Description: "Picks the parts of stored sessions not read yet, keeps your messages and the sentences that look like a reason or a decision, and limits the calls per run.", Runs: []string{stepPickSessions}},
 		}},
 		{ID: "learn", Title: "Learn", Note: "For each project with new sessions", Steps: []ChartStep{
 			{ID: "extract", Title: "Find lessons", Description: "Writes down lasting lessons from the sessions, and drops every one whose quote is not found in them.", Prompt: lessonsExtractPrompt, Runs: []string{stepLessonsPrefix}},
 			{ID: "check", Title: "Check known lessons", Description: "Drops the lessons that notes, rules or skills already tell.", When: "Only when lessons were found", Prompt: lessonsCheckPrompt, Runs: []string{stepLessonsPrefix}},
 			{ID: "save", Title: "Save lessons", Description: "Saves each new lesson as a new note, remembers how far the sessions were read and publishes the notes.", Runs: []string{stepLessonsPrefix}},
+		}},
+	}
+}
+
+func habitsChart() []ChartStage {
+	return []ChartStage{
+		{ID: chartCollectID, Title: chartCollectTitle, Steps: []ChartStep{
+			{ID: "pick_sessions", Title: "Pick sessions", Description: "Picks the parts of stored sessions not read yet and limits the batches per run.", Runs: []string{stepPickSessions}},
+		}},
+		{ID: "count", Title: "Count", Note: "For each batch of new messages", Steps: []ChartStep{
+			{ID: "mark", Title: "Find corrections", Description: "Picks the messages in which you corrected the assistant.", Prompt: habitsMarkPrompt, Runs: []string{stepHabitsPrefix}},
+			{ID: "sort", Title: "Sort into habits", Description: "Puts each correction under the habit that it shows.", When: "Only when corrections were found", Prompt: habitsSortPrompt, Runs: []string{stepHabitsPrefix}},
+			{ID: "save", Title: "Save", Description: "Saves the corrections and the daily numbers, and remembers how far the sessions were read.", Runs: []string{stepHabitsPrefix}},
 		}},
 	}
 }

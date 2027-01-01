@@ -126,6 +126,24 @@ describe("SessionDetail", () => {
     expect(screen.queryByRole("button", { name: "Show all" })).toBeNull();
   });
 
+  it("folds a very long message and leaves a normal one open", async () => {
+    const user = userEvent.setup();
+    const normal = `${"n".repeat(3990)} normal end`.slice(-4000);
+    vi.mocked(api.listExtractEntries).mockResolvedValue({
+      entries: [
+        makeExtractEntry({ text: normal }),
+        makeExtractEntry({ kind: "assistant", text: `${"a".repeat(4000)} long end` }),
+      ],
+      total: 2,
+    });
+    renderDetail();
+    const button = await screen.findByRole("button", { name: "Show all" });
+    expect(screen.getByText(/normal end/)).toBeInTheDocument();
+    expect(screen.queryByText(/long end/)).toBeNull();
+    await user.click(button);
+    expect(screen.getByText(/long end/)).toBeInTheDocument();
+  });
+
   it("collapses a long tool output until asked", async () => {
     const user = userEvent.setup();
     vi.mocked(api.listExtractEntries).mockResolvedValue({

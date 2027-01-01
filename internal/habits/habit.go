@@ -76,16 +76,20 @@ type SessionDay struct {
 }
 
 type HabitCount struct {
-	HabitID string `json:"habit_id"`
-	Cases   int    `json:"cases"`
+	HabitID           string   `json:"habit_id"`
+	Cases             int      `json:"cases"`
+	PerHundredMessage *float64 `json:"per_100_messages"`
 }
 
 type Week struct {
-	Start          string       `json:"start"`
-	Messages       int          `json:"messages"`
-	Commands       int          `json:"commands"`
-	FailedCommands int          `json:"failed_commands"`
-	Corrections    int          `json:"corrections"`
-	WithoutHabit   int          `json:"without_habit"`
-	Habits         []HabitCount `json:"habits"`
+	Start                  string       `json:"start"`
+	Complete               bool         `json:"complete"`
+	Messages               int          `json:"messages"`
+	Commands               int          `json:"commands"`
+	FailedCommands         int          `json:"failed_commands"`
+	FailedPerHundred       *float64     `json:"failed_per_100_commands"`
+	Corrections            int          `json:"corrections"`
+	WithoutHabit           int          `json:"without_habit"`
+	WithoutHabitPerHundred *float64     `json:"without_habit_per_100_messages"`
+	Habits                 []HabitCount `json:"habits"`
 }

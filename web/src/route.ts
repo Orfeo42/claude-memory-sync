@@ -15,6 +15,7 @@ export type Route =
   | { section: "activity"; view: "runs"; id: string | null }
   | { section: "activity"; view: "sessions"; id: string | null; place?: SessionPlace }
   | { section: "activity"; view: "repeated"; id: string | null }
+  | { section: "activity"; view: "habits"; id: string | null }
   | { section: "settings"; page: SettingsPageName }
   | { section: "settings"; page: "flows"; flow: string | null }
   | { section: "settings"; page: "prompts"; name: string };
@@ -56,6 +57,9 @@ const parseActivity = (parts: readonly string[]): Route => {
   const [first = "", ...rest] = parts;
   if (first === "repeated") {
     return { section: "activity", view: "repeated", id: decode(rest) };
+  }
+  if (first === "habits") {
+    return { section: "activity", view: "habits", id: decode(rest) };
   }
   if (first !== "sessions") {
     return { section: "activity", view: "runs", id: decode(parts) };
@@ -140,6 +144,9 @@ export const hrefFor = (route: Route): string => {
       }
       if (route.view === "repeated") {
         return withPart("#/activity/repeated", route.id);
+      }
+      if (route.view === "habits") {
+        return withPart("#/activity/habits", route.id);
       }
       const session = withPart("#/activity/sessions", route.id);
       return route.id === null || route.place === undefined

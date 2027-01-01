@@ -40,6 +40,7 @@ const (
 	sectionLibrary   = "Library"
 	sectionProposals = "Proposals"
 	sectionLessons   = "Lessons"
+	sectionHabits    = "Habits"
 )
 
 type Info struct {
@@ -60,6 +61,8 @@ func catalog() map[string]Info {
 		"dream-skills-rewrite": {Section: sectionDream, Description: "Writes the new text of the skills that the skills review chose to merge, split or generalise."},
 		"dream-topics":         {Section: sectionDream, Description: "During the dream, sorts the notes of a project by topic and adds a topic when none fits."},
 		"dream-topics-curate":  {Section: sectionDream, Description: "After topic sorting, when needed, arranges the topics into a hierarchy and links related ones."},
+		"habits-mark":          {Section: sectionHabits, Description: "Picks the messages in stored sessions where you corrected the assistant."},
+		"habits-sort":          {Section: sectionHabits, Description: "Puts each correction under the habit of the assistant that it shows."},
 		"intake-judge":         {Section: sectionIntake, Description: "During intake, keeps from the files machines send only what is new or updates an existing note."},
 		"lessons-check":        {Section: sectionLessons, Description: "Drops the new lessons from sessions that notes, rules or skills already tell."},
 		"lessons-extract":      {Section: sectionLessons, Description: "Reads new parts of stored sessions and writes down the lasting lessons nobody wrote down yet."},

@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ApiError,
+  decideHabitCase,
   decideProposal,
+  listHabitCases,
+  listHabits,
+  saveHabit,
   listExtracts,
   listRepeats,
   getRepeat,
@@ -43,6 +47,9 @@ import {
   makeExtractEntry,
   makeExtractList,
   makeFlow,
+  makeHabit,
+  makeHabitCase,
+  makeHabitList,
   makeProposal,
   makeRun,
   makeStep,
@@ -747,5 +754,66 @@ describe("repeats api", () => {
     expect(lastCall().init.method).toBe("POST");
     await restoreRepeat("r1");
     expect(lastCall().url).toBe("/api/repeats/r1/restore");
+  });
+});
+
+describe("habits api", () => {
+  beforeEach(() => {
+    fetchMock.mockReset();
+    vi.stubGlobal("fetch", fetchMock);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("lists the habits with their weeks", async () => {
+    fetchMock.mockResolvedValue(json(makeHabitList()));
+    await expect(listHabits(12)).resolves.toEqual(makeHabitList());
+    expect(lastCall().url).toBe("/api/habits?weeks=12");
+  });
+
+  it("saves a habit", async () => {
+    fetchMock.mockResolvedValue(json(makeHabit()));
+    const text = { name: "n", definition: "d", signs: ["s"], not_this: [] };
+    await expect(saveHabit("a b", text)).resolves.toEqual(makeHabit());
+    expect(lastCall().url).toBe("/api/habits/a%20b");
+    expect(lastCall().init.method).toBe("PUT");
+    expect(lastCall().init.body).toBe(JSON.stringify(text));
+  });
+
+  it("lists cases with each filter", async () => {
+    fetchMock.mockImplementation(() => Promise.resolve(json({ cases: [makeHabitCase()] })));
+    await expect(
+      listHabitCases({ habitId: "h1", verdict: "counted", before: "2026-12-22T10:00:00Z", limit: 20 }),
+    ).resolves.toEqual([makeHabitCase()]);
+    expect(lastCall().url).toBe(
+      "/api/habit-cases?habit_id=h1&verdict=counted&before=2026-12-22T10%3A00%3A00Z&limit=20",
+    );
+    await listHabitCases({ noHabit: true, verdict: "counted", limit: 20 });
+    expect(lastCall().url).toBe("/api/habit-cases?no_habit=true&verdict=counted&limit=20");
+    await listHabitCases({ verdict: "not_correction", limit: 20 });
+    expect(lastCall().url).toBe("/api/habit-cases?verdict=not_correction&limit=20");
+  });
+
+  it("sends a decision", async () => {
+    fetchMock.mockResolvedValue(json(makeHabitCase()));
+    const decision = { habit_id: null, verdict: "not_correction" } as const;
+    await expect(decideHabitCase("c1", decision)).resolves.toEqual(makeHabitCase());
+    expect(lastCall().url).toBe("/api/habit-cases/c1/decision");
+    expect(lastCall().init.method).toBe("POST");
+    expect(lastCall().init.body).toBe(JSON.stringify(decision));
+  });
+
+  it("rejects malformed answers", async () => {
+    fetchMock.mockImplementation(() => Promise.resolve(json({})));
+    await expect(listHabits(12)).rejects.toThrow("Malformed habits");
+    await expect(saveHabit("h1", makeHabit())).rejects.toThrow("Malformed habit ");
+    await expect(listHabitCases({ verdict: "counted", limit: 20 })).rejects.toThrow(
+      "Malformed habit cases",
+    );
+    await expect(decideHabitCase("c1", { habit_id: null, verdict: "counted" })).rejects.toThrow(
+      "Malformed habit case",
+    );
   });
 });

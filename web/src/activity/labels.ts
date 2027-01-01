@@ -16,6 +16,8 @@ const COUNTERS: Partial<Record<string, Forms>> = {
   blocked: ["change blocked", "changes blocked"],
   cleaned: ["file cleaned", "files cleaned"],
   commits: ["commit made", "commits made"],
+  corrections_found: ["correction found", "corrections found"],
+  corrections_without_habit: ["correction without a habit", "corrections without a habit"],
   dated: ["note date updated", "note dates updated"],
   expired: ["proposal expired", "proposals expired"],
   facts: ["fact update", "fact updates"],
@@ -38,6 +40,7 @@ const COUNTERS: Partial<Record<string, Forms>> = {
   lists_restored: ["file restored to sync", "files restored to sync"],
   lists_waiting: ["file waiting for sync lists", "files waiting for sync lists"],
   merged: ["merge", "merges"],
+  messages_read: ["message read", "messages read"],
   moved: ["note moved", "notes moved"],
   notify_failed: ["notification failed", "notifications failed"],
   projects: ["project checked", "projects checked"],
@@ -113,6 +116,7 @@ const STEP_PREFIXES: Partial<Record<string, string>> = {
   distill: "Distil a lesson",
   dream: "Tidy notes",
   facts: "Collect facts",
+  habits: "Count corrections",
   judge: "Review notes",
   lessons: "Learn from sessions",
   rules: "Update rules",
@@ -126,6 +130,13 @@ export const REPEAT_KINDS: Record<RepeatKind, string> = {
   error: "Error",
   sequence: "Commands",
 };
+
+export const NO_HABIT = "none";
+export const NOT_CORRECTIONS = "not-corrections";
+export const NO_HABIT_NAME = "No habit fits";
+export const NOT_CORRECTION_NAME = "Not a correction";
+export const NO_CASES_TEXT = "Cases appear after the nightly run has read the sessions.";
+export const HABIT_WEEKS = 12;
 
 const spaced = (key: string): string => key.replaceAll("_", " ");
 

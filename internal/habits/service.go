@@ -1,0 +1,271 @@
+package habits
+
+import (
+	"context"
+	"log/slog"
+	"math"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"claude-memory-sync/internal/domain"
+)
+
+const (
+	defaultCaseLimit = 100
+	defaultWeeks     = 12
+
+	maxSourceRunes     = 500
+	maxNameRunes       = 100
+	maxDefinitionRunes = 4000
+	maxEntries         = 20
+	maxEntryRunes      = 1000
+
+	minRateBase = 50
+)
+
+type Service struct {
+	repo Repository
+	now  func() time.Time
+}
+
+func NewService(repo Repository) *Service {
+	return &Service{repo: repo, now: time.Now}
+}
+
+func (s *Service) ListHabits(ctx context.Context) ([]Habit, error) {
+	list, err := s.repo.ListHabits(ctx)
+	if err != nil {
+		return nil, domain.WrapError(err)
+	}
+	if list == nil {
+		return []Habit{}, nil
+	}
+	return list, nil
+}
+
+func (s *Service) UpdateHabit(ctx context.Context, id string, text HabitText) (Habit, error) {
+	if err := validateHabitText(text); err != nil {
+		return Habit{}, domain.WrapError(err, slog.String("habit_id", id))
+	}
+	if text.Signs == nil {
+		text.Signs = []string{}
+	}
+	if text.NotThis == nil {
+		text.NotThis = []string{}
+	}
+	habit, err := s.repo.UpdateHabit(ctx, id, text)
+	if err != nil {
+		return Habit{}, domain.WrapError(err, slog.String("habit_id", id))
+	}
+	slog.InfoContext(ctx, "habit updated", slog.String("habit_id", habit.ID))
+	return habit, nil
+}
+
+func (s *Service) AddCases(ctx context.Context, cases []NewCase) (int, error) {
+	if len(cases) == 0 {
+		return 0, nil
+	}
+	known, err := s.knownHabits(ctx)
+	if err != nil {
+		return 0, err
+	}
+	kept := make([]NewCase, 0, len(cases))
+	for i, c := range cases {
+		c.Asked = strings.ReplaceAll(c.Asked, "\x00", "")
+		c.Did = strings.ReplaceAll(c.Did, "\x00", "")
+		c.Said = strings.ReplaceAll(c.Said, "\x00", "")
+		c.User = strings.ReplaceAll(c.User, "\x00", "")
+		c.Afterward = strings.ReplaceAll(c.Afterward, "\x00", "")
+		if c.User == "" {
+			continue
+		}
+		kept = append(kept, c)
+		if err := validateCase(c, known); err != nil {
+			return 0, domain.WrapError(err, slog.Int("case_index", i))
+		}
+	}
+
+	created, err := s.repo.AddCases(ctx, kept)
+	if err != nil {
+		return 0, domain.WrapError(err, slog.Int("cases", len(kept)))
+	}
+	slog.InfoContext(ctx, "habit cases added", slog.Int("received", len(cases)), slog.Int("created", created))
+	return created, nil
+}
+
+func (s *Service) ListCases(ctx context.Context, filter CaseFilter) ([]Case, error) {
+	if filter.Limit == 0 {
+		filter.Limit = defaultCaseLimit
+	}
+	list, err := s.repo.ListCases(ctx, filter)
+	if err != nil {
+		return nil, domain.WrapError(err)
+	}
+	if list == nil {
+		return []Case{}, nil
+	}
+	return list, nil
+}
+
+func (s *Service) DecideCase(ctx context.Context, id string, decision Decision) (Case, error) {
+	switch decision.Verdict {
+	case VerdictNotCorrection:
+		decision.HabitID = nil
+	case VerdictCounted:
+		if decision.HabitID == nil {
+			break
+		}
+		known, err := s.knownHabits(ctx)
+		if err != nil {
+			return Case{}, err
+		}
+		if !known[*decision.HabitID] {
+			return Case{}, domain.Error(domain.ErrValidation, "unknown habit", slog.String("case_id", id))
+		}
+	default:
+		return Case{}, domain.Error(domain.ErrValidation, "unknown verdict", slog.String("case_id", id))
+	}
+
+	decided, err := s.repo.DecideCase(ctx, id, decision)
+	if err != nil {
+		return Case{}, domain.WrapError(err, slog.String("case_id", id))
+	}
+	slog.InfoContext(ctx, "habit case decided",
+		slog.String("case_id", decided.ID),
+		slog.String("verdict", string(decided.Verdict)),
+	)
+	return decided, nil
+}
+
+func (s *Service) StoreSessionDays(ctx context.Context, days []SessionDay) (int, error) {
+	if len(days) == 0 {
+		return 0, nil
+	}
+	for i, d := range days {
+		if d.Messages < 0 || d.Commands < 0 || d.FailedCommands < 0 {
+			return 0, domain.Error(domain.ErrValidation, "session day numbers must not be negative", slog.Int("day_index", i))
+		}
+		if d.FailedCommands > d.Commands {
+			return 0, domain.Error(domain.ErrValidation, "failed commands exceed commands", slog.Int("day_index", i))
+		}
+		if _, err := time.Parse(time.DateOnly, d.Day); err != nil {
+			return 0, domain.Error(domain.ErrValidation, "day must be YYYY-MM-DD", slog.Int("day_index", i))
+		}
+		if err := validateSource(d.Machine, d.Project, d.Session); err != nil {
+			return 0, domain.WrapError(err, slog.Int("day_index", i))
+		}
+	}
+
+	stored, err := s.repo.StoreSessionDays(ctx, days)
+	if err != nil {
+		return 0, domain.WrapError(err, slog.Int("days", len(days)))
+	}
+	slog.InfoContext(ctx, "session days stored", slog.Int("stored", stored))
+	return stored, nil
+}
+
+func (s *Service) ListWeeks(ctx context.Context, weeks int) ([]Week, error) {
+	if weeks == 0 {
+		weeks = defaultWeeks
+	}
+	list, err := s.repo.ListWeeks(ctx, weeks)
+	if err != nil {
+		return nil, domain.WrapError(err, slog.Int("weeks", weeks))
+	}
+	if list == nil {
+		return []Week{}, nil
+	}
+
+	now := s.now()
+	for i, week := range list {
+		start, err := time.Parse(time.DateOnly, week.Start)
+		if err != nil {
+			return nil, domain.Error(err, "parse week start", slog.String("start", week.Start))
+		}
+		list[i].Complete = !now.Before(start.AddDate(0, 0, 7))
+		list[i].FailedPerHundred = perHundred(week.FailedCommands, week.Commands)
+		list[i].WithoutHabitPerHundred = perHundred(week.WithoutHabit, week.Messages)
+		for j, habit := range week.Habits {
+			list[i].Habits[j].PerHundredMessage = perHundred(habit.Cases, week.Messages)
+		}
+	}
+	return list, nil
+}
+
+func perHundred(count, total int) *float64 {
+	if total < minRateBase {
+		return nil
+	}
+	rate := math.Round(float64(count)*1000/float64(total)) / 10
+	return &rate
+}
+
+func (s *Service) knownHabits(ctx context.Context) (map[string]bool, error) {
+	list, err := s.repo.ListHabits(ctx)
+	if err != nil {
+		return nil, domain.WrapError(err)
+	}
+	known := make(map[string]bool, len(list))
+	for _, habit := range list {
+		known[habit.ID] = true
+	}
+	return known, nil
+}
+
+func validateCase(c NewCase, known map[string]bool) error {
+	switch c.Verdict {
+	case VerdictCounted:
+	case VerdictNotCorrection:
+		if c.HabitID != nil || c.SecondHabitID != nil {
+			return domain.Error(domain.ErrValidation, "a case that is not a correction has no habit")
+		}
+	default:
+		return domain.Error(domain.ErrValidation, "unknown verdict")
+	}
+	if c.HabitID != nil && !known[*c.HabitID] {
+		return domain.Error(domain.ErrValidation, "unknown habit")
+	}
+	if c.SecondHabitID != nil && !known[*c.SecondHabitID] {
+		return domain.Error(domain.ErrValidation, "unknown second habit")
+	}
+	return validateMoment(c.Moment)
+}
+
+func validateMoment(m Moment) error {
+	if m.At.IsZero() {
+		return domain.Error(domain.ErrValidation, "case time is not set")
+	}
+	return validateSource(m.Machine, m.Project, m.Session)
+}
+
+func validateSource(machine, project, session string) error {
+	for _, value := range []string{machine, project, session} {
+		if strings.Contains(value, "\x00") {
+			return domain.Error(domain.ErrValidation, "machine, project or session holds a NUL character")
+		}
+		if utf8.RuneCountInString(value) > maxSourceRunes {
+			return domain.Error(domain.ErrValidation, "machine, project or session is too long", slog.Int("max_length", maxSourceRunes))
+		}
+	}
+	return nil
+}
+
+func validateHabitText(text HabitText) error {
+	for _, value := range slices.Concat([]string{text.Name, text.Definition}, text.Signs, text.NotThis) {
+		if strings.TrimSpace(value) == "" || strings.Contains(value, "\x00") {
+			return domain.Error(domain.ErrValidation, "habit text is empty or holds a NUL character")
+		}
+	}
+	if utf8.RuneCountInString(text.Name) > maxNameRunes || utf8.RuneCountInString(text.Definition) > maxDefinitionRunes ||
+		len(text.Signs) > maxEntries || len(text.NotThis) > maxEntries {
+		return domain.Error(domain.ErrValidation, "habit text is too long")
+	}
+	for _, entry := range slices.Concat(text.Signs, text.NotThis) {
+		if utf8.RuneCountInString(entry) > maxEntryRunes {
+			return domain.Error(domain.ErrValidation, "habit entry is too long", slog.Int("max_length", maxEntryRunes))
+		}
+	}
+	return nil
+}

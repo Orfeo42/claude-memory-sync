@@ -16,6 +16,12 @@ import (
 const maxIntParam = 1000000
 
 const (
+	modelSonnet = "sonnet"
+	modelOpus   = "opus"
+	modelHaiku  = "haiku"
+)
+
+const (
 	ParamExtractRetentionDays = "extract_retention_days"
 	ParamRepeatMinSessions    = "repeat_min_sessions"
 )
@@ -40,9 +46,11 @@ type paramDef struct {
 
 func paramCatalog() []paramDef {
 	return []paramDef{
-		{key: flows.ParamSynthModel, title: "Synthesis model", section: sectionModels, def: "sonnet", kind: KindModel, description: "Model used for synthesis and drafting steps."},
-		{key: flows.ParamFidelityModel, title: "Fidelity check model", section: sectionModels, def: "haiku", kind: KindModel, description: "Model used for cheap fidelity and judgment checks."},
-		{key: flows.ParamLessonsModel, title: "Lessons model", section: sectionModels, def: "opus", kind: KindModel, description: "Model that reads the sessions for lessons, one call per batch. A larger model costs more per call."},
+		{key: flows.ParamSynthModel, title: "Synthesis model", section: sectionModels, def: modelSonnet, kind: KindModel, description: "Model used for synthesis and drafting steps."},
+		{key: flows.ParamFidelityModel, title: "Fidelity check model", section: sectionModels, def: modelHaiku, kind: KindModel, description: "Model used for cheap fidelity and judgment checks."},
+		{key: flows.ParamLessonsModel, title: "Lessons model", section: sectionModels, def: modelOpus, kind: KindModel, description: "Model that reads the sessions for lessons, one call per batch. A larger model costs more per call."},
+		{key: flows.ParamHabitsMarkModel, title: "Correction search model", section: sectionModels, def: modelSonnet, kind: KindModel, description: "Model that picks the messages where you corrected the assistant, one call per batch."},
+		{key: flows.ParamHabitsSortModel, title: "Habit sorting model", section: sectionModels, def: modelOpus, kind: KindModel, description: "Model that sorts the corrections into habits. A larger model costs more per call."},
 		{key: flows.ParamDreamArchiveMaxPercent, title: "Archive limit per project (%)", section: sectionDream, def: "20", kind: KindInt, description: "Largest share of a project's entries, in percent, that one dream run may archive. A project over it is skipped and reported."},
 		{key: flows.ParamSkillReviewDays, title: flows.SkillReviewDaysTitle, section: sectionDream, def: "7", kind: KindInt, description: "Fewest days between two reviews of the global skills (merge, split, generalise, retire). Each review sends its suggestions as proposals."},
 		{key: flows.ParamNotifyURL, title: "Notification URL", section: sectionNotifications, def: "", kind: KindURL, description: "URL that receives a JSON POST when a run fails or ends partially, and after every dream run. Empty turns notifications off."},
@@ -51,6 +59,7 @@ func paramCatalog() []paramDef {
 		{key: ParamExtractRetentionDays, title: "Keep sessions for (days)", section: sectionSessions, def: "90", kind: KindInt, description: "Days a session sent by a machine stays on the server after its last activity. Older ones are deleted every night. What was learned from them stays."},
 		{key: ParamRepeatMinSessions, title: "Show as repeated from (sessions)", section: sectionSessions, def: "3", kind: KindInt, description: "Fewest sessions in which the same error or command sequence must appear before it is listed under Activity, Repeated. Below 2 counts as 2."},
 		{key: flows.ParamLessonsMaxCalls, title: "Most lesson calls per run", section: sectionSessions, def: "5", kind: KindInt, allowZero: true, description: "Most batches of sessions one lessons run reads with the lessons model, each followed by at most one check call. The rest waits for the next run; 0 asks nothing."},
+		{key: flows.ParamHabitsMaxCalls, title: "Most correction batches per run", section: sectionSessions, def: "10", kind: KindInt, allowZero: true, description: "Most batches of messages one habits run reads, each followed by the calls that sort its corrections. The rest waits for the next run; 0 asks nothing."},
 	}
 }
 
@@ -70,7 +79,7 @@ func validInt(value string) bool {
 
 func paramValidators() map[ParamKind]func(string) bool {
 	return map[ParamKind]func(string) bool{
-		KindModel: func(v string) bool { return slices.Contains([]string{"sonnet", "opus", "haiku"}, v) },
+		KindModel: func(v string) bool { return slices.Contains([]string{modelSonnet, modelOpus, modelHaiku}, v) },
 		KindInt:   validInt,
 		KindURL:   func(v string) bool { return v == "" || notify.ValidateURL(v) == nil },
 		KindLines: func(v string) bool { return synclist.Rules{Include: synclist.ParseLines(v)}.Validate() == nil },
