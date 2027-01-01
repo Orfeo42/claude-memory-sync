@@ -65,11 +65,15 @@ func (s *session) keep(entry Entry, cleaned string) {
 		s.result.Stats.Redacted++
 	}
 	entry.Text = cleaned
-	if runes := []rune(cleaned); len(runes) > maxTextRunes {
-		entry.Cut = len(runes) - maxTextRunes
-		entry.Text = string(runes[:headRunes]) +
-			"\n[... " + strconv.Itoa(entry.Cut) + " characters cut ...]\n" +
-			string(runes[len(runes)-tailRunes:])
-	}
 	s.result.Entries = append(s.result.Entries, entry)
+}
+
+func Shorten(text string) string {
+	runes := []rune(text)
+	if len(runes) <= maxTextRunes {
+		return text
+	}
+	return string(runes[:headRunes]) +
+		"\n[... " + strconv.Itoa(len(runes)-maxTextRunes) + " characters cut ...]\n" +
+		string(runes[len(runes)-tailRunes:])
 }

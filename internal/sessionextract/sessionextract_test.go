@@ -296,35 +296,58 @@ func TestRead(t *testing.T) {
 		assert.Equal(t, sessionextract.Stats{DroppedSuspicious: 1}, got.Stats)
 	})
 
-	t.Run("cuts long text on rune boundaries after counting", func(t *testing.T) {
+	t.Run("keeps long text complete", func(t *testing.T) {
 		text := strings.Repeat("é", 2500) + strings.Repeat("a", 700) + strings.Repeat("ü", 1500)
 
 		got := read(t, nil, userLine(t, "u1", text))
 
 		require.Len(t, got.Entries, 1)
-		assert.Equal(t, 700, got.Entries[0].Cut)
-		assert.Equal(t, strings.Repeat("é", 2500)+"\n[... 700 characters cut ...]\n"+strings.Repeat("ü", 1500), got.Entries[0].Text)
-		assert.True(t, utf8.ValidString(got.Entries[0].Text))
+		assert.Zero(t, got.Entries[0].Cut)
+		assert.Equal(t, text, got.Entries[0].Text)
 	})
 
-	t.Run("redacts a secret straddling the cut point before cutting", func(t *testing.T) {
-		text := strings.Repeat("a ", 1240) + "password: " + password + "\n" + strings.Repeat(" b", 3000)
+	t.Run("redacts a secret in the middle of a long text", func(t *testing.T) {
+		head := strings.Repeat("a ", 2000)
+		tail := strings.Repeat(" b", 3000)
 
-		got := read(t, nil, userLine(t, "u1", text))
+		got := read(t, nil, userLine(t, "u1", head+"password: "+password+"\n"+tail))
 
 		require.Len(t, got.Entries, 1)
-		assert.Positive(t, got.Entries[0].Cut)
-		assert.NotContains(t, got.Entries[0].Text, password[:8])
+		assert.Zero(t, got.Entries[0].Cut)
+		assert.Equal(t, head+"password: "+githook.RedactedMarker+"\n"+tail, got.Entries[0].Text)
 	})
 
-	t.Run("removes a known value straddling the cut point", func(t *testing.T) {
+	t.Run("removes a known value in the middle of a long text", func(t *testing.T) {
 		known := "orchid-" + "lantern-meadow"
-		text := strings.Repeat("a ", 1246) + known + strings.Repeat(" b", 3000)
+		head := strings.Repeat("a ", 2000)
+		tail := strings.Repeat(" b", 3000)
 
-		got := read(t, []string{known}, userLine(t, "u1", text))
+		got := read(t, []string{known}, userLine(t, "u1", head+known+tail))
 
 		require.Len(t, got.Entries, 1)
-		assert.NotContains(t, got.Entries[0].Text, "orchid")
+		assert.Zero(t, got.Entries[0].Cut)
+		assert.Equal(t, head+githook.RedactedMarker+tail, got.Entries[0].Text)
+	})
+}
+
+func TestShorten(t *testing.T) {
+	t.Run("keeps a short text", func(t *testing.T) {
+		assert.Equal(t, "use the other port", sessionextract.Shorten("use the other port"))
+	})
+
+	t.Run("keeps a text of exactly the limit", func(t *testing.T) {
+		text := strings.Repeat("é", 4000)
+
+		assert.Equal(t, text, sessionextract.Shorten(text))
+	})
+
+	t.Run("cuts a longer text on rune boundaries", func(t *testing.T) {
+		text := strings.Repeat("é", 2500) + strings.Repeat("a", 700) + strings.Repeat("ü", 1500)
+
+		got := sessionextract.Shorten(text)
+
+		assert.Equal(t, strings.Repeat("é", 2500)+"\n[... 700 characters cut ...]\n"+strings.Repeat("ü", 1500), got)
+		assert.True(t, utf8.ValidString(got))
 	})
 }
 

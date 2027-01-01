@@ -26,11 +26,12 @@ import (
 )
 
 const (
-	lessonsAlpha     = "HOME-alpha-project"
-	lessonsBeta      = "HOME-beta-project"
-	lessonsQuote     = "never retry a payment more than twice"
-	lessonsLargeText = 100_000
-	lessonsStep      = stepLessonsPrefix + lessonsAlpha
+	lessonsAlpha        = "HOME-alpha-project"
+	lessonsBeta         = "HOME-beta-project"
+	lessonsQuote        = "never retry a payment more than twice"
+	lessonsLongText     = 4000
+	lessonsLongMessages = 36
+	lessonsStep         = stepLessonsPrefix + lessonsAlpha
 )
 
 const (
@@ -119,6 +120,18 @@ func (f *lessonsFixture) addSession(project, session, text string) {
 	at := time.Date(2026, 3, 1, len(f.refs), 0, 0, 0, time.UTC)
 	f.refs = append(f.refs, extractstore.LogRef{Key: extractstore.Key{Machine: "alpha-pc", Project: project, Session: session}, Log: extractstore.MainLog})
 	f.entries[session] = []sessionextract.Entry{{Time: at, Kind: sessionextract.KindUser, Text: text}}
+}
+
+func (f *lessonsFixture) addLongSession(session, text string) {
+	f.addSession(lessonsAlpha, session, text)
+	first := f.entries[session][0]
+	for i := range lessonsLongMessages {
+		f.entries[session] = append(f.entries[session], sessionextract.Entry{
+			Time: first.Time.Add(time.Duration(i+1) * time.Second),
+			Kind: sessionextract.KindUser,
+			Text: strings.Repeat("a", lessonsLongText),
+		})
+	}
 }
 
 func (f *lessonsFixture) llmRun(_ context.Context, req llm.Request) (string, error) {
@@ -274,8 +287,8 @@ func TestRunnerLessons(t *testing.T) {
 
 	t.Run("a model error skips the rest of that project and still handles another", func(t *testing.T) {
 		f := newLessonsFixture(t, map[string]string{})
-		f.addSession(lessonsAlpha, "s1", "first "+strings.Repeat("a", lessonsLargeText))
-		f.addSession(lessonsAlpha, "s2", "second "+strings.Repeat("b", lessonsLargeText))
+		f.addLongSession("s1", "first session")
+		f.addLongSession("s2", "second session")
 		f.addSession(lessonsBeta, "s3", lessonsQuote)
 		f.extractErrFor = "first "
 
@@ -298,9 +311,9 @@ func TestRunnerLessons(t *testing.T) {
 
 	t.Run("skipped batches of a failed project do not use up the limit", func(t *testing.T) {
 		f := newLessonsFixture(t, map[string]string{})
-		f.addSession(lessonsAlpha, "s1", "first "+strings.Repeat("a", lessonsLargeText))
+		f.addLongSession("s1", "first session")
 		for _, session := range []string{"s2", "s3", "s4", "s5", "s6"} {
-			f.addSession(lessonsAlpha, session, "more "+strings.Repeat("b", lessonsLargeText))
+			f.addLongSession(session, "more sessions")
 		}
 		f.addSession(lessonsBeta, "s7", lessonsQuote)
 		f.extractErrFor = "first "
