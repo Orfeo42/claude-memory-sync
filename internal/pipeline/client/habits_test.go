@@ -130,3 +130,19 @@ func TestListWeeks(t *testing.T) {
 		assert.Equal(t, "weeks=4", rec.query)
 	})
 }
+
+func TestDeleteCase(t *testing.T) {
+	t.Run("deletes the case", func(t *testing.T) {
+		c, rec := fakeServer(t, http.StatusNoContent, "")
+
+		require.NoError(t, c.DeleteCase(t.Context(), "c1"))
+		assert.Equal(t, http.MethodDelete, rec.method)
+		assert.Equal(t, "/v1/habit-cases/c1", rec.path)
+	})
+
+	t.Run("404 maps to not found", func(t *testing.T) {
+		c, _ := fakeServer(t, http.StatusNotFound, `{"detail":"habit case not found"}`)
+
+		require.ErrorIs(t, c.DeleteCase(t.Context(), "nope"), domain.ErrNotFound)
+	})
+}

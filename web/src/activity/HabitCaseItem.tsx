@@ -2,9 +2,10 @@ import { Alert, Anchor, Button, Group, NativeSelect, Stack, Text } from "@mantin
 import { notifications } from "@mantine/notifications";
 import { useState } from "react";
 import type { JSX } from "react";
-import { decideHabitCase, errorMessage } from "../api";
+import { decideHabitCase, deleteHabitCase, errorMessage } from "../api";
 import { hrefFor } from "../route";
 import type { HabitCase, HabitDecision } from "../types";
+import { ConfirmButton } from "../ui/ConfirmButton";
 import { LongText } from "../ui/LongText";
 import { projectLabel } from "../ui/names";
 import { RelativeTime } from "../ui/RelativeTime";
@@ -15,24 +16,31 @@ type Props = {
   habitCase: HabitCase;
   targets: readonly { value: string; label: string }[];
   secondName: string | undefined;
-  onDecided: () => void;
+  onChanged: () => void;
 };
 
-export const HabitCaseItem = ({ habitCase, targets, secondName, onDecided }: Props): JSX.Element => {
+export const HabitCaseItem = ({ habitCase, targets, secondName, onChanged }: Props): JSX.Element => {
   const rejected = habitCase.verdict === "not_correction";
   const [choosing, setChoosing] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [saveError, setSaveError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{ title: string; message: string } | null>(null);
 
-  const decide = async (decision: HabitDecision): Promise<void> => {
+  const change = async (action: HabitDecision | "delete"): Promise<void> => {
     setSaving(true);
-    setSaveError(null);
+    setFailure(null);
     try {
-      await decideHabitCase(habitCase.id, decision);
-      notifications.show({ color: "green", message: "Saved" });
-      onDecided();
+      if (action === "delete") {
+        await deleteHabitCase(habitCase.id);
+      } else {
+        await decideHabitCase(habitCase.id, action);
+      }
+      notifications.show({ color: "green", message: action === "delete" ? "Deleted" : "Saved" });
+      onChanged();
     } catch (error: unknown) {
-      setSaveError(errorMessage(error));
+      setFailure({
+        title: action === "delete" ? "The case could not be deleted" : "The case could not be changed",
+        message: errorMessage(error),
+      });
     }
     setSaving(false);
   };
@@ -98,7 +106,7 @@ export const HabitCaseItem = ({ habitCase, targets, secondName, onDecided }: Pro
             onChange={(event) => {
               const value = event.currentTarget.value;
               if (value !== "") {
-                void decide({ habit_id: value === NO_HABIT ? null : value, verdict: "counted" });
+                void change({ habit_id: value === NO_HABIT ? null : value, verdict: "counted" });
               }
             }}
           />
@@ -111,15 +119,25 @@ export const HabitCaseItem = ({ habitCase, targets, secondName, onDecided }: Pro
               setChoosing(true);
               return;
             }
-            void decide({ habit_id: null, verdict: "not_correction" });
+            void change({ habit_id: null, verdict: "not_correction" });
           }}
         >
           {rejected ? "It was a correction" : "Not a correction"}
         </Button>
+        <ConfirmButton
+          label="Delete"
+          title="Delete this case?"
+          message="Its text is removed for good and it no longer counts. The session itself stays, if it still exists."
+          danger
+          loading={saving}
+          onConfirm={() => {
+            void change("delete");
+          }}
+        />
       </Group>
-      {saveError !== null && (
-        <Alert color="red" title="The case could not be changed">
-          {saveError}
+      {failure !== null && (
+        <Alert color="red" title={failure.title}>
+          {failure.message}
         </Alert>
       )}
     </Stack>

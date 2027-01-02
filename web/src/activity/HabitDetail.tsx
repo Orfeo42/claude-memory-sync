@@ -164,7 +164,7 @@ export const HabitDetail = ({ id, onChanged }: Props): JSX.Element => {
                 habitCase={habitCase}
                 targets={targets}
                 secondName={habits.find((item) => item.id === habitCase.second_habit_id)?.name}
-                onDecided={() => {
+                onChanged={() => {
                   state.reload();
                   onChanged();
                 }}

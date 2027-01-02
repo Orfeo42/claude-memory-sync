@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ApiError,
   decideHabitCase,
+  deleteHabitCase,
   decideProposal,
   listHabitCases,
   listHabits,
@@ -809,6 +810,13 @@ describe("habits api", () => {
     expect(lastCall().url).toBe("/api/habit-cases/c1/decision");
     expect(lastCall().init.method).toBe("POST");
     expect(lastCall().init.body).toBe(JSON.stringify(decision));
+  });
+
+  it("deletes a case", async () => {
+    fetchMock.mockResolvedValue(new Response(null, { status: 204 }));
+    await deleteHabitCase("c1");
+    expect(lastCall().url).toBe("/api/habit-cases/c1");
+    expect(lastCall().init.method).toBe("DELETE");
   });
 
   it("rejects malformed answers", async () => {

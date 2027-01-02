@@ -9,6 +9,7 @@ type Repository interface {
 	AddCases(ctx context.Context, cases []NewCase) (int, error)
 	ListCases(ctx context.Context, filter CaseFilter) ([]Case, error)
 	DecideCase(ctx context.Context, id string, decision Decision) (Case, error)
+	DeleteCase(ctx context.Context, id string) error
 	StoreSessionDays(ctx context.Context, days []SessionDay) (int, error)
 	DeleteSessionData(ctx context.Context, scope SessionScope) (int, error)
 	ListWeeks(ctx context.Context, weeks int) ([]Week, error)

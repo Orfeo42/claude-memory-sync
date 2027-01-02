@@ -351,3 +351,33 @@ func TestDecideHabitCase(t *testing.T) {
 		assert.Equal(t, http.StatusNotFound, rec.Code)
 	})
 }
+
+func TestDeleteHabitCase(t *testing.T) {
+	path := "/api/habit-cases/" + habitCaseID
+
+	t.Run("deletes the case and answers 204", func(t *testing.T) {
+		found := &MockHabits{DeleteCaseFunc: func(context.Context, string) error { return nil }}
+		rec := do(t, New(Deps{Habits: found}), http.MethodDelete, path, "")
+
+		require.Equal(t, http.StatusNoContent, rec.Code)
+		require.Len(t, found.DeleteCaseCalls(), 1)
+		assert.Equal(t, habitCaseID, found.DeleteCaseCalls()[0].ID)
+	})
+
+	t.Run("a malformed id is 422", func(t *testing.T) {
+		found := &MockHabits{}
+		rec := do(t, New(Deps{Habits: found}), http.MethodDelete, "/api/habit-cases/not-a-uuid", "")
+
+		assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
+		assert.Empty(t, found.DeleteCaseCalls())
+	})
+
+	t.Run("an unknown case is 404", func(t *testing.T) {
+		found := &MockHabits{DeleteCaseFunc: func(context.Context, string) error {
+			return domain.Error(domain.ErrNotFound, "no case")
+		}}
+		rec := do(t, New(Deps{Habits: found}), http.MethodDelete, path, "")
+
+		assert.Equal(t, http.StatusNotFound, rec.Code)
+	})
+}

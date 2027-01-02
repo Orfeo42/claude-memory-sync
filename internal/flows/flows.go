@@ -10,6 +10,7 @@ import (
 
 	"claude-memory-sync/internal/changes"
 	"claude-memory-sync/internal/domain"
+	"claude-memory-sync/internal/extractstore"
 	"claude-memory-sync/internal/habits"
 	"claude-memory-sync/internal/knowgraph"
 	"claude-memory-sync/internal/lessons"
@@ -110,6 +111,7 @@ type Notifier interface {
 
 type Sessions interface {
 	lessons.Source
+	Deleted(key extractstore.Key) (bool, error)
 }
 
 type LessonsProgress interface {
@@ -121,6 +123,7 @@ type HabitStore interface {
 	ListHabits(ctx context.Context) ([]habits.Habit, error)
 	AddCases(ctx context.Context, cases []habits.NewCase) (int, error)
 	StoreSessionDays(ctx context.Context, days []habits.SessionDay) (int, error)
+	DeleteSessionData(ctx context.Context, scope habits.SessionScope) (int, error)
 }
 
 type Config struct {

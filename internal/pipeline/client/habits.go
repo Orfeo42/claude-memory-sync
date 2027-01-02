@@ -141,6 +141,11 @@ func (c *Client) DecideCase(ctx context.Context, id string, decision habits.Deci
 	return decided, nil
 }
 
+func (c *Client) DeleteCase(ctx context.Context, id string) error {
+	_, _, err := c.do(ctx, "delete_habit_case", http.MethodDelete, "/v1/habit-cases/"+url.PathEscape(id), nil)
+	return err
+}
+
 func (c *Client) StoreSessionDays(ctx context.Context, days []habits.SessionDay) (int, error) {
 	body, err := json.Marshal(storeSessionDaysRequest{Days: days})
 	if err != nil {

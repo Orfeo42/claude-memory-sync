@@ -20,6 +20,7 @@ type Habits interface {
 	UpdateHabit(ctx context.Context, id string, text habits.HabitText) (habits.Habit, error)
 	ListCases(ctx context.Context, filter habits.CaseFilter) ([]habits.Case, error)
 	DecideCase(ctx context.Context, id string, decision habits.Decision) (habits.Case, error)
+	DeleteCase(ctx context.Context, id string) error
 	DeleteSessionData(ctx context.Context, scope habits.SessionScope) (int, error)
 	ListWeeks(ctx context.Context, weeks int) ([]habits.Week, error)
 }
@@ -76,6 +77,10 @@ type decideHabitCaseInput struct {
 	Body habits.Decision
 }
 
+type habitCaseInput struct {
+	ID string `path:"id" format:"uuid"`
+}
+
 type decideHabitCaseOutput struct {
 	Body habitCaseBody
 }
@@ -85,6 +90,7 @@ func (s *server) registerHabits(api huma.API) {
 	huma.Register(api, huma.Operation{OperationID: "update-habit", Method: http.MethodPut, Path: "/api/habits/{id}"}, s.updateHabit)
 	huma.Register(api, huma.Operation{OperationID: "list-habit-cases", Method: http.MethodGet, Path: "/api/habit-cases"}, s.listHabitCases)
 	huma.Register(api, huma.Operation{OperationID: "decide-habit-case", Method: http.MethodPost, Path: "/api/habit-cases/{id}/decision"}, s.decideHabitCase)
+	huma.Register(api, huma.Operation{OperationID: "delete-habit-case", Method: http.MethodDelete, Path: "/api/habit-cases/{id}", DefaultStatus: http.StatusNoContent}, s.deleteHabitCase)
 }
 
 func withHabitLists(habit habits.Habit) habits.Habit {
@@ -182,4 +188,11 @@ func (s *server) decideHabitCase(ctx context.Context, in *decideHabitCaseInput) 
 		return nil, toHumaError(ctx, err)
 	}
 	return &decideHabitCaseOutput{Body: withSessionID(decided)}, nil
+}
+
+func (s *server) deleteHabitCase(ctx context.Context, in *habitCaseInput) (*noContentOutput, error) {
+	if err := s.Habits.DeleteCase(ctx, in.ID); err != nil {
+		return nil, toHumaError(ctx, err)
+	}
+	return &noContentOutput{}, nil
 }

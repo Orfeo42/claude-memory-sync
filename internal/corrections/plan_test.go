@@ -362,3 +362,87 @@ func TestPlanErrors(t *testing.T) {
 		require.ErrorIs(t, err, context.Canceled)
 	})
 }
+
+func TestPlanUnansweredMessages(t *testing.T) {
+	t.Run("two messages in a row get the same asked, did and said", func(t *testing.T) {
+		source := &memorySource{}
+		source.add("one", extractstore.MainLog,
+			user(0, "start"), shell(1, 1, "a"), said(2, "done"), user(3, "no"), user(4, "still no"))
+
+		got := plan(t, source, nil)
+
+		assert.Equal(t, []habits.Moment{
+			{
+				Machine: "alpha-pc", Project: "HOME-alpha-project", Session: "one", At: at(3),
+				Asked: "start", Did: "shell: a", Said: "done", User: "no",
+			},
+			{
+				Machine: "alpha-pc", Project: "HOME-alpha-project", Session: "one", At: at(4),
+				Asked: "start", Did: "shell: a", Said: "done", User: "still no",
+			},
+		}, got.Moments)
+	})
+
+	t.Run("three messages in a row get the same asked, did and said", func(t *testing.T) {
+		source := &memorySource{}
+		source.add("one", extractstore.MainLog,
+			user(0, "start"), shell(1, 1, "a"), said(2, "done"), user(3, "no"), user(4, "still no"), user(5, "stop"))
+
+		got := plan(t, source, nil)
+
+		assert.Equal(t, []habits.Moment{
+			{
+				Machine: "alpha-pc", Project: "HOME-alpha-project", Session: "one", At: at(3),
+				Asked: "start", Did: "shell: a", Said: "done", User: "no",
+			},
+			{
+				Machine: "alpha-pc", Project: "HOME-alpha-project", Session: "one", At: at(4),
+				Asked: "start", Did: "shell: a", Said: "done", User: "still no",
+			},
+			{
+				Machine: "alpha-pc", Project: "HOME-alpha-project", Session: "one", At: at(5),
+				Asked: "start", Did: "shell: a", Said: "done", User: "stop",
+			},
+		}, got.Moments)
+	})
+
+	t.Run("the answer starts the exchange of the last unanswered message", func(t *testing.T) {
+		source := &memorySource{}
+		source.add("one", extractstore.MainLog,
+			user(0, "start"), shell(1, 1, "a"), said(2, "done"), user(3, "no"), user(4, "still no"),
+			shell(5, 2, "b"), said(6, "fixed"), user(7, "good"))
+
+		got := plan(t, source, nil)
+
+		require.Len(t, got.Moments, 3)
+		assert.Equal(t, habits.Moment{
+			Machine: "alpha-pc", Project: "HOME-alpha-project", Session: "one", At: at(7),
+			Asked: "still no", Did: "shell: b", Said: "fixed", User: "good",
+		}, got.Moments[2])
+	})
+
+	t.Run("a tool call alone starts the new exchange", func(t *testing.T) {
+		source := &memorySource{}
+		source.add("one", extractstore.MainLog,
+			user(0, "start"), said(1, "done"), user(2, "no"), shell(3, 1, "b"), user(4, "wrong"))
+
+		got := plan(t, source, nil)
+
+		require.Len(t, got.Moments, 2)
+		assert.Equal(t, "no", got.Moments[1].Asked)
+		assert.Equal(t, "shell: b", got.Moments[1].Did)
+		assert.Empty(t, got.Moments[1].Said)
+	})
+
+	t.Run("the second message at the start of a log has the first as asked", func(t *testing.T) {
+		source := &memorySource{}
+		source.add("one", extractstore.MainLog, user(0, "start"), user(1, "two"))
+
+		got := plan(t, source, nil)
+
+		require.Len(t, got.Moments, 1)
+		assert.Equal(t, "start", got.Moments[0].Asked)
+		assert.Empty(t, got.Moments[0].Did)
+		assert.Empty(t, got.Moments[0].Said)
+	})
+}

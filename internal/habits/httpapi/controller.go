@@ -69,6 +69,10 @@ type caseOutput struct {
 	Body habits.Case
 }
 
+type deleteCaseInput struct {
+	ID string `path:"id" minLength:"1"`
+}
+
 type storeDaysInput struct {
 	Body struct {
 		Days []habits.SessionDay `json:"days" minItems:"1" maxItems:"1000"`
@@ -108,12 +112,13 @@ func Register(svc *habits.Service) pipelineapi.Registrar {
 		addCases.MaxBodyBytes = maxCasesBodyBytes
 
 		huma.Register(api, pipelineapi.Operation("list-habits", http.MethodGet, "/v1/habits", pipelineapi.RoleWriter, http.StatusOK), c.listHabits)
-		huma.Register(api, pipelineapi.Operation("update-habit", http.MethodPut, "/v1/habits/{id}", pipelineapi.RoleWriter, http.StatusOK), c.updateHabit)
+		huma.Register(api, pipelineapi.Operation("update-habit", http.MethodPut, "/v1/habits/{id}", pipelineapi.RoleAdmin, http.StatusOK), c.updateHabit)
 		huma.Register(api, addCases, c.addCases)
 		huma.Register(api, pipelineapi.Operation("list-habit-cases", http.MethodGet, "/v1/habit-cases", pipelineapi.RoleWriter, http.StatusOK), c.listCases)
-		huma.Register(api, pipelineapi.Operation("decide-habit-case", http.MethodPost, "/v1/habit-cases/{id}/decision", pipelineapi.RoleWriter, http.StatusOK), c.decideCase)
+		huma.Register(api, pipelineapi.Operation("decide-habit-case", http.MethodPost, "/v1/habit-cases/{id}/decision", pipelineapi.RoleAdmin, http.StatusOK), c.decideCase)
+		huma.Register(api, pipelineapi.Operation("delete-habit-case", http.MethodDelete, "/v1/habit-cases/{id}", pipelineapi.RoleAdmin, http.StatusNoContent), c.deleteCase)
 		huma.Register(api, pipelineapi.Operation("store-session-days", http.MethodPut, "/v1/session-days", pipelineapi.RoleWriter, http.StatusOK), c.storeDays)
-		huma.Register(api, pipelineapi.Operation("delete-session-data", http.MethodPost, "/v1/habit-cases/delete", pipelineapi.RoleWriter, http.StatusOK), c.deleteSessionData)
+		huma.Register(api, pipelineapi.Operation("delete-session-data", http.MethodPost, "/v1/habit-cases/delete", pipelineapi.RoleAdmin, http.StatusOK), c.deleteSessionData)
 		huma.Register(api, pipelineapi.Operation("list-habit-weeks", http.MethodGet, "/v1/habit-weeks", pipelineapi.RoleWriter, http.StatusOK), c.listWeeks)
 	}
 }
@@ -173,6 +178,13 @@ func (c *controller) decideCase(ctx context.Context, in *decideInput) (*caseOutp
 		return nil, pipelineapi.ToHumaError(ctx, err)
 	}
 	return &caseOutput{Body: decided}, nil
+}
+
+func (c *controller) deleteCase(ctx context.Context, in *deleteCaseInput) (*struct{}, error) {
+	if err := c.svc.DeleteCase(ctx, in.ID); err != nil {
+		return nil, pipelineapi.ToHumaError(ctx, err)
+	}
+	return &struct{}{}, nil
 }
 
 func (c *controller) storeDays(ctx context.Context, in *storeDaysInput) (*storeDaysOutput, error) {

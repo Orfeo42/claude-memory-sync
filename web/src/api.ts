@@ -880,6 +880,10 @@ export const listHabitCases = async (
   return data.cases;
 };
 
+export const deleteHabitCase = async (id: string): Promise<void> => {
+  await request("DELETE", `/habit-cases/${enc(id)}`);
+};
+
 export const decideHabitCase = async (id: string, decision: HabitDecision): Promise<HabitCase> => {
   const data = await request("POST", `/habit-cases/${enc(id)}/decision`, decision);
   if (!isHabitCase(data)) {

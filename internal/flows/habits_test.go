@@ -36,6 +36,7 @@ type habitsFixture struct {
 	params   map[string]string
 	store    *MockHabitStore
 	progress *MockLessonsProgress
+	sessions *MockSessions
 	marks    []string
 	sorts    []string
 	requests []llm.Request
@@ -51,13 +52,24 @@ func newHabitsFixture(t *testing.T) *habitsFixture {
 			ListHabitsFunc: func(context.Context) ([]habits.Habit, error) {
 				return []habits.Habit{{ID: "h-a", Name: "Alpha"}}, nil
 			},
-			AddCasesFunc:         func(_ context.Context, cases []habits.NewCase) (int, error) { return len(cases), nil },
+			AddCasesFunc: func(_ context.Context, cases []habits.NewCase) (int, error) { return len(cases), nil },
+			DeleteSessionDataFunc: func(context.Context, habits.SessionScope) (int, error) {
+				return 0, nil
+			},
 			StoreSessionDaysFunc: func(_ context.Context, days []habits.SessionDay) (int, error) { return len(days), nil },
 		},
 		progress: &MockLessonsProgress{
 			LoadFunc:    func() (map[string]time.Time, error) { return map[string]time.Time{}, nil },
 			AdvanceFunc: func(map[string]time.Time) error { return nil },
 		},
+	}
+
+	f.sessions = &MockSessions{
+		LogsFunc: func(context.Context) ([]extractstore.LogRef, error) { return f.refs, nil },
+		ReadLogFunc: func(_ context.Context, ref extractstore.LogRef) ([]sessionextract.Entry, error) {
+			return f.entries[ref.Key.Session], nil
+		},
+		DeletedFunc: func(extractstore.Key) (bool, error) { return false, nil },
 	}
 
 	recorder, rec := newRecorder()
@@ -69,12 +81,7 @@ func newHabitsFixture(t *testing.T) *habitsFixture {
 			PromptFunc: func(_ context.Context, name string) (string, error) { return "PROMPT:" + name, nil },
 			ParamFunc:  func(_ context.Context, key string) (string, error) { return f.params[key], nil },
 		},
-		Sessions: &MockSessions{
-			LogsFunc: func(context.Context) ([]extractstore.LogRef, error) { return f.refs, nil },
-			ReadLogFunc: func(_ context.Context, ref extractstore.LogRef) ([]sessionextract.Entry, error) {
-				return f.entries[ref.Key.Session], nil
-			},
-		},
+		Sessions:       f.sessions,
 		Habits:         f.store,
 		HabitsProgress: f.progress,
 	})
@@ -280,6 +287,65 @@ func TestRunnerHabits(t *testing.T) {
 		assert.Equal(t, 1, f.counts(t)["batches_waiting"])
 		require.Len(t, f.progress.AdvanceCalls(), 1)
 		assert.NotContains(t, f.progress.AdvanceCalls()[0].Read, habitsMainKey)
+	})
+
+	t.Run("a session deleted during the run loses its data and the progress advances", func(t *testing.T) {
+		f := newHabitsFixture(t)
+		f.addSession("one", "start", "no")
+		f.addSession("two", "start")
+		f.marks = []string{`{"corrections":[1]}`}
+		f.sorts = []string{habitsPlaced}
+		f.sessions.DeletedFunc = func(key extractstore.Key) (bool, error) { return key.Session == "one", nil }
+
+		f.run(t)
+
+		require.Equal(t, runs.StatusSucceeded, f.rec.status, string(f.rec.summary))
+		require.Len(t, f.store.DeleteSessionDataCalls(), 1)
+		assert.Equal(t, habits.SessionScope{Machine: "alpha-pc", Project: "HOME-alpha-project", Session: "one"}, f.store.DeleteSessionDataCalls()[0].Scope)
+		assert.Len(t, f.progress.AdvanceCalls(), 1)
+	})
+
+	t.Run("no deleted session deletes no data", func(t *testing.T) {
+		f := newHabitsFixture(t)
+		f.addSession("one", "start", "no")
+		f.marks = []string{`{"corrections":[1]}`}
+		f.sorts = []string{habitsPlaced}
+
+		f.run(t)
+
+		require.Equal(t, runs.StatusSucceeded, f.rec.status, string(f.rec.summary))
+		assert.Len(t, f.sessions.DeletedCalls(), 1)
+		assert.Empty(t, f.store.DeleteSessionDataCalls())
+		assert.Len(t, f.progress.AdvanceCalls(), 1)
+	})
+
+	t.Run("a failed deletion check leaves the progress", func(t *testing.T) {
+		f := newHabitsFixture(t)
+		f.addSession("one", "start")
+		f.sessions.DeletedFunc = func(extractstore.Key) (bool, error) {
+			return false, domain.Error(domain.ErrInternal, "marker unreadable")
+		}
+
+		f.run(t)
+
+		assert.Equal(t, runs.StatusPartial, f.rec.status)
+		assert.Equal(t, runs.StepFailed, f.rec.stepNamed(habitsFirstStep).Status)
+		assert.Empty(t, f.progress.AdvanceCalls())
+	})
+
+	t.Run("a failed data deletion leaves the progress", func(t *testing.T) {
+		f := newHabitsFixture(t)
+		f.addSession("one", "start")
+		f.sessions.DeletedFunc = func(extractstore.Key) (bool, error) { return true, nil }
+		f.store.DeleteSessionDataFunc = func(context.Context, habits.SessionScope) (int, error) {
+			return 0, domain.Error(domain.ErrUpstream, "pipeline down")
+		}
+
+		f.run(t)
+
+		assert.Equal(t, runs.StatusPartial, f.rec.status)
+		assert.Equal(t, runs.StepFailed, f.rec.stepNamed(habitsFirstStep).Status)
+		assert.Empty(t, f.progress.AdvanceCalls())
 	})
 
 	t.Run("an empty habit list fails before any model call", func(t *testing.T) {

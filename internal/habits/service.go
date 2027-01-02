@@ -139,6 +139,14 @@ func (s *Service) DecideCase(ctx context.Context, id string, decision Decision) 
 	return decided, nil
 }
 
+func (s *Service) DeleteCase(ctx context.Context, id string) error {
+	if err := s.repo.DeleteCase(ctx, id); err != nil {
+		return domain.WrapError(err, slog.String("case_id", id))
+	}
+	slog.InfoContext(ctx, "habit case deleted", slog.String("case_id", id))
+	return nil
+}
+
 func (s *Service) StoreSessionDays(ctx context.Context, days []SessionDay) (int, error) {
 	if len(days) == 0 {
 		return 0, nil

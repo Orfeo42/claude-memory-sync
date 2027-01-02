@@ -190,7 +190,33 @@ func (r *Runner) habitsStore(ctx context.Context, cases []habits.NewCase, batch 
 			return domain.WrapError(err)
 		}
 	}
+	if err := r.habitsForgetDeleted(ctx, cases, batch.Days); err != nil {
+		return err
+	}
 	return r.deps.HabitsProgress.Advance(batch.Read)
+}
+
+func (r *Runner) habitsForgetDeleted(ctx context.Context, cases []habits.NewCase, days []habits.SessionDay) error {
+	sessions := map[extractstore.Key]bool{}
+	for _, day := range days {
+		sessions[extractstore.Key{Machine: day.Machine, Project: day.Project, Session: day.Session}] = true
+	}
+	for _, sorted := range cases {
+		sessions[momentSession(sorted.Moment)] = true
+	}
+	for key := range sessions {
+		deleted, err := r.deps.Sessions.Deleted(key)
+		if err != nil {
+			return domain.WrapError(err)
+		}
+		if !deleted {
+			continue
+		}
+		if _, err := r.deps.Habits.DeleteSessionData(ctx, habits.SessionScope{Machine: key.Machine, Project: key.Project, Session: key.Session}); err != nil {
+			return domain.WrapError(err)
+		}
+	}
+	return nil
 }
 
 func (r *Runner) habitsMark(ctx context.Context, x *run, moments []habits.Moment) ([]habits.Moment, error) {

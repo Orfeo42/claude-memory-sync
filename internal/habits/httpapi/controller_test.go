@@ -186,7 +186,7 @@ func TestWrites(t *testing.T) {
 			return 2, nil
 		}}
 
-		rec := do(t, newHandler(repo), http.MethodPost, "/v1/habit-cases/delete", writerToken, `{"machine":"","project":"p","session":""}`)
+		rec := do(t, newHandler(repo), http.MethodPost, "/v1/habit-cases/delete", adminToken, `{"machine":"","project":"p","session":""}`)
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 		assert.Contains(t, rec.Body.String(), `"deleted":2`)
 		assert.Equal(t, habits.SessionScope{Project: "p"}, repo.DeleteSessionDataCalls()[0].Scope)
@@ -197,7 +197,7 @@ func TestWrites(t *testing.T) {
 			return habits.Habit{ID: id, Name: text.Name, Signs: text.Signs, NotThis: text.NotThis}, nil
 		}}
 
-		rec := do(t, newHandler(repo), http.MethodPut, "/v1/habits/overbuilds", writerToken, `{"name":"n","definition":"d","signs":["a"],"not_this":[]}`)
+		rec := do(t, newHandler(repo), http.MethodPut, "/v1/habits/overbuilds", adminToken, `{"name":"n","definition":"d","signs":["a"],"not_this":[]}`)
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 		var got habits.Habit
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
@@ -209,7 +209,58 @@ func TestWrites(t *testing.T) {
 			return habits.Case{}, domain.ErrNotFound
 		}}
 
-		rec := do(t, newHandler(repo), http.MethodPost, "/v1/habit-cases/x/decision", writerToken, `{"habit_id":null,"verdict":"counted"}`)
+		rec := do(t, newHandler(repo), http.MethodPost, "/v1/habit-cases/x/decision", adminToken, `{"habit_id":null,"verdict":"counted"}`)
 		assert.Equal(t, http.StatusNotFound, rec.Code)
+	})
+}
+
+func TestDeleteCase(t *testing.T) {
+	t.Run("deletes the case", func(t *testing.T) {
+		repo := &habits.MockRepository{DeleteCaseFunc: func(_ context.Context, _ string) error { return nil }}
+
+		rec := do(t, newHandler(repo), http.MethodDelete, "/v1/habit-cases/"+missingCaseID, adminToken, "")
+		require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+		assert.Equal(t, missingCaseID, repo.DeleteCaseCalls()[0].ID)
+	})
+
+	t.Run("unknown case is 404", func(t *testing.T) {
+		repo := &habits.MockRepository{DeleteCaseFunc: func(_ context.Context, _ string) error { return domain.ErrNotFound }}
+
+		rec := do(t, newHandler(repo), http.MethodDelete, "/v1/habit-cases/"+missingCaseID, adminToken, "")
+		assert.Equal(t, http.StatusNotFound, rec.Code)
+	})
+}
+
+func TestAdminRoutes(t *testing.T) {
+	t.Run("writer cannot delete a case", func(t *testing.T) {
+		repo := &habits.MockRepository{}
+
+		rec := do(t, newHandler(repo), http.MethodDelete, "/v1/habit-cases/"+missingCaseID, writerToken, "")
+		assert.Equal(t, http.StatusForbidden, rec.Code)
+		assert.Empty(t, repo.DeleteCaseCalls())
+	})
+
+	t.Run("writer cannot update a habit", func(t *testing.T) {
+		repo := &habits.MockRepository{}
+
+		rec := do(t, newHandler(repo), http.MethodPut, "/v1/habits/overbuilds", writerToken, `{"name":"n","definition":"d","signs":["a"],"not_this":[]}`)
+		assert.Equal(t, http.StatusForbidden, rec.Code)
+		assert.Empty(t, repo.UpdateHabitCalls())
+	})
+
+	t.Run("writer cannot decide a case", func(t *testing.T) {
+		repo := &habits.MockRepository{}
+
+		rec := do(t, newHandler(repo), http.MethodPost, "/v1/habit-cases/x/decision", writerToken, `{"habit_id":null,"verdict":"counted"}`)
+		assert.Equal(t, http.StatusForbidden, rec.Code)
+		assert.Empty(t, repo.DecideCaseCalls())
+	})
+
+	t.Run("writer cannot delete session data", func(t *testing.T) {
+		repo := &habits.MockRepository{}
+
+		rec := do(t, newHandler(repo), http.MethodPost, "/v1/habit-cases/delete", writerToken, `{"machine":"","project":"p","session":""}`)
+		assert.Equal(t, http.StatusForbidden, rec.Code)
+		assert.Empty(t, repo.DeleteSessionDataCalls())
 	})
 }

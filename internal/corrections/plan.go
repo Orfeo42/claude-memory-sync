@@ -55,12 +55,13 @@ type exchange struct {
 }
 
 type conversation struct {
-	key     extractstore.Key
-	readAt  time.Time
-	seen    bool
-	spoken  bool
-	current exchange
-	waiting *habits.Moment
+	key        extractstore.Key
+	readAt     time.Time
+	seen       bool
+	spoken     bool
+	current    exchange
+	unanswered string
+	waiting    *habits.Moment
 }
 
 func Plan(ctx context.Context, source lessons.Source, read map[string]time.Time) (Planned, error) {
@@ -169,9 +170,16 @@ func (s *storedSession) observe(log string, at time.Time) {
 
 func (c *conversation) follow(entry sessionextract.Entry, marked mark) mark {
 	switch {
-	case entry.Kind == sessionextract.KindToolCall:
-		c.current.addCall(entry)
-	case entry.Kind == sessionextract.KindAssistant && strings.TrimSpace(entry.Text) != "":
+	case entry.Kind == sessionextract.KindToolCall,
+		entry.Kind == sessionextract.KindAssistant && strings.TrimSpace(entry.Text) != "":
+		if c.unanswered != "" {
+			c.current = exchange{asked: c.unanswered}
+			c.unanswered = ""
+		}
+		if entry.Kind == sessionextract.KindToolCall {
+			c.current.addCall(entry)
+			break
+		}
 		c.current.said = strings.TrimSpace(entry.Text)
 		if c.waiting != nil {
 			c.waiting.Afterward = c.current.said
@@ -180,6 +188,7 @@ func (c *conversation) follow(entry sessionextract.Entry, marked mark) mark {
 	case isMessage(entry):
 		marked.message = true
 		c.waiting = nil
+		did := strings.Join(c.current.calls, callSeparator)
 		if !c.seen || entry.Time.After(c.readAt) {
 			c.waiting = &habits.Moment{
 				Machine: c.key.Machine,
@@ -187,7 +196,7 @@ func (c *conversation) follow(entry sessionextract.Entry, marked mark) mark {
 				Session: c.key.Session,
 				At:      entry.Time,
 				Asked:   c.current.asked,
-				Did:     strings.Join(c.current.calls, callSeparator),
+				Did:     did,
 				Said:    c.current.said,
 				User:    strings.TrimSpace(entry.Text),
 			}
@@ -195,7 +204,11 @@ func (c *conversation) follow(entry sessionextract.Entry, marked mark) mark {
 			marked.opening = !c.spoken
 		}
 		c.spoken = true
-		c.current = exchange{asked: strings.TrimSpace(entry.Text)}
+		if c.current.said+did == "" {
+			c.current = exchange{asked: strings.TrimSpace(entry.Text)}
+		} else {
+			c.unanswered = strings.TrimSpace(entry.Text)
+		}
 	}
 	return marked
 }

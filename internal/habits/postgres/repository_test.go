@@ -274,6 +274,34 @@ func TestRepositoryDecideCase(t *testing.T) {
 	})
 }
 
+func TestRepositoryDeleteCase(t *testing.T) {
+	t.Run("deletes only that case", func(t *testing.T) {
+		ctx := t.Context()
+		repo := setup(ctx, t)
+		at := time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC)
+		_, err := repo.AddCases(ctx, []habits.NewCase{newCase("s1", at, ""), newCase("s2", at.Add(time.Hour), "")})
+		require.NoError(t, err)
+		list := listAll(ctx, t, repo)
+
+		require.NoError(t, repo.DeleteCase(ctx, list[0].ID))
+		assert.Equal(t, list[1:], listAll(ctx, t, repo))
+	})
+
+	t.Run("unknown case is not found", func(t *testing.T) {
+		ctx := t.Context()
+		repo := setup(ctx, t)
+
+		require.ErrorIs(t, repo.DeleteCase(ctx, missingID), domain.ErrNotFound)
+	})
+
+	t.Run("malformed id is not found", func(t *testing.T) {
+		ctx := t.Context()
+		repo := setup(ctx, t)
+
+		require.ErrorIs(t, repo.DeleteCase(ctx, "nope"), domain.ErrNotFound)
+	})
+}
+
 func TestRepositoryDeleteSessionData(t *testing.T) {
 	at := time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC)
 	source := func(machine, project, session string) habits.SessionScope {

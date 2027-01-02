@@ -63,6 +63,8 @@ UPDATE habit_cases SET
 WHERE id = CAST(:id AS uuid)
 RETURNING ` + caseColumns
 
+const deleteCaseQuery = `DELETE FROM habit_cases WHERE id = CAST(:id AS uuid)`
+
 const storeSessionDaysQuery = `
 INSERT INTO session_days (machine, project, session, day, messages, commands, commands_with_errors)
 SELECT DISTINCT ON (1, 2, 3, 4)
@@ -245,8 +247,7 @@ func (r *Repository) DecideCase(ctx context.Context, id string, decision habits.
 	}
 	var rows []caseRow
 	if err := r.db.SelectContext(ctx, &rows, query, args...); err != nil {
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == invalidTextRepresentation {
+		if isInvalidText(err) {
 			return habits.Case{}, domain.Error(domain.ErrNotFound, "habit case not found", slog.String("case_id", id))
 		}
 		return habits.Case{}, domain.Error(err, "decide habit case", slog.String("case_id", id))
@@ -255,6 +256,24 @@ func (r *Repository) DecideCase(ctx context.Context, id string, decision habits.
 		return habits.Case{}, domain.Error(domain.ErrNotFound, "habit case not found", slog.String("case_id", id))
 	}
 	return rows[0].toCase(), nil
+}
+
+func (r *Repository) DeleteCase(ctx context.Context, id string) error {
+	result, err := r.db.NamedExecContext(ctx, deleteCaseQuery, deleteCaseArgs{ID: id})
+	if err != nil {
+		if isInvalidText(err) {
+			return domain.Error(domain.ErrNotFound, "habit case not found", slog.String("case_id", id))
+		}
+		return domain.Error(err, "delete habit case", slog.String("case_id", id))
+	}
+	deleted, err := result.RowsAffected()
+	if err != nil {
+		return domain.Error(err, "count deleted habit cases", slog.String("case_id", id))
+	}
+	if deleted == 0 {
+		return domain.Error(domain.ErrNotFound, "habit case not found", slog.String("case_id", id))
+	}
+	return nil
 }
 
 func (r *Repository) StoreSessionDays(ctx context.Context, days []habits.SessionDay) (int, error) {
@@ -307,4 +326,9 @@ func (r *Repository) ListWeeks(ctx context.Context, weeks int) ([]habits.Week, e
 		list = append(list, week)
 	}
 	return list, nil
+}
+
+func isInvalidText(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == invalidTextRepresentation
 }

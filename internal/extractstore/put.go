@@ -47,7 +47,7 @@ func (s Store) Put(ctx context.Context, key Key, upload Upload, cleaner Cleaner)
 	if err := upload.Validate(); err != nil {
 		return PutResult{}, err
 	}
-	deleted, err := s.deleted(key)
+	deleted, err := s.Deleted(key)
 	if err != nil || deleted {
 		return PutResult{}, err
 	}
@@ -204,7 +204,7 @@ func writeLog(staged *os.File, summary LogSummary, content io.Reader) error {
 func (s Store) publish(key Key, summary LogSummary, staged string, dropped int) (PutResult, error) {
 	var result PutResult
 	err := gitutil.WithFileLock(s.lockPath(key.Machine), func() error {
-		deleted, err := s.deleted(key)
+		deleted, err := s.Deleted(key)
 		if err != nil || deleted {
 			return err
 		}
@@ -241,7 +241,7 @@ func (s Store) extend(ctx context.Context, key Key, from int64, part LogSummary,
 }
 
 func (s Store) appendLocked(ctx context.Context, key Key, from int64, part LogSummary, content io.Reader, dropped int) (PutResult, error) {
-	deleted, err := s.deleted(key)
+	deleted, err := s.Deleted(key)
 	if err != nil || deleted {
 		return PutResult{}, err
 	}
@@ -291,7 +291,7 @@ func (s Store) sessionDir(key Key) string {
 	return filepath.Join(s.Dir, key.Machine, key.Project, key.Session)
 }
 
-func (s Store) deleted(key Key) (bool, error) {
+func (s Store) Deleted(key Key) (bool, error) {
 	_, err := os.Stat(s.sessionDir(key) + markerSuffix)
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil

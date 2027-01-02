@@ -1,5 +1,5 @@
 import { notifications } from "@mantine/notifications";
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../api";
@@ -11,6 +11,7 @@ import { HabitDetail } from "./HabitDetail";
 vi.mock("../api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api")>()),
   decideHabitCase: vi.fn(),
+  deleteHabitCase: vi.fn(),
   listHabitCases: vi.fn(),
   listHabits: vi.fn(),
   saveHabit: vi.fn(),
@@ -219,6 +220,50 @@ describe("HabitCaseItem", () => {
     renderDetail();
     await user.click(await screen.findByRole("button", { name: "Not a correction" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("store busy");
+    expect(screen.getByText("You did not run it.")).toBeInTheDocument();
+    expect(onChanged).not.toHaveBeenCalled();
+  });
+
+  it("deletes a case after confirming and reloads the cases", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.deleteHabitCase).mockResolvedValue(undefined);
+    renderDetail();
+    await user.click(await screen.findByRole("button", { name: "Delete" }));
+    const dialog = await screen.findByRole("dialog", { name: "Delete this case?" });
+    expect(dialog).toHaveTextContent(
+      "Its text is removed for good and it no longer counts. The session itself stays, if it still exists.",
+    );
+    vi.mocked(api.listHabitCases).mockResolvedValue([]);
+    await user.click(within(dialog).getByRole("button", { name: "Delete" }));
+    expect(api.deleteHabitCase).toHaveBeenCalledWith("c1");
+    await waitFor(() => {
+      expect(screen.queryByText("You did not run it.")).toBeNull();
+    });
+    expect(api.listHabitCases).toHaveBeenCalledTimes(2);
+    expect(notifications.show).toHaveBeenCalledWith({ color: "green", message: "Deleted" });
+    expect(onChanged).toHaveBeenCalled();
+  });
+
+  it("sends nothing when the deletion is cancelled", async () => {
+    const user = userEvent.setup();
+    renderDetail();
+    await user.click(await screen.findByRole("button", { name: "Delete" }));
+    await user.click(await screen.findByRole("button", { name: "Cancel" }));
+    expect(api.deleteHabitCase).not.toHaveBeenCalled();
+    expect(screen.getByText("You did not run it.")).toBeInTheDocument();
+    expect(onChanged).not.toHaveBeenCalled();
+  });
+
+  it("keeps the case and shows why the deletion failed", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.deleteHabitCase).mockRejectedValue(new Error("store busy"));
+    renderDetail();
+    await user.click(await screen.findByRole("button", { name: "Delete" }));
+    const dialog = await screen.findByRole("dialog", { name: "Delete this case?" });
+    await user.click(within(dialog).getByRole("button", { name: "Delete" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("The case could not be deleted");
+    expect(alert).toHaveTextContent("store busy");
     expect(screen.getByText("You did not run it.")).toBeInTheDocument();
     expect(onChanged).not.toHaveBeenCalled();
   });

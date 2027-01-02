@@ -383,6 +383,21 @@ func TestServiceDecideCase(t *testing.T) {
 	})
 }
 
+func TestServiceDeleteCase(t *testing.T) {
+	t.Run("passes the id on", func(t *testing.T) {
+		repo := &MockRepository{DeleteCaseFunc: func(_ context.Context, _ string) error { return nil }}
+
+		require.NoError(t, NewService(repo).DeleteCase(t.Context(), "c1"))
+		assert.Equal(t, "c1", repo.DeleteCaseCalls()[0].ID)
+	})
+
+	t.Run("repository error is returned", func(t *testing.T) {
+		repo := &MockRepository{DeleteCaseFunc: func(_ context.Context, _ string) error { return domain.ErrNotFound }}
+
+		require.ErrorIs(t, NewService(repo).DeleteCase(t.Context(), "c1"), domain.ErrNotFound)
+	})
+}
+
 func TestServiceStoreSessionDays(t *testing.T) {
 	day := SessionDay{Machine: "m", Project: "p", Session: "s", Day: "2026-01-02", Messages: 1, Commands: 2, CommandsWithErrors: 2}
 

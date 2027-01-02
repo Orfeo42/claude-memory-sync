@@ -146,3 +146,7 @@ func (r weekRow) toWeek() (habits.Week, error) {
 		Habits:             counts,
 	}, nil
 }
+
+type deleteCaseArgs struct {
+	ID string `db:"id"`
+}

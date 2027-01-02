@@ -47,6 +47,13 @@ func TestMemorySessions(t *testing.T) {
 		assert.NotEqual(t, refs[0].Key, refs[1].Key)
 	})
 
+	t.Run("no session counts as deleted", func(t *testing.T) {
+		got, err := sessions.Deleted(extractstore.Key{})
+
+		require.NoError(t, err)
+		assert.False(t, got)
+	})
+
 	t.Run("unknown key", func(t *testing.T) {
 		_, err := sessions.ReadLog(t.Context(), extractstore.LogRef{Log: extractstore.MainLog})
 

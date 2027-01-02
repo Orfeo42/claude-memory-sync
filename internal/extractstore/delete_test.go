@@ -63,6 +63,38 @@ func TestDeleteProject(t *testing.T) {
 	})
 }
 
+func TestDeleted(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("is true after Delete", func(t *testing.T) {
+		store := seeded(ctx, t)
+		require.NoError(t, store.Delete(ctx, alphaKey().ID()))
+
+		got, err := store.Deleted(alphaKey())
+
+		require.NoError(t, err)
+		assert.True(t, got)
+	})
+
+	t.Run("is false for an existing session", func(t *testing.T) {
+		got, err := seeded(ctx, t).Deleted(alphaKey())
+
+		require.NoError(t, err)
+		assert.False(t, got)
+	})
+
+	t.Run("is false after Expire", func(t *testing.T) {
+		store := seeded(ctx, t)
+		_, err := store.Expire(ctx, at(14))
+		require.NoError(t, err)
+
+		got, err := store.Deleted(alphaKey())
+
+		require.NoError(t, err)
+		assert.False(t, got)
+	})
+}
+
 func TestExpire(t *testing.T) {
 	ctx := context.Background()
 
