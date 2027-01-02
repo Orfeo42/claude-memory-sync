@@ -4,9 +4,12 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"claude-memory-sync/internal/habits"
 )
 
 func presentTables(t *testing.T) int {
@@ -59,14 +62,61 @@ func TestMigrate(t *testing.T) {
 		up, down, found := strings.Cut(string(migration), "-- +goose Down")
 		require.True(t, found)
 
+		next, err := migrationsFS.ReadFile("migrations/00002_suggestions.sql")
+		require.NoError(t, err)
+		nextUp, nextDown, found := strings.Cut(string(next), "-- +goose Down")
+		require.True(t, found)
+
 		_, err = testDB.ExecContext(ctx, up)
+		require.NoError(t, err)
+		_, err = testDB.ExecContext(ctx, nextDown)
+		require.NoError(t, err)
+		_, err = testDB.ExecContext(ctx, nextDown)
 		require.NoError(t, err)
 		_, err = testDB.ExecContext(ctx, down)
 		require.NoError(t, err)
 		_, err = testDB.ExecContext(ctx, down)
 		require.NoError(t, err)
 		_, err = testDB.ExecContext(ctx, up)
+		require.NoError(t, err)
+		_, err = testDB.ExecContext(ctx, nextUp)
+		require.NoError(t, err)
+		_, err = testDB.ExecContext(ctx, nextUp)
 		require.NoError(t, err)
 		assert.Equal(t, 3, presentTables(t))
+	})
+}
+
+func TestMigrateSuggestions(t *testing.T) {
+	t.Run("backfills the sorted habit of undecided cases only", func(t *testing.T) {
+		ctx := t.Context()
+		repo := setup(ctx, t)
+		at := time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC)
+		_, err := repo.AddCases(ctx, []habits.NewCase{newCase("open", at, "overbuilds"), newCase("decided", at, "overbuilds")})
+		require.NoError(t, err)
+		habit := "wrong-form"
+		for _, c := range listAll(ctx, t, repo) {
+			if c.Session == "decided" {
+				_, err = repo.DecideCase(ctx, c.ID, habits.Decision{HabitID: &habit, Verdict: habits.VerdictCounted})
+				require.NoError(t, err)
+			}
+		}
+		provider, err := newProvider(testDB)
+		require.NoError(t, err)
+		_, err = provider.DownTo(ctx, 1)
+		require.NoError(t, err)
+
+		require.NoError(t, Migrate(ctx, testDB))
+
+		sorted := map[string]*string{}
+		known := map[string]bool{}
+		for _, c := range listAll(ctx, t, repo) {
+			sorted[c.Session] = c.SortedHabitID
+			known[c.Session] = c.SortedVerdict != nil
+		}
+		require.NotNil(t, sorted["open"])
+		assert.Equal(t, "overbuilds", *sorted["open"])
+		assert.Nil(t, sorted["decided"])
+		assert.Equal(t, map[string]bool{"open": true, "decided": false}, known)
 	})
 }

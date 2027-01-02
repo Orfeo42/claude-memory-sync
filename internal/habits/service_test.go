@@ -654,3 +654,224 @@ func TestServiceListWeeksRates(t *testing.T) {
 		assert.Equal(t, rate(1.4), got[0].CommandsWithErrorsPerHundred)
 	})
 }
+
+func validSuggestion() NewSuggestion {
+	return NewSuggestion{
+		Kind:      SuggestionNew,
+		HabitText: HabitText{Name: "n", Definition: "d"},
+		CaseIDs:   []string{"c1"},
+		RunsFound: 1,
+	}
+}
+
+func reviewRepo() *MockRepository {
+	repo := repoWithHabits()
+	repo.AddReviewFunc = func(_ context.Context, _ Review) ([]Suggestion, error) { return nil, nil }
+	return repo
+}
+
+func addOne(t *testing.T, repo *MockRepository, suggestion NewSuggestion) error {
+	t.Helper()
+	_, err := NewService(repo).AddReview(t.Context(), Review{Until: time.Now(), Suggestions: []NewSuggestion{suggestion}})
+	return err
+}
+
+func TestServiceAddReview(t *testing.T) {
+	t.Run("without suggestions is stored", func(t *testing.T) {
+		repo := reviewRepo()
+
+		got, err := NewService(repo).AddReview(t.Context(), Review{Until: time.Now()})
+		require.NoError(t, err)
+		assert.Equal(t, []Suggestion{}, got)
+		assert.Equal(t, []NewSuggestion{}, repo.AddReviewCalls()[0].Review.Suggestions)
+	})
+
+	t.Run("nil lists become empty", func(t *testing.T) {
+		repo := reviewRepo()
+		habit := "overbuilds"
+		suggestion := validSuggestion()
+		suggestion.Kind, suggestion.HabitID, suggestion.CaseIDs = SuggestionDefinition, &habit, nil
+
+		require.NoError(t, addOne(t, repo, suggestion))
+		stored := repo.AddReviewCalls()[0].Review.Suggestions[0]
+		assert.Equal(t, []string{}, stored.CaseIDs)
+		assert.Equal(t, []string{}, stored.Signs)
+		assert.Equal(t, []string{}, stored.NotThis)
+	})
+
+	t.Run("missing time is rejected", func(t *testing.T) {
+		_, err := NewService(reviewRepo()).AddReview(t.Context(), Review{})
+		require.ErrorIs(t, err, domain.ErrValidation)
+	})
+
+	t.Run("unknown kind is rejected", func(t *testing.T) {
+		suggestion := validSuggestion()
+		suggestion.Kind = "other"
+
+		require.ErrorIs(t, addOne(t, reviewRepo(), suggestion), domain.ErrValidation)
+	})
+
+	t.Run("new with a habit is rejected", func(t *testing.T) {
+		habit := "overbuilds"
+		suggestion := validSuggestion()
+		suggestion.HabitID = &habit
+
+		require.ErrorIs(t, addOne(t, reviewRepo(), suggestion), domain.ErrValidation)
+	})
+
+	t.Run("definition without a habit is rejected", func(t *testing.T) {
+		suggestion := validSuggestion()
+		suggestion.Kind = SuggestionDefinition
+
+		require.ErrorIs(t, addOne(t, reviewRepo(), suggestion), domain.ErrValidation)
+	})
+
+	t.Run("definition of an unknown habit is rejected", func(t *testing.T) {
+		habit := "nope"
+		suggestion := validSuggestion()
+		suggestion.Kind, suggestion.HabitID = SuggestionDefinition, &habit
+
+		require.ErrorIs(t, addOne(t, reviewRepo(), suggestion), domain.ErrValidation)
+	})
+
+	t.Run("new without cases is rejected", func(t *testing.T) {
+		suggestion := validSuggestion()
+		suggestion.CaseIDs = nil
+
+		require.ErrorIs(t, addOne(t, reviewRepo(), suggestion), domain.ErrValidation)
+	})
+
+	t.Run("500 cases are accepted", func(t *testing.T) {
+		suggestion := validSuggestion()
+		suggestion.CaseIDs = slices.Repeat([]string{"c"}, 500)
+
+		require.NoError(t, addOne(t, reviewRepo(), suggestion))
+	})
+
+	t.Run("501 cases are rejected", func(t *testing.T) {
+		suggestion := validSuggestion()
+		suggestion.CaseIDs = slices.Repeat([]string{"c"}, 501)
+
+		require.ErrorIs(t, addOne(t, reviewRepo(), suggestion), domain.ErrValidation)
+	})
+
+	t.Run("no runs are rejected", func(t *testing.T) {
+		suggestion := validSuggestion()
+		suggestion.RunsFound = 0
+
+		require.ErrorIs(t, addOne(t, reviewRepo(), suggestion), domain.ErrValidation)
+	})
+
+	t.Run("long reason is rejected", func(t *testing.T) {
+		suggestion := validSuggestion()
+		suggestion.Reason = strings.Repeat("a", 2001)
+
+		require.ErrorIs(t, addOne(t, reviewRepo(), suggestion), domain.ErrValidation)
+	})
+
+	t.Run("empty text is rejected", func(t *testing.T) {
+		suggestion := validSuggestion()
+		suggestion.Name = " "
+
+		require.ErrorIs(t, addOne(t, reviewRepo(), suggestion), domain.ErrValidation)
+	})
+}
+
+func TestServiceDecideSuggestion(t *testing.T) {
+	decideRepo := func() *MockRepository {
+		return &MockRepository{DecideSuggestionFunc: func(_ context.Context, id string, _ SuggestionDecision) (Suggestion, error) {
+			return Suggestion{ID: id}, nil
+		}}
+	}
+
+	t.Run("edited text reaches the repository with empty lists", func(t *testing.T) {
+		repo := decideRepo()
+
+		_, err := NewService(repo).DecideSuggestion(t.Context(), "s", SuggestionDecision{Approve: true, Text: &HabitText{Name: "n", Definition: "d"}})
+		require.NoError(t, err)
+		assert.Equal(t, &HabitText{Name: "n", Definition: "d", Signs: []string{}, NotThis: []string{}}, repo.DecideSuggestionCalls()[0].Decision.Text)
+	})
+
+	t.Run("text without approval is rejected", func(t *testing.T) {
+		_, err := NewService(decideRepo()).DecideSuggestion(t.Context(), "s", SuggestionDecision{Text: &HabitText{Name: "n", Definition: "d"}})
+		require.ErrorIs(t, err, domain.ErrValidation)
+	})
+
+	t.Run("invalid text is rejected", func(t *testing.T) {
+		_, err := NewService(decideRepo()).DecideSuggestion(t.Context(), "s", SuggestionDecision{Approve: true, Text: &HabitText{}})
+		require.ErrorIs(t, err, domain.ErrValidation)
+	})
+
+	t.Run("long reason is rejected", func(t *testing.T) {
+		_, err := NewService(decideRepo()).DecideSuggestion(t.Context(), "s", SuggestionDecision{Reason: strings.Repeat("a", 2001)})
+		require.ErrorIs(t, err, domain.ErrValidation)
+	})
+
+	t.Run("conflict is returned", func(t *testing.T) {
+		repo := &MockRepository{DecideSuggestionFunc: func(_ context.Context, _ string, _ SuggestionDecision) (Suggestion, error) {
+			return Suggestion{}, domain.ErrConflict
+		}}
+
+		_, err := NewService(repo).DecideSuggestion(t.Context(), "s", SuggestionDecision{})
+		require.ErrorIs(t, err, domain.ErrConflict)
+	})
+}
+
+func TestServiceSuggestionReads(t *testing.T) {
+	t.Run("no suggestions is empty", func(t *testing.T) {
+		repo := &MockRepository{ListSuggestionsFunc: func(_ context.Context, _ SuggestionStatus) ([]Suggestion, error) { return nil, nil }}
+
+		got, err := NewService(repo).ListSuggestions(t.Context(), "")
+		require.NoError(t, err)
+		assert.Equal(t, []Suggestion{}, got)
+	})
+
+	t.Run("no cases is empty", func(t *testing.T) {
+		repo := &MockRepository{SuggestionCasesFunc: func(_ context.Context, _ string) ([]Case, error) { return nil, nil }}
+
+		got, err := NewService(repo).SuggestionCases(t.Context(), "s")
+		require.NoError(t, err)
+		assert.Equal(t, []Case{}, got)
+	})
+
+	t.Run("unknown suggestion is not found", func(t *testing.T) {
+		repo := &MockRepository{GetSuggestionFunc: func(_ context.Context, _ string) (Suggestion, error) {
+			return Suggestion{}, domain.ErrNotFound
+		}}
+
+		_, err := NewService(repo).GetSuggestion(t.Context(), "s")
+		require.ErrorIs(t, err, domain.ErrNotFound)
+	})
+
+	t.Run("review state is returned", func(t *testing.T) {
+		now := time.Now()
+		repo := &MockRepository{ReviewStateFunc: func(_ context.Context) (ReviewState, error) { return ReviewState{Now: now}, nil }}
+
+		got, err := NewService(repo).ReviewState(t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, ReviewState{Now: now}, got)
+	})
+}
+
+func TestServiceCaseTotals(t *testing.T) {
+	t.Run("no habits is an empty list", func(t *testing.T) {
+		repo := &MockRepository{CaseTotalsFunc: func(context.Context) (CaseTotals, error) {
+			return CaseTotals{WithoutHabit: 4}, nil
+		}}
+
+		got, err := NewService(repo).CaseTotals(t.Context())
+
+		require.NoError(t, err)
+		assert.Equal(t, CaseTotals{Habits: []HabitTotal{}, WithoutHabit: 4}, got)
+	})
+
+	t.Run("a repository error is returned", func(t *testing.T) {
+		repo := &MockRepository{CaseTotalsFunc: func(context.Context) (CaseTotals, error) {
+			return CaseTotals{}, domain.Error(domain.ErrInternal, "down")
+		}}
+
+		_, err := NewService(repo).CaseTotals(t.Context())
+
+		require.ErrorIs(t, err, domain.ErrInternal)
+	})
+}

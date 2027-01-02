@@ -3,7 +3,7 @@ import { Paper, Stack, Table, Text, VisuallyHidden } from "@mantine/core";
 import type { JSX } from "react";
 import type { HabitWeek } from "../types";
 import classes from "./HabitGraph.module.css";
-import { habitPoints, weekLabel } from "./habitWeeks";
+import { casesText, habitPoints, weekCount, weekLabel } from "./habitWeeks";
 
 const MIN_RATED_WEEKS = 2;
 const RATE_DIGITS = 1;
@@ -18,7 +18,7 @@ const LINE_COLOR = "var(--mantine-primary-color-light-color)";
 const TOO_FEW = "too few messages";
 
 type Props = {
-  habitId: string;
+  habitId: string | null;
   weeks: readonly HabitWeek[];
   yMax: number;
   size: "small" | "large";
@@ -70,7 +70,7 @@ export const HabitGraph = ({ habitId, weeks, yMax, size }: Props): JSX.Element |
                           ? TOO_FEW
                           : `${point.rate.toFixed(RATE_DIGITS)} per 100 messages`}
                       </Text>
-                      <Text size="sm">{point.cases === 1 ? "1 case" : `${String(point.cases)} cases`}</Text>
+                      <Text size="sm">{casesText(point.cases)}</Text>
                     </Paper>
                   );
                 },
@@ -84,7 +84,7 @@ export const HabitGraph = ({ habitId, weeks, yMax, size }: Props): JSX.Element |
           </VisuallyHidden>
         </>
       ) : (
-        <Text c="dimmed">Graph starts after two full weeks</Text>
+        <Text c="dimmed">The graph needs two full weeks with at least 50 messages each.</Text>
       )}
       {large && readWeeks.length > 0 && (
         <details>
@@ -100,7 +100,7 @@ export const HabitGraph = ({ habitId, weeks, yMax, size }: Props): JSX.Element |
             </Table.Thead>
             <Table.Tbody>
               {readWeeks.map((week) => {
-                const count = week.habits.find((item) => item.habit_id === habitId);
+                const count = weekCount(week, habitId);
                 return (
                   <Table.Tr key={week.start}>
                     <Table.Td>{`${weekLabel(week.start)}${week.complete ? "" : " (so far)"}`}</Table.Td>

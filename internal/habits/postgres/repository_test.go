@@ -595,3 +595,421 @@ func TestRepositoryWeeks(t *testing.T) {
 		assert.Equal(t, 9, weeks[0].Messages)
 	})
 }
+
+func suggestedText(name string) habits.HabitText {
+	return habits.HabitText{Name: name, Definition: "d", Instead: "i", Signs: []string{`a, "b"`}, NotThis: []string{}}
+}
+
+func addSuggestion(ctx context.Context, t *testing.T, repo *Repository, suggestion habits.NewSuggestion) habits.Suggestion {
+	t.Helper()
+	list, err := repo.AddReview(ctx, habits.Review{Until: time.Now(), Suggestions: []habits.NewSuggestion{suggestion}})
+	require.NoError(t, err)
+	require.Len(t, list, 1)
+	return list[0]
+}
+
+func newHabitSuggestion(name string, caseIDs []string) habits.NewSuggestion {
+	return habits.NewSuggestion{Kind: habits.SuggestionNew, HabitText: suggestedText(name), Reason: "r", CaseIDs: caseIDs, RunsFound: 2}
+}
+
+func definitionSuggestion(habit string) habits.NewSuggestion {
+	return habits.NewSuggestion{Kind: habits.SuggestionDefinition, HabitID: &habit, HabitText: suggestedText("better"), Reason: "r", CaseIDs: []string{}, RunsFound: 1}
+}
+
+func casesBySession(ctx context.Context, t *testing.T, repo *Repository) map[string]habits.Case {
+	t.Helper()
+	bySession := map[string]habits.Case{}
+	for _, c := range listAll(ctx, t, repo) {
+		bySession[c.Session] = c
+	}
+	return bySession
+}
+
+func TestRepositorySortedHabit(t *testing.T) {
+	at := time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC)
+
+	t.Run("is the incoming habit and survives a decision", func(t *testing.T) {
+		ctx := t.Context()
+		repo := setup(ctx, t)
+		_, err := repo.AddCases(ctx, []habits.NewCase{newCase("s", at, "overbuilds")})
+		require.NoError(t, err)
+		habit := "wrong-form"
+
+		got, err := repo.DecideCase(ctx, listAll(ctx, t, repo)[0].ID, habits.Decision{HabitID: &habit, Verdict: habits.VerdictCounted})
+		require.NoError(t, err)
+		require.NotNil(t, got.SortedHabitID)
+		assert.Equal(t, "overbuilds", *got.SortedHabitID)
+		require.NotNil(t, got.SortedVerdict)
+		assert.Equal(t, habits.VerdictCounted, *got.SortedVerdict)
+	})
+
+	t.Run("keeps that the model saw no correction", func(t *testing.T) {
+		ctx := t.Context()
+		repo := setup(ctx, t)
+		added := newCase("s", at, "overbuilds")
+		added.HabitID, added.Verdict = nil, habits.VerdictNotCorrection
+		_, err := repo.AddCases(ctx, []habits.NewCase{added})
+		require.NoError(t, err)
+
+		got, err := repo.DecideCase(ctx, listAll(ctx, t, repo)[0].ID, habits.Decision{Verdict: habits.VerdictNotCorrection})
+		require.NoError(t, err)
+		require.NotNil(t, got.SortedVerdict)
+		assert.Equal(t, habits.VerdictNotCorrection, *got.SortedVerdict)
+	})
+}
+
+func TestRepositoryReviews(t *testing.T) {
+	t.Run("no review has no last time", func(t *testing.T) {
+		ctx := t.Context()
+		repo := setup(ctx, t)
+
+		got, err := repo.ReviewState(ctx)
+		require.NoError(t, err)
+		assert.Nil(t, got.LastUntil)
+		assert.WithinDuration(t, time.Now(), got.Now, time.Minute)
+	})
+
+	t.Run("without suggestions still stores the review", func(t *testing.T) {
+		ctx := t.Context()
+		repo := setup(ctx, t)
+		until := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
+
+		list, err := repo.AddReview(ctx, habits.Review{Until: until, Suggestions: []habits.NewSuggestion{}})
+		require.NoError(t, err)
+		assert.Empty(t, list)
+		got, err := repo.ReviewState(ctx)
+		require.NoError(t, err)
+		require.NotNil(t, got.LastUntil)
+		assert.True(t, until.Equal(*got.LastUntil))
+	})
+
+	t.Run("with suggestions stores every field", func(t *testing.T) {
+		ctx := t.Context()
+		repo := setup(ctx, t)
+
+		stored := addSuggestion(ctx, t, repo, newHabitSuggestion("New one", []string{missingID}))
+
+		got, err := repo.GetSuggestion(ctx, stored.ID)
+		require.NoError(t, err)
+		assert.Equal(t, stored, got)
+		assert.Equal(t, newHabitSuggestion("New one", []string{missingID}), got.NewSuggestion)
+		assert.Equal(t, habits.SuggestionPending, got.Status)
+		assert.Nil(t, got.DecidedAt)
+	})
+
+	t.Run("malformed case id is a validation error", func(t *testing.T) {
+		ctx := t.Context()
+		repo := setup(ctx, t)
+
+		_, err := repo.AddReview(ctx, habits.Review{Until: time.Now(), Suggestions: []habits.NewSuggestion{newHabitSuggestion("n", []string{"nope"})}})
+		require.ErrorIs(t, err, domain.ErrValidation)
+		state, err := repo.ReviewState(ctx)
+		require.NoError(t, err)
+		assert.Nil(t, state.LastUntil)
+	})
+
+	t.Run("lists newest first and by status", func(t *testing.T) {
+		ctx := t.Context()
+		repo := setup(ctx, t)
+		older := addSuggestion(ctx, t, repo, definitionSuggestion("overbuilds"))
+		newer := addSuggestion(ctx, t, repo, definitionSuggestion("wrong-form"))
+		_, err := repo.DecideSuggestion(ctx, older.ID, habits.SuggestionDecision{Reason: "no"})
+		require.NoError(t, err)
+
+		all, err := repo.ListSuggestions(ctx, "")
+		require.NoError(t, err)
+		require.Len(t, all, 2)
+		assert.Equal(t, newer.ID, all[0].ID)
+		pending, err := repo.ListSuggestions(ctx, habits.SuggestionPending)
+		require.NoError(t, err)
+		require.Len(t, pending, 1)
+		assert.Equal(t, newer.ID, pending[0].ID)
+	})
+
+	t.Run("unknown suggestion is not found", func(t *testing.T) {
+		ctx := t.Context()
+		repo := setup(ctx, t)
+
+		_, err := repo.GetSuggestion(ctx, missingID)
+		require.ErrorIs(t, err, domain.ErrNotFound)
+		_, err = repo.SuggestionCases(ctx, missingID)
+		require.ErrorIs(t, err, domain.ErrNotFound)
+		_, err = repo.DecideSuggestion(ctx, missingID, habits.SuggestionDecision{Approve: true})
+		require.ErrorIs(t, err, domain.ErrNotFound)
+		_, err = repo.DecideSuggestion(ctx, "nope", habits.SuggestionDecision{})
+		require.ErrorIs(t, err, domain.ErrNotFound)
+	})
+
+	t.Run("lists the cases that are not deleted, newest first", func(t *testing.T) {
+		ctx := t.Context()
+		repo := setup(ctx, t)
+		at := time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC)
+		_, err := repo.AddCases(ctx, []habits.NewCase{
+			newCase("old", at, ""), newCase("new", at.Add(time.Hour), ""), newCase("gone", at, ""), newCase("other", at, ""),
+		})
+		require.NoError(t, err)
+		cases := casesBySession(ctx, t, repo)
+		require.NoError(t, repo.DeleteCase(ctx, cases["gone"].ID))
+		stored := addSuggestion(ctx, t, repo, newHabitSuggestion("n", []string{cases["old"].ID, cases["new"].ID, cases["gone"].ID}))
+
+		got, err := repo.SuggestionCases(ctx, stored.ID)
+		require.NoError(t, err)
+		require.Len(t, got, 2)
+		assert.Equal(t, "new", got[0].Session)
+		assert.Equal(t, "old", got[1].Session)
+	})
+}
+
+func TestRepositoryDecideSuggestion(t *testing.T) {
+	at := time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC)
+
+	t.Run("reject changes only the suggestion", func(t *testing.T) {
+		ctx := t.Context()
+		repo := setup(ctx, t)
+		before, err := repo.ListHabits(ctx)
+		require.NoError(t, err)
+		stored := addSuggestion(ctx, t, repo, newHabitSuggestion("New one", []string{missingID}))
+
+		got, err := repo.DecideSuggestion(ctx, stored.ID, habits.SuggestionDecision{Reason: "no"})
+		require.NoError(t, err)
+		assert.Equal(t, habits.SuggestionRejected, got.Status)
+		assert.Equal(t, "no", got.DecidedReason)
+		assert.NotNil(t, got.DecidedAt)
+		after, err := repo.ListHabits(ctx)
+		require.NoError(t, err)
+		assert.Equal(t, before, after)
+	})
+
+	t.Run("approving a new habit puts it first and moves the open cases", func(t *testing.T) {
+		ctx := t.Context()
+		repo := setup(ctx, t)
+		notCorrection := newCase("not", at, "")
+		notCorrection.Verdict = habits.VerdictNotCorrection
+		_, err := repo.AddCases(ctx, []habits.NewCase{
+			newCase("open", at, "overbuilds"), newCase("decided", at, "overbuilds"), newCase("gone", at, "overbuilds"),
+			notCorrection, newCase("unlisted", at, "overbuilds"),
+		})
+		require.NoError(t, err)
+		cases := casesBySession(ctx, t, repo)
+		habit := "wrong-form"
+		_, err = repo.DecideCase(ctx, cases["decided"].ID, habits.Decision{HabitID: &habit, Verdict: habits.VerdictCounted})
+		require.NoError(t, err)
+		require.NoError(t, repo.DeleteCase(ctx, cases["gone"].ID))
+		stored := addSuggestion(ctx, t, repo, newHabitSuggestion("  Skips the Tests, again! (2) ",
+			[]string{cases["open"].ID, cases["decided"].ID, cases["gone"].ID, cases["not"].ID}))
+
+		got, err := repo.DecideSuggestion(ctx, stored.ID, habits.SuggestionDecision{Approve: true})
+		require.NoError(t, err)
+		assert.Equal(t, habits.SuggestionApproved, got.Status)
+		assert.Nil(t, got.HabitID)
+
+		list, err := repo.ListHabits(ctx)
+		require.NoError(t, err)
+		require.Len(t, list, 12)
+		assert.Equal(t, "skips-the-tests-again-2", list[0].ID)
+		assert.Equal(t, 1, list[0].Position)
+		assert.Equal(t, 2, list[1].Position)
+		assert.Equal(t, 12, list[11].Position)
+
+		after := casesBySession(ctx, t, repo)
+		require.NotNil(t, after["open"].HabitID)
+		assert.Equal(t, "skips-the-tests-again-2", *after["open"].HabitID)
+		require.NotNil(t, after["open"].SecondHabitID)
+		assert.Equal(t, "overbuilds", *after["open"].SecondHabitID)
+		assert.Equal(t, "overbuilds", *after["open"].SortedHabitID)
+		assert.Nil(t, after["open"].DecidedAt)
+		assert.Equal(t, "wrong-form", *after["decided"].HabitID)
+		assert.Nil(t, after["not"].HabitID)
+		assert.Equal(t, "overbuilds", *after["unlisted"].HabitID)
+		var gone *string
+		require.NoError(t, testDB.GetContext(ctx, &gone, "SELECT habit_id FROM habit_cases WHERE deleted_at IS NOT NULL"))
+		assert.Nil(t, gone)
+	})
+
+	t.Run("approving keeps the edited text", func(t *testing.T) {
+		ctx := t.Context()
+		repo := setup(ctx, t)
+		stored := addSuggestion(ctx, t, repo, newHabitSuggestion("Suggested", []string{missingID}))
+		edited := suggestedText("Edited")
+
+		got, err := repo.DecideSuggestion(ctx, stored.ID, habits.SuggestionDecision{Approve: true, Text: &edited})
+		require.NoError(t, err)
+		assert.Equal(t, edited, got.HabitText)
+		list, err := repo.ListHabits(ctx)
+		require.NoError(t, err)
+		assert.Equal(t, "edited", list[0].ID)
+		assert.Equal(t, "Edited", list[0].Name)
+		assert.Equal(t, edited.Signs, list[0].Signs)
+	})
+
+	t.Run("approving a definition updates only the habit text", func(t *testing.T) {
+		ctx := t.Context()
+		repo := setup(ctx, t)
+		_, err := repo.AddCases(ctx, []habits.NewCase{newCase("s", at, "wrong-form")})
+		require.NoError(t, err)
+		before := listAll(ctx, t, repo)
+		suggestion := definitionSuggestion("overbuilds")
+		suggestion.CaseIDs = []string{before[0].ID}
+		stored := addSuggestion(ctx, t, repo, suggestion)
+
+		got, err := repo.DecideSuggestion(ctx, stored.ID, habits.SuggestionDecision{Approve: true})
+		require.NoError(t, err)
+		assert.Equal(t, habits.SuggestionApproved, got.Status)
+		list, err := repo.ListHabits(ctx)
+		require.NoError(t, err)
+		require.Len(t, list, 11)
+		assert.Equal(t, "overbuilds", list[7].ID)
+		assert.Equal(t, "better", list[7].Name)
+		assert.Equal(t, 8, list[7].Position)
+		assert.Equal(t, before, listAll(ctx, t, repo))
+	})
+
+	t.Run("a second decision is a conflict", func(t *testing.T) {
+		ctx := t.Context()
+		repo := setup(ctx, t)
+		stored := addSuggestion(ctx, t, repo, definitionSuggestion("overbuilds"))
+		_, err := repo.DecideSuggestion(ctx, stored.ID, habits.SuggestionDecision{})
+		require.NoError(t, err)
+
+		_, err = repo.DecideSuggestion(ctx, stored.ID, habits.SuggestionDecision{Approve: true})
+		require.ErrorIs(t, err, domain.ErrConflict)
+		list, err := repo.ListHabits(ctx)
+		require.NoError(t, err)
+		assert.NotEqual(t, "better", list[7].Name)
+	})
+
+	t.Run("an existing id is a conflict and changes nothing", func(t *testing.T) {
+		ctx := t.Context()
+		repo := setup(ctx, t)
+		before, err := repo.ListHabits(ctx)
+		require.NoError(t, err)
+		stored := addSuggestion(ctx, t, repo, newHabitSuggestion("Overbuilds", []string{missingID}))
+
+		_, err = repo.DecideSuggestion(ctx, stored.ID, habits.SuggestionDecision{Approve: true})
+		require.ErrorIs(t, err, domain.ErrConflict)
+		after, err := repo.ListHabits(ctx)
+		require.NoError(t, err)
+		assert.Equal(t, before, after)
+		got, err := repo.GetSuggestion(ctx, stored.ID)
+		require.NoError(t, err)
+		assert.Equal(t, habits.SuggestionPending, got.Status)
+	})
+
+	t.Run("a name without letters or digits is a validation error", func(t *testing.T) {
+		ctx := t.Context()
+		repo := setup(ctx, t)
+		stored := addSuggestion(ctx, t, repo, newHabitSuggestion("!!!", []string{missingID}))
+
+		_, err := repo.DecideSuggestion(ctx, stored.ID, habits.SuggestionDecision{Approve: true})
+		require.ErrorIs(t, err, domain.ErrValidation)
+	})
+}
+
+func TestRepositoryListChangedCases(t *testing.T) {
+	at := time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC)
+	seed := func(ctx context.Context, t *testing.T) (*Repository, time.Time) {
+		t.Helper()
+		repo := setup(ctx, t)
+		notCorrection := newCase("not", at, "")
+		notCorrection.Verdict = habits.VerdictNotCorrection
+		_, err := repo.AddCases(ctx, []habits.NewCase{newCase("counted", at, ""), notCorrection, newCase("decided", at.Add(time.Hour), "")})
+		require.NoError(t, err)
+		added := listAll(ctx, t, repo)[0].CreatedAt
+		_, err = repo.DecideCase(ctx, casesBySession(ctx, t, repo)["decided"].ID, habits.Decision{Verdict: habits.VerdictCounted})
+		require.NoError(t, err)
+		return repo, added
+	}
+	sessions := func(ctx context.Context, t *testing.T, repo *Repository, filter habits.CaseFilter) []string {
+		t.Helper()
+		filter.Limit = 100
+		list, err := repo.ListCases(ctx, filter)
+		require.NoError(t, err)
+		names := make([]string, 0, len(list))
+		for _, c := range list {
+			names = append(names, c.Session)
+		}
+		return names
+	}
+
+	t.Run("until takes both verdicts, the bound included", func(t *testing.T) {
+		ctx := t.Context()
+		repo, added := seed(ctx, t)
+
+		assert.ElementsMatch(t, []string{"counted", "not", "decided"}, sessions(ctx, t, repo, habits.CaseFilter{ChangedUntil: &added}))
+	})
+
+	t.Run("after takes only what was decided later, the bound excluded", func(t *testing.T) {
+		ctx := t.Context()
+		repo, added := seed(ctx, t)
+
+		assert.Equal(t, []string{"decided"}, sessions(ctx, t, repo, habits.CaseFilter{ChangedAfter: &added}))
+	})
+
+	t.Run("window before every change is empty", func(t *testing.T) {
+		ctx := t.Context()
+		repo, added := seed(ctx, t)
+		from, until := added.Add(-2*time.Hour), added.Add(-time.Hour)
+
+		assert.Empty(t, sessions(ctx, t, repo, habits.CaseFilter{ChangedAfter: &from, ChangedUntil: &until}))
+	})
+
+	t.Run("verdict narrows the window", func(t *testing.T) {
+		ctx := t.Context()
+		repo, added := seed(ctx, t)
+
+		assert.Equal(t, []string{"not"}, sessions(ctx, t, repo, habits.CaseFilter{ChangedUntil: &added, Verdict: habits.VerdictNotCorrection}))
+	})
+}
+
+func TestRepositoryCaseTotals(t *testing.T) {
+	at := time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC)
+	casesOf := func(totals habits.CaseTotals, id string) int {
+		for _, total := range totals.Habits {
+			if total.HabitID == id {
+				return total.Cases
+			}
+		}
+		return -1
+	}
+
+	t.Run("counts counted cases per habit and without a habit", func(t *testing.T) {
+		ctx := t.Context()
+		repo := setup(ctx, t)
+		notCorrection := newCase("n", at, "")
+		notCorrection.Verdict = habits.VerdictNotCorrection
+		_, err := repo.AddCases(ctx, []habits.NewCase{
+			newCase("a", at, "overbuilds"),
+			newCase("b", at.AddDate(-1, 0, 0), "overbuilds"),
+			newCase("c", at, "wrong-form"),
+			newCase("d", at, ""),
+			newCase("deleted", at, "overbuilds"),
+			newCase("deleted-no-habit", at, ""),
+			notCorrection,
+		})
+		require.NoError(t, err)
+		for _, stored := range listAll(ctx, t, repo) {
+			if stored.Session == "deleted" || stored.Session == "deleted-no-habit" {
+				require.NoError(t, repo.DeleteCase(ctx, stored.ID))
+			}
+		}
+
+		got, err := repo.CaseTotals(ctx)
+
+		require.NoError(t, err)
+		assert.Equal(t, 2, casesOf(got, "overbuilds"))
+		assert.Equal(t, 1, casesOf(got, "wrong-form"))
+		assert.Equal(t, 1, got.WithoutHabit)
+	})
+
+	t.Run("lists a habit without cases with zero", func(t *testing.T) {
+		ctx := t.Context()
+		repo := setup(ctx, t)
+
+		got, err := repo.CaseTotals(ctx)
+
+		require.NoError(t, err)
+		assert.Len(t, got.Habits, 11)
+		assert.Equal(t, 0, casesOf(got, "overbuilds"))
+		assert.Zero(t, got.WithoutHabit)
+	})
+}

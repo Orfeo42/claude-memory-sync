@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { makeHabitWeek } from "../testData";
-import { casesInWeeks, habitCaseCount, habitPoints, maxHabitRate } from "./habitWeeks";
+import { casesText, habitPoints, maxHabitRate } from "./habitWeeks";
 
 const weeks = [
   makeHabitWeek({
@@ -31,13 +31,20 @@ describe("habit weeks", () => {
     expect(maxHabitRate([])).toBe(0);
   });
 
-  it("adds the cases of every loaded week", () => {
-    expect(habitCaseCount(weeks, "h1")).toBe(7);
-    expect(habitCaseCount(weeks, "gone")).toBe(0);
+  it("takes the points of the corrections without a habit", () => {
+    expect(habitPoints(weeks, null)).toEqual([
+      { week: "7 Dec", rate: 0.5, cases: 1 },
+      { week: "14 Dec", rate: 0.5, cases: 1 },
+    ]);
   });
 
-  it("words one and several cases and weeks", () => {
-    expect(casesInWeeks(1, [makeHabitWeek()])).toBe("1 case in 1 week");
-    expect(casesInWeeks(0, [makeHabitWeek(), makeHabitWeek({ messages: 0 }), makeHabitWeek()])).toBe("0 cases in 2 weeks");
+  it("includes the rate without a habit in the highest rate", () => {
+    expect(maxHabitRate([...weeks, makeHabitWeek({ without_habit_per_100_messages: 6 })])).toBe(6);
+  });
+
+  it("words one and several cases", () => {
+    expect(casesText(1)).toBe("1 case");
+    expect(casesText(0)).toBe("0 cases");
+    expect(casesText(24)).toBe("24 cases");
   });
 });

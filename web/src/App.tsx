@@ -69,7 +69,7 @@ const Page = ({ route }: { route: Route }): JSX.Element => {
     case "overview":
       return <OverviewPage />;
     case "inbox":
-      return <InboxPage id={route.id} />;
+      return <InboxPage id={route.id} habit={route.habit} />;
     case "activity":
       return (
         <ActivityPage

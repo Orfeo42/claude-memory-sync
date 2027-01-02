@@ -2,9 +2,12 @@ package postgres
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"regexp"
+	"strings"
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jmoiron/sqlx"
@@ -32,10 +35,11 @@ RETURNING ` + habitColumns
 
 const addCasesQuery = `
 INSERT INTO habit_cases (
-    machine, project, session, at, asked, did, said, user_message, afterward, habit_id, second_habit_id, verdict
+    machine, project, session, at, asked, did, said, user_message, afterward, habit_id, second_habit_id, verdict,
+    sorted_habit_id, sorted_verdict
 )
 SELECT c.machine, c.project, c.session, c.at, c.asked, c.did, c.said, c."user", c.afterward,
-    c.habit_id, c.second_habit_id, c.verdict
+    c.habit_id, c.second_habit_id, c.verdict, c.habit_id, c.verdict
 FROM jsonb_to_recordset(CAST(:cases AS jsonb)) AS c(
     machine text, project text, session text, at timestamptz, asked text, did text, said text, "user" text,
     afterward text, habit_id text, second_habit_id text, verdict text
@@ -43,7 +47,7 @@ FROM jsonb_to_recordset(CAST(:cases AS jsonb)) AS c(
 ON CONFLICT (machine, project, session, at) DO NOTHING`
 
 const caseColumns = `CAST(id AS text) AS id, machine, project, session, at, asked, did, said, user_message, afterward,
-    habit_id, second_habit_id, verdict, created_at, decided_at`
+    habit_id, second_habit_id, verdict, created_at, decided_at, sorted_habit_id, sorted_verdict`
 
 const listCasesQuery = `
 SELECT ` + caseColumns + `
@@ -53,6 +57,17 @@ WHERE deleted_at IS NULL
     AND (NOT CAST(:no_habit AS boolean) OR habit_id IS NULL)
     AND (CAST(:verdict AS text) = '' OR verdict = CAST(:verdict AS text))
     AND (CAST(:before AS timestamptz) IS NULL OR (at, id) < (CAST(:before AS timestamptz), CAST(:before_id AS uuid)))
+    AND (
+        (CAST(:changed_after AS timestamptz) IS NULL AND CAST(:changed_until AS timestamptz) IS NULL)
+        OR (
+            created_at > COALESCE(CAST(:changed_after AS timestamptz), '-infinity')
+            AND created_at <= COALESCE(CAST(:changed_until AS timestamptz), 'infinity')
+        )
+        OR (
+            decided_at > COALESCE(CAST(:changed_after AS timestamptz), '-infinity')
+            AND decided_at <= COALESCE(CAST(:changed_until AS timestamptz), 'infinity')
+        )
+    )
 ORDER BY at DESC, id DESC
 LIMIT :limit`
 
@@ -74,9 +89,30 @@ UPDATE habit_cases SET
     afterward = '',
     habit_id = NULL,
     second_habit_id = NULL,
+    sorted_habit_id = NULL,
+    sorted_verdict = NULL,
     decided_at = NULL,
     deleted_at = now()
 WHERE id = CAST(:id AS uuid) AND deleted_at IS NULL`
+
+const caseTotalsQuery = `
+SELECT
+    (
+        SELECT count(*)
+        FROM habit_cases c
+        WHERE c.deleted_at IS NULL AND c.verdict = 'counted' AND c.habit_id IS NULL
+    ) AS without_habit,
+    (
+        SELECT COALESCE(
+            jsonb_agg(jsonb_build_object('habit_id', h.id, 'cases', (
+                SELECT count(*)
+                FROM habit_cases c
+                WHERE c.deleted_at IS NULL AND c.verdict = 'counted' AND c.habit_id = h.id
+            )) ORDER BY h.position, h.id),
+            CAST('[]' AS jsonb)
+        )
+        FROM habits h
+    ) AS habits`
 
 const storeSessionDaysQuery = `
 INSERT INTO session_days (machine, project, session, day, messages, commands, commands_with_errors)
@@ -157,6 +193,90 @@ CROSS JOIN LATERAL (
 ) AS counts
 ORDER BY w.first_day`
 
+const suggestionColumns = `CAST(id AS text) AS id, kind, habit_id, name, definition, instead,
+    to_jsonb(signs) AS signs, to_jsonb(not_this) AS not_this, reason, to_jsonb(case_ids) AS case_ids, runs_found,
+    status, decided_reason, created_at, decided_at`
+
+const reviewStateQuery = `SELECT max(until) AS last_until, now() AS now FROM habit_reviews`
+
+const addReviewQuery = `
+WITH review AS (
+    INSERT INTO habit_reviews (until) VALUES (:until) RETURNING id
+)
+INSERT INTO habit_suggestions (
+    review_id, kind, habit_id, name, definition, instead, signs, not_this, reason, case_ids, runs_found
+)
+SELECT review.id, s.kind, s.habit_id, s.name, s.definition, s.instead,
+    ARRAY(SELECT jsonb_array_elements_text(s.signs)),
+    ARRAY(SELECT jsonb_array_elements_text(s.not_this)),
+    s.reason,
+    ARRAY(SELECT CAST(jsonb_array_elements_text(s.case_ids) AS uuid)),
+    s.runs_found
+FROM review, jsonb_to_recordset(CAST(:suggestions AS jsonb)) AS s(
+    kind text, habit_id text, name text, definition text, instead text, signs jsonb, not_this jsonb, reason text,
+    case_ids jsonb, runs_found integer
+)
+RETURNING ` + suggestionColumns
+
+const listSuggestionsQuery = `
+SELECT ` + suggestionColumns + `
+FROM habit_suggestions
+WHERE CAST(:status AS text) = '' OR status = CAST(:status AS text)
+ORDER BY created_at DESC, id DESC`
+
+const getSuggestionQuery = `
+SELECT ` + suggestionColumns + `
+FROM habit_suggestions
+WHERE id = CAST(:id AS uuid)`
+
+const lockSuggestionQuery = getSuggestionQuery + `
+FOR UPDATE`
+
+const suggestionCasesQuery = `
+SELECT ` + caseColumns + `
+FROM habit_cases
+WHERE deleted_at IS NULL
+    AND id IN (SELECT unnest(s.case_ids) FROM habit_suggestions s WHERE s.id = CAST(:id AS uuid))
+ORDER BY at DESC, id DESC`
+
+const lockHabitsQuery = `LOCK TABLE habits IN SHARE ROW EXCLUSIVE MODE`
+
+const insertHabitQuery = `
+INSERT INTO habits (id, name, definition, instead, signs, not_this, position)
+VALUES (
+    :id, :name, :definition, :instead,
+    ARRAY(SELECT jsonb_array_elements_text(CAST(:signs AS jsonb))),
+    ARRAY(SELECT jsonb_array_elements_text(CAST(:not_this AS jsonb))),
+    1
+)
+ON CONFLICT (id) DO NOTHING`
+
+const shiftHabitsQuery = `UPDATE habits SET position = position + 1 WHERE id <> :id`
+
+const moveCasesQuery = `
+UPDATE habit_cases SET
+    second_habit_id = habit_id,
+    habit_id = :habit_id
+WHERE id IN (SELECT unnest(s.case_ids) FROM habit_suggestions s WHERE s.id = CAST(:suggestion_id AS uuid))
+    AND decided_at IS NULL
+    AND deleted_at IS NULL
+    AND verdict <> 'not_correction'`
+
+const decideSuggestionQuery = `
+UPDATE habit_suggestions SET
+    status = :status,
+    decided_reason = :decided_reason,
+    decided_at = now(),
+    name = :name,
+    definition = :definition,
+    instead = :instead,
+    signs = ARRAY(SELECT jsonb_array_elements_text(CAST(:signs AS jsonb))),
+    not_this = ARRAY(SELECT jsonb_array_elements_text(CAST(:not_this AS jsonb)))
+WHERE id = CAST(:id AS uuid)
+RETURNING ` + suggestionColumns
+
+var slugSeparators = regexp.MustCompile(`[^a-z0-9]+`)
+
 type Repository struct {
 	db *sqlx.DB
 }
@@ -184,22 +304,11 @@ func (r *Repository) ListHabits(ctx context.Context) ([]habits.Habit, error) {
 }
 
 func (r *Repository) UpdateHabit(ctx context.Context, id string, text habits.HabitText) (habits.Habit, error) {
-	signs, err := json.Marshal(text.Signs)
+	bound, err := habitArgs(id, text)
 	if err != nil {
-		return habits.Habit{}, domain.Error(err, "encode habit signs", slog.String("habit_id", id))
+		return habits.Habit{}, err
 	}
-	notThis, err := json.Marshal(text.NotThis)
-	if err != nil {
-		return habits.Habit{}, domain.Error(err, "encode habit exclusions", slog.String("habit_id", id))
-	}
-	query, args, err := r.db.BindNamed(updateHabitQuery, updateHabitArgs{
-		ID:         id,
-		Name:       text.Name,
-		Definition: text.Definition,
-		Instead:    text.Instead,
-		Signs:      string(signs),
-		NotThis:    string(notThis),
-	})
+	query, args, err := r.db.BindNamed(updateHabitQuery, bound)
 	if err != nil {
 		return habits.Habit{}, domain.Error(err, "bind update habit", slog.String("habit_id", id))
 	}
@@ -235,6 +344,9 @@ func (r *Repository) ListCases(ctx context.Context, filter habits.CaseFilter) ([
 		NoHabit: filter.NoHabit,
 		Verdict: string(filter.Verdict),
 		Limit:   filter.Limit,
+
+		ChangedAfter: filter.ChangedAfter,
+		ChangedUntil: filter.ChangedUntil,
 	}
 	if filter.Before != nil {
 		bound.Before = &filter.Before.At
@@ -253,6 +365,18 @@ func (r *Repository) ListCases(ctx context.Context, filter habits.CaseFilter) ([
 		list = append(list, row.toCase())
 	}
 	return list, nil
+}
+
+func (r *Repository) CaseTotals(ctx context.Context) (habits.CaseTotals, error) {
+	var row caseTotalsRow
+	if err := r.db.GetContext(ctx, &row, caseTotalsQuery); err != nil {
+		return habits.CaseTotals{}, domain.Error(err, "count habit cases")
+	}
+	totals := []habits.HabitTotal{}
+	if err := json.Unmarshal(row.Habits, &totals); err != nil {
+		return habits.CaseTotals{}, domain.Error(err, "decode habit case totals")
+	}
+	return habits.CaseTotals{Habits: totals, WithoutHabit: row.WithoutHabit}, nil
 }
 
 func (r *Repository) DecideCase(ctx context.Context, id string, decision habits.Decision) (habits.Case, error) {
@@ -345,6 +469,194 @@ func (r *Repository) ListWeeks(ctx context.Context, weeks int) ([]habits.Week, e
 		list = append(list, week)
 	}
 	return list, nil
+}
+
+func (r *Repository) ReviewState(ctx context.Context) (habits.ReviewState, error) {
+	var row reviewStateRow
+	if err := r.db.GetContext(ctx, &row, reviewStateQuery); err != nil {
+		return habits.ReviewState{}, domain.Error(err, "get habit review state")
+	}
+	return habits.ReviewState{LastUntil: row.LastUntil, Now: row.Now}, nil
+}
+
+func (r *Repository) AddReview(ctx context.Context, review habits.Review) ([]habits.Suggestion, error) {
+	encoded, err := json.Marshal(review.Suggestions)
+	if err != nil {
+		return nil, domain.Error(err, "encode habit suggestions")
+	}
+	query, args, err := r.db.BindNamed(addReviewQuery, addReviewArgs{Until: review.Until, Suggestions: string(encoded)})
+	if err != nil {
+		return nil, domain.Error(err, "bind add habit review")
+	}
+	var rows []suggestionRow
+	if err := r.db.SelectContext(ctx, &rows, query, args...); err != nil {
+		if isInvalidText(err) {
+			return nil, domain.Error(domain.ErrValidation, "malformed case id")
+		}
+		return nil, domain.Error(err, "add habit review")
+	}
+	list := make([]habits.Suggestion, 0, len(rows))
+	for _, row := range rows {
+		suggestion, err := row.toSuggestion()
+		if err != nil {
+			return nil, err
+		}
+		list = append(list, suggestion)
+	}
+	return list, nil
+}
+
+func (r *Repository) ListSuggestions(ctx context.Context, status habits.SuggestionStatus) ([]habits.Suggestion, error) {
+	query, args, err := r.db.BindNamed(listSuggestionsQuery, listSuggestionsArgs{Status: string(status)})
+	if err != nil {
+		return nil, domain.Error(err, "bind list habit suggestions")
+	}
+	var rows []suggestionRow
+	if err := r.db.SelectContext(ctx, &rows, query, args...); err != nil {
+		return nil, domain.Error(err, "list habit suggestions")
+	}
+	list := make([]habits.Suggestion, 0, len(rows))
+	for _, row := range rows {
+		suggestion, err := row.toSuggestion()
+		if err != nil {
+			return nil, err
+		}
+		list = append(list, suggestion)
+	}
+	return list, nil
+}
+
+func (r *Repository) GetSuggestion(ctx context.Context, id string) (habits.Suggestion, error) {
+	return readSuggestion(ctx, r.db, getSuggestionQuery, id)
+}
+
+func readSuggestion(ctx context.Context, db sqlx.ExtContext, named, id string) (habits.Suggestion, error) {
+	query, args, err := db.BindNamed(named, suggestionIDArgs{ID: id})
+	if err != nil {
+		return habits.Suggestion{}, domain.Error(err, "bind read habit suggestion", slog.String("suggestion_id", id))
+	}
+	var row suggestionRow
+	if err := sqlx.GetContext(ctx, db, &row, query, args...); err != nil {
+		if errors.Is(err, sql.ErrNoRows) || isInvalidText(err) {
+			return habits.Suggestion{}, domain.Error(domain.ErrNotFound, "habit suggestion not found", slog.String("suggestion_id", id))
+		}
+		return habits.Suggestion{}, domain.Error(err, "read habit suggestion", slog.String("suggestion_id", id))
+	}
+	return row.toSuggestion()
+}
+
+func (r *Repository) SuggestionCases(ctx context.Context, id string) ([]habits.Case, error) {
+	if _, err := r.GetSuggestion(ctx, id); err != nil {
+		return nil, err
+	}
+	query, args, err := r.db.BindNamed(suggestionCasesQuery, suggestionIDArgs{ID: id})
+	if err != nil {
+		return nil, domain.Error(err, "bind list suggestion cases", slog.String("suggestion_id", id))
+	}
+	var rows []caseRow
+	if err := r.db.SelectContext(ctx, &rows, query, args...); err != nil {
+		return nil, domain.Error(err, "list suggestion cases", slog.String("suggestion_id", id))
+	}
+	list := make([]habits.Case, 0, len(rows))
+	for _, row := range rows {
+		list = append(list, row.toCase())
+	}
+	return list, nil
+}
+
+func (r *Repository) DecideSuggestion(ctx context.Context, id string, decision habits.SuggestionDecision) (habits.Suggestion, error) {
+	tx, err := r.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return habits.Suggestion{}, domain.Error(err, "begin decide habit suggestion", slog.String("suggestion_id", id))
+	}
+	decided, err := decideSuggestion(ctx, tx, id, decision)
+	if err != nil {
+		if rollbackErr := tx.Rollback(); rollbackErr != nil {
+			return habits.Suggestion{}, errors.Join(err, domain.Error(rollbackErr, "rollback transaction"))
+		}
+		return habits.Suggestion{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return habits.Suggestion{}, domain.Error(err, "commit decide habit suggestion", slog.String("suggestion_id", id))
+	}
+	return decided, nil
+}
+
+func decideSuggestion(ctx context.Context, tx *sqlx.Tx, id string, decision habits.SuggestionDecision) (habits.Suggestion, error) {
+	suggestion, err := readSuggestion(ctx, tx, lockSuggestionQuery, id)
+	if err != nil {
+		return habits.Suggestion{}, err
+	}
+	if suggestion.Status != habits.SuggestionPending {
+		return habits.Suggestion{}, domain.Error(domain.ErrConflict, "habit suggestion is already decided", slog.String("suggestion_id", id))
+	}
+
+	text := suggestion.HabitText
+	if decision.Text != nil {
+		text = *decision.Text
+	}
+	encoded, err := habitArgs(id, text)
+	if err != nil {
+		return habits.Suggestion{}, err
+	}
+
+	status := habits.SuggestionRejected
+	if decision.Approve {
+		status = habits.SuggestionApproved
+		if err := applySuggestion(ctx, tx, suggestion, encoded); err != nil {
+			return habits.Suggestion{}, err
+		}
+	}
+
+	query, args, err := tx.BindNamed(decideSuggestionQuery, decideSuggestionArgs{
+		updateHabitArgs: encoded,
+		Status:          string(status),
+		DecidedReason:   decision.Reason,
+	})
+	if err != nil {
+		return habits.Suggestion{}, domain.Error(err, "bind decide habit suggestion", slog.String("suggestion_id", id))
+	}
+	var decided suggestionRow
+	if err := tx.GetContext(ctx, &decided, query, args...); err != nil {
+		return habits.Suggestion{}, domain.Error(err, "decide habit suggestion", slog.String("suggestion_id", id))
+	}
+	return decided.toSuggestion()
+}
+
+func applySuggestion(ctx context.Context, tx *sqlx.Tx, suggestion habits.Suggestion, habit updateHabitArgs) error {
+	if suggestion.Kind == habits.SuggestionDefinition {
+		habit.ID = *suggestion.HabitID
+		if _, err := tx.NamedExecContext(ctx, updateHabitQuery, habit); err != nil {
+			return domain.Error(err, "update suggested habit", slog.String("habit_id", habit.ID))
+		}
+		return nil
+	}
+
+	habit.ID = strings.Trim(slugSeparators.ReplaceAllString(strings.ToLower(habit.Name), "-"), "-")
+	if habit.ID == "" {
+		return domain.Error(domain.ErrValidation, "habit name holds no letters or digits", slog.String("suggestion_id", suggestion.ID))
+	}
+	if _, err := tx.ExecContext(ctx, lockHabitsQuery); err != nil {
+		return domain.Error(err, "lock habits")
+	}
+	result, err := tx.NamedExecContext(ctx, insertHabitQuery, habit)
+	if err != nil {
+		return domain.Error(err, "insert suggested habit", slog.String("habit_id", habit.ID))
+	}
+	inserted, err := result.RowsAffected()
+	if err != nil {
+		return domain.Error(err, "count inserted habits", slog.String("habit_id", habit.ID))
+	}
+	if inserted == 0 {
+		return domain.Error(domain.ErrConflict, "habit id already exists", slog.String("habit_id", habit.ID))
+	}
+	if _, err := tx.NamedExecContext(ctx, shiftHabitsQuery, habit); err != nil {
+		return domain.Error(err, "shift habits", slog.String("habit_id", habit.ID))
+	}
+	if _, err := tx.NamedExecContext(ctx, moveCasesQuery, moveCasesArgs{HabitID: habit.ID, SuggestionID: suggestion.ID}); err != nil {
+		return domain.Error(err, "move cases to suggested habit", slog.String("habit_id", habit.ID))
+	}
+	return nil
 }
 
 func isInvalidText(err error) bool {

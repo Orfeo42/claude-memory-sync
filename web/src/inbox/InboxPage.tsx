@@ -1,9 +1,9 @@
-import { Anchor, Button, Group, NativeSelect, Stack } from "@mantine/core";
+import { Anchor, Button, Group, NativeSelect, Stack, Title } from "@mantine/core";
 import { useMediaQuery } from "@mantine/hooks";
 import { IconArrowLeft, IconCircleCheck, IconInbox } from "@tabler/icons-react";
 import { useEffect, useState } from "react";
 import type { JSX } from "react";
-import { listProposals } from "../api";
+import { listHabitSuggestions, listProposals } from "../api";
 import { hrefFor } from "../route";
 import { returnUnanswered } from "../session";
 import { EmptyState } from "../ui/EmptyState";
@@ -17,12 +17,14 @@ import { useAutoReload } from "../ui/useAutoReload";
 import { useLoad } from "../ui/useLoad";
 import { useSessionDraft } from "../ui/useSessionDraft";
 import type { Chat, Chats } from "./Discussion";
-import { FILTERS } from "./filters";
+import { FILTERS, SUGGESTION_STATUSES } from "./filters";
 import type { Filter } from "./filters";
 import classes from "./Inbox.module.css";
-import { isRunning, POLL_MS } from "./proposal";
-import { ProposalList } from "./ProposalList";
+import { InboxList } from "./InboxList";
+import { displayName, isRunning, POLL_MS } from "./proposal";
 import { ProposalView } from "./ProposalView";
+import { SUGGESTION_KINDS } from "./suggestion";
+import { SuggestionView } from "./SuggestionView";
 import { isChatMessage, MODELS } from "../types";
 import type { Model } from "../types";
 
@@ -31,19 +33,31 @@ const EMPTY_ICON_SIZE = 32;
 
 type Props = {
   id: string | null;
+  habit?: boolean;
 };
 
 const open = (id: string | null): void => {
   window.location.hash = hrefFor({ section: "inbox", id });
 };
 
-export const InboxPage = ({ id }: Props): JSX.Element => {
+const openSuggestion = (id: string): void => {
+  window.location.hash = hrefFor({ section: "inbox", id, habit: true });
+};
+
+export const InboxPage = ({ id, habit = false }: Props): JSX.Element => {
   const [filter, setFilter] = useState<Filter>("open");
   const [chats, setChats] = useState<Chats>({});
   const [model, setModel] = useState<Model>("sonnet");
   const narrow = useMediaQuery(NARROW_QUERY, false, { getInitialValueInEffect: false });
   const list = useLoad(
     (signal) => listProposals(filter === "open" ? undefined : filter, signal),
+    [filter],
+  );
+  const suggested = useLoad(
+    (signal) => {
+      const status = SUGGESTION_STATUSES[filter];
+      return status === undefined ? Promise.resolve([]) : listHabitSuggestions(status, signal);
+    },
     [filter],
   );
 
@@ -85,11 +99,24 @@ export const InboxPage = ({ id }: Props): JSX.Element => {
     ? (proposals.find((proposal) => proposal.status === "pending") ??
       proposals.find((proposal) => proposal.status === "failed"))
     : proposals[0];
-  const preselected = !narrow && id === null && settled ? (first?.id ?? null) : null;
+  const suggestions = suggested.status === "ready" ? suggested.data : [];
+  const suggestionsSettled =
+    suggested.status === "error" || (suggested.status === "ready" && !suggested.reloading);
+  const listSettled = settled || list.status === "error";
+  const firstSuggestion = showsWaiting
+    ? suggestions.find((suggestion) => suggestion.status === "pending")
+    : undefined;
+  const fallback = first === undefined ? null : hrefFor({ section: "inbox", id: first.id });
+  const preselected =
+    !narrow && id === null && listSettled && suggestionsSettled
+      ? firstSuggestion === undefined
+        ? fallback
+        : hrefFor({ section: "inbox", id: firstSuggestion.id, habit: true })
+      : null;
 
   useEffect(() => {
     if (preselected !== null) {
-      window.location.replace(hrefFor({ section: "inbox", id: preselected }));
+      window.location.replace(preselected);
     }
   }, [preselected]);
 
@@ -98,6 +125,8 @@ export const InboxPage = ({ id }: Props): JSX.Element => {
   const reloading = list.status === "ready" && list.reloading;
 
   useAutoReload(running && !reloading ? reload : null, POLL_MS);
+
+  const reloadSuggestions = suggested.status === "ready" ? suggested.reload : null;
 
   const decided = (decidedId: string): void => {
     setChats((current) =>
@@ -116,6 +145,27 @@ export const InboxPage = ({ id }: Props): JSX.Element => {
     open(next?.id ?? null);
   };
 
+  const suggestionDecided = (decidedId: string): void => {
+    reloadSuggestions?.();
+    const here = [
+      hrefFor({ section: "inbox", id: null }),
+      hrefFor({ section: "inbox", id: decidedId, habit: true }),
+    ];
+    if (!here.includes(window.location.hash)) {
+      return;
+    }
+    const position = suggestions.findIndex((suggestion) => suggestion.id === decidedId);
+    const others = [...suggestions.slice(position + 1), ...suggestions.slice(0, position + 1)];
+    const next = others.find(
+      (suggestion) => suggestion.status === "pending" && suggestion.id !== decidedId,
+    );
+    if (next !== undefined) {
+      openSuggestion(next.id);
+      return;
+    }
+    open(proposals.find((proposal) => proposal.status === "pending")?.id ?? null);
+  };
+
   const changeFilter = (value: string): void => {
     const next = FILTERS.find((option) => option.value === value);
     if (next !== undefined) {
@@ -131,7 +181,7 @@ export const InboxPage = ({ id }: Props): JSX.Element => {
       {guard}
       <PageHeader
         title="Inbox"
-        description="Changes to your rules, skills, agents and instructions that need your decision."
+        description="Changes to your knowledge and habits that need your decision."
         actions={
           <Group gap="sm">
             <NativeSelect
@@ -142,7 +192,15 @@ export const InboxPage = ({ id }: Props): JSX.Element => {
                 changeFilter(event.currentTarget.value);
               }}
             />
-            <Button variant="default" size="md" loading={reloading} onClick={() => reload?.()}>
+            <Button
+              variant="default"
+              size="md"
+              loading={reloading || (suggested.status === "ready" && suggested.reloading)}
+              onClick={() => {
+                reload?.();
+                reloadSuggestions?.();
+              }}
+            >
               Refresh
             </Button>
           </Group>
@@ -151,6 +209,10 @@ export const InboxPage = ({ id }: Props): JSX.Element => {
       <ReloadAlert
         error={list.status === "ready" ? list.reloadError : null}
         onRetry={() => reload?.()}
+      />
+      <ReloadAlert
+        error={suggested.status === "ready" ? suggested.reloadError : null}
+        onRetry={() => reloadSuggestions?.()}
       />
     </>
   );
@@ -170,7 +232,14 @@ export const InboxPage = ({ id }: Props): JSX.Element => {
   );
 
   const view =
-    id === null ? null : (
+    id === null ? null : habit ? (
+      <SuggestionView
+        key={id}
+        id={id}
+        onDecided={suggestionDecided}
+        onChanged={() => reloadSuggestions?.()}
+      />
+    ) : (
       <ProposalView
         key={id}
         id={id}
@@ -195,7 +264,7 @@ export const InboxPage = ({ id }: Props): JSX.Element => {
     );
   }
 
-  if (list.status === "loading") {
+  if (list.status === "loading" || suggested.status === "loading") {
     return (
       <>
         {header}
@@ -204,7 +273,9 @@ export const InboxPage = ({ id }: Props): JSX.Element => {
     );
   }
 
-  if (list.status === "error" && view === null) {
+  const noSuggestions = suggested.status === "ready" && suggestions.length === 0;
+
+  if (list.status === "error" && noSuggestions && view === null) {
     return (
       <>
         {header}
@@ -213,7 +284,7 @@ export const InboxPage = ({ id }: Props): JSX.Element => {
     );
   }
 
-  if (settled && proposals.length === 0 && view === null) {
+  if (settled && proposals.length === 0 && noSuggestions && view === null) {
     return (
       <>
         {header}
@@ -222,14 +293,73 @@ export const InboxPage = ({ id }: Props): JSX.Element => {
     );
   }
 
-  const items =
+  const changes =
     list.status === "error" ? (
       <ErrorState message={list.message} onRetry={list.retry} />
     ) : proposals.length === 0 ? (
-      caughtUp
+      noSuggestions ? caughtUp : null
     ) : (
-      <ProposalList proposals={proposals} selectedId={id} onSelect={open} />
+      <InboxList
+        label="Proposals"
+        items={proposals.map((proposal) => ({
+          id: proposal.id,
+          href: hrefFor({ section: "inbox", id: proposal.id }),
+          name: displayName(proposal.name),
+          status: proposal.status,
+          kind: proposal.kind,
+          createdAt: proposal.created_at,
+          counts: `${String(proposal.file_count)} ${proposal.file_count === 1 ? "file" : "files"}${
+            proposal.deleted_count > 0 ? `, ${String(proposal.deleted_count)} deleted` : ""
+          }`,
+          reason: proposal.reason ?? "",
+          error: proposal.error ?? null,
+        }))}
+        selectedId={habit ? null : id}
+        onSelect={open}
+      />
     );
+
+  const items = noSuggestions ? (
+    changes
+  ) : (
+    <Stack gap="md">
+      <Stack gap="xs" component="section">
+        <Title order={3} size="h4">
+          Habits
+        </Title>
+        {suggested.status === "error" ? (
+          <ErrorState message={suggested.message} onRetry={suggested.retry} />
+        ) : (
+          <InboxList
+            label="Habits"
+            items={suggestions.map((suggestion) => ({
+              id: suggestion.id,
+              href: hrefFor({ section: "inbox", id: suggestion.id, habit: true }),
+              name: suggestion.name,
+              status: suggestion.status,
+              kind: SUGGESTION_KINDS[suggestion.kind],
+              createdAt: suggestion.created_at,
+              counts: `${String(suggestion.case_ids.length)} ${
+                suggestion.case_ids.length === 1 ? "case" : "cases"
+              }`,
+              reason: suggestion.reason,
+              error: null,
+            }))}
+            selectedId={habit ? id : null}
+            onSelect={openSuggestion}
+          />
+        )}
+      </Stack>
+      {(list.status === "error" || proposals.length > 0) && (
+        <Stack gap="xs" component="section">
+          <Title order={3} size="h4">
+            Changes
+          </Title>
+          {changes}
+        </Stack>
+      )}
+    </Stack>
+  );
 
   return (
     <div className={panes.screen}>
@@ -239,8 +369,8 @@ export const InboxPage = ({ id }: Props): JSX.Element => {
       ) : (
         <div className={`${panes.panes ?? ""} ${classes.columns ?? ""}`} data-open>
           <div className={panes.pane}>{items}</div>
-          <div key={id} className={panes.pane}>
-            {view ?? (settled ? caughtUp : null)}
+          <div key={`${String(habit)}:${String(id)}`} className={panes.pane}>
+            {view ?? (settled && noSuggestions ? caughtUp : null)}
           </div>
         </div>
       )}

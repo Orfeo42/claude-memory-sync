@@ -15,41 +15,60 @@ const (
 )
 
 const (
-	trendEarlierWeeks = 4
-	trendSignificance = 1.64
+	trendWeeks       = 4
+	trendFalseChance = 0.005
 )
 
+type habitTotal struct {
+	cases    int
+	messages int
+}
+
 func TrendOf(habitID string, weeks []Week) Trend {
-	usable := slices.DeleteFunc(slices.Clone(weeks), func(week Week) bool {
-		return !week.Complete || week.Messages < minRateBase
-	})
+	complete := slices.DeleteFunc(slices.Clone(weeks), func(week Week) bool { return !week.Complete })
+	if len(complete) == 0 || complete[len(complete)-1].Messages < minRateBase {
+		return TrendUnknown
+	}
+	usable := slices.DeleteFunc(complete, func(week Week) bool { return week.Messages < minRateBase })
 	if len(usable) < 2 {
 		return TrendUnknown
 	}
-	newest := len(usable) - 1
-	var recentCases, earlierCases, earlierMessages int
-	for i := max(0, newest-trendEarlierWeeks); i <= newest; i++ {
-		cases := 0
-		if j := slices.IndexFunc(usable[i].Habits, func(count HabitCount) bool { return count.HabitID == habitID }); j >= 0 {
-			cases = usable[i].Habits[j].Cases
-		}
-		if i == newest {
-			recentCases = cases
-			continue
-		}
-		earlierCases += cases
-		earlierMessages += usable[i].Messages
-	}
-	recentMessages := usable[newest].Messages
-	pooled := float64(recentCases+earlierCases) / float64(recentMessages+earlierMessages)
-	deviation := math.Sqrt(pooled * (1/float64(recentMessages) + 1/float64(earlierMessages)))
-	difference := float64(recentCases)/float64(recentMessages) - float64(earlierCases)/float64(earlierMessages)
+	split := len(usable) - min(trendWeeks, len(usable)/2)
+	recent := totalOf(habitID, usable[split:])
+	earlier := totalOf(habitID, usable[max(0, split-trendWeeks):split])
+
+	cases := recent.cases + earlier.cases
+	share := float64(recent.messages) / float64(recent.messages+earlier.messages)
 	switch {
-	case deviation == 0 || math.Abs(difference) <= trendSignificance*deviation:
-		return TrendSame
-	case difference > 0:
+	case chanceOfAtMost(cases-recent.cases, cases, 1-share) <= trendFalseChance:
 		return TrendWorse
-	default:
+	case chanceOfAtMost(recent.cases, cases, share) <= trendFalseChance:
 		return TrendBetter
+	default:
+		return TrendSame
 	}
+}
+
+func totalOf(habitID string, weeks []Week) habitTotal {
+	var total habitTotal
+	for _, week := range weeks {
+		total.messages += week.Messages
+		for _, count := range week.Habits {
+			if count.HabitID == habitID {
+				total.cases += count.Cases
+			}
+		}
+	}
+	return total
+}
+
+func chanceOfAtMost(hits, tries int, share float64) float64 {
+	all, _ := math.Lgamma(float64(tries + 1))
+	sum := 0.0
+	for i := range hits + 1 {
+		hit, _ := math.Lgamma(float64(i + 1))
+		miss, _ := math.Lgamma(float64(tries - i + 1))
+		sum += math.Exp(all - hit - miss + float64(i)*math.Log(share) + float64(tries-i)*math.Log(1-share))
+	}
+	return sum
 }

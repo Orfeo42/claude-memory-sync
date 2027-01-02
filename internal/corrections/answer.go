@@ -103,15 +103,19 @@ func ParseMarks(output string, count int) ([]int, error) {
 	if err := decoder.Decode(&answer); err != nil || !json.Valid([]byte(output)) || answer.Corrections == nil {
 		return nil, domain.Error(domain.ErrValidation, "correction mark answer is not the expected JSON")
 	}
-	marks := make([]int, 0, len(answer.Corrections))
-	for _, number := range answer.Corrections {
+	return indexes(answer.Corrections, count)
+}
+
+func indexes(numbers []int, count int) ([]int, error) {
+	found := make([]int, 0, len(numbers))
+	for _, number := range numbers {
 		if number < 1 || number > count {
-			return nil, domain.Error(domain.ErrValidation, "correction mark answer names an unknown number")
+			return nil, domain.Error(domain.ErrValidation, "model answer names an unknown number")
 		}
-		marks = append(marks, number-1)
+		found = append(found, number-1)
 	}
-	slices.Sort(marks)
-	return slices.Compact(marks), nil
+	slices.Sort(found)
+	return slices.Compact(found), nil
 }
 
 func ParseSorted(output string, list []habits.Habit, count int) ([]Sorted, error) {

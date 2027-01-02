@@ -71,7 +71,7 @@ describe("HabitDetail", () => {
       screen.getByRole("heading", { name: "What to do instead" }),
       screen.getByText("Read the file first."),
       screen.getByRole("heading", { name: "Over time" }),
-      screen.getByText("Graph starts after two full weeks"),
+      screen.getByText("The graph needs two full weeks with at least 50 messages each."),
       screen.getByRole("button", { name: "Edit" }),
       screen.getByText("How it is recognised"),
       screen.getByText("Show 4 cases"),
@@ -107,20 +107,48 @@ describe("HabitDetail", () => {
     );
   });
 
-  it("does not name a number of cases when no week is loaded", async () => {
-    vi.mocked(api.listHabits).mockResolvedValue(makeHabitList({ weeks: [] }));
+  it("names the total of the server even when the weeks say something else", async () => {
+    vi.mocked(api.listHabits).mockResolvedValue(
+      makeHabitList({ habits: [makeListedHabit({ cases: 24 })], weeks: [] }),
+    );
     renderDetail();
-    expect(await screen.findByText("Show the cases")).toBeInTheDocument();
+    expect(await screen.findByText("Show 24 cases")).toBeInTheDocument();
   });
 
   it("names one case in the singular", async () => {
     vi.mocked(api.listHabits).mockResolvedValue(
-      makeHabitList({
-        weeks: [makeHabitWeek({ habits: [{ habit_id: "h1", cases: 1, per_100_messages: 0.5 }] })],
-      }),
+      makeHabitList({ habits: [makeListedHabit({ cases: 1 })] }),
     );
     renderDetail();
     expect(await screen.findByText("Show 1 case")).toBeInTheDocument();
+  });
+
+  it("shows the graph and the table of the corrections without a habit", async () => {
+    vi.mocked(api.listHabits).mockResolvedValue(
+      makeHabitList({
+        weeks: [makeHabitWeek({ start: "2026-12-14" }), makeHabitWeek({ start: "2026-12-21" })],
+      }),
+    );
+    renderDetail("none");
+    expect(await screen.findByRole("heading", { name: "Over time" })).toBeInTheDocument();
+    expect(
+      screen.getByText("Corrections per 100 messages: week of 14 Dec: 0.5, week of 21 Dec: 0.5"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Show as table")).toBeInTheDocument();
+    const rows = within(screen.getByRole("table", { hidden: true }))
+      .getAllByRole("row", { hidden: true })
+      .slice(1)
+      .map((row) => within(row).getAllByRole("cell", { hidden: true }).map((cell) => cell.textContent));
+    expect(rows).toEqual([
+      ["14 Dec", "200", "1", "0.5"],
+      ["21 Dec", "200", "1", "0.5"],
+    ]);
+  });
+
+  it("shows no graph for the cases that are not a correction", async () => {
+    renderDetail("not-corrections");
+    expect(await screen.findByRole("heading", { name: "Cases" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Over time" })).toBeNull();
   });
 
   it("shows the load error of the habits", async () => {

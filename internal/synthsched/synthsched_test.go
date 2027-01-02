@@ -65,6 +65,7 @@ func defaultSchedules() map[flows.Name]string {
 		flows.Dream:         "0 1 * * *",
 		flows.Lessons:       "0 0 * * *",
 		flows.Habits:        "30 0 * * *",
+		flows.HabitsReview:  "0 2 1,15 * *",
 		flows.ProposalApply: "*/10 * * * *",
 	}
 }
@@ -103,13 +104,13 @@ func TestStart(t *testing.T) {
 		require.Len(t, runRepo.InterruptRunsCalls(), 1)
 		assert.Empty(t, runRepo.InterruptRunsCalls()[0].Flow)
 		jobs := s.scheduler.Jobs()
-		assert.Len(t, jobs, 7)
+		assert.Len(t, jobs, 8)
 		names := make([]string, 0, len(jobs))
 		for _, job := range jobs {
 			names = append(names, job.Name())
 			assert.Equal(t, []string{job.Name()}, job.Tags())
 		}
-		assert.ElementsMatch(t, []string{"intake", "lessons", "habits", "dream", "proposal-apply", pruneName, expireName}, names)
+		assert.ElementsMatch(t, []string{"intake", "lessons", "habits", "habits-review", "dream", "proposal-apply", pruneName, expireName}, names)
 		for flow, expr := range defaultSchedules() {
 			assertNextRun(t, s, string(flow), expr)
 		}
@@ -169,7 +170,7 @@ func TestReload(t *testing.T) {
 		schedules[flows.Intake] = "*/5 * * * *"
 		require.NoError(t, s.Reload(context.Background(), flows.Intake))
 
-		assert.Len(t, s.scheduler.Jobs(), 7)
+		assert.Len(t, s.scheduler.Jobs(), 8)
 		assertNextRun(t, s, "intake", "*/5 * * * *")
 		assert.NotEqual(t, previous, s.jobs[flows.Intake])
 		assert.Equal(t, other, s.jobs[flows.ProposalApply])
@@ -179,7 +180,7 @@ func TestReload(t *testing.T) {
 		s := newStarted(t, newSettings(defaultSchedules()), &MockRunner{}, newRuns())
 
 		require.ErrorIs(t, s.Reload(context.Background(), flows.Name("nope")), domain.ErrValidation)
-		assert.Len(t, s.scheduler.Jobs(), 7)
+		assert.Len(t, s.scheduler.Jobs(), 8)
 	})
 
 	t.Run("keeps the old job on an invalid cron", func(t *testing.T) {
@@ -189,7 +190,7 @@ func TestReload(t *testing.T) {
 		schedules[flows.Intake] = "bad"
 		require.Error(t, s.Reload(context.Background(), flows.Intake))
 
-		assert.Len(t, s.scheduler.Jobs(), 7)
+		assert.Len(t, s.scheduler.Jobs(), 8)
 		assertNextRun(t, s, "intake", "*/45 * * * *")
 	})
 
@@ -376,6 +377,6 @@ func TestExpireExtracts(t *testing.T) {
 		s.expireExtracts(context.Background())
 
 		assert.Contains(t, buf.String(), "level=ERROR")
-		assert.Len(t, s.scheduler.Jobs(), 7)
+		assert.Len(t, s.scheduler.Jobs(), 8)
 	})
 }

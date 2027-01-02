@@ -49,6 +49,14 @@ type listWeeksResponse struct {
 	Weeks []habits.Week `json:"weeks"`
 }
 
+type addReviewResponse struct {
+	Suggestions []habits.Suggestion `json:"suggestions"`
+}
+
+type listSuggestionsResponse struct {
+	Suggestions []habits.Suggestion `json:"suggestions"`
+}
+
 func (c *Client) ListHabits(ctx context.Context) ([]habits.Habit, error) {
 	data, _, err := c.do(ctx, "list_habits", http.MethodGet, "/v1/habits", nil)
 	if err != nil {
@@ -97,6 +105,21 @@ func (c *Client) AddCases(ctx context.Context, cases []habits.NewCase) (int, err
 }
 
 func (c *Client) ListCases(ctx context.Context, filter habits.CaseFilter) ([]habits.Case, error) {
+	data, _, err := c.do(ctx, "list_habit_cases", http.MethodGet, "/v1/habit-cases?"+caseQuery(filter).Encode(), nil)
+	if err != nil {
+		return nil, err
+	}
+	var resp listCasesResponse
+	if err := json.Unmarshal(data, &resp); err != nil {
+		return nil, domain.Error(err, "decode list habit cases response failed", slog.String("operation", "list_habit_cases"))
+	}
+	if resp.Cases == nil {
+		return []habits.Case{}, nil
+	}
+	return resp.Cases, nil
+}
+
+func caseQuery(filter habits.CaseFilter) url.Values {
 	query := url.Values{}
 	if filter.HabitID != nil {
 		query.Set("habit_id", *filter.HabitID)
@@ -111,22 +134,31 @@ func (c *Client) ListCases(ctx context.Context, filter habits.CaseFilter) ([]hab
 		query.Set("before", filter.Before.At.Format(time.RFC3339Nano))
 		query.Set("before_id", filter.Before.ID)
 	}
+	if filter.ChangedAfter != nil {
+		query.Set("changed_after", filter.ChangedAfter.Format(time.RFC3339Nano))
+	}
+	if filter.ChangedUntil != nil {
+		query.Set("changed_until", filter.ChangedUntil.Format(time.RFC3339Nano))
+	}
 	if filter.Limit > 0 {
 		query.Set("limit", strconv.Itoa(filter.Limit))
 	}
+	return query
+}
 
-	data, _, err := c.do(ctx, "list_habit_cases", http.MethodGet, "/v1/habit-cases?"+query.Encode(), nil)
+func (c *Client) HabitCaseTotals(ctx context.Context) (habits.CaseTotals, error) {
+	data, _, err := c.do(ctx, "get_habit_case_totals", http.MethodGet, "/v1/habit-cases/totals", nil)
 	if err != nil {
-		return nil, err
+		return habits.CaseTotals{}, err
 	}
-	var resp listCasesResponse
-	if err := json.Unmarshal(data, &resp); err != nil {
-		return nil, domain.Error(err, "decode list habit cases response failed", slog.String("operation", "list_habit_cases"))
+	var totals habits.CaseTotals
+	if err := json.Unmarshal(data, &totals); err != nil {
+		return habits.CaseTotals{}, domain.Error(err, "decode habit case totals response failed", slog.String("operation", "get_habit_case_totals"))
 	}
-	if resp.Cases == nil {
-		return []habits.Case{}, nil
+	if totals.Habits == nil {
+		totals.Habits = []habits.HabitTotal{}
 	}
-	return resp.Cases, nil
+	return totals, nil
 }
 
 func (c *Client) DecideCase(ctx context.Context, id string, decision habits.Decision) (habits.Case, error) {
@@ -199,4 +231,97 @@ func (c *Client) ListWeeks(ctx context.Context, weeks int) ([]habits.Week, error
 		return []habits.Week{}, nil
 	}
 	return resp.Weeks, nil
+}
+
+func (c *Client) HabitReviewState(ctx context.Context) (habits.ReviewState, error) {
+	data, _, err := c.do(ctx, "get_habit_review_state", http.MethodGet, "/v1/habit-reviews/state", nil)
+	if err != nil {
+		return habits.ReviewState{}, err
+	}
+	var state habits.ReviewState
+	if err := json.Unmarshal(data, &state); err != nil {
+		return habits.ReviewState{}, domain.Error(err, "decode habit review state response failed", slog.String("operation", "get_habit_review_state"))
+	}
+	return state, nil
+}
+
+func (c *Client) AddHabitReview(ctx context.Context, review habits.Review) ([]habits.Suggestion, error) {
+	body, err := json.Marshal(review)
+	if err != nil {
+		return nil, domain.Error(err, "encode add habit review request failed")
+	}
+	data, _, err := c.do(ctx, "add_habit_review", http.MethodPost, "/v1/habit-reviews", body)
+	if err != nil {
+		return nil, err
+	}
+	var resp addReviewResponse
+	if err := json.Unmarshal(data, &resp); err != nil {
+		return nil, domain.Error(err, "decode add habit review response failed", slog.String("operation", "add_habit_review"))
+	}
+	if resp.Suggestions == nil {
+		return []habits.Suggestion{}, nil
+	}
+	return resp.Suggestions, nil
+}
+
+func (c *Client) ListHabitSuggestions(ctx context.Context, status habits.SuggestionStatus) ([]habits.Suggestion, error) {
+	query := url.Values{}
+	if status != "" {
+		query.Set("status", string(status))
+	}
+	data, _, err := c.do(ctx, "list_habit_suggestions", http.MethodGet, "/v1/habit-suggestions?"+query.Encode(), nil)
+	if err != nil {
+		return nil, err
+	}
+	var resp listSuggestionsResponse
+	if err := json.Unmarshal(data, &resp); err != nil {
+		return nil, domain.Error(err, "decode list habit suggestions response failed", slog.String("operation", "list_habit_suggestions"))
+	}
+	if resp.Suggestions == nil {
+		return []habits.Suggestion{}, nil
+	}
+	return resp.Suggestions, nil
+}
+
+func (c *Client) GetHabitSuggestion(ctx context.Context, id string) (habits.Suggestion, error) {
+	data, _, err := c.do(ctx, "get_habit_suggestion", http.MethodGet, "/v1/habit-suggestions/"+url.PathEscape(id), nil)
+	if err != nil {
+		return habits.Suggestion{}, err
+	}
+	var suggestion habits.Suggestion
+	if err := json.Unmarshal(data, &suggestion); err != nil {
+		return habits.Suggestion{}, domain.Error(err, "decode habit suggestion response failed", slog.String("operation", "get_habit_suggestion"))
+	}
+	return suggestion, nil
+}
+
+func (c *Client) ListHabitSuggestionCases(ctx context.Context, id string) ([]habits.Case, error) {
+	data, _, err := c.do(ctx, "list_habit_suggestion_cases", http.MethodGet, "/v1/habit-suggestions/"+url.PathEscape(id)+"/cases", nil)
+	if err != nil {
+		return nil, err
+	}
+	var resp listCasesResponse
+	if err := json.Unmarshal(data, &resp); err != nil {
+		return nil, domain.Error(err, "decode list habit suggestion cases response failed", slog.String("operation", "list_habit_suggestion_cases"))
+	}
+	if resp.Cases == nil {
+		return []habits.Case{}, nil
+	}
+	return resp.Cases, nil
+}
+
+func (c *Client) DecideHabitSuggestion(ctx context.Context, id string, decision habits.SuggestionDecision) (habits.Suggestion, error) {
+	body, err := json.Marshal(decision)
+	if err != nil {
+		return habits.Suggestion{}, domain.Error(err, "encode decide habit suggestion request failed")
+	}
+	data, _, err := c.do(ctx, "decide_habit_suggestion", http.MethodPost, "/v1/habit-suggestions/"+url.PathEscape(id)+"/decide", body)
+	if err != nil {
+		return habits.Suggestion{}, err
+	}
+	var decided habits.Suggestion
+	if err := json.Unmarshal(data, &decided); err != nil {
+		return habits.Suggestion{}, domain.Error(err, "decode habit suggestion response failed", slog.String("operation", "decide_habit_suggestion"))
+	}
+	return decided, nil
 }

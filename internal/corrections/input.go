@@ -34,6 +34,15 @@ func MarkInput(moments []habits.Moment) string {
 
 func SortInput(list []habits.Habit, moments []habits.Moment) string {
 	var out strings.Builder
+	writeHabits(&out, list)
+	out.WriteString(headingMoments + "\n")
+	for i, moment := range moments {
+		out.WriteString(sortBlock(i+1, moment))
+	}
+	return out.String()
+}
+
+func writeHabits(out *strings.Builder, list []habits.Habit) {
 	out.WriteString(headingHabits + "\n")
 	for i, habit := range list {
 		out.WriteString(strconv.Itoa(i+1) + ". " + habit.Name + "\n")
@@ -42,11 +51,7 @@ func SortInput(list []habits.Habit, moments []habits.Moment) string {
 		out.WriteString(indent + "Signs: " + strings.Join(habit.Signs, "; ") + "\n")
 		out.WriteString(indent + "Not this: " + strings.Join(habit.NotThis, "; ") + "\n")
 	}
-	out.WriteString(earlierWins + "\n\n" + headingMoments + "\n")
-	for i, moment := range moments {
-		out.WriteString(sortBlock(i+1, moment))
-	}
-	return out.String()
+	out.WriteString(earlierWins + "\n\n")
 }
 
 func SortGroups(moments []habits.Moment) [][]habits.Moment {
@@ -65,7 +70,7 @@ func SortGroups(moments []habits.Moment) [][]habits.Moment {
 }
 
 func markBlock(number int, moment habits.Moment) string {
-	fitCall(&moment.Did, &moment.Said, &moment.User)
+	fitCall(maxCallChars, &moment.Did, &moment.Said, &moment.User)
 	var out strings.Builder
 	out.WriteString(headingMoment + strconv.Itoa(number) + "\n")
 	writeField(&out, headingDid, moment.Did)
@@ -76,28 +81,32 @@ func markBlock(number int, moment habits.Moment) string {
 }
 
 func sortBlock(number int, moment habits.Moment) string {
-	fitCall(&moment.Asked, &moment.Did, &moment.Said, &moment.User, &moment.Afterward)
+	fitCall(maxCallChars, &moment.Asked, &moment.Did, &moment.Said, &moment.User, &moment.Afterward)
 	var out strings.Builder
 	out.WriteString(headingMoment + strconv.Itoa(number) + "\n")
-	writeField(&out, headingAsked, moment.Asked)
-	writeField(&out, headingDid, moment.Did)
-	writeField(&out, headingSaid, moment.Said)
-	writeField(&out, headingUser, moment.User)
-	writeField(&out, headingAfterward, moment.Afterward)
-	out.WriteString("\n")
+	writeExchange(&out, moment)
 	return out.String()
 }
 
-func fitCall(fields ...*string) {
+func writeExchange(out *strings.Builder, moment habits.Moment) {
+	writeField(out, headingAsked, moment.Asked)
+	writeField(out, headingDid, moment.Did)
+	writeField(out, headingSaid, moment.Said)
+	writeField(out, headingUser, moment.User)
+	writeField(out, headingAfterward, moment.Afterward)
+	out.WriteString("\n")
+}
+
+func fitCall(limit int, fields ...*string) {
 	total := 0
 	for _, field := range fields {
 		total += utf8.RuneCountInString(*field)
 	}
-	if total <= maxCallChars {
+	if total <= limit {
 		return
 	}
-	floor := maxCallChars / len(fields)
-	excess := total - maxCallChars
+	floor := limit / len(fields)
+	excess := total - limit
 	slices.SortStableFunc(fields, func(a, b *string) int {
 		return cmp.Compare(utf8.RuneCountInString(*b), utf8.RuneCountInString(*a))
 	})

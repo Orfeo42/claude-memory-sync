@@ -2,6 +2,7 @@ package habits
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"math"
 	"slices"
@@ -22,6 +23,8 @@ const (
 	maxInsteadRunes    = 2000
 	maxEntries         = 20
 	maxEntryRunes      = 1000
+	maxReasonRunes     = 2000
+	maxSuggestionCases = 500
 
 	minRateBase = 50
 )
@@ -108,6 +111,17 @@ func (s *Service) ListCases(ctx context.Context, filter CaseFilter) ([]Case, err
 		return []Case{}, nil
 	}
 	return list, nil
+}
+
+func (s *Service) CaseTotals(ctx context.Context) (CaseTotals, error) {
+	totals, err := s.repo.CaseTotals(ctx)
+	if err != nil {
+		return CaseTotals{}, domain.WrapError(err)
+	}
+	if totals.Habits == nil {
+		totals.Habits = []HabitTotal{}
+	}
+	return totals, nil
 }
 
 func (s *Service) DecideCase(ctx context.Context, id string, decision Decision) (Case, error) {
@@ -226,6 +240,113 @@ func (s *Service) ListWeeks(ctx context.Context, weeks int) ([]Week, error) {
 	return list, nil
 }
 
+func (s *Service) ReviewState(ctx context.Context) (ReviewState, error) {
+	state, err := s.repo.ReviewState(ctx)
+	if err != nil {
+		return ReviewState{}, domain.WrapError(err)
+	}
+	return state, nil
+}
+
+func (s *Service) AddReview(ctx context.Context, review Review) ([]Suggestion, error) {
+	if review.Until.IsZero() {
+		return nil, domain.Error(domain.ErrValidation, "review time is not set")
+	}
+	known, err := s.knownHabits(ctx)
+	if err != nil {
+		return nil, err
+	}
+	suggestions := make([]NewSuggestion, 0, len(review.Suggestions))
+	for i, suggestion := range review.Suggestions {
+		if err := validateSuggestion(suggestion, known); err != nil {
+			return nil, domain.WrapError(err, slog.Int("suggestion_index", i))
+		}
+		if suggestion.Signs == nil {
+			suggestion.Signs = []string{}
+		}
+		if suggestion.NotThis == nil {
+			suggestion.NotThis = []string{}
+		}
+		if suggestion.CaseIDs == nil {
+			suggestion.CaseIDs = []string{}
+		}
+		suggestions = append(suggestions, suggestion)
+	}
+	review.Suggestions = suggestions
+
+	stored, err := s.repo.AddReview(ctx, review)
+	if err != nil {
+		return nil, domain.WrapError(err, slog.Int("suggestions", len(suggestions)))
+	}
+	slog.InfoContext(ctx, "habit review added", slog.Int("suggestions", len(stored)))
+	if stored == nil {
+		return []Suggestion{}, nil
+	}
+	return stored, nil
+}
+
+func (s *Service) ListSuggestions(ctx context.Context, status SuggestionStatus) ([]Suggestion, error) {
+	list, err := s.repo.ListSuggestions(ctx, status)
+	if err != nil {
+		return nil, domain.WrapError(err)
+	}
+	if list == nil {
+		return []Suggestion{}, nil
+	}
+	return list, nil
+}
+
+func (s *Service) GetSuggestion(ctx context.Context, id string) (Suggestion, error) {
+	suggestion, err := s.repo.GetSuggestion(ctx, id)
+	if err != nil {
+		return Suggestion{}, domain.WrapError(err, slog.String("suggestion_id", id))
+	}
+	return suggestion, nil
+}
+
+func (s *Service) SuggestionCases(ctx context.Context, id string) ([]Case, error) {
+	list, err := s.repo.SuggestionCases(ctx, id)
+	if err != nil {
+		return nil, domain.WrapError(err, slog.String("suggestion_id", id))
+	}
+	if list == nil {
+		return []Case{}, nil
+	}
+	return list, nil
+}
+
+func (s *Service) DecideSuggestion(ctx context.Context, id string, decision SuggestionDecision) (Suggestion, error) {
+	if err := validateReason(decision.Reason); err != nil {
+		return Suggestion{}, domain.WrapError(err, slog.String("suggestion_id", id))
+	}
+	if decision.Text != nil && !decision.Approve {
+		return Suggestion{}, domain.Error(domain.ErrValidation, "an edited text needs an approval", slog.String("suggestion_id", id))
+	}
+	if decision.Text != nil {
+		text := *decision.Text
+		if err := validateHabitText(text); err != nil {
+			return Suggestion{}, domain.WrapError(err, slog.String("suggestion_id", id))
+		}
+		if text.Signs == nil {
+			text.Signs = []string{}
+		}
+		if text.NotThis == nil {
+			text.NotThis = []string{}
+		}
+		decision.Text = &text
+	}
+
+	decided, err := s.repo.DecideSuggestion(ctx, id, decision)
+	if err != nil {
+		return Suggestion{}, domain.WrapError(err, slog.String("suggestion_id", id))
+	}
+	slog.InfoContext(ctx, "habit suggestion decided",
+		slog.String("suggestion_id", decided.ID),
+		slog.String("status", string(decided.Status)),
+	)
+	return decided, nil
+}
+
 func perHundred(count, total int) *float64 {
 	if total < minRateBase {
 		return nil
@@ -263,6 +384,37 @@ func validateCase(c NewCase, known map[string]bool) error {
 		return domain.Error(domain.ErrValidation, "unknown second habit")
 	}
 	return validateMoment(c.Moment)
+}
+
+func validateSuggestion(suggestion NewSuggestion, known map[string]bool) error {
+	minCases := 0
+	switch suggestion.Kind {
+	case SuggestionNew:
+		minCases = 1
+		if suggestion.HabitID != nil {
+			return domain.Error(domain.ErrValidation, "a new habit suggestion has no habit")
+		}
+	case SuggestionDefinition:
+		if suggestion.HabitID == nil || !known[*suggestion.HabitID] {
+			return domain.Error(domain.ErrValidation, "unknown habit")
+		}
+	default:
+		return domain.Error(domain.ErrValidation, "unknown suggestion kind")
+	}
+	if len(suggestion.CaseIDs) < minCases || len(suggestion.CaseIDs) > maxSuggestionCases {
+		return domain.Error(domain.ErrValidation, "wrong number of cases")
+	}
+	if suggestion.RunsFound <= 0 {
+		return domain.Error(domain.ErrValidation, "runs found must be positive")
+	}
+	return errors.Join(validateReason(suggestion.Reason), validateHabitText(suggestion.HabitText))
+}
+
+func validateReason(reason string) error {
+	if strings.Contains(reason, "\x00") || utf8.RuneCountInString(reason) > maxReasonRunes {
+		return domain.Error(domain.ErrValidation, "reason is too long or holds a NUL character")
+	}
+	return nil
 }
 
 func validateMoment(m Moment) error {

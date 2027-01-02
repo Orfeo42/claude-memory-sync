@@ -16,14 +16,21 @@ import (
 const sendTimeout = 10 * time.Second
 
 type Event struct {
-	Event      string         `json:"event"`
-	Flow       string         `json:"flow"`
-	RunID      string         `json:"run_id"`
-	Status     string         `json:"status"`
-	Error      *string        `json:"error,omitempty"`
-	Summary    map[string]int `json:"summary"`
-	ReportPath string         `json:"report_path"`
-	Proposals  []Proposal     `json:"proposals,omitempty"`
+	Event       string         `json:"event"`
+	Flow        string         `json:"flow"`
+	RunID       string         `json:"run_id"`
+	Status      string         `json:"status"`
+	Error       *string        `json:"error,omitempty"`
+	Summary     map[string]int `json:"summary"`
+	ReportPath  string         `json:"report_path"`
+	Proposals   []Proposal     `json:"proposals,omitempty"`
+	Suggestions []Suggestion   `json:"suggestions,omitempty"`
+}
+
+type Suggestion struct {
+	Kind   string `json:"kind"`
+	Name   string `json:"name"`
+	Reason string `json:"reason"`
 }
 
 type Proposal struct {

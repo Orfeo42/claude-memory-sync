@@ -7,13 +7,7 @@ import { hrefFor } from "../route";
 import { EmptyState } from "../ui/EmptyState";
 import { ErrorState } from "../ui/ErrorState";
 import { HabitGraph } from "../ui/HabitGraph";
-import {
-  casesInWeeks,
-  habitCaseCount,
-  HABIT_WEEKS,
-  maxHabitRate,
-  NO_CASES_TEXT,
-} from "../ui/habitWeeks";
+import { casesText, HABIT_WEEKS, maxHabitRate, NO_CASES_TEXT } from "../ui/habitWeeks";
 import { Loading } from "../ui/Loading";
 import { ReloadAlert } from "../ui/ReloadAlert";
 import { TrendLabel } from "../ui/TrendLabel";
@@ -64,9 +58,7 @@ export const HabitsSection = ({ pageLoadedAt }: Props): JSX.Element => {
                       yMax={maxHabitRate(state.data.weeks)}
                       size="small"
                     />
-                    <Text>
-                      {casesInWeeks(habitCaseCount(state.data.weeks, habit.id), state.data.weeks)}
-                    </Text>
+                    <Text>{casesText(habit.cases)}</Text>
                   </Stack>
                 </Card>
               ))}

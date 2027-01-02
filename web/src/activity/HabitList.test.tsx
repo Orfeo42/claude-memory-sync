@@ -56,7 +56,7 @@ describe("HabitList", () => {
     const habit = await screen.findByRole("link", { name: /Guesses/ });
     expect(habit).toHaveAttribute("href", "#/activity/habits/h1");
     expect(habit).toHaveTextContent("Getting better");
-    expect(habit).toHaveTextContent("11 cases in 3 weeks");
+    expect(habit).toHaveTextContent("4 cases");
     expect(habit).not.toHaveTextContent("Per 100 messages:");
     expect(
       screen.getByText(
@@ -64,12 +64,21 @@ describe("HabitList", () => {
       ),
     ).toBeInTheDocument();
     expect(row(/No habit fits/)).toHaveAttribute("href", "#/activity/habits/none");
-    expect(row(/No habit fits/)).toHaveTextContent("3 cases in 3 weeks");
+    expect(row(/No habit fits/)).toHaveTextContent("1 case");
     expect(row(/No habit fits/)).not.toHaveTextContent("Too early to say");
     expect(row(/Not a correction/)).toHaveAttribute("href", "#/activity/habits/not-corrections");
     expect(row(/Not a correction/)).not.toHaveTextContent("cases");
     expect(api.listHabits).toHaveBeenCalledWith(12, expect.any(AbortSignal));
     expect(screen.queryByRole("heading", { name: "No cases yet" })).toBeNull();
+  });
+
+  it("shows the totals of the server even when the weeks say something else", async () => {
+    vi.mocked(api.listHabits).mockResolvedValue(
+      makeHabitList({ habits: [makeListedHabit({ cases: 24 })], without_habit: 17 }),
+    );
+    renderList();
+    expect(await screen.findByRole("link", { name: /Guesses/ })).toHaveTextContent("24 cases");
+    expect(row(/No habit fits/)).toHaveTextContent("17 cases");
   });
 
   it("draws the small graph once two full weeks have a rate", async () => {
@@ -81,19 +90,23 @@ describe("HabitList", () => {
     renderList();
     const habit = await screen.findByRole("link", { name: /Guesses/ });
     expect(habit).toHaveTextContent("Corrections per 100 messages: week of 14 Dec: 2.0, week of 21 Dec: 2.0");
-    expect(row(/No habit fits/)).not.toHaveTextContent("Corrections per 100 messages");
+    expect(row(/No habit fits/)).toHaveTextContent(
+      "Corrections per 100 messages: week of 14 Dec: 0.5, week of 21 Dec: 0.5",
+    );
+    expect(row(/No habit fits/)).not.toHaveTextContent("Too early to say");
+    expect(row(/Not a correction/)).not.toHaveTextContent("Corrections per 100 messages");
   });
 
   it("shows no graph and no waiting text in a row with one full week", async () => {
     renderList();
     const habit = await screen.findByRole("link", { name: /Guesses/ });
     expect(habit).not.toHaveTextContent("Corrections per 100 messages");
-    expect(habit).not.toHaveTextContent("Graph starts");
+    expect(habit).not.toHaveTextContent("The graph needs");
   });
 
-  it("keeps the order of the habits and counts a habit without cases as zero", async () => {
+  it("keeps the order of the habits and shows a habit without cases as zero", async () => {
     vi.mocked(api.listHabits).mockResolvedValue(
-      makeHabitList({ habits: [makeListedHabit({ id: "h2", name: "Second" }), makeListedHabit()] }),
+      makeHabitList({ habits: [makeListedHabit({ id: "h2", name: "Second", cases: 0 }), makeListedHabit()] }),
     );
     renderList();
     await screen.findByRole("link", { name: /Second/ });
@@ -103,7 +116,7 @@ describe("HabitList", () => {
       "#/activity/habits/none",
       "#/activity/habits/not-corrections",
     ]);
-    expect(row(/Second/)).toHaveTextContent("0 cases in 1 week");
+    expect(row(/Second/)).toHaveTextContent("0 cases");
   });
 
   it("says when cases appear before any session was read", async () => {

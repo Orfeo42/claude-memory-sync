@@ -58,6 +58,28 @@ export const AttentionSection = ({ attention }: Props): JSX.Element => {
               </Group>
             </Card>
           )}
+          {attention.pending_habit_suggestions > 0 && (
+            <Card withBorder padding="lg" bg="var(--mantine-primary-color-light)">
+              <Group justify="space-between" gap="md">
+                <Group gap="md" wrap="nowrap">
+                  <ThemeIcon size="xl" radius="xl" aria-hidden>
+                    <IconInbox />
+                  </ThemeIcon>
+                  <Stack gap={4}>
+                    <Title order={4}>
+                      {attention.pending_habit_suggestions === 1
+                        ? "1 habit suggestion is waiting for you"
+                        : `${String(attention.pending_habit_suggestions)} habit suggestions are waiting for you`}
+                    </Title>
+                    <Text>Approve or reject the suggested habits.</Text>
+                  </Stack>
+                </Group>
+                <Button component="a" size="md" href={hrefFor({ section: "inbox", id: null })}>
+                  Review in Inbox
+                </Button>
+              </Group>
+            </Card>
+          )}
           <SimpleGrid cols={{ base: 1, md: problemCards === 1 ? 1 : 2 }} spacing="md">
             {attention.failed_runs.length > 0 && (
               <Card withBorder>

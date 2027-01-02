@@ -33,6 +33,7 @@ const (
 	Dream         Name = "dream"
 	Lessons       Name = "lessons"
 	Habits        Name = "habits"
+	HabitsReview  Name = "habits-review"
 )
 
 const (
@@ -49,6 +50,7 @@ const (
 	ParamHabitsMarkModel        = "habits_mark_model"
 	ParamHabitsSortModel        = "habits_sort_model"
 	ParamHabitsMaxCalls         = "habits_max_calls"
+	ParamHabitsReviewModel      = "habits_review_model"
 
 	SkillReviewDaysTitle = "Days between skill reviews"
 
@@ -56,7 +58,7 @@ const (
 )
 
 func Names() []Name {
-	return []Name{Intake, Lessons, Habits, Dream, ProposalApply}
+	return []Name{Intake, Lessons, Habits, HabitsReview, Dream, ProposalApply}
 }
 
 func ParseName(raw string) (Name, error) {
@@ -125,6 +127,10 @@ type HabitStore interface {
 	AddCases(ctx context.Context, cases []habits.NewCase) (int, error)
 	StoreSessionDays(ctx context.Context, days []habits.SessionDay) (int, error)
 	DeleteSessionData(ctx context.Context, scopes []habits.SessionScope) (int, error)
+	HabitReviewState(ctx context.Context) (habits.ReviewState, error)
+	AddHabitReview(ctx context.Context, review habits.Review) ([]habits.Suggestion, error)
+	ListHabitSuggestions(ctx context.Context, status habits.SuggestionStatus) ([]habits.Suggestion, error)
+	ListCases(ctx context.Context, filter habits.CaseFilter) ([]habits.Case, error)
 }
 
 type Config struct {
@@ -205,6 +211,8 @@ func (r *Runner) body(flow Name) (func(context.Context, *run) error, error) {
 		return r.lessons, nil
 	case Habits:
 		return r.habits, nil
+	case HabitsReview:
+		return r.habitsReview, nil
 	}
 	return nil, domain.Error(domain.ErrValidation, "unknown flow", slog.String("flow", string(flow)))
 }
@@ -237,7 +245,7 @@ func (r *Runner) finish(ctx context.Context, x *run, flowErr error) error {
 		status = runs.StatusPartial
 	}
 
-	if status != runs.StatusSucceeded || x.flow == Dream {
+	if status != runs.StatusSucceeded || x.flow == Dream || len(x.suggestions) > 0 {
 		x.notifyFinished(ctx, status, errText)
 	}
 
@@ -259,8 +267,9 @@ type run struct {
 	failed  int
 	summary map[string]int
 
-	proposals []notify.Proposal
-	replaced  []storelinks.Replacement
+	proposals   []notify.Proposal
+	suggestions []notify.Suggestion
+	replaced    []storelinks.Replacement
 }
 
 func (x *run) count(key string, n int) {
@@ -300,15 +309,20 @@ func (x *run) notifyFinished(ctx context.Context, status runs.Status, errText *s
 		return
 	}
 	if err == nil {
+		report := "#/activity/" + x.id
+		if len(x.suggestions) > 0 {
+			report = "#/inbox"
+		}
 		err = x.runner.deps.Notifier.Send(ctx, target, notify.Event{
-			Event:      "run_finished",
-			Flow:       string(x.flow),
-			RunID:      x.id,
-			Status:     string(status),
-			Error:      errText,
-			Summary:    x.summary,
-			ReportPath: "#/activity/" + x.id,
-			Proposals:  x.proposals,
+			Event:       "run_finished",
+			Flow:        string(x.flow),
+			RunID:       x.id,
+			Status:      string(status),
+			Error:       errText,
+			Summary:     x.summary,
+			ReportPath:  report,
+			Proposals:   x.proposals,
+			Suggestions: x.suggestions,
 		})
 	}
 

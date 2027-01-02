@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -393,6 +394,27 @@ func TestRunnerHabits(t *testing.T) {
 			{Machine: "alpha-pc", Project: "HOME-alpha-project", Session: "gone"},
 			{Machine: "beta-pc", Project: "HOME-beta-project", Session: "lost"},
 		}, f.store.DeleteSessionDataCalls()[0].Scopes)
+	})
+
+	t.Run("more marked sessions than one call takes are deleted in two calls", func(t *testing.T) {
+		f := newHabitsFixture(t)
+		keys := make([]extractstore.Key, 1001)
+		want := make([]habits.SessionScope, len(keys))
+		for i := range keys {
+			session := "s" + strconv.Itoa(i)
+			keys[i] = extractstore.Key{Machine: "alpha-pc", Project: "HOME-alpha-project", Session: session}
+			want[i] = habits.SessionScope{Machine: "alpha-pc", Project: "HOME-alpha-project", Session: session}
+		}
+		f.sessions.DeletedKeysFunc = func(context.Context) ([]extractstore.Key, error) { return keys, nil }
+
+		f.run(t)
+
+		require.Equal(t, runs.StatusSucceeded, f.rec.status, string(f.rec.summary))
+		calls := f.store.DeleteSessionDataCalls()
+		require.Len(t, calls, 2)
+		assert.Len(t, calls[0].Scopes, 1000)
+		assert.Len(t, calls[1].Scopes, 1)
+		assert.Equal(t, want, slices.Concat(calls[0].Scopes, calls[1].Scopes))
 	})
 
 	t.Run("no marked session means no deletion call", func(t *testing.T) {

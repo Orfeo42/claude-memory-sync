@@ -87,6 +87,8 @@ export const ProposalDetail = ({
           {proposal.status === "pending" && (
             <Group gap="sm">
               <RejectButton
+                title="Reject this proposal"
+                confirmLabel="Reject proposal"
                 loading={busy === "reject"}
                 disabled={busy !== null}
                 onReject={(reason) => {

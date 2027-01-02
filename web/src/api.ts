@@ -19,6 +19,9 @@ import {
   isHabitCase,
   isHabitCaseList,
   isHabitList,
+  isHabitSuggestion,
+  isHabitSuggestionDetail,
+  isHabitSuggestionList,
   isLibrary,
   isLibraryContent,
   isLibraryRevision,
@@ -63,6 +66,8 @@ import type {
   HabitCase,
   HabitDecision,
   HabitList,
+  HabitSuggestion,
+  HabitSuggestionDetail,
   HabitText,
   HabitVerdict,
   Library,
@@ -90,6 +95,7 @@ import type {
   Session,
   Settings,
   IssuedToken,
+  SuggestionStatus,
   SyncMachines,
   TokenStatus,
 } from "./types";
@@ -888,6 +894,42 @@ export const decideHabitCase = async (id: string, decision: HabitDecision): Prom
   const data = await request("POST", `/habit-cases/${enc(id)}/decision`, decision);
   if (!isHabitCase(data)) {
     throw malformed("habit case");
+  }
+  return data;
+};
+
+export const listHabitSuggestions = async (
+  status: SuggestionStatus | undefined,
+  signal?: AbortSignal,
+): Promise<HabitSuggestion[]> => {
+  const query = status === undefined ? "" : `?status=${status}`;
+  const data = await request("GET", `/habit-suggestions${query}`, undefined, signal);
+  if (!isHabitSuggestionList(data)) {
+    throw malformed("habit suggestions");
+  }
+  return data.suggestions;
+};
+
+export const getHabitSuggestion = async (
+  id: string,
+  signal?: AbortSignal,
+): Promise<HabitSuggestionDetail> => {
+  const data = await request("GET", `/habit-suggestions/${enc(id)}`, undefined, signal);
+  if (!isHabitSuggestionDetail(data)) {
+    throw malformed("habit suggestion");
+  }
+  return data;
+};
+
+export const decideHabitSuggestion = async (
+  id: string,
+  approve: boolean,
+  text: HabitText | null,
+  reason: string,
+): Promise<HabitSuggestion> => {
+  const data = await request("POST", `/habit-suggestions/${enc(id)}/decide`, { approve, text, reason });
+  if (!isHabitSuggestion(data)) {
+    throw malformed("habit suggestion decision");
   }
   return data;
 };

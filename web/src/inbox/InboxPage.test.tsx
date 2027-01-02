@@ -5,8 +5,15 @@ import type { JSX } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../api";
 import { useRoute } from "../route";
-import { makeDetail, makeMixedProposal, makeProposal } from "../testData";
-import type { Proposal } from "../types";
+import {
+  makeDetail,
+  makeHabit,
+  makeHabitCase,
+  makeHabitSuggestion,
+  makeMixedProposal,
+  makeProposal,
+} from "../testData";
+import type { Habit, HabitSuggestion, Proposal } from "../types";
 import { testRender } from "../ui/testRender";
 import { endSession } from "../ui/testSession";
 import { InboxPage } from "./InboxPage";
@@ -21,6 +28,9 @@ vi.mock("../api", async (importOriginal) => ({
   chatProposal: vi.fn(),
   applyRevision: vi.fn(),
   getLibraryFile: vi.fn(),
+  listHabitSuggestions: vi.fn(),
+  getHabitSuggestion: vi.fn(),
+  decideHabitSuggestion: vi.fn(),
 }));
 
 const first = makeProposal({ id: "p1", name: "deploy-skill.md" });
@@ -30,7 +40,7 @@ const applying = makeProposal({ id: "p3", name: "running.md", status: "applying"
 
 const Harness = (): JSX.Element => {
   const route = useRoute();
-  return <InboxPage id={route.section === "inbox" ? route.id : null} />;
+  return route.section === "inbox" ? <InboxPage id={route.id} habit={route.habit} /> : <InboxPage id={null} />;
 };
 
 const serve = (proposals: readonly Proposal[]): void => {
@@ -38,6 +48,31 @@ const serve = (proposals: readonly Proposal[]): void => {
   vi.mocked(api.getProposal).mockImplementation((id) => {
     const found = proposals.find((proposal) => proposal.id === id);
     return Promise.resolve({ ...makeDetail({ id }), proposal: found ?? makeProposal({ id }) });
+  });
+};
+
+const newHabit = makeHabitSuggestion({ id: "s1", name: "Skips the tests" });
+const better = makeHabitSuggestion({
+  id: "s2",
+  kind: "definition",
+  habit_id: "h1",
+  name: "Guesses instead of reading",
+  definition: "It states a fact without any check.",
+  instead: "Read the file first.",
+  signs: ["No file was read"],
+  not_this: ["A question to the user"],
+  case_ids: ["c1"],
+});
+
+const serveHabits = (suggestions: readonly HabitSuggestion[], habit: Habit = makeHabit()): void => {
+  vi.mocked(api.listHabitSuggestions).mockResolvedValue([...suggestions]);
+  vi.mocked(api.getHabitSuggestion).mockImplementation((id) => {
+    const suggestion = suggestions.find((item) => item.id === id) ?? makeHabitSuggestion({ id });
+    return Promise.resolve({
+      suggestion,
+      habit: suggestion.kind === "definition" ? habit : null,
+      cases: [makeHabitCase()],
+    });
   });
 };
 
@@ -57,6 +92,7 @@ describe("InboxPage", () => {
     window.location.hash = "#/inbox";
     vi.spyOn(notifications, "show").mockReturnValue("");
     serve([first, second, failed, applying]);
+    serveHabits([]);
   });
 
   afterEach(() => {
@@ -451,5 +487,226 @@ describe("InboxPage", () => {
     await user.click(screen.getByRole("link", { name: "deploy-skill" }));
     await detailOf("deploy-skill");
     expect(screen.getByRole("textbox", { name: "Message" })).toHaveValue("");
+  });
+
+  it("shows no habit list and no title for changes without suggestions", async () => {
+    testRender(<Harness />);
+    await detailOf("deploy-skill");
+    expect(screen.queryByRole("list", { name: "Habits" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Changes" })).toBeNull();
+  });
+
+  it("lists suggestions above the changes and opens the first waiting one", async () => {
+    serveHabits([newHabit, better]);
+    testRender(<Harness />);
+    const list = await screen.findByRole("list", { name: "Habits" });
+    expect(within(list).getByText("new habit")).toBeInTheDocument();
+    expect(within(list).getByText("better definition")).toBeInTheDocument();
+    expect(list).toHaveTextContent("2 cases");
+    expect(list).toHaveTextContent("1 case");
+    expect(within(list).getAllByTitle("It came up again.")).toHaveLength(2);
+    expect(screen.getByRole("heading", { name: "Changes" })).toBeInTheDocument();
+    expect(await detailOf("Skips the tests")).toBeInTheDocument();
+    expect(window.location.hash).toBe("#/inbox/habits/s1");
+  });
+
+  it("shows a new habit with its reason, texts and read-only cases", async () => {
+    serveHabits([newHabit]);
+    testRender(<Harness />);
+    const detail = await detailOf("Skips the tests");
+    expect(within(detail).getByText("Found in 2 of 3 checks")).toBeInTheDocument();
+    expect(
+      within(detail).getByText("Approving adds the habit and moves these cases to it."),
+    ).toBeInTheDocument();
+    expect(within(detail).getByRole("heading", { name: "What goes wrong" })).toBeInTheDocument();
+    expect(within(detail).getByRole("heading", { name: "What to do instead" })).toBeInTheDocument();
+    expect(within(detail).getByRole("heading", { name: "How it is recognised" })).toBeInTheDocument();
+    expect(within(detail).getByText("No test command")).toBeInTheDocument();
+    expect(within(detail).queryByText("Now")).toBeNull();
+    expect(within(detail).getByText("Show 1 case")).toBeInTheDocument();
+    expect(within(detail).getByText("You did not run it.")).toBeInTheDocument();
+    expect(within(detail).queryByRole("button", { name: "Delete" })).toBeNull();
+    expect(within(detail).queryByRole("button", { name: "Not a correction" })).toBeNull();
+  });
+
+  it("shows only the changed texts of a better definition as now and suggested", async () => {
+    serveHabits([better]);
+    testRender(<Harness />);
+    const detail = await detailOf("Guesses instead of reading");
+    expect(
+      within(detail).getByText("Approving changes the definition. Later corrections are sorted with it."),
+    ).toBeInTheDocument();
+    expect(within(detail).getByText("Now")).toBeInTheDocument();
+    expect(within(detail).getByText("It states a fact it did not check.")).toBeInTheDocument();
+    expect(within(detail).getByText("Suggested")).toBeInTheDocument();
+    expect(within(detail).getByText("It states a fact without any check.")).toBeInTheDocument();
+    expect(within(detail).queryByRole("heading", { name: "What to do instead" })).toBeNull();
+    expect(within(detail).queryByRole("heading", { name: "How it is recognised" })).toBeNull();
+    expect(screen.queryByText(/of 3 checks/)).not.toBeInTheDocument();
+  });
+
+  it("approves without edits and opens the next suggestion", async () => {
+    serveHabits([newHabit, better]);
+    vi.mocked(api.decideHabitSuggestion).mockImplementation(() => {
+      serveHabits([better]);
+      return Promise.resolve(newHabit);
+    });
+    const user = userEvent.setup();
+    testRender(<Harness />);
+    await detailOf("Skips the tests");
+    await user.click(screen.getByRole("button", { name: "Approve" }));
+    expect(api.decideHabitSuggestion).toHaveBeenCalledWith("s1", true, null, "");
+    expect(await detailOf("Guesses instead of reading")).toBeInTheDocument();
+    expect(notifications.show).toHaveBeenCalledWith(
+      expect.objectContaining({ message: "Suggestion approved" }),
+    );
+  });
+
+  it("approves the edited text without asking to discard it", async () => {
+    serveHabits([newHabit]);
+    vi.mocked(api.decideHabitSuggestion).mockImplementation(() => {
+      serveHabits([]);
+      return Promise.resolve(newHabit);
+    });
+    const user = userEvent.setup();
+    testRender(<Harness />);
+    await detailOf("Skips the tests");
+    await user.click(screen.getByRole("button", { name: "Edit before approving" }));
+    await user.clear(screen.getByLabelText("Name"));
+    await user.type(screen.getByLabelText("Name"), "Runs no test");
+    await user.click(screen.getByRole("button", { name: "Approve" }));
+    expect(api.decideHabitSuggestion).toHaveBeenCalledWith(
+      "s1",
+      true,
+      {
+        name: "Runs no test",
+        definition: newHabit.definition,
+        instead: newHabit.instead,
+        signs: newHabit.signs,
+        not_this: newHabit.not_this,
+      },
+      "",
+    );
+    expect(await detailOf("deploy-skill")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Discard edit" })).toBeNull();
+  });
+
+  it("asks before leaving an edited suggestion", async () => {
+    serveHabits([newHabit]);
+    const user = userEvent.setup();
+    testRender(<Harness />);
+    await detailOf("Skips the tests");
+    await user.click(screen.getByRole("button", { name: "Edit before approving" }));
+    await user.type(screen.getByLabelText("Name"), " more");
+    await user.click(screen.getByRole("link", { name: "second" }));
+    expect(await screen.findByRole("button", { name: "Discard edit" })).toBeInTheDocument();
+  });
+
+  it("brings back a stored edit of a suggestion", async () => {
+    serveHabits([newHabit]);
+    window.sessionStorage.setItem(
+      "session:draft:/ suggestion:s1",
+      JSON.stringify({ name: "Kept name", definition: "d", instead: "i", signs: "", notThis: "" }),
+    );
+    testRender(<Harness />);
+    await detailOf("Skips the tests");
+    expect(screen.getByLabelText("Name")).toHaveValue("Kept name");
+  });
+
+  it("rejects a suggestion with a reason", async () => {
+    serve([]);
+    serveHabits([newHabit]);
+    vi.mocked(api.decideHabitSuggestion).mockImplementation(() => {
+      serveHabits([]);
+      return Promise.resolve(newHabit);
+    });
+    const user = userEvent.setup();
+    testRender(<Harness />);
+    await detailOf("Skips the tests");
+    await user.click(screen.getByRole("button", { name: "Reject" }));
+    await user.type(screen.getByLabelText("Reason (optional)"), " not real ");
+    await user.click(screen.getByRole("button", { name: "Reject suggestion" }));
+    expect(api.decideHabitSuggestion).toHaveBeenCalledWith("s1", false, null, "not real");
+    expect(await screen.findByText("All caught up")).toBeInTheDocument();
+    expect(window.location.hash).toBe("#/inbox");
+  });
+
+  it("shows why a decision was refused", async () => {
+    serveHabits([newHabit]);
+    vi.mocked(api.decideHabitSuggestion).mockRejectedValue(
+      new api.ApiError("a habit with that name exists", 409),
+    );
+    const user = userEvent.setup();
+    testRender(<Harness />);
+    const detail = await detailOf("Skips the tests");
+    await user.click(screen.getByRole("button", { name: "Approve" }));
+    expect(await within(detail).findByText("a habit with that name exists")).toBeInTheDocument();
+    expect(window.location.hash).toBe("#/inbox/habits/s1");
+  });
+
+  it("shows the decision of a decided suggestion without buttons", async () => {
+    window.location.hash = "#/inbox/habits/s1";
+    serveHabits([
+      makeHabitSuggestion({
+        status: "rejected",
+        decided_reason: "too broad",
+        decided_at: "2026-12-31T10:00:00Z",
+      }),
+    ]);
+    testRender(<Harness />);
+    const detail = await detailOf("Skips the tests");
+    expect(within(detail).getByRole("heading", { name: "Decision" })).toBeInTheDocument();
+    expect(within(detail).getByText("too broad")).toBeInTheDocument();
+    expect(within(detail).getByText(/Rejected/)).toBeInTheDocument();
+    expect(within(detail).queryByRole("button", { name: "Approve" })).toBeNull();
+    expect(within(detail).queryByRole("button", { name: "Reject" })).toBeNull();
+    expect(within(detail).queryByRole("button", { name: "Edit before approving" })).toBeNull();
+  });
+
+  it("asks for the suggestions that match the filter", async () => {
+    const user = userEvent.setup();
+    testRender(<Harness />);
+    await detailOf("deploy-skill");
+    expect(api.listHabitSuggestions).toHaveBeenLastCalledWith("pending", expect.any(AbortSignal));
+    await user.selectOptions(screen.getByLabelText("Show"), "approved");
+    expect(api.listHabitSuggestions).toHaveBeenLastCalledWith("approved", expect.any(AbortSignal));
+    await user.selectOptions(screen.getByLabelText("Show"), "rejected");
+    expect(api.listHabitSuggestions).toHaveBeenLastCalledWith("rejected", expect.any(AbortSignal));
+    vi.mocked(api.listHabitSuggestions).mockClear();
+    await user.selectOptions(screen.getByLabelText("Show"), "applied");
+    await detailOf("deploy-skill");
+    expect(api.listHabitSuggestions).not.toHaveBeenCalled();
+    expect(screen.queryByRole("list", { name: "Habits" })).toBeNull();
+  });
+
+  it("keeps the proposals when the suggestions fail to load", async () => {
+    vi.mocked(api.listHabitSuggestions).mockRejectedValue(new Error("habits broke"));
+    testRender(<Harness />);
+    expect(await screen.findByText("habits broke")).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "Proposals" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+    expect(await detailOf("deploy-skill")).toBeInTheDocument();
+  });
+
+  it("keeps the suggestions when the proposals fail to load", async () => {
+    serveHabits([newHabit]);
+    vi.mocked(api.listProposals).mockRejectedValue(new Error("proposals broke"));
+    testRender(<Harness />);
+    expect(await screen.findByText("proposals broke")).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "Habits" })).toBeInTheDocument();
+    expect(await detailOf("Skips the tests")).toBeInTheDocument();
+  });
+
+  it("moves through the suggestions with the arrow keys", async () => {
+    serveHabits([newHabit, better]);
+    const user = userEvent.setup();
+    testRender(<Harness />);
+    await detailOf("Skips the tests");
+    screen.getByRole("link", { name: "Skips the tests" }).focus();
+    await user.keyboard("{ArrowDown}");
+    expect(await detailOf("Guesses instead of reading")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Guesses instead of reading" })).toHaveFocus();
+    await user.keyboard("{ArrowUp}");
+    expect(await detailOf("Skips the tests")).toBeInTheDocument();
   });
 });

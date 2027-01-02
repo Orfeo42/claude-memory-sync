@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"encoding/json"
+	"log/slog"
 	"time"
 
 	"claude-memory-sync/internal/domain"
@@ -35,6 +36,8 @@ type caseRow struct {
 	Verdict       string     `db:"verdict"`
 	CreatedAt     time.Time  `db:"created_at"`
 	DecidedAt     *time.Time `db:"decided_at"`
+	SortedHabitID *string    `db:"sorted_habit_id"`
+	SortedVerdict *string    `db:"sorted_verdict"`
 }
 
 type weekRow struct {
@@ -45,6 +48,11 @@ type weekRow struct {
 	Corrections        int    `db:"corrections"`
 	WithoutHabit       int    `db:"without_habit"`
 	Habits             []byte `db:"habits"`
+}
+
+type caseTotalsRow struct {
+	WithoutHabit int    `db:"without_habit"`
+	Habits       []byte `db:"habits"`
 }
 
 type updateHabitArgs struct {
@@ -67,6 +75,9 @@ type listCasesArgs struct {
 	Before   *time.Time `db:"before"`
 	BeforeID *string    `db:"before_id"`
 	Limit    int        `db:"limit"`
+
+	ChangedAfter *time.Time `db:"changed_after"`
+	ChangedUntil *time.Time `db:"changed_until"`
 }
 
 type decideArgs struct {
@@ -126,9 +137,11 @@ func (r caseRow) toCase() habits.Case {
 			SecondHabitID: r.SecondHabitID,
 			Verdict:       habits.Verdict(r.Verdict),
 		},
-		ID:        r.ID,
-		CreatedAt: r.CreatedAt,
-		DecidedAt: r.DecidedAt,
+		ID:            r.ID,
+		CreatedAt:     r.CreatedAt,
+		DecidedAt:     r.DecidedAt,
+		SortedHabitID: r.SortedHabitID,
+		SortedVerdict: (*habits.Verdict)(r.SortedVerdict),
 	}
 }
 
@@ -150,4 +163,106 @@ func (r weekRow) toWeek() (habits.Week, error) {
 
 type deleteCaseArgs struct {
 	ID string `db:"id"`
+}
+
+type suggestionRow struct {
+	ID            string     `db:"id"`
+	Kind          string     `db:"kind"`
+	HabitID       *string    `db:"habit_id"`
+	Name          string     `db:"name"`
+	Definition    string     `db:"definition"`
+	Instead       string     `db:"instead"`
+	Signs         []byte     `db:"signs"`
+	NotThis       []byte     `db:"not_this"`
+	Reason        string     `db:"reason"`
+	CaseIDs       []byte     `db:"case_ids"`
+	RunsFound     int        `db:"runs_found"`
+	Status        string     `db:"status"`
+	DecidedReason string     `db:"decided_reason"`
+	CreatedAt     time.Time  `db:"created_at"`
+	DecidedAt     *time.Time `db:"decided_at"`
+}
+
+type reviewStateRow struct {
+	LastUntil *time.Time `db:"last_until"`
+	Now       time.Time  `db:"now"`
+}
+
+type addReviewArgs struct {
+	Until       time.Time `db:"until"`
+	Suggestions string    `db:"suggestions"`
+}
+
+type listSuggestionsArgs struct {
+	Status string `db:"status"`
+}
+
+type suggestionIDArgs struct {
+	ID string `db:"id"`
+}
+
+type moveCasesArgs struct {
+	HabitID      string `db:"habit_id"`
+	SuggestionID string `db:"suggestion_id"`
+}
+
+type decideSuggestionArgs struct {
+	updateHabitArgs
+	Status        string `db:"status"`
+	DecidedReason string `db:"decided_reason"`
+}
+
+func habitArgs(id string, text habits.HabitText) (updateHabitArgs, error) {
+	signs, err := json.Marshal(text.Signs)
+	if err != nil {
+		return updateHabitArgs{}, domain.Error(err, "encode habit signs", slog.String("habit_id", id))
+	}
+	notThis, err := json.Marshal(text.NotThis)
+	if err != nil {
+		return updateHabitArgs{}, domain.Error(err, "encode habit exclusions", slog.String("habit_id", id))
+	}
+	return updateHabitArgs{
+		ID:         id,
+		Name:       text.Name,
+		Definition: text.Definition,
+		Instead:    text.Instead,
+		Signs:      string(signs),
+		NotThis:    string(notThis),
+	}, nil
+}
+
+func (r suggestionRow) toSuggestion() (habits.Suggestion, error) {
+	signs := []string{}
+	if err := json.Unmarshal(r.Signs, &signs); err != nil {
+		return habits.Suggestion{}, domain.Error(err, "decode suggestion signs")
+	}
+	notThis := []string{}
+	if err := json.Unmarshal(r.NotThis, &notThis); err != nil {
+		return habits.Suggestion{}, domain.Error(err, "decode suggestion exclusions")
+	}
+	caseIDs := []string{}
+	if err := json.Unmarshal(r.CaseIDs, &caseIDs); err != nil {
+		return habits.Suggestion{}, domain.Error(err, "decode suggestion cases")
+	}
+	return habits.Suggestion{
+		NewSuggestion: habits.NewSuggestion{
+			Kind:    habits.SuggestionKind(r.Kind),
+			HabitID: r.HabitID,
+			HabitText: habits.HabitText{
+				Name:       r.Name,
+				Definition: r.Definition,
+				Instead:    r.Instead,
+				Signs:      signs,
+				NotThis:    notThis,
+			},
+			Reason:    r.Reason,
+			CaseIDs:   caseIDs,
+			RunsFound: r.RunsFound,
+		},
+		ID:            r.ID,
+		Status:        habits.SuggestionStatus(r.Status),
+		DecidedReason: r.DecidedReason,
+		CreatedAt:     r.CreatedAt,
+		DecidedAt:     r.DecidedAt,
+	}, nil
 }

@@ -138,8 +138,8 @@ func newTestConfig(t *testing.T, seed map[string]string) Config {
 }
 
 func TestNames(t *testing.T) {
-	t.Run("lists the five flows in order", func(t *testing.T) {
-		assert.Equal(t, []Name{Intake, Lessons, Habits, Dream, ProposalApply}, Names())
+	t.Run("lists the six flows in order", func(t *testing.T) {
+		assert.Equal(t, []Name{Intake, Lessons, Habits, HabitsReview, Dream, ProposalApply}, Names())
 	})
 }
 

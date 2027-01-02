@@ -27,6 +27,10 @@ const FLOWS: Partial<Record<string, FlowText>> = {
     name: "Habits",
     description: "Counts how often the assistant repeats each bad habit, from the messages that correct it.",
   },
+  "habits-review": {
+    name: "Habit review",
+    description: "Twice a month, looks for missing habits and unclear definitions, and suggests changes in the Inbox.",
+  },
   "daily-synth": { name: "Daily synthesis", description: "" },
   taskmine: { name: "Task mining", description: "" },
   [LIBRARY_FLOW]: { name: "Library edit", description: "" },

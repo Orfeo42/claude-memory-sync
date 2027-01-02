@@ -32,13 +32,13 @@ describe("HabitGraph", () => {
   it("shows nothing small with fewer than two full weeks with a rate", () => {
     const container = render(oneRatedWeek, "small");
     expect(container.querySelector(".mantine-LineChart-root")).toBeNull();
-    expect(screen.queryByText(/Graph starts/)).toBeNull();
+    expect(screen.queryByText(/The graph needs/)).toBeNull();
     expect(screen.queryByText(/Corrections per 100 messages/)).toBeNull();
   });
 
   it("says large when the graph starts and still shows the table", () => {
     const container = render(oneRatedWeek, "large");
-    expect(screen.getByText("Graph starts after two full weeks")).toBeInTheDocument();
+    expect(screen.getByText("The graph needs two full weeks with at least 50 messages each.")).toBeInTheDocument();
     expect(container.querySelector(".mantine-LineChart-root")).toBeNull();
     expect(screen.getByText("Show as table").closest("details")).not.toHaveAttribute("open");
   });

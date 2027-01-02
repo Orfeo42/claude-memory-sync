@@ -29,6 +29,19 @@ func sampleEvent() Event {
 }
 
 func TestSenderSend(t *testing.T) {
+	t.Run("suggestions are sent with kind, name and reason", func(t *testing.T) {
+		var body []byte
+		srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+			body, _ = io.ReadAll(r.Body)
+		}))
+		defer srv.Close()
+
+		ev := sampleEvent()
+		ev.Suggestions = []Suggestion{{Kind: "new", Name: "n", Reason: "r"}}
+		require.NoError(t, NewSender().Send(t.Context(), srv.URL, ev))
+		assert.Contains(t, string(body), `"suggestions":[{"kind":"new","name":"n","reason":"r"}]`)
+	})
+
 	t.Run("posts the event as json", func(t *testing.T) {
 		var method, contentType string
 		var body []byte

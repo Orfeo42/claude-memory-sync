@@ -7,6 +7,7 @@ const ROUTES: [string, Route][] = [
   ["#/overview", { section: "overview" }],
   ["#/inbox", { section: "inbox", id: null }],
   ["#/inbox/p1", { section: "inbox", id: "p1" }],
+  ["#/inbox/habits/s%2F1", { section: "inbox", id: "s/1", habit: true }],
   ["#/knowledge/files", { section: "knowledge", page: "files", path: null }],
   [
     "#/knowledge/files/global%2Frules%2Fgo.md",
@@ -45,6 +46,7 @@ const ROUTES: [string, Route][] = [
 
 const LEGACY: [string, string][] = [
   ["#/proposals", "#/inbox"],
+  ["#/inbox/habits", "#/inbox"],
   ["#/library", "#/knowledge/files"],
   ["#/library/global%2Frules%2Fgo.md", "#/knowledge/files/global%2Frules%2Fgo.md"],
   ["#/knowledge", "#/knowledge/files"],

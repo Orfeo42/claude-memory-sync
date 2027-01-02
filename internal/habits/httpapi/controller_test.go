@@ -143,6 +143,34 @@ func TestLists(t *testing.T) {
 	})
 }
 
+func TestCaseTotals(t *testing.T) {
+	t.Run("answers the totals", func(t *testing.T) {
+		repo := &habits.MockRepository{CaseTotalsFunc: func(_ context.Context) (habits.CaseTotals, error) {
+			return habits.CaseTotals{Habits: []habits.HabitTotal{{HabitID: "overbuilds", Cases: 3}}, WithoutHabit: 2}, nil
+		}}
+
+		rec := do(t, newHandler(repo), http.MethodGet, "/v1/habit-cases/totals", writerToken, "")
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		assert.Contains(t, rec.Body.String(), `"habits":[{"habit_id":"overbuilds","cases":3}]`)
+		assert.Contains(t, rec.Body.String(), `"without_habit":2`)
+	})
+
+	t.Run("no habits is an empty array", func(t *testing.T) {
+		repo := &habits.MockRepository{CaseTotalsFunc: func(_ context.Context) (habits.CaseTotals, error) {
+			return habits.CaseTotals{}, nil
+		}}
+
+		rec := do(t, newHandler(repo), http.MethodGet, "/v1/habit-cases/totals", writerToken, "")
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Contains(t, rec.Body.String(), `"habits":[]`)
+	})
+
+	t.Run("no token is 401", func(t *testing.T) {
+		rec := do(t, newHandler(&habits.MockRepository{}), http.MethodGet, "/v1/habit-cases/totals", "", "")
+		assert.Equal(t, http.StatusUnauthorized, rec.Code)
+	})
+}
+
 func TestWrites(t *testing.T) {
 	t.Run("adds cases with null habits", func(t *testing.T) {
 		rec := do(t, newHandler(emptyRepo()), http.MethodPost, "/v1/habit-cases", writerToken, `{"cases":[`+caseBody+`]}`)
@@ -270,5 +298,105 @@ func TestAdminRoutes(t *testing.T) {
 		rec := do(t, newHandler(repo), http.MethodPost, "/v1/habit-cases/delete", writerToken, `{"scopes":[{"machine":"","project":"p","session":""}]}`)
 		assert.Equal(t, http.StatusForbidden, rec.Code)
 		assert.Empty(t, repo.DeleteSessionDataCalls())
+	})
+}
+
+func TestSuggestionRoutes(t *testing.T) {
+	suggestionRepo := func() *habits.MockRepository {
+		return &habits.MockRepository{
+			ListHabitsFunc: func(_ context.Context) ([]habits.Habit, error) { return nil, nil },
+			ReviewStateFunc: func(_ context.Context) (habits.ReviewState, error) {
+				return habits.ReviewState{Now: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}, nil
+			},
+			AddReviewFunc:       func(_ context.Context, _ habits.Review) ([]habits.Suggestion, error) { return nil, nil },
+			ListSuggestionsFunc: func(_ context.Context, _ habits.SuggestionStatus) ([]habits.Suggestion, error) { return nil, nil },
+			GetSuggestionFunc: func(_ context.Context, id string) (habits.Suggestion, error) {
+				return habits.Suggestion{ID: id}, nil
+			},
+			SuggestionCasesFunc: func(_ context.Context, _ string) ([]habits.Case, error) { return nil, nil },
+			DecideSuggestionFunc: func(_ context.Context, id string, _ habits.SuggestionDecision) (habits.Suggestion, error) {
+				return habits.Suggestion{ID: id}, nil
+			},
+		}
+	}
+
+	t.Run("state has a null last time", func(t *testing.T) {
+		rec := do(t, newHandler(suggestionRepo()), http.MethodGet, "/v1/habit-reviews/state", writerToken, "")
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		assert.Contains(t, rec.Body.String(), `"last_until":null`)
+	})
+
+	t.Run("writer adds a review", func(t *testing.T) {
+		repo := suggestionRepo()
+		body := `{"until":"2026-01-01T00:00:00Z","suggestions":[{"kind":"new","habit_id":null,"name":"n","definition":"d","instead":"","signs":[],"not_this":[],"reason":"","case_ids":["c"],"runs_found":1}]}`
+
+		rec := do(t, newHandler(repo), http.MethodPost, "/v1/habit-reviews", writerToken, body)
+		require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+		assert.Contains(t, rec.Body.String(), `"suggestions":[]`)
+		assert.Equal(t, "n", repo.AddReviewCalls()[0].Review.Suggestions[0].Name)
+	})
+
+	t.Run("status filter reaches the repository", func(t *testing.T) {
+		repo := suggestionRepo()
+
+		rec := do(t, newHandler(repo), http.MethodGet, "/v1/habit-suggestions?status=pending", writerToken, "")
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		assert.Equal(t, habits.SuggestionPending, repo.ListSuggestionsCalls()[0].Status)
+	})
+
+	t.Run("unknown status is rejected", func(t *testing.T) {
+		rec := do(t, newHandler(suggestionRepo()), http.MethodGet, "/v1/habit-suggestions?status=other", writerToken, "")
+		assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
+	})
+
+	t.Run("gets a suggestion", func(t *testing.T) {
+		rec := do(t, newHandler(suggestionRepo()), http.MethodGet, "/v1/habit-suggestions/s1", writerToken, "")
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		assert.Contains(t, rec.Body.String(), `"id":"s1"`)
+	})
+
+	t.Run("lists its cases", func(t *testing.T) {
+		rec := do(t, newHandler(suggestionRepo()), http.MethodGet, "/v1/habit-suggestions/s1/cases", writerToken, "")
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		assert.Contains(t, rec.Body.String(), `"cases":[]`)
+	})
+
+	t.Run("admin decides without text", func(t *testing.T) {
+		repo := suggestionRepo()
+
+		rec := do(t, newHandler(repo), http.MethodPost, "/v1/habit-suggestions/s1/decide", adminToken, `{"approve":true,"reason":""}`)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		assert.Nil(t, repo.DecideSuggestionCalls()[0].Decision.Text)
+	})
+
+	t.Run("a null text is accepted", func(t *testing.T) {
+		rec := do(t, newHandler(suggestionRepo()), http.MethodPost, "/v1/habit-suggestions/s1/decide", adminToken, `{"approve":false,"text":null,"reason":"no"}`)
+		assert.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	})
+
+	t.Run("writer cannot decide", func(t *testing.T) {
+		repo := suggestionRepo()
+
+		rec := do(t, newHandler(repo), http.MethodPost, "/v1/habit-suggestions/s1/decide", writerToken, `{"approve":true,"reason":""}`)
+		assert.Equal(t, http.StatusForbidden, rec.Code)
+		assert.Empty(t, repo.DecideSuggestionCalls())
+	})
+
+	t.Run("no token cannot decide", func(t *testing.T) {
+		rec := do(t, newHandler(suggestionRepo()), http.MethodPost, "/v1/habit-suggestions/s1/decide", "", `{"approve":true,"reason":""}`)
+		assert.Equal(t, http.StatusUnauthorized, rec.Code)
+	})
+
+	t.Run("changed bounds reach the repository", func(t *testing.T) {
+		repo := emptyRepo()
+
+		rec := do(t, newHandler(repo), http.MethodGet, "/v1/habit-cases?changed_after=2026-01-01T00:00:00Z&changed_until=2026-01-02T00:00:00Z", writerToken, "")
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		filter := repo.ListCasesCalls()[0].Filter
+		require.NotNil(t, filter.ChangedAfter)
+		require.NotNil(t, filter.ChangedUntil)
+		assert.True(t, filter.ChangedAfter.Equal(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)))
+		assert.True(t, filter.ChangedUntil.Equal(time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)))
+		assert.Empty(t, filter.Verdict)
 	})
 }

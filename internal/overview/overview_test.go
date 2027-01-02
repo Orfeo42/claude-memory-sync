@@ -12,6 +12,7 @@ import (
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/flows"
 	"claude-memory-sync/internal/gitutil/gittest"
+	"claude-memory-sync/internal/habits"
 	"claude-memory-sync/internal/intake"
 	"claude-memory-sync/internal/knowgraph"
 	"claude-memory-sync/internal/layout"
@@ -59,6 +60,9 @@ func newFixture(t *testing.T) *fixture {
 		pipe: &MockPipeline{
 			ListFunc:     func(_ context.Context, _ client.ListParams) ([]pipeline.Proposal, error) { return nil, nil },
 			ListRunsFunc: func(_ context.Context, _ client.ListRunsParams) ([]runs.Run, error) { return nil, nil },
+			ListHabitSuggestionsFunc: func(_ context.Context, _ habits.SuggestionStatus) ([]habits.Suggestion, error) {
+				return nil, nil
+			},
 			ListChangesFunc: func(_ context.Context, _ client.ListChangesParams) ([]changes.Change, error) {
 				return nil, nil
 			},
@@ -140,7 +144,7 @@ func assertEmptyStore(t *testing.T, got Overview) {
 }
 
 func TestBuild(t *testing.T) {
-	t.Run("empty sources give empty arrays and the five flows", func(t *testing.T) {
+	t.Run("empty sources give empty arrays and the six flows", func(t *testing.T) {
 		got, err := newFixture(t).service().Build(t.Context(), testNow)
 
 		require.NoError(t, err)
@@ -154,6 +158,7 @@ func TestBuild(t *testing.T) {
 			{Name: "intake", NextRun: &next},
 			{Name: "lessons", NextRun: &next},
 			{Name: "habits", NextRun: &next},
+			{Name: "habits-review", NextRun: &next},
 			{Name: "dream", NextRun: &next},
 			{Name: "proposal-apply", NextRun: &next},
 		}, got.Flows)
@@ -212,6 +217,32 @@ func TestBuild(t *testing.T) {
 		assert.Len(t, f.graph.ViewCalls(), 1)
 	})
 
+	t.Run("counts pending habit suggestions into the total", func(t *testing.T) {
+		f := newFixture(t)
+		f.pipe.ListHabitSuggestionsFunc = func(_ context.Context, _ habits.SuggestionStatus) ([]habits.Suggestion, error) {
+			return []habits.Suggestion{{ID: "s1"}, {ID: "s2"}}, nil
+		}
+
+		got := buildWith(t, f)
+
+		assert.Equal(t, 2, got.Attention.PendingHabitSuggestions)
+		assert.Equal(t, 2, got.Attention.Total)
+		require.Len(t, f.pipe.ListHabitSuggestionsCalls(), 1)
+		assert.Equal(t, habits.SuggestionPending, f.pipe.ListHabitSuggestionsCalls()[0].Status)
+	})
+
+	t.Run("habit suggestions error fails the build with its section", func(t *testing.T) {
+		f := newFixture(t)
+		f.pipe.ListHabitSuggestionsFunc = func(_ context.Context, _ habits.SuggestionStatus) ([]habits.Suggestion, error) {
+			return nil, domain.Error(domain.ErrUpstream, "down")
+		}
+
+		_, err := f.service().Build(t.Context(), testNow)
+
+		require.ErrorIs(t, err, domain.ErrUpstream)
+		assert.Contains(t, domain.ErrorAttrs(err), slog.String("section", "habit_suggestions"))
+	})
+
 	t.Run("revoked machine needs no attention", func(t *testing.T) {
 		f := newFixture(t)
 		revoked := testNow.Add(-time.Hour)
@@ -235,7 +266,7 @@ func TestBuild(t *testing.T) {
 		got := buildWith(t, f)
 
 		assert.Equal(t, []runs.Run{}, got.Attention.FailedRuns)
-		assert.Equal(t, "ok", got.Flows[3].LastRun.ID)
+		assert.Equal(t, "ok", got.Flows[4].LastRun.ID)
 	})
 
 	t.Run("running after failed still lists the failed one", func(t *testing.T) {
@@ -248,7 +279,7 @@ func TestBuild(t *testing.T) {
 
 		require.Len(t, got.Attention.FailedRuns, 1)
 		assert.Equal(t, "bad", got.Attention.FailedRuns[0].ID)
-		assert.Equal(t, "now", got.Flows[3].LastRun.ID)
+		assert.Equal(t, "now", got.Flows[4].LastRun.ID)
 	})
 
 	t.Run("reports flows with running flag and last run", func(t *testing.T) {
@@ -269,6 +300,7 @@ func TestBuild(t *testing.T) {
 			{Name: "intake", LastRun: &runs.Run{ID: "last"}},
 			{Name: "lessons"},
 			{Name: "habits"},
+			{Name: "habits-review"},
 			{Name: "dream", Running: true},
 			{Name: "proposal-apply"},
 		}, got.Flows)

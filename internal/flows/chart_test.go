@@ -25,6 +25,7 @@ func TestChart(t *testing.T) {
 		assert.Equal(t, []string{"prepare", "apply", "cleanup"}, ids(ProposalApply))
 		assert.Equal(t, []string{"collect", "learn"}, ids(Lessons))
 		assert.Equal(t, []string{"collect", "count"}, ids(Habits))
+		assert.Equal(t, []string{"collect", "find", "improve", "save"}, ids(HabitsReview))
 	})
 
 	t.Run("stage and step ids are unique per flow", func(t *testing.T) {
@@ -122,6 +123,16 @@ func TestPromptFlow(t *testing.T) {
 		flow, ok = PromptFlow(applyCleanupPrompt)
 		assert.True(t, ok)
 		assert.Equal(t, ProposalApply, flow)
+	})
+
+	t.Run("the review prompts belong to the habit review", func(t *testing.T) {
+		flow, ok := PromptFlow(habitsReviewPrompt)
+		assert.True(t, ok)
+		assert.Equal(t, HabitsReview, flow)
+
+		flow, ok = PromptFlow(habitsDefinePrompt)
+		assert.True(t, ok)
+		assert.Equal(t, HabitsReview, flow)
 	})
 
 	t.Run("every intake, lessons, habits and dream prompt has a flow", func(t *testing.T) {

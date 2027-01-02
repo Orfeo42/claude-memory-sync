@@ -26,6 +26,7 @@ const DUE_SOON_MS = 30_000;
 
 const calm: Attention = {
   pending_proposals: 0,
+  pending_habit_suggestions: 0,
   failed_runs: [],
   held_files: [],
   machines_without_token: [],
@@ -80,11 +81,24 @@ describe("OverviewPage", () => {
     expect(screen.queryByRole("link", { name: "Review in Inbox" })).toBeNull();
   });
 
+  it.each([
+    [1, "1 habit suggestion is waiting for you"],
+    [3, "3 habit suggestions are waiting for you"],
+  ])("says that habit suggestions wait (%i)", async (count, title) => {
+    vi.mocked(api.getOverview).mockResolvedValue(
+      makeOverview({ attention: { ...calm, pending_habit_suggestions: count, total: count } }),
+    );
+    testRender(<OverviewPage />);
+    expect(await screen.findByText(title)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Review in Inbox" })).toHaveAttribute("href", "#/inbox");
+  });
+
   it("shows every kind of attention with its link", async () => {
     vi.mocked(api.getOverview).mockResolvedValue(
       makeOverview({
         attention: {
           pending_proposals: 2,
+          pending_habit_suggestions: 0,
           failed_runs: [makeRun({ id: "run-9", flow: "dream", status: "failed", error: "model timeout\nstack" })],
           held_files: [
             { machine: "alpha-pc", path: "projects/alpha-project/memory/a.md", reason: "too large" },

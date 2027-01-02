@@ -21,6 +21,7 @@ vi.mock("./api", async (importOriginal) => ({
   chatLibraryFile: vi.fn(),
   chatProposal: vi.fn(),
   listProposals: vi.fn(),
+  listHabitSuggestions: vi.fn(),
   getProposal: vi.fn(),
   decideProposal: vi.fn(),
 }));
@@ -119,6 +120,7 @@ describe("leaving an unsaved edit", () => {
     vi.mocked(api.getFootprint).mockRejectedValue(new Error("no cost"));
     vi.mocked(api.getOverview).mockRejectedValue(new Error("no overview"));
     vi.mocked(api.chatProposal).mockResolvedValue("because");
+    vi.mocked(api.listHabitSuggestions).mockResolvedValue([]);
     vi.mocked(api.listProposals).mockResolvedValue([makeProposal({ id: "p1" }), makeProposal({ id: "p2" })]);
     vi.mocked(api.getProposal).mockImplementation((id) =>
       Promise.resolve({ proposal: makeProposal({ id }), events: [] }),

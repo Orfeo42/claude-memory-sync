@@ -9,6 +9,7 @@ const (
 	chartApplyID      = "apply"
 	chartCollectID    = "collect"
 	chartCollectTitle = "Collect"
+	chartSaveID       = "save"
 )
 
 const (
@@ -40,6 +41,11 @@ const (
 	stepPickSessions       = "pick_sessions"
 	stepLessonsPrefix      = "lessons:"
 	stepHabitsPrefix       = "habits:"
+	stepCollect            = "collect"
+	stepFindPrefix         = "find:"
+	stepCompare            = "compare"
+	stepDefine             = "define"
+	stepSave               = chartSaveID
 )
 
 type ChartStep struct {
@@ -67,6 +73,8 @@ func Chart(flow Name) []ChartStage {
 		return lessonsChart()
 	case Habits:
 		return habitsChart()
+	case HabitsReview:
+		return habitsReviewChart()
 	case Dream:
 		return slices.Concat(dreamNotesChart(), dreamKnowledgeChart())
 	case ProposalApply:
@@ -119,7 +127,7 @@ func lessonsChart() []ChartStage {
 		{ID: "learn", Title: "Learn", Note: "For each project with new sessions", Steps: []ChartStep{
 			{ID: "extract", Title: "Find lessons", Description: "Writes down lasting lessons from the sessions, and drops every one whose quote is not found in them.", Prompt: lessonsExtractPrompt, Runs: []string{stepLessonsPrefix}},
 			{ID: "check", Title: "Check known lessons", Description: "Drops the lessons that notes, rules or skills already tell.", When: "Only when lessons were found", Prompt: lessonsCheckPrompt, Runs: []string{stepLessonsPrefix}},
-			{ID: "save", Title: "Save lessons", Description: "Saves each new lesson as a new note, remembers how far the sessions were read and publishes the notes.", Runs: []string{stepLessonsPrefix}},
+			{ID: chartSaveID, Title: "Save lessons", Description: "Saves each new lesson as a new note, remembers how far the sessions were read and publishes the notes.", Runs: []string{stepLessonsPrefix}},
 		}},
 	}
 }
@@ -132,7 +140,25 @@ func habitsChart() []ChartStage {
 		{ID: "count", Title: "Count", Note: "For each batch of new messages", Steps: []ChartStep{
 			{ID: "mark", Title: "Find corrections", Description: "Picks the messages in which you corrected the assistant.", Prompt: habitsMarkPrompt, Runs: []string{stepHabitsPrefix}},
 			{ID: "sort", Title: "Sort into habits", Description: "Puts each correction under the habit that it shows.", When: "Only when corrections were found", Prompt: habitsSortPrompt, Runs: []string{stepHabitsPrefix}},
-			{ID: "save", Title: "Save", Description: "Saves the corrections and the daily numbers, and remembers how far the sessions were read.", Runs: []string{stepHabitsPrefix}},
+			{ID: chartSaveID, Title: "Save", Description: "Saves the corrections and the daily numbers, and remembers how far the sessions were read.", Runs: []string{stepHabitsPrefix}},
+		}},
+	}
+}
+
+func habitsReviewChart() []ChartStage {
+	return []ChartStage{
+		{ID: chartCollectID, Title: chartCollectTitle, Steps: []ChartStep{
+			{ID: "read", Title: "Read corrections", Description: "Reads the corrections stored or changed since the last review.", Runs: []string{stepCollect}},
+		}},
+		{ID: "find", Title: "Find habits", Note: "Only with " + strconv.Itoa(habitsReviewMinCases) + " or more corrections from " + strconv.Itoa(habitsReviewMinSessions) + " or more sessions", Steps: []ChartStep{
+			{ID: "find", Title: "Look for missing habits", Description: "Asks " + strconv.Itoa(habitsReviewRuns) + " times for faults that no habit describes well.", Prompt: habitsReviewPrompt, Runs: []string{stepFindPrefix}},
+			{ID: "compare", Title: "Keep what is found twice", Description: "Keeps only the faults that at least " + strconv.Itoa(habitsReviewMinRuns) + " answers share.", Runs: []string{stepCompare}},
+		}},
+		{ID: "improve", Title: "Improve definitions", Steps: []ChartStep{
+			{ID: "define", Title: "Improve definitions", Description: "Suggests clearer definitions for the habits that led to corrections you moved.", When: "Only when you moved corrections", Prompt: habitsDefinePrompt, Runs: []string{stepDefine}},
+		}},
+		{ID: chartSaveID, Title: "Save", Steps: []ChartStep{
+			{ID: chartSaveID, Title: "Save suggestions", Description: "Saves the suggestions for you to decide, and remembers how far the corrections were read.", Runs: []string{stepSave}},
 		}},
 	}
 }

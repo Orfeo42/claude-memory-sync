@@ -2,6 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ApiError,
   decideHabitCase,
+  decideHabitSuggestion,
+  getHabitSuggestion,
+  listHabitSuggestions,
   deleteHabitCase,
   decideProposal,
   listHabitCases,
@@ -51,6 +54,7 @@ import {
   makeHabit,
   makeHabitCase,
   makeHabitList,
+  makeHabitSuggestion,
   makeProposal,
   makeRun,
   makeStep,
@@ -554,6 +558,7 @@ describe("redesign endpoints", () => {
     generated_at: "2026-11-06T10:00:00Z",
     attention: {
       pending_proposals: 1,
+      pending_habit_suggestions: 0,
       failed_runs: [makeRun()],
       held_files: [{ machine: "a", path: "b", reason: "c" }],
       machines_without_token: ["a"],
@@ -810,6 +815,35 @@ describe("habits api", () => {
     expect(lastCall().url).toBe("/api/habit-cases/c1/decision");
     expect(lastCall().init.method).toBe("POST");
     expect(lastCall().init.body).toBe(JSON.stringify(decision));
+  });
+
+  it("lists suggestions by status", async () => {
+    fetchMock.mockImplementation(() => Promise.resolve(json({ suggestions: [makeHabitSuggestion()] })));
+    await expect(listHabitSuggestions("pending")).resolves.toEqual([makeHabitSuggestion()]);
+    expect(lastCall().url).toBe("/api/habit-suggestions?status=pending");
+    await listHabitSuggestions(undefined);
+    expect(lastCall().url).toBe("/api/habit-suggestions");
+  });
+
+  it("reads and decides a suggestion", async () => {
+    const detail = { suggestion: makeHabitSuggestion(), habit: null, cases: [] };
+    fetchMock.mockResolvedValue(json(detail));
+    await expect(getHabitSuggestion("a b")).resolves.toEqual(detail);
+    expect(lastCall().url).toBe("/api/habit-suggestions/a%20b");
+    fetchMock.mockResolvedValue(json(makeHabitSuggestion()));
+    await expect(decideHabitSuggestion("s1", false, null, "no")).resolves.toEqual(makeHabitSuggestion());
+    expect(lastCall().url).toBe("/api/habit-suggestions/s1/decide");
+    expect(lastCall().init.method).toBe("POST");
+    expect(lastCall().init.body).toBe(JSON.stringify({ approve: false, text: null, reason: "no" }));
+  });
+
+  it("rejects malformed suggestion answers", async () => {
+    fetchMock.mockImplementation(() => Promise.resolve(json({})));
+    await expect(listHabitSuggestions(undefined)).rejects.toThrow("Malformed habit suggestions");
+    await expect(getHabitSuggestion("s1")).rejects.toThrow("Malformed habit suggestion");
+    await expect(decideHabitSuggestion("s1", true, null, "")).rejects.toThrow(
+      "Malformed habit suggestion decision",
+    );
   });
 
   it("deletes a case", async () => {

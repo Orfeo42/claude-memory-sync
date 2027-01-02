@@ -1,15 +1,12 @@
-import { Alert, Anchor, Button, Group, NativeSelect, Stack, Text } from "@mantine/core";
+import { Alert, Button, Group, NativeSelect, Stack } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { useState } from "react";
 import type { JSX } from "react";
 import { decideHabitCase, deleteHabitCase, errorMessage } from "../api";
-import { hrefFor } from "../route";
 import type { HabitCase, HabitDecision } from "../types";
 import { ConfirmButton } from "../ui/ConfirmButton";
-import { LongText } from "../ui/LongText";
-import { projectLabel } from "../ui/names";
-import { RelativeTime } from "../ui/RelativeTime";
 import classes from "./ActivityPage.module.css";
+import { HabitCaseContent } from "./HabitCaseContent";
 import { NO_HABIT } from "./labels";
 
 type Props = {
@@ -47,55 +44,7 @@ export const HabitCaseItem = ({ habitCase, targets, secondName, onChanged }: Pro
 
   return (
     <Stack component="li" gap="xs" className={classes.entry}>
-      <Text c="dimmed" style={{ overflowWrap: "anywhere" }}>
-        {projectLabel(habitCase.project)}
-        {" · "}
-        <RelativeTime value={habitCase.at} />
-      </Text>
-      {habitCase.decided_at !== null && <Text fw={600}>Checked by you</Text>}
-      <LongText content={habitCase.user} />
-      {secondName !== undefined && (
-        <Text size="sm" c="dimmed">
-          Could also be: {secondName}
-        </Text>
-      )}
-      {(habitCase.asked !== "" || habitCase.did !== "" || habitCase.said !== "") && (
-        <details>
-          <summary className={classes.summary}>What came before</summary>
-          <Stack gap="xs" mt="xs">
-            {habitCase.asked !== "" && (
-              <>
-                <Text fw={600}>Asked</Text>
-                <LongText content={habitCase.asked} />
-              </>
-            )}
-            {habitCase.did !== "" && (
-              <>
-                <Text fw={600}>Did</Text>
-                <LongText content={habitCase.did} plain />
-              </>
-            )}
-            {habitCase.said !== "" && (
-              <>
-                <Text fw={600}>Said</Text>
-                <LongText content={habitCase.said} />
-              </>
-            )}
-          </Stack>
-        </details>
-      )}
-      {habitCase.afterward !== "" && (
-        <details>
-          <summary className={classes.summary}>What came after</summary>
-          <LongText content={habitCase.afterward} />
-        </details>
-      )}
-      <Anchor
-        href={hrefFor({ section: "activity", view: "sessions", id: habitCase.session_id })}
-        style={{ alignSelf: "flex-start" }}
-      >
-        Open in session
-      </Anchor>
+      <HabitCaseContent habitCase={habitCase} secondName={secondName} />
       <Group gap="sm" align="flex-end">
         {(!rejected || choosing) && (
           <NativeSelect

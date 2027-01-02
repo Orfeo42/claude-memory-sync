@@ -15,6 +15,7 @@ import (
 	"claude-memory-sync/internal/flows"
 	"claude-memory-sync/internal/footprint"
 	"claude-memory-sync/internal/gitutil"
+	"claude-memory-sync/internal/habits"
 	"claude-memory-sync/internal/intake"
 	"claude-memory-sync/internal/knowgraph"
 	"claude-memory-sync/internal/pipeline"
@@ -39,12 +40,13 @@ type HeldFile struct {
 }
 
 type Attention struct {
-	PendingProposals     int        `json:"pending_proposals"`
-	FailedRuns           []runs.Run `json:"failed_runs"`
-	HeldFiles            []HeldFile `json:"held_files"`
-	MachinesWithoutToken []string   `json:"machines_without_token"`
-	BrokenLinks          int        `json:"broken_links"`
-	Total                int        `json:"total"`
+	PendingProposals        int        `json:"pending_proposals"`
+	PendingHabitSuggestions int        `json:"pending_habit_suggestions"`
+	FailedRuns              []runs.Run `json:"failed_runs"`
+	HeldFiles               []HeldFile `json:"held_files"`
+	MachinesWithoutToken    []string   `json:"machines_without_token"`
+	BrokenLinks             int        `json:"broken_links"`
+	Total                   int        `json:"total"`
 }
 
 type Flow struct {
@@ -85,6 +87,7 @@ type Pipeline interface {
 	List(ctx context.Context, params client.ListParams) ([]pipeline.Proposal, error)
 	ListRuns(ctx context.Context, params client.ListRunsParams) ([]runs.Run, error)
 	ListChanges(ctx context.Context, params client.ListChangesParams) ([]changes.Change, error)
+	ListHabitSuggestions(ctx context.Context, status habits.SuggestionStatus) ([]habits.Suggestion, error)
 }
 
 type Settings interface {
@@ -136,6 +139,10 @@ func (s Service) Build(ctx context.Context, now time.Time) (Overview, error) {
 	if err != nil {
 		return Overview{}, domain.WrapError(err, slog.String("section", "proposals"))
 	}
+	suggestions, err := s.Pipeline.ListHabitSuggestions(ctx, habits.SuggestionPending)
+	if err != nil {
+		return Overview{}, domain.WrapError(err, slog.String("section", "habit_suggestions"))
+	}
 	flowState, err := s.flowSummary(ctx, now)
 	if err != nil {
 		return Overview{}, domain.WrapError(err, slog.String("section", "flows"))
@@ -157,14 +164,15 @@ func (s Service) Build(ctx context.Context, now time.Time) (Overview, error) {
 	}
 
 	attention := Attention{
-		PendingProposals:     len(pending),
-		FailedRuns:           flowState.failed,
-		HeldFiles:            machineState.held,
-		MachinesWithoutToken: machineState.withoutToken,
-		BrokenLinks:          store.brokenLinks,
+		PendingProposals:        len(pending),
+		PendingHabitSuggestions: len(suggestions),
+		FailedRuns:              flowState.failed,
+		HeldFiles:               machineState.held,
+		MachinesWithoutToken:    machineState.withoutToken,
+		BrokenLinks:             store.brokenLinks,
 	}
-	attention.Total = attention.PendingProposals + len(attention.FailedRuns) + len(attention.HeldFiles) +
-		len(attention.MachinesWithoutToken) + attention.BrokenLinks
+	attention.Total = attention.PendingProposals + attention.PendingHabitSuggestions + len(attention.FailedRuns) +
+		len(attention.HeldFiles) + len(attention.MachinesWithoutToken) + attention.BrokenLinks
 
 	return Overview{
 		GeneratedAt:   now,

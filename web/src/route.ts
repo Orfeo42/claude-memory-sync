@@ -7,7 +7,7 @@ export type SessionPlace = { log: string; entry: number };
 
 export type Route =
   | { section: "overview" }
-  | { section: "inbox"; id: string | null }
+  | { section: "inbox"; id: string | null; habit?: true }
   | { section: "knowledge"; page: "files"; path: string | null }
   | { section: "knowledge"; page: "network"; id: string | null }
   | { section: "knowledge"; page: "insights" }
@@ -51,6 +51,15 @@ const parseKnowledge = (parts: readonly string[]): Route => {
     default:
       return { section: "knowledge", page: "network", id: decode(parts) };
   }
+};
+
+const parseInbox = (parts: readonly string[]): Route => {
+  const [first = "", ...rest] = parts;
+  if (first !== "habits") {
+    return { section: "inbox", id: decode(parts) };
+  }
+  const id = decode(rest);
+  return id === null ? { section: "inbox", id } : { section: "inbox", id, habit: true };
 };
 
 const parseActivity = (parts: readonly string[]): Route => {
@@ -103,7 +112,7 @@ export const parseRoute = (hash: string): Route => {
   const [first = "", ...rest] = hash.replace(/^#\/?/, "").split("/");
   switch (first) {
     case "inbox":
-      return { section: "inbox", id: decode(rest) };
+      return parseInbox(rest);
     case "proposals":
       return { section: "inbox", id: null };
     case "knowledge":
@@ -137,7 +146,7 @@ export const hrefFor = (route: Route): string => {
     case "overview":
       return "#/overview";
     case "inbox":
-      return withPart("#/inbox", route.id);
+      return withPart(route.habit === true ? "#/inbox/habits" : "#/inbox", route.id);
     case "activity": {
       if (route.view === "runs") {
         return withPart("#/activity", route.id);

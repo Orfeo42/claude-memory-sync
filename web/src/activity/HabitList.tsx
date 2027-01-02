@@ -7,8 +7,7 @@ import { EmptyState } from "../ui/EmptyState";
 import { ErrorState } from "../ui/ErrorState";
 import { HabitGraph } from "../ui/HabitGraph";
 import {
-  casesInWeeks,
-  habitCaseCount,
+  casesText,
   HABIT_WEEKS,
   maxHabitRate,
   NO_CASES_TEXT,
@@ -47,7 +46,7 @@ export const HabitList = ({ selected, revision, onOpen }: Props): JSX.Element =>
     return <ErrorState message={state.message} onRetry={state.retry} />;
   }
 
-  const { habits, weeks } = state.data;
+  const { habits, weeks, without_habit: withoutHabit } = state.data;
   const completeWeeks = weeks
     .filter((week) => week.complete && week.messages > 0)
     .slice(-RATED_WEEKS)
@@ -58,13 +57,13 @@ export const HabitList = ({ selected, revision, onOpen }: Props): JSX.Element =>
       id: habit.id,
       name: habit.name,
       trend: habit.trend,
-      cases: habitCaseCount(weeks, habit.id),
+      cases: habit.cases,
     })),
     {
       id: NO_HABIT,
       name: NO_HABIT_NAME,
       trend: null,
-      cases: weeks.reduce((total, week) => total + week.without_habit, 0),
+      cases: withoutHabit,
     },
     { id: NOT_CORRECTIONS, name: NOT_CORRECTION_NAME, trend: null, cases: null },
   ];
@@ -102,14 +101,15 @@ export const HabitList = ({ selected, revision, onOpen }: Props): JSX.Element =>
             description={
               row.cases === null ? undefined : (
                 <Stack component="span" gap={4}>
-                  {row.trend !== null && (
-                    <>
-                      <TrendLabel trend={row.trend} />
-                      <HabitGraph habitId={row.id} weeks={weeks} yMax={yMax} size="small" />
-                    </>
-                  )}
+                  {row.trend !== null && <TrendLabel trend={row.trend} />}
+                  <HabitGraph
+                    habitId={row.id === NO_HABIT ? null : row.id}
+                    weeks={weeks}
+                    yMax={yMax}
+                    size="small"
+                  />
                   <Text span size="sm">
-                    {casesInWeeks(row.cases, weeks)}
+                    {casesText(row.cases)}
                   </Text>
                 </Stack>
               )

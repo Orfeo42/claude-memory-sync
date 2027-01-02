@@ -2,8 +2,10 @@ package synthapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -30,6 +32,10 @@ func habitCaseSessionID() string {
 	return extractstore.Key{Machine: "alpha-pc", Project: "HOME-alpha-project", Session: "alpha-session"}.ID()
 }
 
+func noTotals(context.Context) (habits.CaseTotals, error) {
+	return habits.CaseTotals{}, nil
+}
+
 func TestListHabits(t *testing.T) {
 	stored := func() *MockHabits {
 		return &MockHabits{
@@ -39,6 +45,7 @@ func TestListHabits(t *testing.T) {
 			ListWeeksFunc: func(context.Context, int) ([]habits.Week, error) {
 				return []habits.Week{{Start: "2026-12-28", Corrections: 3}}, nil
 			},
+			HabitCaseTotalsFunc: noTotals,
 		}
 	}
 
@@ -66,12 +73,80 @@ func TestListHabits(t *testing.T) {
 			ListWeeksFunc: func(context.Context, int) ([]habits.Week, error) {
 				return []habits.Week{week("2026-12-14", 2), week("2026-12-21", 30)}, nil
 			},
+			HabitCaseTotalsFunc: noTotals,
 		}
 		rec := do(t, New(Deps{Habits: found}), http.MethodGet, "/api/habits", "")
 
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 		assert.Contains(t, rec.Body.String(), `"instead":"Read first"`)
 		assert.Contains(t, rec.Body.String(), `"trend":"worse"`)
+	})
+
+	t.Run("answers the case totals of each habit and of no habit", func(t *testing.T) {
+		found := stored()
+		found.ListHabitsFunc = func(context.Context) ([]habits.Habit, error) {
+			return []habits.Habit{{ID: habitID}, {ID: "overbuilds"}}, nil
+		}
+		found.HabitCaseTotalsFunc = func(context.Context) (habits.CaseTotals, error) {
+			return habits.CaseTotals{Habits: []habits.HabitTotal{{HabitID: habitID, Cases: 7}}, WithoutHabit: 5}, nil
+		}
+		rec := do(t, New(Deps{Habits: found}), http.MethodGet, "/api/habits", "")
+
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		assert.Contains(t, rec.Body.String(), `"trend":"unknown","cases":7`)
+		assert.Contains(t, rec.Body.String(), `"trend":"unknown","cases":0`)
+		assert.Contains(t, rec.Body.String(), `"without_habit":5`)
+	})
+
+	t.Run("an error on the case totals is 502", func(t *testing.T) {
+		found := stored()
+		found.HabitCaseTotalsFunc = func(context.Context) (habits.CaseTotals, error) {
+			return habits.CaseTotals{}, domain.Error(domain.ErrUpstream, "pipeline-api down")
+		}
+		rec := do(t, New(Deps{Habits: found}), http.MethodGet, "/api/habits", "")
+
+		assert.Equal(t, http.StatusBadGateway, rec.Code)
+	})
+
+	t.Run("2 weeks have the same trend as 12 and answer two weeks", func(t *testing.T) {
+		stored := func(_ context.Context, count int) ([]habits.Week, error) {
+			all := make([]habits.Week, 0, 12)
+			for i := range 12 {
+				cases := 2
+				if i >= 10 {
+					cases = 30
+				}
+				all = append(all, habits.Week{Start: "week-" + strconv.Itoa(i), Complete: true, Messages: 100, Habits: []habits.HabitCount{{HabitID: habitID, Cases: cases}}})
+			}
+			return all[12-count:], nil
+		}
+		answer := func(t *testing.T, query string) listHabitsOutput {
+			t.Helper()
+			found := &MockHabits{
+				ListHabitsFunc: func(context.Context) ([]habits.Habit, error) {
+					return []habits.Habit{{ID: habitID}}, nil
+				},
+				ListWeeksFunc:       stored,
+				HabitCaseTotalsFunc: noTotals,
+			}
+			rec := do(t, New(Deps{Habits: found}), http.MethodGet, "/api/habits?"+query, "")
+			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+			require.Len(t, found.ListWeeksCalls(), 1)
+			assert.Equal(t, 12, found.ListWeeksCalls()[0].Weeks)
+			var out listHabitsOutput
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out.Body))
+			return out
+		}
+
+		short := answer(t, "weeks=2")
+		long := answer(t, "weeks=12")
+
+		assert.Equal(t, habits.TrendWorse, long.Body.Habits[0].Trend)
+		assert.Equal(t, long.Body.Habits[0].Trend, short.Body.Habits[0].Trend)
+		require.Len(t, short.Body.Weeks, 2)
+		assert.Equal(t, "week-10", short.Body.Weeks[0].Start)
+		assert.Equal(t, "week-11", short.Body.Weeks[1].Start)
+		assert.Len(t, long.Body.Weeks, 12)
 	})
 
 	t.Run("asks for 12 weeks by default", func(t *testing.T) {
@@ -85,8 +160,9 @@ func TestListHabits(t *testing.T) {
 
 	t.Run("no habits and no weeks are empty arrays", func(t *testing.T) {
 		found := &MockHabits{
-			ListHabitsFunc: func(context.Context) ([]habits.Habit, error) { return nil, nil },
-			ListWeeksFunc:  func(context.Context, int) ([]habits.Week, error) { return nil, nil },
+			ListHabitsFunc:      func(context.Context) ([]habits.Habit, error) { return nil, nil },
+			ListWeeksFunc:       func(context.Context, int) ([]habits.Week, error) { return nil, nil },
+			HabitCaseTotalsFunc: noTotals,
 		}
 		rec := do(t, New(Deps{Habits: found}), http.MethodGet, "/api/habits", "")
 
@@ -247,6 +323,7 @@ func TestListHabitCases(t *testing.T) {
 		assert.Contains(t, rec.Body.String(), `"id":"`+habitCaseID+`"`)
 		assert.Contains(t, rec.Body.String(), `"session":"alpha-session"`)
 		assert.Contains(t, rec.Body.String(), `"session_id":"`+habitCaseSessionID()+`"`)
+		assert.Contains(t, rec.Body.String(), `"sorted_habit_id":null`)
 	})
 
 	t.Run("applies the defaults", func(t *testing.T) {
@@ -404,5 +481,200 @@ func TestDeleteHabitCase(t *testing.T) {
 		rec := do(t, New(Deps{Habits: found}), http.MethodDelete, path, "")
 
 		assert.Equal(t, http.StatusNotFound, rec.Code)
+	})
+}
+
+const suggestionID = "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+
+func TestListHabitSuggestions(t *testing.T) {
+	listing := func(list []habits.Suggestion) *MockHabits {
+		return &MockHabits{ListHabitSuggestionsFunc: func(context.Context, habits.SuggestionStatus) ([]habits.Suggestion, error) {
+			return list, nil
+		}}
+	}
+
+	t.Run("passes the status and answers empty arrays inside", func(t *testing.T) {
+		found := listing([]habits.Suggestion{{ID: suggestionID}})
+		rec := do(t, New(Deps{Habits: found}), http.MethodGet, "/api/habit-suggestions?status=pending", "")
+
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		require.Len(t, found.ListHabitSuggestionsCalls(), 1)
+		assert.Equal(t, habits.SuggestionPending, found.ListHabitSuggestionsCalls()[0].Status)
+		assert.Contains(t, rec.Body.String(), `"id":"`+suggestionID+`"`)
+		assert.Contains(t, rec.Body.String(), `"signs":[],"not_this":[]`)
+		assert.Contains(t, rec.Body.String(), `"case_ids":[]`)
+	})
+
+	t.Run("no status and no suggestions are an empty array", func(t *testing.T) {
+		found := listing(nil)
+		rec := do(t, New(Deps{Habits: found}), http.MethodGet, "/api/habit-suggestions", "")
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Equal(t, habits.SuggestionStatus(""), found.ListHabitSuggestionsCalls()[0].Status)
+		assert.Contains(t, rec.Body.String(), `"suggestions":[]`)
+	})
+
+	t.Run("an unknown status is 422", func(t *testing.T) {
+		found := listing(nil)
+		rec := do(t, New(Deps{Habits: found}), http.MethodGet, "/api/habit-suggestions?status=open", "")
+
+		assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
+		assert.Empty(t, found.ListHabitSuggestionsCalls())
+	})
+
+	t.Run("an upstream error is 502", func(t *testing.T) {
+		found := &MockHabits{ListHabitSuggestionsFunc: func(context.Context, habits.SuggestionStatus) ([]habits.Suggestion, error) {
+			return nil, domain.Error(domain.ErrUpstream, "pipeline-api down")
+		}}
+		rec := do(t, New(Deps{Habits: found}), http.MethodGet, "/api/habit-suggestions", "")
+
+		assert.Equal(t, http.StatusBadGateway, rec.Code)
+	})
+}
+
+func TestGetHabitSuggestion(t *testing.T) {
+	path := "/api/habit-suggestions/" + suggestionID
+	getting := func(kind habits.SuggestionKind, habit *string) *MockHabits {
+		return &MockHabits{
+			GetHabitSuggestionFunc: func(_ context.Context, id string) (habits.Suggestion, error) {
+				return habits.Suggestion{ID: id, NewSuggestion: habits.NewSuggestion{Kind: kind, HabitID: habit}}, nil
+			},
+			ListHabitSuggestionCasesFunc: func(context.Context, string) ([]habits.Case, error) {
+				return []habits.Case{habitCaseOfSession()}, nil
+			},
+			ListHabitsFunc: func(context.Context) ([]habits.Habit, error) {
+				return []habits.Habit{{ID: "overbuilds"}, {ID: habitID, Name: "Current name"}}, nil
+			},
+		}
+	}
+	id := habitID
+
+	t.Run("answers the current habit of a definition", func(t *testing.T) {
+		found := getting(habits.SuggestionDefinition, &id)
+		rec := do(t, New(Deps{Habits: found}), http.MethodGet, path, "")
+
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		assert.Equal(t, suggestionID, found.GetHabitSuggestionCalls()[0].ID)
+		assert.Equal(t, suggestionID, found.ListHabitSuggestionCasesCalls()[0].ID)
+		assert.Contains(t, rec.Body.String(), `"name":"Current name"`)
+		assert.Contains(t, rec.Body.String(), `"session_id":"`+habitCaseSessionID()+`"`)
+		assert.Contains(t, rec.Body.String(), `"case_ids":[]`)
+		assert.NotContains(t, rec.Body.String(), `null,"not_this"`)
+	})
+
+	t.Run("a new habit has no current habit", func(t *testing.T) {
+		found := getting(habits.SuggestionNew, nil)
+		rec := do(t, New(Deps{Habits: found}), http.MethodGet, path, "")
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Contains(t, rec.Body.String(), `"habit":null`)
+		assert.Empty(t, found.ListHabitsCalls())
+	})
+
+	t.Run("no cases are an empty array", func(t *testing.T) {
+		found := getting(habits.SuggestionNew, nil)
+		found.ListHabitSuggestionCasesFunc = func(context.Context, string) ([]habits.Case, error) { return nil, nil }
+		rec := do(t, New(Deps{Habits: found}), http.MethodGet, path, "")
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Contains(t, rec.Body.String(), `"cases":[]`)
+	})
+
+	t.Run("a malformed id is 422", func(t *testing.T) {
+		found := &MockHabits{}
+		rec := do(t, New(Deps{Habits: found}), http.MethodGet, "/api/habit-suggestions/not-a-uuid", "")
+
+		assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
+		assert.Empty(t, found.GetHabitSuggestionCalls())
+	})
+
+	t.Run("an unknown suggestion is 404", func(t *testing.T) {
+		found := &MockHabits{GetHabitSuggestionFunc: func(context.Context, string) (habits.Suggestion, error) {
+			return habits.Suggestion{}, domain.Error(domain.ErrNotFound, "no suggestion")
+		}}
+		rec := do(t, New(Deps{Habits: found}), http.MethodGet, path, "")
+
+		assert.Equal(t, http.StatusNotFound, rec.Code)
+	})
+}
+
+func TestDecideHabitSuggestion(t *testing.T) {
+	path := "/api/habit-suggestions/" + suggestionID + "/decide"
+	deciding := func(err error) *MockHabits {
+		return &MockHabits{DecideHabitSuggestionFunc: func(_ context.Context, id string, _ habits.SuggestionDecision) (habits.Suggestion, error) {
+			return habits.Suggestion{ID: id}, err
+		}}
+	}
+	rejected := func(t *testing.T, body string) {
+		t.Helper()
+		found := deciding(nil)
+		rec := do(t, New(Deps{Habits: found}), http.MethodPost, path, body)
+
+		assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
+		assert.Empty(t, found.DecideHabitSuggestionCalls())
+	}
+	failing := func(t *testing.T, cause error) int {
+		t.Helper()
+		found := deciding(domain.Error(cause, "refused"))
+		return do(t, New(Deps{Habits: found}), http.MethodPost, path, `{"approve":true,"text":null,"reason":""}`).Code
+	}
+
+	t.Run("passes an edited approval", func(t *testing.T) {
+		found := deciding(nil)
+		rec := do(t, New(Deps{Habits: found}), http.MethodPost, path, `{"approve":true,"text":`+habitText+`,"reason":"ok"}`)
+
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		require.Len(t, found.DecideHabitSuggestionCalls(), 1)
+		assert.Equal(t, suggestionID, found.DecideHabitSuggestionCalls()[0].ID)
+		assert.Equal(t, habits.SuggestionDecision{Approve: true, Reason: "ok", Text: &habits.HabitText{Name: "Guesses", Definition: "Says without reading", Instead: "Read first", Signs: []string{"no source"}, NotThis: []string{"asked to guess"}}}, found.DecideHabitSuggestionCalls()[0].Decision)
+		assert.Contains(t, rec.Body.String(), `"case_ids":[]`)
+	})
+
+	t.Run("passes a null text", func(t *testing.T) {
+		found := deciding(nil)
+		rec := do(t, New(Deps{Habits: found}), http.MethodPost, path, `{"approve":false,"text":null,"reason":"no"}`)
+
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		assert.Equal(t, habits.SuggestionDecision{Reason: "no"}, found.DecideHabitSuggestionCalls()[0].Decision)
+	})
+
+	t.Run("a blank name is 422", func(t *testing.T) {
+		rejected(t, `{"approve":true,"reason":"","text":{"name":" ","definition":"d","instead":"","signs":[],"not_this":[]}}`)
+	})
+
+	t.Run("a blank definition is 422", func(t *testing.T) {
+		rejected(t, `{"approve":true,"reason":"","text":{"name":"n","definition":" ","instead":"","signs":[],"not_this":[]}}`)
+	})
+
+	t.Run("an empty sign is 422", func(t *testing.T) {
+		rejected(t, `{"approve":true,"reason":"","text":{"name":"n","definition":"d","instead":"","signs":[""],"not_this":[]}}`)
+	})
+
+	t.Run("a name above 100 characters is 422", func(t *testing.T) {
+		rejected(t, `{"approve":true,"reason":"","text":{"name":"`+strings.Repeat("a", 101)+`","definition":"d","instead":"","signs":[],"not_this":[]}}`)
+	})
+
+	t.Run("a reason above 2000 characters is 422", func(t *testing.T) {
+		rejected(t, `{"approve":false,"text":null,"reason":"`+strings.Repeat("a", 2001)+`"}`)
+	})
+
+	t.Run("a malformed id is 422", func(t *testing.T) {
+		found := deciding(nil)
+		rec := do(t, New(Deps{Habits: found}), http.MethodPost, "/api/habit-suggestions/not-a-uuid/decide", `{"approve":true,"text":null,"reason":""}`)
+
+		assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
+		assert.Empty(t, found.DecideHabitSuggestionCalls())
+	})
+
+	t.Run("an unknown suggestion is 404", func(t *testing.T) {
+		assert.Equal(t, http.StatusNotFound, failing(t, domain.ErrNotFound))
+	})
+
+	t.Run("a decided suggestion is 409", func(t *testing.T) {
+		assert.Equal(t, http.StatusConflict, failing(t, domain.ErrConflict))
+	})
+
+	t.Run("a validation error is 422", func(t *testing.T) {
+		assert.Equal(t, http.StatusUnprocessableEntity, failing(t, domain.ErrValidation))
 	})
 }

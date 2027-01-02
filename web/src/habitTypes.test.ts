@@ -1,6 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { makeHabit, makeHabitCase, makeHabitList, makeHabitWeek, makeListedHabit } from "./testData";
-import { isHabit, isHabitCase, isHabitCaseList, isHabitList } from "./types";
+import {
+  makeHabit,
+  makeHabitCase,
+  makeHabitList,
+  makeHabitSuggestion,
+  makeHabitWeek,
+  makeListedHabit,
+} from "./testData";
+import {
+  isHabit,
+  isHabitCase,
+  isHabitCaseList,
+  isHabitList,
+  isHabitSuggestion,
+  isHabitSuggestionDetail,
+  isHabitSuggestionList,
+} from "./types";
 
 describe("habit guards", () => {
   it("accepts well formed values", () => {
@@ -30,6 +45,8 @@ describe("habit guards", () => {
     { ...makeHabitList(), weeks: [{ ...makeHabitWeek(), messages: "2" }] },
     { ...makeHabitList(), weeks: [{ ...makeHabitWeek(), habits: [{ habit_id: "h1" }] }] },
     { ...makeHabitList(), habits: [{}] },
+    { ...makeHabitList(), habits: [{ ...makeListedHabit(), cases: undefined }] },
+    { ...makeHabitList(), without_habit: undefined },
     { ...makeHabitList(), habits: [makeHabit()] },
     { ...makeHabitList(), habits: [{ ...makeListedHabit(), trend: "improved" }] },
     { ...makeHabitList(), habits: [{ ...makeListedHabit(), instead: 1 }] },
@@ -48,8 +65,28 @@ describe("habit guards", () => {
     { ...makeHabitCase(), decided_at: undefined },
     { ...makeHabitCase(), user: null },
     { ...makeHabitCase(), session_id: undefined },
+    { ...makeHabitCase(), sorted_habit_id: undefined },
   ])("rejects the case %j", (value) => {
     expect(isHabitCase(value)).toBe(false);
     expect(isHabitCaseList({ cases: [value] })).toBe(false);
+  });
+
+  it("accepts well formed suggestions", () => {
+    const suggestion = makeHabitSuggestion({ kind: "definition", habit_id: "h1" });
+    expect(isHabitSuggestion(suggestion)).toBe(true);
+    expect(isHabitSuggestionList({ suggestions: [suggestion] })).toBe(true);
+    expect(isHabitSuggestionDetail({ suggestion, habit: makeHabit(), cases: [makeHabitCase()] })).toBe(true);
+    expect(isHabitSuggestionDetail({ suggestion, habit: null, cases: [] })).toBe(true);
+  });
+
+  it.each([
+    { ...makeHabitSuggestion(), kind: "other" },
+    { ...makeHabitSuggestion(), status: "applied" },
+    { ...makeHabitSuggestion(), case_ids: null },
+    { ...makeHabitSuggestion(), decided_at: undefined },
+    { ...makeHabitSuggestion(), runs_found: "2" },
+  ])("rejects the suggestion %j", (value) => {
+    expect(isHabitSuggestion(value)).toBe(false);
+    expect(isHabitSuggestionList({ suggestions: [value] })).toBe(false);
   });
 });

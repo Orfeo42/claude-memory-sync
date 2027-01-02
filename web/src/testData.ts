@@ -14,6 +14,7 @@ import type {
   Habit,
   HabitCase,
   HabitList,
+  HabitSuggestion,
   HabitWeek,
   ListedHabit,
   LibraryFile,
@@ -358,6 +359,7 @@ export const makeHabit = (overrides: Partial<Habit> = {}): Habit => ({
 export const makeListedHabit = (overrides: Partial<ListedHabit> = {}): ListedHabit => ({
   ...makeHabit(),
   trend: "unknown",
+  cases: 4,
   ...overrides,
 });
 
@@ -378,6 +380,7 @@ export const makeHabitWeek = (overrides: Partial<HabitWeek> = {}): HabitWeek => 
 export const makeHabitList = (overrides: Partial<HabitList> = {}): HabitList => ({
   habits: [makeListedHabit()],
   weeks: [makeHabitWeek()],
+  without_habit: 1,
   ...overrides,
 });
 
@@ -395,8 +398,28 @@ export const makeHabitCase = (overrides: Partial<HabitCase> = {}): HabitCase => 
   afterward: "It ran the build.",
   habit_id: "h1",
   second_habit_id: null,
+  sorted_habit_id: null,
   verdict: "counted",
   created_at: "2026-12-23T02:00:00Z",
+  decided_at: null,
+  ...overrides,
+});
+
+export const makeHabitSuggestion = (overrides: Partial<HabitSuggestion> = {}): HabitSuggestion => ({
+  id: "s1",
+  kind: "new",
+  habit_id: null,
+  name: "Skips the tests",
+  definition: "It changes code and runs no test.",
+  instead: "Run the tests.",
+  signs: ["No test command"],
+  not_this: ["A text change"],
+  reason: "It came up again.",
+  case_ids: ["c1", "c2"],
+  runs_found: 2,
+  status: "pending",
+  decided_reason: "",
+  created_at: "2026-12-30T10:00:00Z",
   decided_at: null,
   ...overrides,
 });

@@ -44,6 +44,7 @@ describe("FlowsPage", () => {
       generated_at: "2026-11-02T09:00:00Z",
       attention: {
         pending_proposals: 0,
+        pending_habit_suggestions: 0,
         failed_runs: [],
         held_files: [],
         machines_without_token: [],

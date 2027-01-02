@@ -7,12 +7,14 @@ const REASON_MAX_LENGTH = 2000;
 const REASON_ROWS = 3;
 
 type Props = {
+  title: string;
+  confirmLabel: string;
   loading: boolean;
   disabled: boolean;
   onReject: (reason: string) => void;
 };
 
-export const RejectButton = ({ loading, disabled, onReject }: Props): JSX.Element => {
+export const RejectButton = ({ title, confirmLabel, loading, disabled, onReject }: Props): JSX.Element => {
   const [opened, { open, close }] = useDisclosure(false);
   const [reason, setReason] = useState("");
 
@@ -25,7 +27,7 @@ export const RejectButton = ({ loading, disabled, onReject }: Props): JSX.Elemen
         <Modal
           opened
           onClose={close}
-          title="Reject this proposal"
+          title={title}
           closeButtonProps={{ "aria-label": "Close" }}
         >
           <Stack>
@@ -50,7 +52,7 @@ export const RejectButton = ({ loading, disabled, onReject }: Props): JSX.Elemen
                   onReject(reason.trim());
                 }}
               >
-                Reject proposal
+                {confirmLabel}
               </Button>
             </Group>
           </Stack>

@@ -73,7 +73,7 @@ func setup(ctx context.Context, t *testing.T) *Repository {
 	if testing.Short() {
 		t.Skip("integration test needs postgres")
 	}
-	_, err := testDB.ExecContext(ctx, "TRUNCATE habit_cases, session_days, habits")
+	_, err := testDB.ExecContext(ctx, "TRUNCATE habit_suggestions, habit_reviews, habit_cases, session_days, habits")
 	require.NoError(t, err)
 	migration, err := migrationsFS.ReadFile("migrations/00001_init.sql")
 	require.NoError(t, err)

@@ -49,9 +49,11 @@ type NewCase struct {
 
 type Case struct {
 	NewCase
-	ID        string     `json:"id"`
-	CreatedAt time.Time  `json:"created_at"`
-	DecidedAt *time.Time `json:"decided_at"`
+	ID            string     `json:"id"`
+	CreatedAt     time.Time  `json:"created_at"`
+	SortedHabitID *string    `json:"sorted_habit_id"`
+	SortedVerdict *Verdict   `json:"sorted_verdict"`
+	DecidedAt     *time.Time `json:"decided_at"`
 }
 
 type Decision struct {
@@ -65,11 +67,62 @@ type CaseCursor struct {
 }
 
 type CaseFilter struct {
-	HabitID *string
-	NoHabit bool
-	Verdict Verdict
-	Before  *CaseCursor
-	Limit   int
+	HabitID      *string
+	NoHabit      bool
+	Verdict      Verdict
+	Before       *CaseCursor
+	ChangedAfter *time.Time
+	ChangedUntil *time.Time
+	Limit        int
+}
+
+type SuggestionKind string
+
+const (
+	SuggestionNew        SuggestionKind = "new"
+	SuggestionDefinition SuggestionKind = "definition"
+)
+
+type SuggestionStatus string
+
+const (
+	SuggestionPending  SuggestionStatus = "pending"
+	SuggestionApproved SuggestionStatus = "approved"
+	SuggestionRejected SuggestionStatus = "rejected"
+)
+
+type NewSuggestion struct {
+	Kind    SuggestionKind `json:"kind"`
+	HabitID *string        `json:"habit_id"`
+	HabitText
+	Reason    string   `json:"reason"`
+	CaseIDs   []string `json:"case_ids"`
+	RunsFound int      `json:"runs_found"`
+}
+
+type Suggestion struct {
+	NewSuggestion
+	ID            string           `json:"id"`
+	Status        SuggestionStatus `json:"status"`
+	DecidedReason string           `json:"decided_reason"`
+	CreatedAt     time.Time        `json:"created_at"`
+	DecidedAt     *time.Time       `json:"decided_at"`
+}
+
+type Review struct {
+	Until       time.Time       `json:"until"`
+	Suggestions []NewSuggestion `json:"suggestions"`
+}
+
+type ReviewState struct {
+	LastUntil *time.Time `json:"last_until"`
+	Now       time.Time  `json:"now"`
+}
+
+type SuggestionDecision struct {
+	Approve bool       `json:"approve"`
+	Text    *HabitText `json:"text" required:"false"`
+	Reason  string     `json:"reason"`
 }
 
 type SessionScope struct {
@@ -92,6 +145,16 @@ type HabitCount struct {
 	HabitID           string   `json:"habit_id"`
 	Cases             int      `json:"cases"`
 	PerHundredMessage *float64 `json:"per_100_messages"`
+}
+
+type HabitTotal struct {
+	HabitID string `json:"habit_id"`
+	Cases   int    `json:"cases"`
+}
+
+type CaseTotals struct {
+	Habits       []HabitTotal `json:"habits"`
+	WithoutHabit int          `json:"without_habit"`
 }
 
 type Week struct {

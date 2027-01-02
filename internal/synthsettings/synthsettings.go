@@ -100,6 +100,8 @@ func DefaultSchedule(flow flows.Name) string {
 		return "0 0 * * *"
 	case flows.Habits:
 		return "30 0 * * *"
+	case flows.HabitsReview:
+		return "0 2 1,15 * *"
 	case flows.Dream:
 		return "0 1 * * *"
 	case flows.ProposalApply:

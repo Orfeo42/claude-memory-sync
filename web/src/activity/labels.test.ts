@@ -71,6 +71,17 @@ describe("labels", () => {
     });
   });
 
+  it("words the counters and steps of the habit review", () => {
+    const summary = { cases_moved: 1, cases_read: 112, definitions_suggested: 1, habits_suggested: 2 };
+    expect(summaryParts(makeRun({ flow: "habits-review", summary }))).toEqual([
+      "1 case you moved",
+      "112 cases read",
+      "1 better definition suggested",
+      "2 new habits suggested",
+    ]);
+    expect(stepName("find:2")).toEqual({ name: "Look for missing habits", subject: "2", projectKey: null });
+  });
+
   it("names the steps of the lessons flow", () => {
     expect(stepName("pick_sessions").name).toBe("Pick new sessions");
     expect(stepName("lessons:HOME-dev-app")).toEqual({

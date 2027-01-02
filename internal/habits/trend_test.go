@@ -61,17 +61,92 @@ func TestTrendOf(t *testing.T) {
 		assert.Equal(t, TrendWorse, TrendOf("overbuilds", weeks))
 	})
 
-	t.Run("only the 4 newest earlier weeks count", func(t *testing.T) {
+	t.Run("only the 8 newest weeks count", func(t *testing.T) {
 		weeks := []Week{
 			{Complete: true, Messages: 100, Habits: []HabitCount{{HabitID: "overbuilds", Cases: 100}}},
-			{Complete: true, Messages: 100, Habits: []HabitCount{{HabitID: "overbuilds", Cases: 10}}},
-			{Complete: true, Messages: 100, Habits: []HabitCount{{HabitID: "overbuilds", Cases: 10}}},
-			{Complete: true, Messages: 100, Habits: []HabitCount{{HabitID: "overbuilds", Cases: 10}}},
-			{Complete: true, Messages: 100, Habits: []HabitCount{{HabitID: "overbuilds", Cases: 10}}},
-			{Complete: true, Messages: 100, Habits: []HabitCount{{HabitID: "overbuilds", Cases: 10}}},
+			{Complete: true, Messages: 100, Habits: []HabitCount{{HabitID: "overbuilds", Cases: 5}}},
+			{Complete: true, Messages: 100, Habits: []HabitCount{{HabitID: "overbuilds", Cases: 5}}},
+			{Complete: true, Messages: 100, Habits: []HabitCount{{HabitID: "overbuilds", Cases: 5}}},
+			{Complete: true, Messages: 100, Habits: []HabitCount{{HabitID: "overbuilds", Cases: 5}}},
+			{Complete: true, Messages: 100, Habits: []HabitCount{{HabitID: "overbuilds", Cases: 5}}},
+			{Complete: true, Messages: 100, Habits: []HabitCount{{HabitID: "overbuilds", Cases: 5}}},
+			{Complete: true, Messages: 100, Habits: []HabitCount{{HabitID: "overbuilds", Cases: 5}}},
+			{Complete: true, Messages: 100, Habits: []HabitCount{{HabitID: "overbuilds", Cases: 5}}},
 		}
 
 		assert.Equal(t, TrendSame, TrendOf("overbuilds", weeks))
+	})
+
+	t.Run("one case after quiet weeks is same", func(t *testing.T) {
+		weeks := []Week{
+			{Complete: true, Messages: 100, Habits: []HabitCount{{HabitID: "overbuilds", Cases: 0}}},
+			{Complete: true, Messages: 100, Habits: []HabitCount{{HabitID: "overbuilds", Cases: 0}}},
+			{Complete: true, Messages: 100, Habits: []HabitCount{{HabitID: "overbuilds", Cases: 0}}},
+			{Complete: true, Messages: 100, Habits: []HabitCount{{HabitID: "overbuilds", Cases: 0}}},
+			{Complete: true, Messages: 100, Habits: []HabitCount{{HabitID: "overbuilds", Cases: 1}}},
+		}
+
+		assert.Equal(t, TrendSame, TrendOf("overbuilds", weeks))
+	})
+
+	t.Run("one case after three quiet weeks is same", func(t *testing.T) {
+		weeks := []Week{
+			{Complete: true, Messages: 100, Habits: []HabitCount{{HabitID: "overbuilds", Cases: 0}}},
+			{Complete: true, Messages: 100, Habits: []HabitCount{{HabitID: "overbuilds", Cases: 0}}},
+			{Complete: true, Messages: 100, Habits: []HabitCount{{HabitID: "overbuilds", Cases: 0}}},
+			{Complete: true, Messages: 100, Habits: []HabitCount{{HabitID: "overbuilds", Cases: 1}}},
+		}
+
+		assert.Equal(t, TrendSame, TrendOf("overbuilds", weeks))
+	})
+
+	t.Run("a habit that stopped for 4 weeks is better", func(t *testing.T) {
+		weeks := []Week{
+			{Complete: true, Messages: 100, Habits: []HabitCount{{HabitID: "overbuilds", Cases: 3}}},
+			{Complete: true, Messages: 100, Habits: []HabitCount{{HabitID: "overbuilds", Cases: 3}}},
+			{Complete: true, Messages: 100, Habits: []HabitCount{{HabitID: "overbuilds", Cases: 3}}},
+			{Complete: true, Messages: 100, Habits: []HabitCount{{HabitID: "overbuilds", Cases: 3}}},
+			{Complete: true, Messages: 100, Habits: []HabitCount{{HabitID: "overbuilds", Cases: 0}}},
+			{Complete: true, Messages: 100, Habits: []HabitCount{{HabitID: "overbuilds", Cases: 0}}},
+			{Complete: true, Messages: 100, Habits: []HabitCount{{HabitID: "overbuilds", Cases: 0}}},
+			{Complete: true, Messages: 100, Habits: []HabitCount{{HabitID: "overbuilds", Cases: 0}}},
+		}
+
+		assert.Equal(t, TrendBetter, TrendOf("overbuilds", weeks))
+	})
+
+	t.Run("a habit that rises over 4 weeks is worse", func(t *testing.T) {
+		weeks := []Week{
+			{Complete: true, Messages: 100, Habits: []HabitCount{{HabitID: "overbuilds", Cases: 2}}},
+			{Complete: true, Messages: 100, Habits: []HabitCount{{HabitID: "overbuilds", Cases: 2}}},
+			{Complete: true, Messages: 100, Habits: []HabitCount{{HabitID: "overbuilds", Cases: 2}}},
+			{Complete: true, Messages: 100, Habits: []HabitCount{{HabitID: "overbuilds", Cases: 2}}},
+			{Complete: true, Messages: 100, Habits: []HabitCount{{HabitID: "overbuilds", Cases: 7}}},
+			{Complete: true, Messages: 100, Habits: []HabitCount{{HabitID: "overbuilds", Cases: 7}}},
+			{Complete: true, Messages: 100, Habits: []HabitCount{{HabitID: "overbuilds", Cases: 7}}},
+			{Complete: true, Messages: 100, Habits: []HabitCount{{HabitID: "overbuilds", Cases: 7}}},
+		}
+
+		assert.Equal(t, TrendWorse, TrendOf("overbuilds", weeks))
+	})
+
+	t.Run("more cases with more messages is same", func(t *testing.T) {
+		weeks := []Week{
+			{Complete: true, Messages: 100, Habits: []HabitCount{{HabitID: "overbuilds", Cases: 5}}},
+			{Complete: true, Messages: 400, Habits: []HabitCount{{HabitID: "overbuilds", Cases: 20}}},
+		}
+
+		assert.Equal(t, TrendSame, TrendOf("overbuilds", weeks))
+	})
+
+	t.Run("newest complete week with too few messages is unknown", func(t *testing.T) {
+		weeks := []Week{
+			{Complete: true, Messages: 100, Habits: []HabitCount{{HabitID: "overbuilds", Cases: 2}}},
+			{Complete: true, Messages: 100, Habits: []HabitCount{{HabitID: "overbuilds", Cases: 30}}},
+			{Complete: true, Messages: 10, Habits: []HabitCount{{HabitID: "overbuilds", Cases: 1}}},
+		}
+
+		assert.Equal(t, TrendUnknown, TrendOf("overbuilds", weeks))
 	})
 
 	t.Run("zero cases everywhere is same", func(t *testing.T) {

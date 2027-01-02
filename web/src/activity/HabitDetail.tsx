@@ -1,4 +1,4 @@
-import { Button, List, Paper, Stack, Text, Title } from "@mantine/core";
+import { Button, Paper, Stack, Text, Title } from "@mantine/core";
 import { IconArrowLeft } from "@tabler/icons-react";
 import { useState } from "react";
 import type { JSX } from "react";
@@ -7,7 +7,7 @@ import { hrefFor } from "../route";
 import { hasDraft } from "../session";
 import { ErrorState } from "../ui/ErrorState";
 import { HabitGraph } from "../ui/HabitGraph";
-import { habitCaseCount, HABIT_WEEKS, maxHabitRate } from "../ui/habitWeeks";
+import { casesText, HABIT_WEEKS, maxHabitRate } from "../ui/habitWeeks";
 import { Loading } from "../ui/Loading";
 import { ReloadAlert } from "../ui/ReloadAlert";
 import { TrendLabel } from "../ui/TrendLabel";
@@ -15,6 +15,7 @@ import { useLoad } from "../ui/useLoad";
 import classes from "./ActivityPage.module.css";
 import { HabitCases } from "./HabitCases";
 import { HabitForm } from "./HabitForm";
+import { RecognisedLines } from "./RecognisedLines";
 import { NO_HABIT, NO_HABIT_NAME, NOT_CORRECTION_NAME, NOT_CORRECTIONS } from "./labels";
 
 type Props = {
@@ -69,7 +70,6 @@ export const HabitDetail = ({ id, onChanged }: Props): JSX.Element => {
     state.reload();
     onChanged();
   };
-  const caseCount = habitCaseCount(weeks, id);
 
   return (
     <Stack gap="lg">
@@ -78,6 +78,12 @@ export const HabitDetail = ({ id, onChanged }: Props): JSX.Element => {
       {habit === undefined ? (
         <>
           <Title order={3}>{id === NO_HABIT ? NO_HABIT_NAME : NOT_CORRECTION_NAME}</Title>
+          {id === NO_HABIT && (
+            <Stack gap="sm" component="section">
+              <Title order={4}>Over time</Title>
+              <HabitGraph habitId={null} weeks={weeks} yMax={maxHabitRate(weeks)} size="large" />
+            </Stack>
+          )}
           <Stack gap="sm" component="section">
             <Title order={4}>Cases</Title>
             <HabitCases id={id} habits={habits} onChanged={casesChanged} />
@@ -130,23 +136,7 @@ export const HabitDetail = ({ id, onChanged }: Props): JSX.Element => {
               {(habit.signs.length > 0 || habit.not_this.length > 0) && (
                 <details>
                   <summary className={classes.summary}>How it is recognised</summary>
-                  <Stack gap="sm" mt="sm">
-                    {[
-                      { title: "Signs", lines: habit.signs },
-                      { title: "Not this", lines: habit.not_this },
-                    ].map(({ title, lines }) =>
-                      lines.length === 0 ? null : (
-                        <Stack key={title} gap={4}>
-                          <Text fw={600}>{title}</Text>
-                          <List>
-                            {lines.map((line) => (
-                              <List.Item key={line}>{line}</List.Item>
-                            ))}
-                          </List>
-                        </Stack>
-                      ),
-                    )}
-                  </Stack>
+                  <RecognisedLines signs={habit.signs} notThis={habit.not_this} />
                 </details>
               )}
             </>
@@ -158,11 +148,7 @@ export const HabitDetail = ({ id, onChanged }: Props): JSX.Element => {
               }
             }}
           >
-            <summary className={classes.summary}>
-              {weeks.length === 0
-                ? "Show the cases"
-                : `Show ${String(caseCount)} ${caseCount === 1 ? "case" : "cases"}`}
-            </summary>
+            <summary className={classes.summary}>{`Show ${casesText(habit.cases)}`}</summary>
             {casesOpened && (
               <Stack mt="sm">
                 <HabitCases id={id} habits={habits} onChanged={casesChanged} />

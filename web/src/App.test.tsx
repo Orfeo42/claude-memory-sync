@@ -10,6 +10,7 @@ vi.mock("./api", async (importOriginal) => ({
   getOverview: vi.fn(),
   getSession: vi.fn(),
   listProposals: vi.fn(),
+  listHabitSuggestions: vi.fn(),
   getFootprint: vi.fn(),
   getSettings: vi.fn(),
   getSyncMachines: vi.fn(),
@@ -49,6 +50,7 @@ describe("App", () => {
       generated_at: "2026-11-02T09:00:00Z",
       attention: {
         pending_proposals: 0,
+        pending_habit_suggestions: 0,
         failed_runs: [],
         held_files: [],
         machines_without_token: [],
@@ -61,6 +63,7 @@ describe("App", () => {
       latest_changes: [],
     });
     vi.mocked(api.listProposals).mockResolvedValue([]);
+    vi.mocked(api.listHabitSuggestions).mockResolvedValue([]);
     vi.mocked(api.getFootprint).mockResolvedValue({
       generated_at: "2026-11-06T10:00:00Z",
       projects: [],

@@ -38,9 +38,15 @@ describe("HabitsSection", () => {
     expect(second).toHaveTextContent("No clear change");
     const first = screen.getByRole("article", { name: "Guesses instead of reading" });
     expect(first).toHaveTextContent("Getting better");
-    expect(first).toHaveTextContent("8 cases in 2 weeks");
+    expect(first).toHaveTextContent("4 cases");
     expect(first).toHaveTextContent("Corrections per 100 messages: week of 14 Dec: 2.0, week of 21 Dec: 2.0");
     expect(api.listHabits).toHaveBeenCalledWith(12, expect.any(AbortSignal));
+  });
+
+  it("shows the total of the server even when the weeks say something else", async () => {
+    vi.mocked(api.listHabits).mockResolvedValue(makeHabitList({ habits: [makeListedHabit({ cases: 24 })] }));
+    renderSection();
+    expect(await screen.findByRole("article")).toHaveTextContent("24 cases");
   });
 
   it("shows one empty state when no week has a message", async () => {

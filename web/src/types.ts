@@ -489,6 +489,7 @@ export type HeldFile = {
 
 export type Attention = {
   pending_proposals: number;
+  pending_habit_suggestions: number;
   failed_runs: Run[];
   held_files: HeldFile[];
   machines_without_token: string[];
@@ -1135,6 +1136,7 @@ const isHeldFile = (value: unknown): value is HeldFile =>
 const isAttention = (value: unknown): value is Attention =>
   isRecord(value) &&
   typeof value.pending_proposals === "number" &&
+  typeof value.pending_habit_suggestions === "number" &&
   isArrayOf(value.failed_runs, isRun) &&
   isArrayOf(value.held_files, isHeldFile) &&
   isStringArray(value.machines_without_token) &&
@@ -1387,7 +1389,7 @@ export type Habit = {
 
 export type HabitTrend = "better" | "worse" | "same" | "unknown";
 
-export type ListedHabit = Habit & { trend: HabitTrend };
+export type ListedHabit = Habit & { trend: HabitTrend; cases: number };
 
 export type HabitText = Pick<Habit, "name" | "definition" | "instead" | "signs" | "not_this">;
 
@@ -1407,6 +1409,7 @@ export type HabitWeek = {
 export type HabitList = {
   habits: ListedHabit[];
   weeks: HabitWeek[];
+  without_habit: number;
 };
 
 export type HabitVerdict = "counted" | "not_correction";
@@ -1425,6 +1428,7 @@ export type HabitCase = {
   afterward: string;
   habit_id: string | null;
   second_habit_id: string | null;
+  sorted_habit_id: string | null;
   verdict: HabitVerdict;
   created_at: string;
   decided_at: string | null;
@@ -1450,7 +1454,7 @@ const isHabitTrend = (value: unknown): value is HabitTrend =>
   value === "better" || value === "worse" || value === "same" || value === "unknown";
 
 const isListedHabit = (value: unknown): value is ListedHabit =>
-  isRecord(value) && isHabitTrend(value.trend) && isHabit(value);
+  isRecord(value) && isHabitTrend(value.trend) && typeof value.cases === "number" && isHabit(value);
 
 const isNumberOrNull = (value: unknown): value is number | null =>
   value === null || typeof value === "number";
@@ -1475,7 +1479,10 @@ const isHabitWeek = (value: unknown): value is HabitWeek =>
   isArrayOf(value.habits, isHabitCount);
 
 export const isHabitList = (value: unknown): value is HabitList =>
-  isRecord(value) && isArrayOf(value.habits, isListedHabit) && isArrayOf(value.weeks, isHabitWeek);
+  isRecord(value) &&
+  typeof value.without_habit === "number" &&
+  isArrayOf(value.habits, isListedHabit) &&
+  isArrayOf(value.weeks, isHabitWeek);
 
 export const isHabitCase = (value: unknown): value is HabitCase =>
   isRecord(value) &&
@@ -1492,9 +1499,60 @@ export const isHabitCase = (value: unknown): value is HabitCase =>
   typeof value.afterward === "string" &&
   isStringOrNull(value.habit_id) &&
   isStringOrNull(value.second_habit_id) &&
+  isStringOrNull(value.sorted_habit_id) &&
   (value.verdict === "counted" || value.verdict === "not_correction") &&
   typeof value.created_at === "string" &&
   isStringOrNull(value.decided_at);
 
 export const isHabitCaseList = (value: unknown): value is { cases: HabitCase[] } =>
   isRecord(value) && isArrayOf(value.cases, isHabitCase);
+
+export type SuggestionKind = "new" | "definition";
+
+export type SuggestionStatus = "pending" | "approved" | "rejected";
+
+export type HabitSuggestion = HabitText & {
+  id: string;
+  kind: SuggestionKind;
+  habit_id: string | null;
+  reason: string;
+  case_ids: string[];
+  runs_found: number;
+  status: SuggestionStatus;
+  decided_reason: string;
+  created_at: string;
+  decided_at: string | null;
+};
+
+export type HabitSuggestionDetail = {
+  suggestion: HabitSuggestion;
+  habit: Habit | null;
+  cases: HabitCase[];
+};
+
+export const isHabitSuggestion = (value: unknown): value is HabitSuggestion =>
+  isRecord(value) &&
+  typeof value.id === "string" &&
+  (value.kind === "new" || value.kind === "definition") &&
+  isStringOrNull(value.habit_id) &&
+  typeof value.name === "string" &&
+  typeof value.definition === "string" &&
+  typeof value.instead === "string" &&
+  isStringArray(value.signs) &&
+  isStringArray(value.not_this) &&
+  typeof value.reason === "string" &&
+  isStringArray(value.case_ids) &&
+  typeof value.runs_found === "number" &&
+  (value.status === "pending" || value.status === "approved" || value.status === "rejected") &&
+  typeof value.decided_reason === "string" &&
+  typeof value.created_at === "string" &&
+  isStringOrNull(value.decided_at);
+
+export const isHabitSuggestionList = (value: unknown): value is { suggestions: HabitSuggestion[] } =>
+  isRecord(value) && isArrayOf(value.suggestions, isHabitSuggestion);
+
+export const isHabitSuggestionDetail = (value: unknown): value is HabitSuggestionDetail =>
+  isRecord(value) &&
+  isHabitSuggestion(value.suggestion) &&
+  (value.habit === null || isHabit(value.habit)) &&
+  isArrayOf(value.cases, isHabitCase);
