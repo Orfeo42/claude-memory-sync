@@ -64,7 +64,7 @@ func TestListHabits(t *testing.T) {
 
 	t.Run("answers the instruction and the trend of each habit", func(t *testing.T) {
 		week := func(start string, cases int) habits.Week {
-			return habits.Week{Start: start, Complete: true, Messages: 100, Habits: []habits.HabitCount{{HabitID: habitID, Cases: cases}}}
+			return habits.Week{Start: start, Complete: true, Messages: 100, Habits: []habits.HabitCount{{HabitID: habitID, Cases: cases, Comparable: true}}}
 		}
 		found := &MockHabits{
 			ListHabitsFunc: func(context.Context) ([]habits.Habit, error) {
@@ -116,7 +116,7 @@ func TestListHabits(t *testing.T) {
 				if i >= 10 {
 					cases = 30
 				}
-				all = append(all, habits.Week{Start: "week-" + strconv.Itoa(i), Complete: true, Messages: 100, Habits: []habits.HabitCount{{HabitID: habitID, Cases: cases}}})
+				all = append(all, habits.Week{Start: "week-" + strconv.Itoa(i), Complete: true, Messages: 100, Habits: []habits.HabitCount{{HabitID: habitID, Cases: cases, Comparable: true}}})
 			}
 			return all[12-count:], nil
 		}
@@ -567,7 +567,7 @@ func TestGetHabitSuggestion(t *testing.T) {
 		found := getting(habits.SuggestionDefinition, &id)
 		found.GetHabitSuggestionFunc = func(_ context.Context, suggestion string) (habits.Suggestion, error) {
 			return habits.Suggestion{
-				ID: suggestion, Status: status, CreatedAt: suggested,
+				ID: suggestion, Status: status, CreatedAt: suggested.Add(time.Hour), BasedOn: suggested,
 				NewSuggestion: habits.NewSuggestion{Kind: habits.SuggestionDefinition, HabitID: &id},
 			}, nil
 		}
@@ -578,6 +578,14 @@ func TestGetHabitSuggestion(t *testing.T) {
 	}
 
 	t.Run("a habit updated after a pending definition has changed", func(t *testing.T) {
+		found := changedAt(habits.SuggestionPending, suggested.Add(2*time.Hour))
+		rec := do(t, New(Deps{Habits: found}), http.MethodGet, path, "")
+
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		assert.Contains(t, rec.Body.String(), `"habit_changed":true`)
+	})
+
+	t.Run("a habit edited during the review has changed", func(t *testing.T) {
 		found := changedAt(habits.SuggestionPending, suggested.Add(time.Second))
 		rec := do(t, New(Deps{Habits: found}), http.MethodGet, path, "")
 

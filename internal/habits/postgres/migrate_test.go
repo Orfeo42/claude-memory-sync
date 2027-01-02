@@ -67,7 +67,16 @@ func TestMigrate(t *testing.T) {
 		nextUp, nextDown, found := strings.Cut(string(next), "-- +goose Down")
 		require.True(t, found)
 
+		last, err := migrationsFS.ReadFile("migrations/00003_trend_start.sql")
+		require.NoError(t, err)
+		lastUp, lastDown, found := strings.Cut(string(last), "-- +goose Down")
+		require.True(t, found)
+
 		_, err = testDB.ExecContext(ctx, up)
+		require.NoError(t, err)
+		_, err = testDB.ExecContext(ctx, lastDown)
+		require.NoError(t, err)
+		_, err = testDB.ExecContext(ctx, lastDown)
 		require.NoError(t, err)
 		_, err = testDB.ExecContext(ctx, nextDown)
 		require.NoError(t, err)
@@ -82,6 +91,10 @@ func TestMigrate(t *testing.T) {
 		_, err = testDB.ExecContext(ctx, nextUp)
 		require.NoError(t, err)
 		_, err = testDB.ExecContext(ctx, nextUp)
+		require.NoError(t, err)
+		_, err = testDB.ExecContext(ctx, lastUp)
+		require.NoError(t, err)
+		_, err = testDB.ExecContext(ctx, lastUp)
 		require.NoError(t, err)
 		assert.Equal(t, 3, presentTables(t))
 	})
@@ -134,5 +147,33 @@ func TestMigrateSuggestions(t *testing.T) {
 		assert.Equal(t, "overbuilds", *sorted["open"])
 		assert.Nil(t, sorted["decided"])
 		assert.Equal(t, map[string]bool{"open": true, "decided": false}, known)
+	})
+}
+
+func TestMigrateTrendStart(t *testing.T) {
+	t.Run("takes the creation time and the review time for existing rows", func(t *testing.T) {
+		ctx := t.Context()
+		setup(ctx, t)
+		provider, err := newProvider(testDB)
+		require.NoError(t, err)
+		_, err = provider.DownTo(ctx, 2)
+		require.NoError(t, err)
+		_, err = testDB.ExecContext(ctx, `
+WITH review AS (
+    INSERT INTO habit_reviews (until) VALUES ('2026-01-02T00:00:00Z') RETURNING id
+)
+INSERT INTO habit_suggestions (review_id, kind, name, definition, instead, signs, not_this, reason, case_ids, runs_found)
+SELECT id, 'new', 'n', 'd', 'i', '{}', '{}', 'r', '{}', 1 FROM review`)
+		require.NoError(t, err)
+
+		require.NoError(t, Migrate(ctx, testDB))
+
+		var differing int
+		require.NoError(t, testDB.GetContext(ctx, &differing, "SELECT count(*) FROM habits WHERE trend_since <> created_at"))
+		assert.Zero(t, differing)
+		list, err := New(testDB).ListSuggestions(ctx, "")
+		require.NoError(t, err)
+		require.Len(t, list, 1)
+		assert.True(t, time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC).Equal(list[0].BasedOn), list[0].BasedOn)
 	})
 }

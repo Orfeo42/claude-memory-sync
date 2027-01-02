@@ -27,7 +27,14 @@ UPDATE habits SET
     instead = :instead,
     signs = ARRAY(SELECT jsonb_array_elements_text(CAST(:signs AS jsonb))),
     not_this = ARRAY(SELECT jsonb_array_elements_text(CAST(:not_this AS jsonb))),
-    updated_at = now()
+    updated_at = now(),
+    trend_since = CASE
+        WHEN definition IS DISTINCT FROM :definition
+            OR signs IS DISTINCT FROM ARRAY(SELECT jsonb_array_elements_text(CAST(:signs AS jsonb)))
+            OR not_this IS DISTINCT FROM ARRAY(SELECT jsonb_array_elements_text(CAST(:not_this AS jsonb)))
+        THEN now()
+        ELSE trend_since
+    END
 WHERE id = :id
 RETURNING ` + habitColumns
 
@@ -180,7 +187,7 @@ CROSS JOIN LATERAL (
 ) AS cases
 CROSS JOIN LATERAL (
     SELECT COALESCE(
-        jsonb_agg(jsonb_build_object('habit_id', h.id, 'cases', (
+        jsonb_agg(jsonb_build_object('habit_id', h.id, 'comparable', h.trend_since <= w.from_at, 'cases', (
             SELECT count(*)
             FROM habit_cases c
             WHERE c.deleted_at IS NULL AND c.habit_id = h.id AND c.verdict = 'counted' AND c.at >= w.from_at AND c.at < w.to_at
@@ -193,23 +200,23 @@ ORDER BY w.first_day`
 
 const suggestionColumns = `CAST(id AS text) AS id, kind, habit_id, name, definition, instead,
     to_jsonb(signs) AS signs, to_jsonb(not_this) AS not_this, reason, to_jsonb(case_ids) AS case_ids, runs_found,
-    status, decided_reason, created_at, decided_at`
+    status, decided_reason, created_at, decided_at, based_on`
 
 const reviewStateQuery = `SELECT max(until) AS last_until, now() AS now FROM habit_reviews`
 
 const addReviewQuery = `
 WITH review AS (
-    INSERT INTO habit_reviews (until) VALUES (:until) RETURNING id
+    INSERT INTO habit_reviews (until) VALUES (:until) RETURNING id, until
 )
 INSERT INTO habit_suggestions (
-    review_id, kind, habit_id, name, definition, instead, signs, not_this, reason, case_ids, runs_found
+    review_id, kind, habit_id, name, definition, instead, signs, not_this, reason, case_ids, runs_found, based_on
 )
 SELECT review.id, s.kind, s.habit_id, s.name, s.definition, s.instead,
     ARRAY(SELECT jsonb_array_elements_text(s.signs)),
     ARRAY(SELECT jsonb_array_elements_text(s.not_this)),
     s.reason,
     ARRAY(SELECT CAST(jsonb_array_elements_text(s.case_ids) AS uuid)),
-    s.runs_found
+    s.runs_found, review.until
 FROM review, jsonb_to_recordset(CAST(:suggestions AS jsonb)) AS s(
     kind text, habit_id text, name text, definition text, instead text, signs jsonb, not_this jsonb, reason text,
     case_ids jsonb, runs_found integer
@@ -252,13 +259,18 @@ ON CONFLICT (id) DO NOTHING`
 const shiftHabitsQuery = `UPDATE habits SET position = position + 1 WHERE id <> :id`
 
 const moveCasesQuery = `
-UPDATE habit_cases SET
-    second_habit_id = habit_id,
-    habit_id = :habit_id
-WHERE id IN (SELECT unnest(s.case_ids) FROM habit_suggestions s WHERE s.id = CAST(:suggestion_id AS uuid))
-    AND decided_at IS NULL
-    AND deleted_at IS NULL
-    AND verdict <> 'not_correction'`
+WITH moved AS (
+    UPDATE habit_cases SET
+        second_habit_id = habit_id,
+        habit_id = :habit_id
+    WHERE id IN (SELECT unnest(s.case_ids) FROM habit_suggestions s WHERE s.id = CAST(:suggestion_id AS uuid))
+        AND decided_at IS NULL
+        AND deleted_at IS NULL
+        AND verdict <> 'not_correction'
+    RETURNING second_habit_id
+)
+UPDATE habits SET trend_since = now()
+WHERE id IN (SELECT second_habit_id FROM moved)`
 
 const decideSuggestionQuery = `
 UPDATE habit_suggestions SET

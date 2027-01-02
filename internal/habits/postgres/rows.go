@@ -183,6 +183,7 @@ type suggestionRow struct {
 	DecidedReason string     `db:"decided_reason"`
 	CreatedAt     time.Time  `db:"created_at"`
 	DecidedAt     *time.Time `db:"decided_at"`
+	BasedOn       time.Time  `db:"based_on"`
 }
 
 type reviewStateRow struct {
@@ -266,5 +267,6 @@ func (r suggestionRow) toSuggestion() (habits.Suggestion, error) {
 		DecidedReason: r.DecidedReason,
 		CreatedAt:     r.CreatedAt,
 		DecidedAt:     r.DecidedAt,
+		BasedOn:       r.BasedOn,
 	}, nil
 }

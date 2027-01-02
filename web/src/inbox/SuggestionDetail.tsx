@@ -20,8 +20,8 @@ import { SUGGESTION_KINDS } from "./suggestion";
 import { SuggestionTexts } from "./SuggestionTexts";
 
 const EFFECTS = {
-  new: "Approving adds the habit and moves these cases to it. Cases you already checked stay where they are.",
-  definition: "Approving changes the definition. Later corrections are sorted with it.",
+  new: "Approving adds the habit and moves these cases to it. Cases you already checked stay where they are. The trend of the habits that lose cases starts again.",
+  definition: "Approving changes the definition. Later corrections are sorted with it, and the habit's trend starts again.",
 } as const;
 
 type Props = {
@@ -129,7 +129,7 @@ export const SuggestionDetail = ({ detail, onDecided, onChanged }: Props): JSX.E
         </Stack>
       )}
       {habitChanged && (
-        <Alert color="yellow" title="This habit was changed after this suggestion">
+        <Alert color="yellow" title="You changed this habit in the meantime">
           Approving replaces its texts with the suggested ones, also the parts you changed. Compare them below, or edit
           the suggestion first.
         </Alert>

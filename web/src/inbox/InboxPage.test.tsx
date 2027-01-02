@@ -522,7 +522,7 @@ describe("InboxPage", () => {
     expect(within(detail).getByText("Found in 2 checks")).toBeInTheDocument();
     expect(
       within(detail).getByText(
-        "Approving adds the habit and moves these cases to it. Cases you already checked stay where they are.",
+        "Approving adds the habit and moves these cases to it. Cases you already checked stay where they are. The trend of the habits that lose cases starts again.",
       ),
     ).toBeInTheDocument();
     expect(within(detail).getByRole("heading", { name: "What goes wrong" })).toBeInTheDocument();
@@ -541,7 +541,7 @@ describe("InboxPage", () => {
     testRender(<Harness />);
     const detail = await detailOf("Guesses instead of reading");
     expect(
-      within(detail).getByText("Approving changes the definition. Later corrections are sorted with it."),
+      within(detail).getByText("Approving changes the definition. Later corrections are sorted with it, and the habit's trend starts again."),
     ).toBeInTheDocument();
     expect(within(detail).getByText("Now")).toBeInTheDocument();
     expect(within(detail).getByText("It states a fact it did not check.")).toBeInTheDocument();
@@ -557,7 +557,7 @@ describe("InboxPage", () => {
     testRender(<Harness />);
     const detail = await detailOf("Guesses instead of reading");
     const alert = within(detail).getByRole("alert");
-    expect(alert).toHaveTextContent("This habit was changed after this suggestion");
+    expect(alert).toHaveTextContent("You changed this habit in the meantime");
     expect(alert).toHaveTextContent(
       "Approving replaces its texts with the suggested ones, also the parts you changed. Compare them below, or edit the suggestion first.",
     );
@@ -570,7 +570,7 @@ describe("InboxPage", () => {
     serveHabits([better]);
     testRender(<Harness />);
     const detail = await detailOf("Guesses instead of reading");
-    expect(within(detail).queryByText("This habit was changed after this suggestion")).toBeNull();
+    expect(within(detail).queryByText("You changed this habit in the meantime")).toBeNull();
   });
 
   it("shows the texts of an approved better definition although the habit has them now", async () => {

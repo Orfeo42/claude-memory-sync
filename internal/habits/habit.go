@@ -108,6 +108,7 @@ type Suggestion struct {
 	DecidedReason string           `json:"decided_reason"`
 	CreatedAt     time.Time        `json:"created_at"`
 	DecidedAt     *time.Time       `json:"decided_at"`
+	BasedOn       time.Time        `json:"based_on"`
 }
 
 type Review struct {
@@ -145,6 +146,7 @@ type SessionDay struct {
 type HabitCount struct {
 	HabitID           string   `json:"habit_id"`
 	Cases             int      `json:"cases"`
+	Comparable        bool     `json:"comparable"`
 	PerHundredMessage *float64 `json:"per_100_messages"`
 }
 
