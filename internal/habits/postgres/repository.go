@@ -683,7 +683,7 @@ func applySuggestion(ctx context.Context, tx *sqlx.Tx, suggestion habits.Suggest
 	}
 	slug := cmp.Or(habits.Slug(habit.Name), fallbackID)
 	habit.ID = slug
-	for suffix := firstIDSuffix; taken[habit.ID]; suffix++ {
+	for suffix := firstIDSuffix; taken[habit.ID] || habits.ReservedID(habit.ID); suffix++ {
 		habit.ID = slug + "-" + strconv.Itoa(suffix)
 	}
 	if _, err := tx.NamedExecContext(ctx, insertHabitQuery, habit); err != nil {

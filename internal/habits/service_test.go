@@ -891,6 +891,10 @@ func TestTitleKey(t *testing.T) {
 		assert.Equal(t, "skips the tests", TitleKey("  Skips \t THE\n\ntests "))
 	})
 
+	t.Run("ignores punctuation at the end", func(t *testing.T) {
+		assert.Equal(t, TitleKey("Skips the tests"), TitleKey("Skips the tests ?!."))
+	})
+
 	t.Run("keeps signs that tell titles apart", func(t *testing.T) {
 		assert.NotEqual(t, TitleKey("C"), TitleKey("C++"))
 	})

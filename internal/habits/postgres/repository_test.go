@@ -1087,6 +1087,32 @@ func TestRepositoryDecideSuggestion(t *testing.T) {
 		assert.Equal(t, habits.SuggestionPending, got.Status)
 	})
 
+	t.Run("a title that gives the id for no habit gets a suffix", func(t *testing.T) {
+		ctx := t.Context()
+		repo := setup(ctx, t)
+		suggestion := addSuggestion(ctx, t, repo, newHabitSuggestion("None", []string{missingID}))
+
+		_, err := repo.DecideSuggestion(ctx, suggestion.ID, habits.SuggestionDecision{Approve: true})
+
+		require.NoError(t, err)
+		list, err := repo.ListHabits(ctx)
+		require.NoError(t, err)
+		assert.Equal(t, "none-2", list[0].ID)
+	})
+
+	t.Run("a title that gives the id of the list of non-corrections gets a suffix", func(t *testing.T) {
+		ctx := t.Context()
+		repo := setup(ctx, t)
+		suggestion := addSuggestion(ctx, t, repo, newHabitSuggestion("Not corrections", []string{missingID}))
+
+		_, err := repo.DecideSuggestion(ctx, suggestion.ID, habits.SuggestionDecision{Approve: true})
+
+		require.NoError(t, err)
+		list, err := repo.ListHabits(ctx)
+		require.NoError(t, err)
+		assert.Equal(t, "not-corrections-2", list[0].ID)
+	})
+
 	t.Run("names without Latin letters or digits get a numbered fallback id", func(t *testing.T) {
 		ctx := t.Context()
 		repo := setup(ctx, t)

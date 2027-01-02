@@ -28,7 +28,13 @@ const (
 	minRateBase        = 50
 )
 
-const MaxSuggestionCases = 500
+const (
+	MaxSuggestionCases = 500
+	NoHabitID          = "none"
+
+	notCorrectionsID = "not-corrections"
+	endPunctuation   = " .,;:!?…"
+)
 
 var slugSeparators = regexp.MustCompile(`[^a-z0-9]+`)
 
@@ -355,7 +361,12 @@ func Slug(name string) string {
 }
 
 func TitleKey(name string) string {
-	return strings.Join(strings.Fields(strings.ToLower(name)), " ")
+	key := strings.Join(strings.Fields(strings.ToLower(name)), " ")
+	return strings.TrimRight(key, endPunctuation)
+}
+
+func ReservedID(id string) bool {
+	return id == NoHabitID || id == notCorrectionsID
 }
 
 func perHundred(count, total int) *float64 {

@@ -10,7 +10,7 @@ import (
 )
 
 const (
-	answerNone          = "none"
+	answerNone          = habits.NoHabitID
 	answerNotCorrection = string(habits.VerdictNotCorrection)
 	schemaObject        = "object"
 	schemaArray         = "array"
