@@ -38,15 +38,14 @@ describe("habit weeks", () => {
     expect(maxHabitRate([])).toBe(0);
   });
 
-  it("takes the points of the corrections without a habit", () => {
-    expect(habitPoints(weeks, null)).toEqual([
-      { week: "7 Dec", rate: 0.5, cases: 1 },
-      { week: "14 Dec", rate: 0.5, cases: 1 },
-    ]);
-  });
-
-  it("includes the rate without a habit in the highest rate", () => {
-    expect(maxHabitRate([...weeks, makeHabitWeek({ without_habit_per_100_messages: 6 })])).toBe(6);
+  it("starts at the first week with enough messages", () => {
+    const quiet = makeHabitWeek({
+      start: "2026-11-30",
+      messages: 12,
+      without_habit_per_100_messages: null,
+      habits: [{ habit_id: "h1", cases: 1, per_100_messages: null }],
+    });
+    expect(habitPoints([quiet, ...weeks], "h1").map((point) => point.week)).toEqual(["7 Dec", "14 Dec"]);
   });
 
   it("words one and several cases", () => {

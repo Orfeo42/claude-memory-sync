@@ -1,18 +1,11 @@
-import { NavLink, Paper, Stack, Text } from "@mantine/core";
+import { Group, NavLink, Paper, Stack, Text } from "@mantine/core";
 import { IconChecklist } from "@tabler/icons-react";
 import type { JSX } from "react";
 import { listHabits } from "../api";
 import { hrefFor } from "../route";
 import { EmptyState } from "../ui/EmptyState";
 import { ErrorState } from "../ui/ErrorState";
-import { HabitGraph } from "../ui/HabitGraph";
-import {
-  casesText,
-  HABIT_WEEKS,
-  maxHabitRate,
-  NO_CASES_TEXT,
-  weekLabel,
-} from "../ui/habitWeeks";
+import { casesText, HABIT_WEEKS, NO_CASES_TEXT, weekLabel } from "../ui/habitWeeks";
 import { Loading } from "../ui/Loading";
 import { ReloadAlert } from "../ui/ReloadAlert";
 import { TrendLabel } from "../ui/TrendLabel";
@@ -51,7 +44,6 @@ export const HabitList = ({ selected, revision, onOpen }: Props): JSX.Element =>
     .filter((week) => week.complete && week.messages > 0)
     .slice(-RATED_WEEKS)
     .reverse();
-  const yMax = maxHabitRate(weeks);
   const rows = [
     ...habits.map((habit) => ({
       id: habit.id,
@@ -100,18 +92,12 @@ export const HabitList = ({ selected, revision, onOpen }: Props): JSX.Element =>
             }
             description={
               row.cases === null ? undefined : (
-                <Stack component="span" gap={4}>
+                <Group component="span" gap="sm">
                   {row.trend !== null && <TrendLabel trend={row.trend} />}
-                  <HabitGraph
-                    habitId={row.id === NO_HABIT ? null : row.id}
-                    weeks={weeks}
-                    yMax={yMax}
-                    size="small"
-                  />
                   <Text span size="sm">
                     {casesText(row.cases)}
                   </Text>
-                </Stack>
+                </Group>
               )
             }
           />

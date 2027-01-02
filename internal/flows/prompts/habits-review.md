@@ -16,7 +16,7 @@ A subject that the cases have in common, such as one tool or one project, is not
 
 Answer with `{"patterns":[{"name":"","definition":"","instead":"","signs":[""],"not_this":[""],"why_not_covered":"","cases":[1]}]}`.
 
-- `name` has 2 to 5 words and says what goes wrong.
+- `name` is a plain statement of what the assistant does wrong, in 3 to 9 everyday words that someone understands without reading the definition, such as "Changes one place and forgets the others". No abstract labels such as "Scope drift".
 - `definition` says what the assistant does wrong, and when.
 - `instead` is the instruction to the assistant that prevents it.
 - `signs` are 2 to 4 things in the exchange that show the fault.

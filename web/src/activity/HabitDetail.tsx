@@ -1,4 +1,4 @@
-import { Button, Paper, Stack, Text, Title } from "@mantine/core";
+import { Button, Group, Paper, Stack, Text, Title } from "@mantine/core";
 import { IconArrowLeft } from "@tabler/icons-react";
 import { useState } from "react";
 import type { JSX } from "react";
@@ -6,8 +6,7 @@ import { listHabits } from "../api";
 import { hrefFor } from "../route";
 import { hasDraft } from "../session";
 import { ErrorState } from "../ui/ErrorState";
-import { HabitGraph } from "../ui/HabitGraph";
-import { casesText, HABIT_WEEKS, maxHabitRate } from "../ui/habitWeeks";
+import { HABIT_WEEKS } from "../ui/habitWeeks";
 import { Loading } from "../ui/Loading";
 import { ReloadAlert } from "../ui/ReloadAlert";
 import { TrendLabel } from "../ui/TrendLabel";
@@ -25,7 +24,6 @@ type Props = {
 
 export const HabitDetail = ({ id, onChanged }: Props): JSX.Element => {
   const [editing, setEditing] = useState(() => hasDraft(`habit:${id}`));
-  const [casesOpened, setCasesOpened] = useState(false);
   const state = useLoad((signal) => listHabits(HABIT_WEEKS, signal), [id]);
 
   const back = (
@@ -54,7 +52,7 @@ export const HabitDetail = ({ id, onChanged }: Props): JSX.Element => {
     );
   }
 
-  const { habits, weeks } = state.data;
+  const { habits } = state.data;
   const habit = habits.find((item) => item.id === id);
 
   if (habit === undefined && id !== NO_HABIT && id !== NOT_CORRECTIONS) {
@@ -78,12 +76,6 @@ export const HabitDetail = ({ id, onChanged }: Props): JSX.Element => {
       {habit === undefined ? (
         <>
           <Title order={3}>{id === NO_HABIT ? NO_HABIT_NAME : NOT_CORRECTION_NAME}</Title>
-          {id === NO_HABIT && (
-            <Stack gap="sm" component="section">
-              <Title order={4}>Over time</Title>
-              <HabitGraph habitId={null} weeks={weeks} yMax={maxHabitRate(weeks)} size="large" />
-            </Stack>
-          )}
           <Stack gap="sm" component="section">
             <Title order={4}>Cases</Title>
             <HabitCases id={id} habits={habits} onChanged={casesChanged} />
@@ -91,10 +83,22 @@ export const HabitDetail = ({ id, onChanged }: Props): JSX.Element => {
         </>
       ) : (
         <>
-          <Stack gap={4} align="flex-start">
-            <Title order={3}>{habit.name}</Title>
-            <TrendLabel trend={habit.trend} />
-          </Stack>
+          <Group justify="space-between" align="flex-start">
+            <Stack gap={4} align="flex-start">
+              <Title order={3}>{habit.name}</Title>
+              <TrendLabel trend={habit.trend} />
+            </Stack>
+            {!editing && (
+              <Button
+                variant="default"
+                onClick={() => {
+                  setEditing(true);
+                }}
+              >
+                Edit
+              </Button>
+            )}
+          </Group>
           {editing ? (
             <HabitForm
               habit={habit}
@@ -120,19 +124,6 @@ export const HabitDetail = ({ id, onChanged }: Props): JSX.Element => {
                   </Text>
                 </Paper>
               </Stack>
-              <Stack gap="sm" component="section">
-                <Title order={4}>Over time</Title>
-                <HabitGraph habitId={habit.id} weeks={weeks} yMax={maxHabitRate(weeks)} size="large" />
-              </Stack>
-              <Button
-                variant="default"
-                style={{ alignSelf: "flex-start" }}
-                onClick={() => {
-                  setEditing(true);
-                }}
-              >
-                Edit
-              </Button>
               {(habit.signs.length > 0 || habit.not_this.length > 0) && (
                 <details>
                   <summary className={classes.summary}>How it is recognised</summary>
@@ -141,20 +132,10 @@ export const HabitDetail = ({ id, onChanged }: Props): JSX.Element => {
               )}
             </>
           )}
-          <details
-            onToggle={(event) => {
-              if (event.currentTarget.open) {
-                setCasesOpened(true);
-              }
-            }}
-          >
-            <summary className={classes.summary}>{`Show ${casesText(habit.cases)}`}</summary>
-            {casesOpened && (
-              <Stack mt="sm">
-                <HabitCases id={id} habits={habits} onChanged={casesChanged} />
-              </Stack>
-            )}
-          </details>
+          <Stack gap="sm" component="section">
+            <Title order={4}>Cases</Title>
+            <HabitCases id={id} habits={habits} onChanged={casesChanged} />
+          </Stack>
         </>
       )}
     </Stack>

@@ -16,31 +16,23 @@ export const weekLabel = (start: string): string =>
     timeZone: "UTC",
   });
 
-export const weekCount = (
-  week: HabitWeek,
-  habitId: string | null,
-): { cases: number; per_100_messages: number | null } | undefined =>
-  habitId === null
-    ? { cases: week.without_habit, per_100_messages: week.without_habit_per_100_messages }
-    : week.habits.find((item) => item.habit_id === habitId);
-
-export const habitPoints = (weeks: readonly HabitWeek[], habitId: string | null): HabitPoint[] =>
-  weeks
-    .filter((week) => week.complete)
+export const habitPoints = (weeks: readonly HabitWeek[], habitId: string): HabitPoint[] => {
+  const complete = weeks.filter((week) => week.complete);
+  const first = complete.findIndex((week) => week.without_habit_per_100_messages !== null);
+  return complete
+    .slice(Math.max(0, first))
     .map((week) => {
-      const count = weekCount(week, habitId);
+      const count = week.habits.find((item) => item.habit_id === habitId);
       return { week: weekLabel(week.start), rate: count?.per_100_messages ?? null, cases: count?.cases ?? null };
     });
+};
 
 export const maxHabitRate = (weeks: readonly HabitWeek[]): number =>
   Math.max(
     0,
     ...weeks
       .filter((week) => week.complete)
-      .flatMap((week) => [
-        week.without_habit_per_100_messages ?? 0,
-        ...week.habits.map((item) => item.per_100_messages ?? 0),
-      ]),
+      .flatMap((week) => week.habits.map((item) => item.per_100_messages ?? 0)),
   );
 
 export const casesText = (cases: number): string => (cases === 1 ? "1 case" : `${String(cases)} cases`);

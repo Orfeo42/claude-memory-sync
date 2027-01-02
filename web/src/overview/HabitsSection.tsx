@@ -56,7 +56,6 @@ export const HabitsSection = ({ pageLoadedAt }: Props): JSX.Element => {
                       habitId={habit.id}
                       weeks={state.data.weeks}
                       yMax={maxHabitRate(state.data.weeks)}
-                      size="small"
                     />
                     <Text>{casesText(habit.cases)}</Text>
                   </Stack>

@@ -33,13 +33,9 @@ const setUp = (): void => {
   vi.mocked(api.listHabitCases).mockResolvedValue([makeHabitCase()]);
 };
 
-const openCases = async (): Promise<void> => {
-  await userEvent.setup().click(await screen.findByText("Show 4 cases"));
-};
-
 const openDetail = async (): Promise<HTMLElement> => {
   const container = renderDetail();
-  await openCases();
+  await screen.findByRole("heading", { name: "Cases" });
   return container;
 };
 
@@ -66,17 +62,13 @@ describe("HabitDetail", () => {
     const inOrder = [
       screen.getByRole("heading", { name: "Guesses instead of reading" }),
       screen.getByText("Getting worse"),
+      screen.getByRole("button", { name: "Edit" }),
       screen.getByRole("heading", { name: "What goes wrong" }),
       screen.getByText("It states a fact it did not check."),
       screen.getByRole("heading", { name: "What to do instead" }),
       screen.getByText("Read the file first."),
-      screen.getByRole("heading", { name: "Over time" }),
-      screen.getByText(
-        "The graph needs two full weeks with at least 50 messages each, counted from the week after the habit was added.",
-      ),
-      screen.getByRole("button", { name: "Edit" }),
       screen.getByText("How it is recognised"),
-      screen.getByText("Show 4 cases"),
+      screen.getByRole("heading", { name: "Cases" }),
     ];
     for (const [index, element] of inOrder.slice(1).entries()) {
       expect(inOrder[index]?.compareDocumentPosition(element)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
@@ -96,61 +88,43 @@ describe("HabitDetail", () => {
     expect(await screen.findByText("Nothing written yet.")).toBeInTheDocument();
   });
 
-  it("asks for the cases only once they are opened", async () => {
+  it("shows the cases without a click and asks for them once", async () => {
     renderDetail();
-    const summary = await screen.findByText("Show 4 cases");
-    expect(summary.closest("details")).not.toHaveAttribute("open");
-    expect(api.listHabitCases).not.toHaveBeenCalled();
-    await openCases();
-    expect(await screen.findByText("You did not run it.")).toBeInTheDocument();
+    expect(await screen.findByText("You did not run it.")).toBeVisible();
+    expect(screen.getByText("You did not run it.").closest("details")).toBeNull();
+    expect(api.listHabitCases).toHaveBeenCalledTimes(1);
     expect(api.listHabitCases).toHaveBeenCalledWith(
       { habitId: "h1", verdict: "counted", limit: 20 },
       expect.any(AbortSignal),
     );
   });
 
-  it("names the total of the server even when the weeks say something else", async () => {
-    vi.mocked(api.listHabits).mockResolvedValue(
-      makeHabitList({ habits: [makeListedHabit({ cases: 24 })], weeks: [] }),
-    );
+  it("keeps the cases below the form while editing", async () => {
+    const user = userEvent.setup();
     renderDetail();
-    expect(await screen.findByText("Show 24 cases")).toBeInTheDocument();
+    await screen.findByText("You did not run it.");
+    await user.click(screen.getByRole("button", { name: "Edit" }));
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(
+      screen.getByLabelText("Name").compareDocumentPosition(screen.getByText("You did not run it.")),
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(api.listHabitCases).toHaveBeenCalledTimes(1);
   });
 
-  it("names one case in the singular", async () => {
-    vi.mocked(api.listHabits).mockResolvedValue(
-      makeHabitList({ habits: [makeListedHabit({ cases: 1 })] }),
-    );
-    renderDetail();
-    expect(await screen.findByText("Show 1 case")).toBeInTheDocument();
-  });
-
-  it("shows the graph and the table of the corrections without a habit", async () => {
+  it("shows no graph for a habit or for the corrections without one", async () => {
     vi.mocked(api.listHabits).mockResolvedValue(
       makeHabitList({
         weeks: [makeHabitWeek({ start: "2026-12-14" }), makeHabitWeek({ start: "2026-12-21" })],
       }),
     );
-    renderDetail("none");
-    expect(await screen.findByRole("heading", { name: "Over time" })).toBeInTheDocument();
-    expect(
-      screen.getByText("Corrections per 100 messages: week of 14 Dec: 0.5, week of 21 Dec: 0.5"),
-    ).toBeInTheDocument();
-    expect(screen.getByText("Show as table")).toBeInTheDocument();
-    const rows = within(screen.getByRole("table", { hidden: true }))
-      .getAllByRole("row", { hidden: true })
-      .slice(1)
-      .map((row) => within(row).getAllByRole("cell", { hidden: true }).map((cell) => cell.textContent));
-    expect(rows).toEqual([
-      ["14 Dec", "200", "1", "0.5"],
-      ["21 Dec", "200", "1", "0.5"],
-    ]);
-  });
-
-  it("shows no graph for the cases that are not a correction", async () => {
-    renderDetail("not-corrections");
-    expect(await screen.findByRole("heading", { name: "Cases" })).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Over time" })).toBeNull();
+    for (const id of ["h1", "none"]) {
+      const { container, unmount } = testRender(<HabitDetail id={id} onChanged={onChanged} />);
+      expect(await screen.findByRole("heading", { name: "Cases" })).toBeInTheDocument();
+      expect(screen.queryByRole("heading", { name: "Over time" })).toBeNull();
+      expect(screen.queryByText(/Corrections per 100 messages/)).toBeNull();
+      expect(container.querySelector(".mantine-LineChart-root")).toBeNull();
+      unmount();
+    }
   });
 
   it("shows the load error of the habits", async () => {
@@ -255,9 +229,6 @@ describe("HabitCaseItem", () => {
     expect(before.closest("details")).toHaveTextContent("Didmake build");
     expect(before.closest("details")).toHaveTextContent("It is fixed.");
     expect(screen.getByText("What came after").closest("details")).not.toHaveAttribute("open");
-    expect(screen.getByText("You did not run it.").closest("details")).toBe(
-      screen.getByText("Show 4 cases").closest("details"),
-    );
     expect(screen.getByText(/alpha-project/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open in session" })).toHaveAttribute(
       "href",
@@ -303,7 +274,6 @@ describe("HabitCaseItem", () => {
       expect(screen.queryByText("You did not run it.")).toBeNull();
     });
     expect(onChanged).toHaveBeenCalled();
-    expect(screen.getByText("Show 4 cases").closest("details")).toHaveAttribute("open");
     expect(screen.getByRole("heading", { name: "No cases" })).toBeInTheDocument();
   });
 
@@ -346,7 +316,6 @@ describe("HabitCaseItem", () => {
     });
     expect(api.listHabitCases).toHaveBeenCalledTimes(2);
     expect(notifications.show).toHaveBeenCalledWith({ color: "green", message: "Deleted" });
-    expect(screen.getByText("Show 4 cases").closest("details")).toHaveAttribute("open");
     expect(onChanged).toHaveBeenCalled();
   });
 

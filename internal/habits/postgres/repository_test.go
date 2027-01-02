@@ -65,7 +65,7 @@ func TestRepositoryHabits(t *testing.T) {
 			"patches-instead-of-structure", "misreads-the-request", "claims-without-checking",
 		}, ids)
 		assert.Equal(t, 1, list[0].Position)
-		assert.Equal(t, "Delivers in the wrong form", list[6].Name)
+		assert.Equal(t, "Right content, but too long or unclear", list[6].Name)
 		assert.Len(t, list[0].Signs, 4)
 		assert.Len(t, list[0].NotThis, 3)
 		assert.NotContains(t, list[0].Signs[0], ".;")

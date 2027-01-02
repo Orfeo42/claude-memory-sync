@@ -81,7 +81,7 @@ describe("HabitList", () => {
     expect(row(/No habit fits/)).toHaveTextContent("17 cases");
   });
 
-  it("draws the small graph once two full weeks have a rate", async () => {
+  it("shows no graph, even with two full weeks that have a rate", async () => {
     vi.mocked(api.listHabits).mockResolvedValue(
       makeHabitList({
         weeks: [makeHabitWeek({ start: "2026-12-14" }), makeHabitWeek({ start: "2026-12-21" })],
@@ -89,19 +89,9 @@ describe("HabitList", () => {
     );
     renderList();
     const habit = await screen.findByRole("link", { name: /Guesses/ });
-    expect(habit).toHaveTextContent("Corrections per 100 messages: week of 14 Dec: 2.0, week of 21 Dec: 2.0");
-    expect(row(/No habit fits/)).toHaveTextContent(
-      "Corrections per 100 messages: week of 14 Dec: 0.5, week of 21 Dec: 0.5",
-    );
-    expect(row(/No habit fits/)).not.toHaveTextContent("Too early to say");
-    expect(row(/Not a correction/)).not.toHaveTextContent("Corrections per 100 messages");
-  });
-
-  it("shows no graph and no waiting text in a row with one full week", async () => {
-    renderList();
-    const habit = await screen.findByRole("link", { name: /Guesses/ });
     expect(habit).not.toHaveTextContent("Corrections per 100 messages");
-    expect(habit).not.toHaveTextContent("The graph needs");
+    expect(row(/No habit fits/)).not.toHaveTextContent("Corrections per 100 messages");
+    expect(document.querySelector(".mantine-LineChart-root")).toBeNull();
   });
 
   it("keeps the order of the habits and shows a habit without cases as zero", async () => {
