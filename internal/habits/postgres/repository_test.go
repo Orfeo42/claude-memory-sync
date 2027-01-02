@@ -60,11 +60,12 @@ func TestRepositoryHabits(t *testing.T) {
 			ids = append(ids, h.ID)
 		}
 		assert.Equal(t, []string{
-			"drops-stated-instructions", "ignores-what-exists", "wrong-form", "overbuilds",
+			"drops-stated-instructions", "ignores-what-exists", "ships-unchecked-layout", "leaves-work-manual",
+			"changes-one-place", "retries-after-rejection", "wrong-form", "overbuilds",
 			"patches-instead-of-structure", "misreads-the-request", "claims-without-checking",
 		}, ids)
 		assert.Equal(t, 1, list[0].Position)
-		assert.Equal(t, "Delivers in the wrong form", list[2].Name)
+		assert.Equal(t, "Delivers in the wrong form", list[6].Name)
 		assert.Len(t, list[0].Signs, 4)
 		assert.Len(t, list[0].NotThis, 3)
 		assert.NotContains(t, list[0].Signs[0], ".;")
@@ -75,7 +76,11 @@ func TestRepositoryHabits(t *testing.T) {
 		assert.NotEmpty(t, list[4].Instead)
 		assert.NotEmpty(t, list[5].Instead)
 		assert.NotEmpty(t, list[6].Instead)
-		assert.Contains(t, list[2].Instead, "the user's name")
+		assert.NotEmpty(t, list[7].Instead)
+		assert.NotEmpty(t, list[8].Instead)
+		assert.NotEmpty(t, list[9].Instead)
+		assert.NotEmpty(t, list[10].Instead)
+		assert.Contains(t, list[6].Instead, "the user's name")
 	})
 
 	t.Run("updates the text", func(t *testing.T) {
@@ -90,10 +95,10 @@ func TestRepositoryHabits(t *testing.T) {
 		assert.Equal(t, "i", got.Instead)
 		list, err := repo.ListHabits(ctx)
 		require.NoError(t, err)
-		assert.Equal(t, "i", list[3].Instead)
+		assert.Equal(t, "i", list[7].Instead)
 		assert.Equal(t, text.Signs, got.Signs)
 		assert.Equal(t, []string{}, got.NotThis)
-		assert.Equal(t, 4, got.Position)
+		assert.Equal(t, 8, got.Position)
 	})
 
 	t.Run("unknown habit is not found", func(t *testing.T) {
@@ -390,7 +395,7 @@ FROM habit_cases WHERE id = CAST(:id AS uuid)`, deleteCaseArgs{ID: id})
 		require.NoError(t, err)
 		assert.Zero(t, weeks[0].Corrections)
 		assert.Zero(t, weeks[0].WithoutHabit)
-		assert.Equal(t, habits.HabitCount{HabitID: "overbuilds"}, weeks[0].Habits[3])
+		assert.Equal(t, habits.HabitCount{HabitID: "overbuilds"}, weeks[0].Habits[7])
 	})
 
 	t.Run("is removed with its session and not counted", func(t *testing.T) {
@@ -537,7 +542,7 @@ func TestRepositoryWeeks(t *testing.T) {
 		assert.Equal(t, monday.Format(time.DateOnly), weeks[2].Start)
 		assert.Zero(t, weeks[0].Messages)
 		assert.Zero(t, weeks[0].Corrections)
-		require.Len(t, weeks[0].Habits, 7)
+		require.Len(t, weeks[0].Habits, 11)
 		assert.Equal(t, habits.HabitCount{HabitID: "drops-stated-instructions"}, weeks[0].Habits[0])
 	})
 
@@ -566,8 +571,8 @@ func TestRepositoryWeeks(t *testing.T) {
 		require.Len(t, weeks, 2)
 		assert.Equal(t, []int{3, 6, 3, 1, 0}, []int{weeks[0].Messages, weeks[0].Commands, weeks[0].CommandsWithErrors, weeks[0].Corrections, weeks[0].WithoutHabit})
 		assert.Equal(t, []int{5, 10, 5, 2, 1}, []int{weeks[1].Messages, weeks[1].Commands, weeks[1].CommandsWithErrors, weeks[1].Corrections, weeks[1].WithoutHabit})
-		assert.Equal(t, habits.HabitCount{HabitID: "overbuilds", Cases: 1}, weeks[0].Habits[3])
-		assert.Equal(t, habits.HabitCount{HabitID: "overbuilds", Cases: 1}, weeks[1].Habits[3])
+		assert.Equal(t, habits.HabitCount{HabitID: "overbuilds", Cases: 1}, weeks[0].Habits[7])
+		assert.Equal(t, habits.HabitCount{HabitID: "overbuilds", Cases: 1}, weeks[1].Habits[7])
 	})
 
 	t.Run("upsert overwrites and the last duplicate wins", func(t *testing.T) {

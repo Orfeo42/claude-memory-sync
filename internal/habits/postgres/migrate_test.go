@@ -48,7 +48,7 @@ func TestMigrate(t *testing.T) {
 		assert.Equal(t, 3, presentTables(t))
 		list, err := New(testDB).ListHabits(t.Context())
 		require.NoError(t, err)
-		assert.Len(t, list, 7)
+		assert.Len(t, list, 11)
 	})
 
 	t.Run("migration statements are idempotent when replayed", func(t *testing.T) {

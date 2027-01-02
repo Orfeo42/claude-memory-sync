@@ -82,6 +82,66 @@ INSERT INTO habits (id, name, definition, instead, signs, not_this, position) VA
         2
     ),
     (
+        'ships-unchecked-layout', 'Ships an unchecked layout',
+        'When the assistant builds or changes a screen, it delivers something that works but was not looked at: fields or windows too wide or too small, unused space, missing alignment or grouping, or a size that does not suit small and large monitors. The user has to act as the visual reviewer.',
+        'Before presenting a screen, open it at a small and at a large window size. Check width, alignment, grouping, use of space and scrolling, compare it with the other pages, and fix what looks wrong first.',
+        ARRAY[
+            'The user criticises size, width, spacing, alignment, grouping or scrolling of a page, dialog or form.',
+            'The user sends a screenshot of a badly arranged screen.',
+            'The screen suits one monitor size but not another.'
+        ],
+        ARRAY[
+            'The screen shows an error, is missing or does not work: Claims without checking.',
+            'The complaint is about a text, a message or an explanation and not about a screen: Delivers in the wrong form.'
+        ],
+        3
+    ),
+    (
+        'leaves-work-manual', 'Leaves recurring work manual',
+        'For work that will come back (after each merge, release, deployment, secret change or setup), the assistant gives commands to run, a step to remember or a routine that needs a person or the assistant each time, instead of something that does it by itself.',
+        'Before giving manual steps, ask whether the work will come back. If it will, propose the automatic or declarative way first: configuration, infrastructure as code, a built-in setting or a trigger. Say plainly which step stays manual and why.',
+        ARRAY[
+            'The user asks for an automatic, mechanical or declarative way, or for a single command.',
+            'The user complains about doing the same thing by hand again and again.',
+            'The user wants a manual setup to be managed as code.'
+        ],
+        ARRAY[
+            'The work is done only once and the steps are wrong: Claims without checking.',
+            'The automatic solution is there but badly designed: Patches instead of structure.'
+        ],
+        4
+    ),
+    (
+        'changes-one-place', 'Changes only one place',
+        'When the assistant changes a screen, component, behaviour or rule, it changes only the named place and leaves the others of the same kind as they were, or as an exception. The user has to ask for the same change everywhere.',
+        'Before changing a behaviour, layout or rule, list the other places of the same kind. Change all of them, or name the ones left out and ask in the same message.',
+        ARRAY[
+            'The user asks to do the same in the other pages, components, rules or cases.',
+            'The user asks for consistency or wants no exceptions.',
+            'The user finds an old version of something that was changed elsewhere.'
+        ],
+        ARRAY[
+            'The assistant built a second version of something that already exists: Ignores what exists.',
+            'The fix is a special case for one input instead of a solution of the cause: Patches instead of structure.'
+        ],
+        5
+    ),
+    (
+        'retries-after-rejection', 'Retries after a rejection',
+        'After the user rejects a proposal or says that it does not solve the problem, the assistant at once offers the next variant on the same assumptions. It does not stop to establish the goal, the fixed limits and what a good result is, so the user rejects one proposal after the other.',
+        'After a rejection, stop proposing. State in a few lines the goal, the fixed limits and what was already ruled out, and ask about the part that is unclear. Then offer one solution that fits all of it.',
+        ARRAY[
+            'It is at least the second rejection about the same problem.',
+            'The user states the real goal or a limit again after several proposals.',
+            'The user says that the whole approach is wrong, not one detail of it.'
+        ],
+        ARRAY[
+            'It is the first rejection, and the request was understood wrongly: Misreads the request.',
+            'The user rejects one solution because of its design: Patches instead of structure.'
+        ],
+        6
+    ),
+    (
         'wrong-form', 'Delivers in the wrong form',
         'The assistant''s content is broadly right, but the way it is presented does not suit the user or the reader: too long, too dense, unclear, in the wrong voice, format or place, or with details that should not be there. The user asks for the same content in another form.',
         'Give the answer in the first sentence and leave out what the reader does not need to decide or act. Write texts that go out under the user''s name in the user''s own style and length.',
@@ -96,7 +156,7 @@ INSERT INTO habits (id, name, definition, instead, signs, not_this, position) VA
             'The user wants less work, code or process rather than less text: Overbuilds and overreaches.',
             'The user had already given this exact style instruction before: Drops stated instructions.'
         ],
-        3
+        7
     ),
     (
         'overbuilds', 'Overbuilds and overreaches',
@@ -113,7 +173,7 @@ INSERT INTO habits (id, name, definition, instead, signs, not_this, position) VA
             'Only the message or draft text is too long, while the work itself is fine: Delivers in the wrong form.',
             'The limit had already been stated earlier and was ignored: Drops stated instructions.'
         ],
-        4
+        8
     ),
     (
         'patches-instead-of-structure', 'Patches instead of structure',
@@ -130,7 +190,7 @@ INSERT INTO habits (id, name, definition, instead, signs, not_this, position) VA
             'The design is sound but solves a different goal from the one the user has: Misreads the request.',
             'The fix simply does not work or rests on a false fact: Claims without checking.'
         ],
-        5
+        9
     ),
     (
         'misreads-the-request', 'Misreads the request',
@@ -146,7 +206,7 @@ INSERT INTO habits (id, name, definition, instead, signs, not_this, position) VA
             'The user understood the same thing but finds the explanation too dense, long or unclear: Delivers in the wrong form.',
             'The assistant understood the topic but stated something untrue about it: Claims without checking.'
         ],
-        6
+        10
     ),
     (
         'claims-without-checking', 'Claims without checking',
@@ -163,7 +223,7 @@ INSERT INTO habits (id, name, definition, instead, signs, not_this, position) VA
             'The assistant answered correctly about a different thing than the user meant: Misreads the request.',
             'The user had already told the assistant this fact or decision earlier: Drops stated instructions.'
         ],
-        7
+        11
     )
 ON CONFLICT DO NOTHING;
 
