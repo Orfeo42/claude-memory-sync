@@ -275,10 +275,20 @@ func TestRepositoryDecideCase(t *testing.T) {
 }
 
 func TestRepositoryDeleteCase(t *testing.T) {
+	at := time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC)
+	seed := func(ctx context.Context, t *testing.T, n habits.NewCase) (*Repository, string) {
+		t.Helper()
+		repo := setup(ctx, t)
+		_, err := repo.AddCases(ctx, []habits.NewCase{n})
+		require.NoError(t, err)
+		id := listAll(ctx, t, repo)[0].ID
+		require.NoError(t, repo.DeleteCase(ctx, id))
+		return repo, id
+	}
+
 	t.Run("deletes only that case", func(t *testing.T) {
 		ctx := t.Context()
 		repo := setup(ctx, t)
-		at := time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC)
 		_, err := repo.AddCases(ctx, []habits.NewCase{newCase("s1", at, ""), newCase("s2", at.Add(time.Hour), "")})
 		require.NoError(t, err)
 		list := listAll(ctx, t, repo)
@@ -300,26 +310,13 @@ func TestRepositoryDeleteCase(t *testing.T) {
 
 		require.ErrorIs(t, repo.DeleteCase(ctx, "nope"), domain.ErrNotFound)
 	})
-}
-
-func TestRepositoryDeletedCase(t *testing.T) {
-	at := time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC)
-	seed := func(t *testing.T, n habits.NewCase) (context.Context, *Repository, string) {
-		t.Helper()
-		ctx := t.Context()
-		repo := setup(ctx, t)
-		_, err := repo.AddCases(ctx, []habits.NewCase{n})
-		require.NoError(t, err)
-		id := listAll(ctx, t, repo)[0].ID
-		require.NoError(t, repo.DeleteCase(ctx, id))
-		return ctx, repo, id
-	}
 
 	t.Run("keeps an emptied row with a deletion date", func(t *testing.T) {
 		n := newCase("s1", at, "overbuilds")
 		second := "wrong-form"
 		n.SecondHabitID = &second
-		ctx, _, id := seed(t, n)
+		ctx := t.Context()
+		_, id := seed(ctx, t, n)
 
 		var row struct {
 			Asked         string     `db:"asked"`
@@ -349,7 +346,8 @@ FROM habit_cases WHERE id = CAST(:id AS uuid)`, deleteCaseArgs{ID: id})
 
 	t.Run("is not added again", func(t *testing.T) {
 		n := newCase("s1", at, "overbuilds")
-		ctx, repo, _ := seed(t, n)
+		ctx := t.Context()
+		repo, _ := seed(ctx, t, n)
 
 		created, err := repo.AddCases(ctx, []habits.NewCase{n})
 		require.NoError(t, err)
@@ -357,27 +355,24 @@ FROM habit_cases WHERE id = CAST(:id AS uuid)`, deleteCaseArgs{ID: id})
 		assert.Empty(t, listAll(ctx, t, repo))
 	})
 
-	t.Run("is not listed", func(t *testing.T) {
-		ctx, repo, _ := seed(t, newCase("s1", at, "overbuilds"))
-
-		assert.Empty(t, listAll(ctx, t, repo))
-	})
-
 	t.Run("cannot be decided", func(t *testing.T) {
-		ctx, repo, id := seed(t, newCase("s1", at, "overbuilds"))
+		ctx := t.Context()
+		repo, id := seed(ctx, t, newCase("s1", at, "overbuilds"))
 
 		_, err := repo.DecideCase(ctx, id, habits.Decision{Verdict: habits.VerdictCounted})
 		require.ErrorIs(t, err, domain.ErrNotFound)
 	})
 
 	t.Run("cannot be deleted twice", func(t *testing.T) {
-		ctx, repo, id := seed(t, newCase("s1", at, "overbuilds"))
+		ctx := t.Context()
+		repo, id := seed(ctx, t, newCase("s1", at, "overbuilds"))
 
 		require.ErrorIs(t, repo.DeleteCase(ctx, id), domain.ErrNotFound)
 	})
 
 	t.Run("is not counted in the weeks", func(t *testing.T) {
-		ctx, repo, _ := seed(t, newCase("s1", currentMonday(), "overbuilds"))
+		ctx := t.Context()
+		repo, _ := seed(ctx, t, newCase("s1", currentMonday(), "overbuilds"))
 
 		weeks, err := repo.ListWeeks(ctx, 1)
 		require.NoError(t, err)
@@ -387,9 +382,10 @@ FROM habit_cases WHERE id = CAST(:id AS uuid)`, deleteCaseArgs{ID: id})
 	})
 
 	t.Run("is removed with its session and not counted", func(t *testing.T) {
-		ctx, repo, _ := seed(t, newCase("s1", at, "overbuilds"))
+		ctx := t.Context()
+		repo, _ := seed(ctx, t, newCase("s1", at, "overbuilds"))
 
-		deleted, err := repo.DeleteSessionData(ctx, habits.SessionScope{Project: "p"})
+		deleted, err := repo.DeleteSessionData(ctx, []habits.SessionScope{{Project: "p"}})
 		require.NoError(t, err)
 		assert.Zero(t, deleted)
 		var rows int
@@ -441,7 +437,11 @@ func TestRepositoryDeleteSessionData(t *testing.T) {
 	}
 	daySources := func(ctx context.Context, t *testing.T) []habits.SessionScope {
 		t.Helper()
-		var rows []deleteSessionDataArgs
+		var rows []struct {
+			Machine string `db:"machine"`
+			Project string `db:"project"`
+			Session string `db:"session"`
+		}
 		require.NoError(t, testDB.SelectContext(ctx, &rows, "SELECT machine, project, session FROM session_days"))
 		out := make([]habits.SessionScope, 0, len(rows))
 		for _, row := range rows {
@@ -453,7 +453,7 @@ func TestRepositoryDeleteSessionData(t *testing.T) {
 	t.Run("one session", func(t *testing.T) {
 		ctx, repo := seed(t)
 
-		deleted, err := repo.DeleteSessionData(ctx, source("m1", "p", "s1"))
+		deleted, err := repo.DeleteSessionData(ctx, []habits.SessionScope{source("m1", "p", "s1")})
 		require.NoError(t, err)
 		assert.Equal(t, 2, deleted)
 		left := []habits.SessionScope{source("m1", "p", "s2"), source("m2", "p", "s1"), source("m1", "other", "s1")}
@@ -464,7 +464,7 @@ func TestRepositoryDeleteSessionData(t *testing.T) {
 	t.Run("a whole project on all machines", func(t *testing.T) {
 		ctx, repo := seed(t)
 
-		deleted, err := repo.DeleteSessionData(ctx, source("", "p", ""))
+		deleted, err := repo.DeleteSessionData(ctx, []habits.SessionScope{source("", "p", "")})
 		require.NoError(t, err)
 		assert.Equal(t, 4, deleted)
 		left := []habits.SessionScope{source("m1", "other", "s1")}
@@ -472,10 +472,39 @@ func TestRepositoryDeleteSessionData(t *testing.T) {
 		assert.Equal(t, left, daySources(ctx, t))
 	})
 
+	t.Run("two sessions in one call", func(t *testing.T) {
+		ctx, repo := seed(t)
+
+		deleted, err := repo.DeleteSessionData(ctx, []habits.SessionScope{source("m1", "p", "s1"), source("m1", "p", "s2")})
+		require.NoError(t, err)
+		assert.Equal(t, 3, deleted)
+		left := []habits.SessionScope{source("m2", "p", "s1"), source("m1", "other", "s1")}
+		assert.ElementsMatch(t, left, caseSources(ctx, t, repo))
+		assert.ElementsMatch(t, left, daySources(ctx, t))
+	})
+
+	t.Run("a whole project next to a session of another project", func(t *testing.T) {
+		ctx, repo := seed(t)
+
+		deleted, err := repo.DeleteSessionData(ctx, []habits.SessionScope{source("", "p", ""), source("m1", "other", "s1")})
+		require.NoError(t, err)
+		assert.Equal(t, 5, deleted)
+		assert.Empty(t, caseSources(ctx, t, repo))
+		assert.Empty(t, daySources(ctx, t))
+	})
+
+	t.Run("overlapping scopes count a case once", func(t *testing.T) {
+		ctx, repo := seed(t)
+
+		deleted, err := repo.DeleteSessionData(ctx, []habits.SessionScope{source("", "p", ""), source("m1", "p", "s1")})
+		require.NoError(t, err)
+		assert.Equal(t, 4, deleted)
+	})
+
 	t.Run("unknown source deletes nothing", func(t *testing.T) {
 		ctx, repo := seed(t)
 
-		deleted, err := repo.DeleteSessionData(ctx, source("", "nope", ""))
+		deleted, err := repo.DeleteSessionData(ctx, []habits.SessionScope{source("", "nope", "")})
 		require.NoError(t, err)
 		assert.Zero(t, deleted)
 		assert.Len(t, caseSources(ctx, t, repo), 5)

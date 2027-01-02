@@ -11,6 +11,6 @@ type Repository interface {
 	DecideCase(ctx context.Context, id string, decision Decision) (Case, error)
 	DeleteCase(ctx context.Context, id string) error
 	StoreSessionDays(ctx context.Context, days []SessionDay) (int, error)
-	DeleteSessionData(ctx context.Context, scope SessionScope) (int, error)
+	DeleteSessionData(ctx context.Context, scopes []SessionScope) (int, error)
 	ListWeeks(ctx context.Context, weeks int) ([]Week, error)
 }

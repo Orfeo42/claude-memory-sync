@@ -206,7 +206,7 @@ func TestDeleteExtract(t *testing.T) {
 		}
 	}
 	corrections := func(order *[]string) *MockHabits {
-		return &MockHabits{DeleteSessionDataFunc: func(context.Context, habits.SessionScope) (int, error) {
+		return &MockHabits{DeleteSessionDataFunc: func(context.Context, []habits.SessionScope) (int, error) {
 			*order = append(*order, "corrections")
 			return 2, nil
 		}}
@@ -221,7 +221,7 @@ func TestDeleteExtract(t *testing.T) {
 		require.Equal(t, http.StatusNoContent, rec.Code)
 		assert.Equal(t, []string{"corrections", "session"}, order)
 		require.Len(t, found.DeleteSessionDataCalls(), 1)
-		assert.Equal(t, habits.SessionScope{Machine: "alpha-pc", Project: "HOME-alpha-project", Session: "alpha-session"}, found.DeleteSessionDataCalls()[0].Scope)
+		assert.Equal(t, []habits.SessionScope{{Machine: "alpha-pc", Project: "HOME-alpha-project", Session: "alpha-session"}}, found.DeleteSessionDataCalls()[0].Scopes)
 		require.Len(t, extracts.DeleteCalls(), 1)
 		assert.Equal(t, extractID, extracts.DeleteCalls()[0].ID)
 	})
@@ -229,7 +229,7 @@ func TestDeleteExtract(t *testing.T) {
 	t.Run("keeps the session when the corrections cannot be deleted", func(t *testing.T) {
 		var order []string
 		extracts := stored(&order)
-		found := &MockHabits{DeleteSessionDataFunc: func(context.Context, habits.SessionScope) (int, error) {
+		found := &MockHabits{DeleteSessionDataFunc: func(context.Context, []habits.SessionScope) (int, error) {
 			return 0, domain.Error(domain.ErrUpstream, "pipeline-api down")
 		}}
 		rec := do(t, New(Deps{Extracts: extracts, Habits: found}), http.MethodDelete, "/api/extracts/"+extractID, "")
@@ -253,7 +253,7 @@ func TestDeleteExtract(t *testing.T) {
 
 func TestDeleteProjectExtracts(t *testing.T) {
 	deletingCorrections := func() *MockHabits {
-		return &MockHabits{DeleteSessionDataFunc: func(context.Context, habits.SessionScope) (int, error) { return 2, nil }}
+		return &MockHabits{DeleteSessionDataFunc: func(context.Context, []habits.SessionScope) (int, error) { return 2, nil }}
 	}
 
 	t.Run("deletes the corrections, then the sessions, and returns the deleted count", func(t *testing.T) {
@@ -262,7 +262,7 @@ func TestDeleteProjectExtracts(t *testing.T) {
 			order = append(order, "sessions")
 			return 4, nil
 		}}
-		found := &MockHabits{DeleteSessionDataFunc: func(context.Context, habits.SessionScope) (int, error) {
+		found := &MockHabits{DeleteSessionDataFunc: func(context.Context, []habits.SessionScope) (int, error) {
 			order = append(order, "corrections")
 			return 2, nil
 		}}
@@ -271,7 +271,7 @@ func TestDeleteProjectExtracts(t *testing.T) {
 		require.Equal(t, http.StatusOK, rec.Code)
 		assert.Equal(t, []string{"corrections", "sessions"}, order)
 		require.Len(t, found.DeleteSessionDataCalls(), 1)
-		assert.Equal(t, habits.SessionScope{Project: "HOME-alpha-project"}, found.DeleteSessionDataCalls()[0].Scope)
+		assert.Equal(t, []habits.SessionScope{{Project: "HOME-alpha-project"}}, found.DeleteSessionDataCalls()[0].Scopes)
 		require.Len(t, extracts.DeleteProjectCalls(), 1)
 		assert.Equal(t, "HOME-alpha-project", extracts.DeleteProjectCalls()[0].Project)
 		assert.JSONEq(t, `{"deleted":4}`, rec.Body.String())
@@ -279,7 +279,7 @@ func TestDeleteProjectExtracts(t *testing.T) {
 
 	t.Run("keeps the sessions when the corrections cannot be deleted", func(t *testing.T) {
 		extracts := &MockExtracts{}
-		found := &MockHabits{DeleteSessionDataFunc: func(context.Context, habits.SessionScope) (int, error) {
+		found := &MockHabits{DeleteSessionDataFunc: func(context.Context, []habits.SessionScope) (int, error) {
 			return 0, domain.Error(domain.ErrUpstream, "pipeline-api down")
 		}}
 		rec := do(t, New(Deps{Extracts: extracts, Habits: found}), http.MethodPost, "/api/extracts/delete-project", `{"project":"HOME-alpha-project"}`)

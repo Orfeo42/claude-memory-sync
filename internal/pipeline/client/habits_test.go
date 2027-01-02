@@ -104,18 +104,21 @@ func TestDeleteSessionData(t *testing.T) {
 	t.Run("posts the scope and returns the count", func(t *testing.T) {
 		c, rec := fakeServer(t, http.StatusOK, `{"deleted":3}`)
 
-		got, err := c.DeleteSessionData(t.Context(), habits.SessionScope{Machine: "m1", Project: "p", Session: "s1"})
+		got, err := c.DeleteSessionData(t.Context(), []habits.SessionScope{{Machine: "m1", Project: "p", Session: "s1"}, {Project: "q"}})
 		require.NoError(t, err)
 		assert.Equal(t, 3, got)
 		assert.Equal(t, http.MethodPost, rec.method)
 		assert.Equal(t, "/v1/habit-cases/delete", rec.path)
-		assert.Equal(t, map[string]any{"machine": "m1", "project": "p", "session": "s1"}, rec.body)
+		assert.Equal(t, map[string]any{"scopes": []any{
+			map[string]any{"machine": "m1", "project": "p", "session": "s1"},
+			map[string]any{"machine": "", "project": "q", "session": ""},
+		}}, rec.body)
 	})
 
 	t.Run("rejection is returned", func(t *testing.T) {
 		c, _ := fakeServer(t, http.StatusBadRequest, `{"detail":"project is required"}`)
 
-		_, err := c.DeleteSessionData(t.Context(), habits.SessionScope{})
+		_, err := c.DeleteSessionData(t.Context(), []habits.SessionScope{{}})
 		require.Error(t, err)
 	})
 }

@@ -17,8 +17,9 @@ const (
 	habitsMarkPrompt = "habits-mark"
 	habitsSortPrompt = "habits-sort"
 
-	habitsCasesPerCall = 500
-	habitsDaysPerCall  = 1000
+	habitsCasesPerCall  = 500
+	habitsDaysPerCall   = 1000
+	habitsScopesPerCall = 1000
 )
 
 type habitsWork struct {
@@ -224,8 +225,12 @@ func (r *Runner) habitsForgetDeleted(ctx context.Context, cases []habits.NewCase
 }
 
 func (r *Runner) deleteHabitData(ctx context.Context, keys []extractstore.Key) error {
+	scopes := make([]habits.SessionScope, 0, len(keys))
 	for _, key := range keys {
-		if _, err := r.deps.Habits.DeleteSessionData(ctx, habits.SessionScope{Machine: key.Machine, Project: key.Project, Session: key.Session}); err != nil {
+		scopes = append(scopes, habits.SessionScope{Machine: key.Machine, Project: key.Project, Session: key.Session})
+	}
+	for chunk := range slices.Chunk(scopes, habitsScopesPerCall) {
+		if _, err := r.deps.Habits.DeleteSessionData(ctx, chunk); err != nil {
 			return domain.WrapError(err)
 		}
 	}

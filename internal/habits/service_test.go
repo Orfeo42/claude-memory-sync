@@ -474,31 +474,31 @@ func TestServiceStoreSessionDays(t *testing.T) {
 
 func TestServiceDeleteSessionData(t *testing.T) {
 	deleting := func() *MockRepository {
-		return &MockRepository{DeleteSessionDataFunc: func(_ context.Context, _ SessionScope) (int, error) { return 2, nil }}
+		return &MockRepository{DeleteSessionDataFunc: func(_ context.Context, _ []SessionScope) (int, error) { return 2, nil }}
 	}
 
 	t.Run("one session is passed on", func(t *testing.T) {
 		repo := deleting()
-		scope := SessionScope{Machine: "m", Project: "p", Session: "s"}
+		scopes := []SessionScope{{Machine: "m", Project: "p", Session: "s"}}
 
-		got, err := NewService(repo).DeleteSessionData(t.Context(), scope)
+		got, err := NewService(repo).DeleteSessionData(t.Context(), scopes)
 		require.NoError(t, err)
 		assert.Equal(t, 2, got)
-		assert.Equal(t, scope, repo.DeleteSessionDataCalls()[0].Scope)
+		assert.Equal(t, scopes, repo.DeleteSessionDataCalls()[0].Scopes)
 	})
 
 	t.Run("a whole project is passed on", func(t *testing.T) {
 		repo := deleting()
 
-		_, err := NewService(repo).DeleteSessionData(t.Context(), SessionScope{Project: "p"})
+		_, err := NewService(repo).DeleteSessionData(t.Context(), []SessionScope{{Project: "p"}})
 		require.NoError(t, err)
-		assert.Equal(t, SessionScope{Project: "p"}, repo.DeleteSessionDataCalls()[0].Scope)
+		assert.Equal(t, []SessionScope{{Project: "p"}}, repo.DeleteSessionDataCalls()[0].Scopes)
 	})
 
 	t.Run("blank project is rejected", func(t *testing.T) {
 		repo := deleting()
 
-		_, err := NewService(repo).DeleteSessionData(t.Context(), SessionScope{Machine: "m", Project: " ", Session: "s"})
+		_, err := NewService(repo).DeleteSessionData(t.Context(), []SessionScope{{Machine: "m", Project: " ", Session: "s"}})
 		require.ErrorIs(t, err, domain.ErrValidation)
 		assert.Empty(t, repo.DeleteSessionDataCalls())
 	})
@@ -506,7 +506,7 @@ func TestServiceDeleteSessionData(t *testing.T) {
 	t.Run("machine without session is rejected", func(t *testing.T) {
 		repo := deleting()
 
-		_, err := NewService(repo).DeleteSessionData(t.Context(), SessionScope{Machine: "m", Project: "p"})
+		_, err := NewService(repo).DeleteSessionData(t.Context(), []SessionScope{{Machine: "m", Project: "p"}})
 		require.ErrorIs(t, err, domain.ErrValidation)
 		assert.Empty(t, repo.DeleteSessionDataCalls())
 	})
@@ -514,7 +514,7 @@ func TestServiceDeleteSessionData(t *testing.T) {
 	t.Run("session without machine is rejected", func(t *testing.T) {
 		repo := deleting()
 
-		_, err := NewService(repo).DeleteSessionData(t.Context(), SessionScope{Project: "p", Session: "s"})
+		_, err := NewService(repo).DeleteSessionData(t.Context(), []SessionScope{{Project: "p", Session: "s"}})
 		require.ErrorIs(t, err, domain.ErrValidation)
 		assert.Empty(t, repo.DeleteSessionDataCalls())
 	})
@@ -522,17 +522,34 @@ func TestServiceDeleteSessionData(t *testing.T) {
 	t.Run("NUL in the project is rejected", func(t *testing.T) {
 		repo := deleting()
 
-		_, err := NewService(repo).DeleteSessionData(t.Context(), SessionScope{Project: "p\x00"})
+		_, err := NewService(repo).DeleteSessionData(t.Context(), []SessionScope{{Project: "p\x00"}})
 		require.ErrorIs(t, err, domain.ErrValidation)
 		assert.Empty(t, repo.DeleteSessionDataCalls())
 	})
 
+	t.Run("an invalid second scope deletes nothing", func(t *testing.T) {
+		repo := deleting()
+
+		_, err := NewService(repo).DeleteSessionData(t.Context(), []SessionScope{{Project: "p"}, {Project: " "}})
+		require.ErrorIs(t, err, domain.ErrValidation)
+		assert.Empty(t, repo.DeleteSessionDataCalls())
+	})
+
+	t.Run("empty list does not reach the repository", func(t *testing.T) {
+		repo := &MockRepository{}
+
+		got, err := NewService(repo).DeleteSessionData(t.Context(), nil)
+		require.NoError(t, err)
+		assert.Zero(t, got)
+		assert.Empty(t, repo.DeleteSessionDataCalls())
+	})
+
 	t.Run("repository error is returned", func(t *testing.T) {
-		repo := &MockRepository{DeleteSessionDataFunc: func(_ context.Context, _ SessionScope) (int, error) {
+		repo := &MockRepository{DeleteSessionDataFunc: func(_ context.Context, _ []SessionScope) (int, error) {
 			return 0, errors.New("down")
 		}}
 
-		_, err := NewService(repo).DeleteSessionData(t.Context(), SessionScope{Project: "p"})
+		_, err := NewService(repo).DeleteSessionData(t.Context(), []SessionScope{{Project: "p"}})
 		require.Error(t, err)
 	})
 }

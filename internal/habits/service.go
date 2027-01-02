@@ -174,21 +174,26 @@ func (s *Service) StoreSessionDays(ctx context.Context, days []SessionDay) (int,
 	return stored, nil
 }
 
-func (s *Service) DeleteSessionData(ctx context.Context, scope SessionScope) (int, error) {
-	if strings.TrimSpace(scope.Project) == "" {
-		return 0, domain.Error(domain.ErrValidation, "project is required")
+func (s *Service) DeleteSessionData(ctx context.Context, scopes []SessionScope) (int, error) {
+	if len(scopes) == 0 {
+		return 0, nil
 	}
-	if (scope.Machine == "") != (scope.Session == "") {
-		return 0, domain.Error(domain.ErrValidation, "machine and session must be set together")
+	for i, scope := range scopes {
+		if strings.TrimSpace(scope.Project) == "" {
+			return 0, domain.Error(domain.ErrValidation, "project is required", slog.Int("scope_index", i))
+		}
+		if (scope.Machine == "") != (scope.Session == "") {
+			return 0, domain.Error(domain.ErrValidation, "machine and session must be set together", slog.Int("scope_index", i))
+		}
+		if err := validateSource(scope.Machine, scope.Project, scope.Session); err != nil {
+			return 0, domain.WrapError(err, slog.Int("scope_index", i))
+		}
 	}
-	if err := validateSource(scope.Machine, scope.Project, scope.Session); err != nil {
-		return 0, domain.WrapError(err)
-	}
-	deleted, err := s.repo.DeleteSessionData(ctx, scope)
+	deleted, err := s.repo.DeleteSessionData(ctx, scopes)
 	if err != nil {
-		return 0, domain.WrapError(err)
+		return 0, domain.WrapError(err, slog.Int("scopes", len(scopes)))
 	}
-	slog.InfoContext(ctx, "session data deleted", slog.Int("deleted_cases", deleted))
+	slog.InfoContext(ctx, "session data deleted", slog.Int("scopes", len(scopes)), slog.Int("deleted_cases", deleted))
 	return deleted, nil
 }
 

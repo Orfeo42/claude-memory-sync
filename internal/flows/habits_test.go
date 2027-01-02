@@ -53,7 +53,7 @@ func newHabitsFixture(t *testing.T) *habitsFixture {
 				return []habits.Habit{{ID: "h-a", Name: "Alpha"}}, nil
 			},
 			AddCasesFunc: func(_ context.Context, cases []habits.NewCase) (int, error) { return len(cases), nil },
-			DeleteSessionDataFunc: func(context.Context, habits.SessionScope) (int, error) {
+			DeleteSessionDataFunc: func(context.Context, []habits.SessionScope) (int, error) {
 				return 0, nil
 			},
 			StoreSessionDaysFunc: func(_ context.Context, days []habits.SessionDay) (int, error) { return len(days), nil },
@@ -297,12 +297,26 @@ func TestRunnerHabits(t *testing.T) {
 		f.marks = []string{`{"corrections":[1]}`}
 		f.sorts = []string{habitsPlaced}
 		f.sessions.DeletedFunc = func(key extractstore.Key) (bool, error) { return key.Session == "one", nil }
+		var order []string
+		f.store.AddCasesFunc = func(_ context.Context, cases []habits.NewCase) (int, error) {
+			order = append(order, "cases")
+			return len(cases), nil
+		}
+		f.store.StoreSessionDaysFunc = func(_ context.Context, days []habits.SessionDay) (int, error) {
+			order = append(order, "days")
+			return len(days), nil
+		}
+		f.store.DeleteSessionDataFunc = func(context.Context, []habits.SessionScope) (int, error) {
+			order = append(order, "delete")
+			return 1, nil
+		}
 
 		f.run(t)
 
 		require.Equal(t, runs.StatusSucceeded, f.rec.status, string(f.rec.summary))
+		assert.Equal(t, []string{"cases", "days", "delete"}, order)
 		require.Len(t, f.store.DeleteSessionDataCalls(), 1)
-		assert.Equal(t, habits.SessionScope{Machine: "alpha-pc", Project: "HOME-alpha-project", Session: "one"}, f.store.DeleteSessionDataCalls()[0].Scope)
+		assert.Equal(t, []habits.SessionScope{{Machine: "alpha-pc", Project: "HOME-alpha-project", Session: "one"}}, f.store.DeleteSessionDataCalls()[0].Scopes)
 		assert.Len(t, f.progress.AdvanceCalls(), 1)
 	})
 
@@ -338,7 +352,7 @@ func TestRunnerHabits(t *testing.T) {
 		f := newHabitsFixture(t)
 		f.addSession("one", "start")
 		f.sessions.DeletedFunc = func(extractstore.Key) (bool, error) { return true, nil }
-		f.store.DeleteSessionDataFunc = func(context.Context, habits.SessionScope) (int, error) {
+		f.store.DeleteSessionDataFunc = func(context.Context, []habits.SessionScope) (int, error) {
 			return 0, domain.Error(domain.ErrUpstream, "pipeline down")
 		}
 
@@ -359,7 +373,36 @@ func TestRunnerHabits(t *testing.T) {
 
 		require.Equal(t, runs.StatusSucceeded, f.rec.status, string(f.rec.summary))
 		require.Len(t, f.store.DeleteSessionDataCalls(), 1)
-		assert.Equal(t, habits.SessionScope{Machine: "alpha-pc", Project: "HOME-alpha-project", Session: "gone"}, f.store.DeleteSessionDataCalls()[0].Scope)
+		assert.Equal(t, []habits.SessionScope{{Machine: "alpha-pc", Project: "HOME-alpha-project", Session: "gone"}}, f.store.DeleteSessionDataCalls()[0].Scopes)
+	})
+
+	t.Run("two marked sessions are deleted with one call", func(t *testing.T) {
+		f := newHabitsFixture(t)
+		f.sessions.DeletedKeysFunc = func(context.Context) ([]extractstore.Key, error) {
+			return []extractstore.Key{
+				{Machine: "alpha-pc", Project: "HOME-alpha-project", Session: "gone"},
+				{Machine: "beta-pc", Project: "HOME-beta-project", Session: "lost"},
+			}, nil
+		}
+
+		f.run(t)
+
+		require.Equal(t, runs.StatusSucceeded, f.rec.status, string(f.rec.summary))
+		require.Len(t, f.store.DeleteSessionDataCalls(), 1)
+		assert.Equal(t, []habits.SessionScope{
+			{Machine: "alpha-pc", Project: "HOME-alpha-project", Session: "gone"},
+			{Machine: "beta-pc", Project: "HOME-beta-project", Session: "lost"},
+		}, f.store.DeleteSessionDataCalls()[0].Scopes)
+	})
+
+	t.Run("no marked session means no deletion call", func(t *testing.T) {
+		f := newHabitsFixture(t)
+
+		f.run(t)
+
+		require.Equal(t, runs.StatusSucceeded, f.rec.status, string(f.rec.summary))
+		assert.Len(t, f.sessions.DeletedKeysCalls(), 1)
+		assert.Empty(t, f.store.DeleteSessionDataCalls())
 	})
 
 	t.Run("the next run deletes what a failed run stored for a deleted session", func(t *testing.T) {
@@ -382,7 +425,7 @@ func TestRunnerHabits(t *testing.T) {
 
 		require.Equal(t, runs.StatusSucceeded, f.rec.status, string(f.rec.summary))
 		require.Len(t, f.store.DeleteSessionDataCalls(), 1)
-		assert.Equal(t, habits.SessionScope{Machine: "alpha-pc", Project: "HOME-alpha-project", Session: "one"}, f.store.DeleteSessionDataCalls()[0].Scope)
+		assert.Equal(t, []habits.SessionScope{{Machine: "alpha-pc", Project: "HOME-alpha-project", Session: "one"}}, f.store.DeleteSessionDataCalls()[0].Scopes)
 	})
 
 	t.Run("unreadable deletion markers fail the step before any model call", func(t *testing.T) {
@@ -405,7 +448,7 @@ func TestRunnerHabits(t *testing.T) {
 		f.sessions.DeletedKeysFunc = func(context.Context) ([]extractstore.Key, error) {
 			return []extractstore.Key{{Machine: "alpha-pc", Project: "HOME-alpha-project", Session: "gone"}}, nil
 		}
-		f.store.DeleteSessionDataFunc = func(context.Context, habits.SessionScope) (int, error) {
+		f.store.DeleteSessionDataFunc = func(context.Context, []habits.SessionScope) (int, error) {
 			return 0, domain.Error(domain.ErrUpstream, "pipeline down")
 		}
 

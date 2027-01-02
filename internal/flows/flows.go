@@ -124,7 +124,7 @@ type HabitStore interface {
 	ListHabits(ctx context.Context) ([]habits.Habit, error)
 	AddCases(ctx context.Context, cases []habits.NewCase) (int, error)
 	StoreSessionDays(ctx context.Context, days []habits.SessionDay) (int, error)
-	DeleteSessionData(ctx context.Context, scope habits.SessionScope) (int, error)
+	DeleteSessionData(ctx context.Context, scopes []habits.SessionScope) (int, error)
 }
 
 type Config struct {

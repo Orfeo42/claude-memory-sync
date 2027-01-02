@@ -78,9 +78,7 @@ type storeDaysArgs struct {
 }
 
 type deleteSessionDataArgs struct {
-	Machine string `db:"machine"`
-	Project string `db:"project"`
-	Session string `db:"session"`
+	Scopes string `db:"scopes"`
 }
 
 type listWeeksArgs struct {

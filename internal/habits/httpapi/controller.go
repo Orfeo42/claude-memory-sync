@@ -86,7 +86,9 @@ type storeDaysOutput struct {
 }
 
 type deleteSessionDataInput struct {
-	Body habits.SessionScope
+	Body struct {
+		Scopes []habits.SessionScope `json:"scopes" minItems:"1" maxItems:"1000"`
+	}
 }
 
 type deleteSessionDataOutput struct {
@@ -198,7 +200,7 @@ func (c *controller) storeDays(ctx context.Context, in *storeDaysInput) (*storeD
 }
 
 func (c *controller) deleteSessionData(ctx context.Context, in *deleteSessionDataInput) (*deleteSessionDataOutput, error) {
-	deleted, err := c.svc.DeleteSessionData(ctx, in.Body)
+	deleted, err := c.svc.DeleteSessionData(ctx, in.Body.Scopes)
 	if err != nil {
 		return nil, pipelineapi.ToHumaError(ctx, err)
 	}

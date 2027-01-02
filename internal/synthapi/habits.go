@@ -21,7 +21,7 @@ type Habits interface {
 	ListCases(ctx context.Context, filter habits.CaseFilter) ([]habits.Case, error)
 	DecideCase(ctx context.Context, id string, decision habits.Decision) (habits.Case, error)
 	DeleteCase(ctx context.Context, id string) error
-	DeleteSessionData(ctx context.Context, scope habits.SessionScope) (int, error)
+	DeleteSessionData(ctx context.Context, scopes []habits.SessionScope) (int, error)
 	ListWeeks(ctx context.Context, weeks int) ([]habits.Week, error)
 }
 

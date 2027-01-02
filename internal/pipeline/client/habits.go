@@ -37,6 +37,10 @@ type storeSessionDaysResponse struct {
 	Stored int `json:"stored"`
 }
 
+type deleteSessionDataRequest struct {
+	Scopes []habits.SessionScope `json:"scopes"`
+}
+
 type deleteSessionDataResponse struct {
 	Deleted int `json:"deleted"`
 }
@@ -162,8 +166,8 @@ func (c *Client) StoreSessionDays(ctx context.Context, days []habits.SessionDay)
 	return resp.Stored, nil
 }
 
-func (c *Client) DeleteSessionData(ctx context.Context, scope habits.SessionScope) (int, error) {
-	body, err := json.Marshal(scope)
+func (c *Client) DeleteSessionData(ctx context.Context, scopes []habits.SessionScope) (int, error) {
+	body, err := json.Marshal(deleteSessionDataRequest{Scopes: scopes})
 	if err != nil {
 		return 0, domain.Error(err, "encode delete session data request failed")
 	}

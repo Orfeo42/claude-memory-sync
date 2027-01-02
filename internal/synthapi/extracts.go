@@ -114,7 +114,7 @@ func (s *server) deleteExtract(ctx context.Context, in *extractInput) (*noConten
 		return nil, toHumaError(ctx, err)
 	}
 	scope := habits.SessionScope{Machine: detail.Machine, Project: detail.Project, Session: detail.Session.Session}
-	if _, err := s.Habits.DeleteSessionData(ctx, scope); err != nil {
+	if _, err := s.Habits.DeleteSessionData(ctx, []habits.SessionScope{scope}); err != nil {
 		return nil, toHumaError(ctx, err)
 	}
 	if err := s.Extracts.Delete(ctx, in.ID); err != nil {
@@ -124,7 +124,7 @@ func (s *server) deleteExtract(ctx context.Context, in *extractInput) (*noConten
 }
 
 func (s *server) deleteProjectExtracts(ctx context.Context, in *deleteProjectExtractsInput) (*deleteProjectExtractsOutput, error) {
-	if _, err := s.Habits.DeleteSessionData(ctx, habits.SessionScope{Project: in.Body.Project}); err != nil {
+	if _, err := s.Habits.DeleteSessionData(ctx, []habits.SessionScope{{Project: in.Body.Project}}); err != nil {
 		return nil, toHumaError(ctx, err)
 	}
 	deleted, err := s.Extracts.DeleteProject(ctx, in.Body.Project)

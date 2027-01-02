@@ -90,15 +90,20 @@ ON CONFLICT (machine, project, session, day) DO UPDATE SET
     commands_with_errors = EXCLUDED.commands_with_errors`
 
 const deleteSessionDataQuery = `
-WITH deleted_cases AS (
-    DELETE FROM habit_cases
-    WHERE project = :project
-        AND (CAST(:machine AS text) = '' OR (machine = :machine AND session = :session))
-    RETURNING deleted_at
+WITH scopes AS (
+    SELECT COALESCE(machine, '') AS machine, COALESCE(project, '') AS project, COALESCE(session, '') AS session
+    FROM jsonb_to_recordset(CAST(:scopes AS jsonb)) AS r(machine text, project text, session text)
+), deleted_cases AS (
+    DELETE FROM habit_cases c
+    USING scopes s
+    WHERE c.project = s.project
+        AND (s.machine = '' OR (c.machine = s.machine AND c.session = s.session))
+    RETURNING c.deleted_at
 ), deleted_days AS (
-    DELETE FROM session_days
-    WHERE project = :project
-        AND (CAST(:machine AS text) = '' OR (machine = :machine AND session = :session))
+    DELETE FROM session_days d
+    USING scopes s
+    WHERE d.project = s.project
+        AND (s.machine = '' OR (d.machine = s.machine AND d.session = s.session))
 )
 SELECT count(*) FROM deleted_cases WHERE deleted_at IS NULL`
 
@@ -304,12 +309,12 @@ func (r *Repository) StoreSessionDays(ctx context.Context, days []habits.Session
 	return int(stored), nil
 }
 
-func (r *Repository) DeleteSessionData(ctx context.Context, scope habits.SessionScope) (int, error) {
-	query, args, err := r.db.BindNamed(deleteSessionDataQuery, deleteSessionDataArgs{
-		Machine: scope.Machine,
-		Project: scope.Project,
-		Session: scope.Session,
-	})
+func (r *Repository) DeleteSessionData(ctx context.Context, scopes []habits.SessionScope) (int, error) {
+	encoded, err := json.Marshal(scopes)
+	if err != nil {
+		return 0, domain.Error(err, "encode session scopes")
+	}
+	query, args, err := r.db.BindNamed(deleteSessionDataQuery, deleteSessionDataArgs{Scopes: string(encoded)})
 	if err != nil {
 		return 0, domain.Error(err, "bind delete session data")
 	}

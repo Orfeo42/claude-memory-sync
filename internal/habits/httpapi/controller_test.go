@@ -182,14 +182,22 @@ func TestWrites(t *testing.T) {
 	})
 
 	t.Run("deletes session data", func(t *testing.T) {
-		repo := &habits.MockRepository{DeleteSessionDataFunc: func(_ context.Context, _ habits.SessionScope) (int, error) {
+		repo := &habits.MockRepository{DeleteSessionDataFunc: func(_ context.Context, _ []habits.SessionScope) (int, error) {
 			return 2, nil
 		}}
 
-		rec := do(t, newHandler(repo), http.MethodPost, "/v1/habit-cases/delete", adminToken, `{"machine":"","project":"p","session":""}`)
+		rec := do(t, newHandler(repo), http.MethodPost, "/v1/habit-cases/delete", adminToken, `{"scopes":[{"machine":"","project":"p","session":""}]}`)
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 		assert.Contains(t, rec.Body.String(), `"deleted":2`)
-		assert.Equal(t, habits.SessionScope{Project: "p"}, repo.DeleteSessionDataCalls()[0].Scope)
+		assert.Equal(t, []habits.SessionScope{{Project: "p"}}, repo.DeleteSessionDataCalls()[0].Scopes)
+	})
+
+	t.Run("no scopes are rejected", func(t *testing.T) {
+		repo := &habits.MockRepository{}
+
+		rec := do(t, newHandler(repo), http.MethodPost, "/v1/habit-cases/delete", adminToken, `{"scopes":[]}`)
+		assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
+		assert.Empty(t, repo.DeleteSessionDataCalls())
 	})
 
 	t.Run("updates a habit", func(t *testing.T) {
@@ -259,7 +267,7 @@ func TestAdminRoutes(t *testing.T) {
 	t.Run("writer cannot delete session data", func(t *testing.T) {
 		repo := &habits.MockRepository{}
 
-		rec := do(t, newHandler(repo), http.MethodPost, "/v1/habit-cases/delete", writerToken, `{"machine":"","project":"p","session":""}`)
+		rec := do(t, newHandler(repo), http.MethodPost, "/v1/habit-cases/delete", writerToken, `{"scopes":[{"machine":"","project":"p","session":""}]}`)
 		assert.Equal(t, http.StatusForbidden, rec.Code)
 		assert.Empty(t, repo.DeleteSessionDataCalls())
 	})
