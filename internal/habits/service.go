@@ -354,6 +354,10 @@ func Slug(name string) string {
 	return strings.Trim(slugSeparators.ReplaceAllString(strings.ToLower(name), "-"), "-")
 }
 
+func TitleKey(name string) string {
+	return strings.Join(strings.Fields(strings.ToLower(name)), " ")
+}
+
 func perHundred(count, total int) *float64 {
 	if total < minRateBase {
 		return nil

@@ -111,7 +111,7 @@ func TestSharedPatterns(t *testing.T) {
 
 	t.Run("the name of an existing habit is dropped", func(t *testing.T) {
 		got := corrections.SharedPatterns([][]corrections.Pattern{
-			{pattern("guesses FACTS!", 0, 1, 2, 3, 4)}, {pattern("x", 0, 1, 2, 3, 4)}, nil,
+			{pattern("guesses FACTS", 0, 1, 2, 3, 4)}, {pattern("x", 0, 1, 2, 3, 4)}, nil,
 		}, []habits.Habit{{Name: "Guesses facts"}}, nil, cases)
 
 		assert.Empty(t, got)
@@ -126,8 +126,12 @@ func TestSharedPatterns(t *testing.T) {
 		return []habits.Suggestion{{Status: status, NewSuggestion: habits.NewSuggestion{Kind: kind, HabitText: habits.HabitText{Name: "Guesses facts"}}}}
 	}
 
-	t.Run("the id of an existing habit is dropped", func(t *testing.T) {
-		assert.Empty(t, same("Guesses facts", []habits.Habit{{ID: "guesses-facts", Name: "Renamed"}}, nil))
+	t.Run("a name that matches only the id of a renamed habit is kept", func(t *testing.T) {
+		assert.Len(t, same("guesses-facts", []habits.Habit{{ID: "guesses-facts", Name: "Renamed"}}, nil), 1)
+	})
+
+	t.Run("the current title of a habit in another case is dropped", func(t *testing.T) {
+		assert.Empty(t, same("  RENAMED ", []habits.Habit{{ID: "guesses-facts", Name: "Renamed"}}, nil))
 	})
 
 	t.Run("the name of a pending new suggestion is dropped", func(t *testing.T) {
@@ -146,14 +150,14 @@ func TestSharedPatterns(t *testing.T) {
 		assert.Len(t, same("Guesses facts", nil, suggested(habits.SuggestionDefinition, habits.SuggestionPending)), 1)
 	})
 
-	t.Run("a name without a slug is dropped", func(t *testing.T) {
-		assert.Empty(t, same("!!!", nil, nil))
+	t.Run("an empty name is dropped", func(t *testing.T) {
+		assert.Empty(t, same("   ", nil, nil))
 	})
 
 	t.Run("two patterns with the same name give one suggestion", func(t *testing.T) {
 		got := corrections.SharedPatterns([][]corrections.Pattern{
-			{pattern("Same", 0, 1, 2, 3, 4), pattern("same!", 5, 6, 7, 8, 9)},
-			{pattern("Same", 0, 1, 2, 3, 4), pattern("same!", 5, 6, 7, 8, 9)},
+			{pattern("Same", 0, 1, 2, 3, 4), pattern("SAME", 5, 6, 7, 8, 9)},
+			{pattern("Same", 0, 1, 2, 3, 4), pattern("SAME", 5, 6, 7, 8, 9)},
 			nil,
 		}, nil, nil, cases)
 

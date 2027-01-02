@@ -885,3 +885,17 @@ func TestSlug(t *testing.T) {
 		assert.Empty(t, Slug(" !- ?"))
 	})
 }
+
+func TestTitleKey(t *testing.T) {
+	t.Run("ignores case and extra white space", func(t *testing.T) {
+		assert.Equal(t, "skips the tests", TitleKey("  Skips \t THE\n\ntests "))
+	})
+
+	t.Run("keeps signs that tell titles apart", func(t *testing.T) {
+		assert.NotEqual(t, TitleKey("C"), TitleKey("C++"))
+	})
+
+	t.Run("keeps titles in a non-Latin script apart", func(t *testing.T) {
+		assert.NotEqual(t, TitleKey("Пропускает тесты"), TitleKey("テストを省く"))
+	})
+}

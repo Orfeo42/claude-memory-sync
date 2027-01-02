@@ -1,6 +1,7 @@
 package postgres
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -18,6 +19,7 @@ import (
 const (
 	invalidTextRepresentation = "22P02"
 	firstIDSuffix             = 2
+	fallbackID                = "habit"
 )
 
 const habitColumns = `id, name, definition, instead, to_jsonb(signs) AS signs, to_jsonb(not_this) AS not_this, position, created_at, updated_at`
@@ -350,10 +352,10 @@ func lockHabitsForTitle(ctx context.Context, tx *sqlx.Tx, habit updateHabitArgs)
 	if err := tx.SelectContext(ctx, &rows, listHabitsQuery); err != nil {
 		return nil, domain.Error(err, "list habits for title check")
 	}
-	title := habits.Slug(habit.Name)
+	title := habits.TitleKey(habit.Name)
 	ids := make(map[string]bool, len(rows))
 	for _, row := range rows {
-		if row.ID != habit.ID && habits.Slug(row.Name) == title {
+		if row.ID != habit.ID && habits.TitleKey(row.Name) == title {
 			return nil, domain.Error(domain.ErrConflict, "another habit already has this title", slog.String("habit_id", row.ID))
 		}
 		ids[row.ID] = true
@@ -674,15 +676,12 @@ func applySuggestion(ctx context.Context, tx *sqlx.Tx, suggestion habits.Suggest
 		return nil
 	}
 
-	slug := habits.Slug(habit.Name)
-	if slug == "" {
-		return domain.Error(domain.ErrValidation, "habit name holds no letters or digits", slog.String("suggestion_id", suggestion.ID))
-	}
 	habit.ID = ""
 	taken, err := lockHabitsForTitle(ctx, tx, habit)
 	if err != nil {
 		return err
 	}
+	slug := cmp.Or(habits.Slug(habit.Name), fallbackID)
 	habit.ID = slug
 	for suffix := firstIDSuffix; taken[habit.ID]; suffix++ {
 		habit.ID = slug + "-" + strconv.Itoa(suffix)

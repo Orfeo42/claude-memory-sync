@@ -2,7 +2,7 @@ import { LineChart } from "@mantine/charts";
 import { Paper, Stack, Text, VisuallyHidden } from "@mantine/core";
 import type { JSX } from "react";
 import type { HabitWeek } from "../types";
-import { casesText, habitPoints } from "./habitWeeks";
+import { casesText, habitPoints, type HabitPoint } from "./habitWeeks";
 
 const MIN_RATED_WEEKS = 2;
 const RATE_DIGITS = 1;
@@ -15,7 +15,12 @@ const LINE_COLOR = "var(--mantine-primary-color-light-color)";
 const TOO_FEW = "too few messages";
 const NOT_COUNTED = "not counted yet";
 
-const missingRateText = (cases: number | null): string => (cases === null ? NOT_COUNTED : TOO_FEW);
+const rateText = ({ rate, cases }: HabitPoint, unit = ""): string => {
+  if (rate !== null) {
+    return `${rate.toFixed(RATE_DIGITS)}${unit}`;
+  }
+  return cases === null ? NOT_COUNTED : TOO_FEW;
+};
 
 type Props = {
   habitId: string;
@@ -51,6 +56,7 @@ export const HabitGraph = ({ habitId, weeks, yMax }: Props): JSX.Element | null 
             margin: { top: DOT_MARGIN, right: DOT_MARGIN, bottom: DOT_MARGIN, left: DOT_MARGIN },
           }}
           tooltipProps={{
+            filterNull: false,
             content: ({ label }) => {
               const point = points.find((item) => item.week === label);
               return point === undefined ? null : (
@@ -58,11 +64,7 @@ export const HabitGraph = ({ habitId, weeks, yMax }: Props): JSX.Element | null 
                   <Text size="sm" fw={600}>
                     Week of {point.week}
                   </Text>
-                  <Text size="sm">
-                    {point.rate === null
-                      ? missingRateText(point.cases)
-                      : `${point.rate.toFixed(RATE_DIGITS)} per 100 messages`}
-                  </Text>
+                  <Text size="sm">{rateText(point, " per 100 messages")}</Text>
                   {point.cases !== null && <Text size="sm">{casesText(point.cases)}</Text>}
                 </Paper>
               );
@@ -72,8 +74,11 @@ export const HabitGraph = ({ habitId, weeks, yMax }: Props): JSX.Element | null 
       </div>
       <VisuallyHidden>
         {`Corrections per 100 messages: ${points
-          .map((point) => `week of ${point.week}: ${point.rate?.toFixed(RATE_DIGITS) ?? missingRateText(point.cases)}`)
-          .join(", ")}`}
+          .map((point) => {
+            const cases = point.cases === null ? "" : `, ${casesText(point.cases)}`;
+            return `week of ${point.week}: ${rateText(point)}${cases}`;
+          })
+          .join("; ")}`}
       </VisuallyHidden>
     </Stack>
   );

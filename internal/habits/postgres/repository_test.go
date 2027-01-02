@@ -115,7 +115,7 @@ func TestRepositoryHabits(t *testing.T) {
 		before, err := repo.ListHabits(ctx)
 		require.NoError(t, err)
 
-		_, err = repo.UpdateHabit(ctx, "overbuilds", suggestedText("right CONTENT, but badly presented!"))
+		_, err = repo.UpdateHabit(ctx, "overbuilds", suggestedText("  right   CONTENT, but badly  presented "))
 
 		require.ErrorIs(t, err, domain.ErrConflict)
 		assert.Equal(t, "another habit already has this title", domain.UserMessage(err))
@@ -132,6 +132,30 @@ func TestRepositoryHabits(t *testing.T) {
 
 		require.NoError(t, err)
 		assert.Equal(t, "RIGHT content, but badly presented", got.Name)
+	})
+
+	t.Run("two habits take two different non-Latin titles", func(t *testing.T) {
+		ctx := t.Context()
+		repo := setup(ctx, t)
+		_, err := repo.UpdateHabit(ctx, "overbuilds", suggestedText("Пропускает тесты"))
+		require.NoError(t, err)
+
+		got, err := repo.UpdateHabit(ctx, "wrong-form", suggestedText("テストを省く"))
+
+		require.NoError(t, err)
+		assert.Equal(t, "テストを省く", got.Name)
+	})
+
+	t.Run("titles that differ only in signs both exist", func(t *testing.T) {
+		ctx := t.Context()
+		repo := setup(ctx, t)
+		_, err := repo.UpdateHabit(ctx, "overbuilds", suggestedText("C"))
+		require.NoError(t, err)
+
+		got, err := repo.UpdateHabit(ctx, "wrong-form", suggestedText("C++"))
+
+		require.NoError(t, err)
+		assert.Equal(t, "C++", got.Name)
 	})
 }
 
@@ -974,7 +998,7 @@ func TestRepositoryDecideSuggestion(t *testing.T) {
 		repo := setup(ctx, t)
 		before, err := repo.ListHabits(ctx)
 		require.NoError(t, err)
-		stored := addSuggestion(ctx, t, repo, newHabitSuggestion("does MORE than was asked.", []string{missingID}))
+		stored := addSuggestion(ctx, t, repo, newHabitSuggestion("does MORE  than was asked", []string{missingID}))
 
 		_, err = repo.DecideSuggestion(ctx, stored.ID, habits.SuggestionDecision{Approve: true})
 		require.ErrorIs(t, err, domain.ErrConflict)
@@ -1052,7 +1076,7 @@ func TestRepositoryDecideSuggestion(t *testing.T) {
 		first := addSuggestion(ctx, t, repo, newHabitSuggestion("Same name", []string{missingID}))
 		_, err := repo.DecideSuggestion(ctx, first.ID, habits.SuggestionDecision{Approve: true})
 		require.NoError(t, err)
-		second := addSuggestion(ctx, t, repo, newHabitSuggestion("same NAME!", []string{missingID}))
+		second := addSuggestion(ctx, t, repo, newHabitSuggestion(" same   NAME ", []string{missingID}))
 
 		_, err = repo.DecideSuggestion(ctx, second.ID, habits.SuggestionDecision{Approve: true})
 
@@ -1063,13 +1087,21 @@ func TestRepositoryDecideSuggestion(t *testing.T) {
 		assert.Equal(t, habits.SuggestionPending, got.Status)
 	})
 
-	t.Run("a name without letters or digits is a validation error", func(t *testing.T) {
+	t.Run("names without Latin letters or digits get a numbered fallback id", func(t *testing.T) {
 		ctx := t.Context()
 		repo := setup(ctx, t)
-		stored := addSuggestion(ctx, t, repo, newHabitSuggestion("!!!", []string{missingID}))
+		first := addSuggestion(ctx, t, repo, newHabitSuggestion("Пропускает тесты", []string{missingID}))
+		_, err := repo.DecideSuggestion(ctx, first.ID, habits.SuggestionDecision{Approve: true})
+		require.NoError(t, err)
+		second := addSuggestion(ctx, t, repo, newHabitSuggestion("テストを省く", []string{missingID}))
 
-		_, err := repo.DecideSuggestion(ctx, stored.ID, habits.SuggestionDecision{Approve: true})
-		require.ErrorIs(t, err, domain.ErrValidation)
+		_, err = repo.DecideSuggestion(ctx, second.ID, habits.SuggestionDecision{Approve: true})
+
+		require.NoError(t, err)
+		list, err := repo.ListHabits(ctx)
+		require.NoError(t, err)
+		assert.Equal(t, "habit-2", list[0].ID)
+		assert.Equal(t, "habit", list[1].ID)
 	})
 }
 

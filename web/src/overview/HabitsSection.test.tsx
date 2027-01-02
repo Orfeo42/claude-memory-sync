@@ -37,7 +37,7 @@ describe("HabitsSection", () => {
     expect(within(second).getByRole("link", { name: "Second" })).toHaveAttribute("href", "#/activity/habits/h2");
     const first = screen.getByRole("article", { name: "Guesses instead of reading" });
     expect(first).toHaveTextContent("4 cases");
-    expect(first).toHaveTextContent("Corrections per 100 messages: week of 14 Dec: 2.0, week of 21 Dec: 2.0");
+    expect(first).toHaveTextContent("Corrections per 100 messages: week of 14 Dec: 2.0, 4 cases; week of 21 Dec: 2.0, 4 cases");
     expect(api.listHabits).toHaveBeenCalledWith(12, expect.any(AbortSignal));
   });
 

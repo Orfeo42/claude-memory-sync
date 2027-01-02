@@ -28,12 +28,11 @@ type patternPair struct {
 func SharedPatterns(runs [][]Pattern, list []habits.Habit, suggestions []habits.Suggestion, cases []habits.Case) []habits.NewSuggestion {
 	taken := map[string]bool{"": true}
 	for _, habit := range list {
-		taken[habit.ID] = true
-		taken[habits.Slug(habit.Name)] = true
+		taken[habits.TitleKey(habit.Name)] = true
 	}
 	for _, suggestion := range suggestions {
 		if suggestion.Kind == habits.SuggestionNew && suggestion.Status != habits.SuggestionApproved {
-			taken[habits.Slug(suggestion.Name)] = true
+			taken[habits.TitleKey(suggestion.Name)] = true
 		}
 	}
 	var found []habits.NewSuggestion
@@ -43,7 +42,7 @@ func SharedPatterns(runs [][]Pattern, list []habits.Habit, suggestions []habits.
 			continue
 		}
 		pattern := centralPattern(runs, group)
-		name := habits.Slug(pattern.Name)
+		name := habits.TitleKey(pattern.Name)
 		if taken[name] {
 			continue
 		}
