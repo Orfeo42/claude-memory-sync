@@ -128,11 +128,6 @@
   cursor: pointer;
 }
 
-.preview {
-  max-height: 24rem;
-  overflow-y: auto;
-}
-
 .arranging {
   position: absolute;
   inset: 0;

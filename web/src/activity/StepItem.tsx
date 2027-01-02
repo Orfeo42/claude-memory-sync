@@ -6,8 +6,6 @@ import classes from "./ActivityPage.module.css";
 import { stepName } from "./labels";
 import { formatDuration } from "./time";
 
-const OUTPUT_HEIGHT = 320;
-
 type Props = {
   step: Step;
 };
@@ -56,9 +54,7 @@ export const StepItem = ({ step }: Props): JSX.Element => {
               block
               fz="sm"
               mt="xs"
-              mah={OUTPUT_HEIGHT}
-              tabIndex={0}
-              style={{ overflow: "auto", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}
+              style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}
             >
               {output}
             </Code>

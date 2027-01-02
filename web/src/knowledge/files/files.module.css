@@ -73,8 +73,6 @@
 }
 
 .source {
-  max-height: 70vh;
-  overflow: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }

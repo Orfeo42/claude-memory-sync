@@ -11,6 +11,7 @@ import { ErrorState } from "../ui/ErrorState";
 import { Loading } from "../ui/Loading";
 import { LeaveGuard } from "../ui/LeaveGuard";
 import { PageHeader } from "../ui/PageHeader";
+import panes from "../ui/Panes.module.css";
 import { ReloadAlert } from "../ui/ReloadAlert";
 import { useAutoReload } from "../ui/useAutoReload";
 import { useLoad } from "../ui/useLoad";
@@ -25,7 +26,7 @@ import { ProposalView } from "./ProposalView";
 import { isChatMessage, MODELS } from "../types";
 import type { Model } from "../types";
 
-const NARROW_QUERY = "(max-width: 56.25em)";
+const NARROW_QUERY = "(max-width: 61.99em)";
 const EMPTY_ICON_SIZE = 32;
 
 type Props = {
@@ -231,16 +232,18 @@ export const InboxPage = ({ id }: Props): JSX.Element => {
     );
 
   return (
-    <>
+    <div className={panes.screen}>
       {header}
       {narrow ? (
         items
       ) : (
-        <div className={classes.split}>
-          <div className={classes.list}>{items}</div>
-          <div className={classes.detail}>{view ?? (settled ? caughtUp : null)}</div>
+        <div className={`${panes.panes ?? ""} ${classes.columns ?? ""}`} data-open>
+          <div className={panes.pane}>{items}</div>
+          <div key={id} className={panes.pane}>
+            {view ?? (settled ? caughtUp : null)}
+          </div>
         </div>
       )}
-    </>
+    </div>
   );
 };

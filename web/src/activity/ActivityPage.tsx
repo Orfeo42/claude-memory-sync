@@ -4,7 +4,7 @@ import type { JSX } from "react";
 import { hrefFor } from "../route";
 import type { SessionPlace } from "../route";
 import { PageHeader } from "../ui/PageHeader";
-import classes from "./ActivityPage.module.css";
+import panes from "../ui/Panes.module.css";
 import { ChangeList } from "./ChangeList";
 import type { ChangeFilters } from "./ChangeList";
 import { HabitDetail } from "./HabitDetail";
@@ -92,7 +92,7 @@ export const ActivityPage = ({ view: routeView, id, place }: Props): JSX.Element
   }, [id]);
 
   return (
-    <>
+    <div className={shown === "changes" ? undefined : panes.screen}>
       <PageHeader
         title="Activity"
         description="What the system did, and how to undo it."
@@ -128,8 +128,8 @@ export const ActivityPage = ({ view: routeView, id, place }: Props): JSX.Element
       />
       {shown === "changes" && <ChangeList filters={changeFilters} onFilters={setChangeFilters} />}
       {shown === "runs" && (
-        <div className={id === null ? undefined : classes.split}>
-          <Box miw={0} {...(id === null ? {} : { visibleFrom: "md" })}>
+        <div className={panes.panes} data-open={id !== null || undefined}>
+          <Box className={panes.pane} {...(id === null ? {} : { visibleFrom: "md" })}>
             <RunList
               filters={runFilters}
               selected={id}
@@ -138,15 +138,15 @@ export const ActivityPage = ({ view: routeView, id, place }: Props): JSX.Element
             />
           </Box>
           {id !== null && (
-            <Box miw={0} className={classes.panel}>
+            <Box className={panes.pane}>
               <RunDetail key={id} id={id} />
             </Box>
           )}
         </div>
       )}
       {shown === "sessions" && (
-        <div className={id === null ? undefined : classes.split}>
-          <Box miw={0} {...(id === null ? {} : { visibleFrom: "md" })}>
+        <div className={panes.panes} data-open={id !== null || undefined}>
+          <Box className={panes.pane} {...(id === null ? {} : { visibleFrom: "md" })}>
             <SessionList
               filters={sessionFilters}
               selected={id}
@@ -161,7 +161,7 @@ export const ActivityPage = ({ view: routeView, id, place }: Props): JSX.Element
             />
           </Box>
           {id !== null && (
-            <Box miw={0} className={classes.panel}>
+            <Box className={panes.pane}>
               <SessionDetail
                 key={id}
                 id={id}
@@ -176,8 +176,8 @@ export const ActivityPage = ({ view: routeView, id, place }: Props): JSX.Element
         </div>
       )}
       {shown === "repeated" && (
-        <div className={id === null ? undefined : classes.split}>
-          <Box miw={0} {...(id === null ? {} : { visibleFrom: "md" })}>
+        <div className={panes.panes} data-open={id !== null || undefined}>
+          <Box className={panes.pane} {...(id === null ? {} : { visibleFrom: "md" })}>
             <RepeatList
               filters={repeatFilters}
               selected={id}
@@ -187,7 +187,7 @@ export const ActivityPage = ({ view: routeView, id, place }: Props): JSX.Element
             />
           </Box>
           {id !== null && (
-            <Box miw={0} className={classes.panel}>
+            <Box className={panes.pane}>
               <RepeatDetail
                 key={id}
                 id={id}
@@ -201,12 +201,12 @@ export const ActivityPage = ({ view: routeView, id, place }: Props): JSX.Element
         </div>
       )}
       {shown === "habits" && (
-        <div className={id === null ? undefined : classes.split}>
-          <Box miw={0} {...(id === null ? {} : { visibleFrom: "md" })}>
+        <div className={panes.panes} data-open={id !== null || undefined}>
+          <Box className={panes.pane} {...(id === null ? {} : { visibleFrom: "md" })}>
             <HabitList selected={id} revision={habitRevision} onOpen={keepScroll} />
           </Box>
           {id !== null && (
-            <Box miw={0} className={classes.panel}>
+            <Box className={panes.pane}>
               <HabitDetail
                 key={id}
                 id={id}
@@ -218,6 +218,6 @@ export const ActivityPage = ({ view: routeView, id, place }: Props): JSX.Element
           )}
         </div>
       )}
-    </>
+    </div>
   );
 };

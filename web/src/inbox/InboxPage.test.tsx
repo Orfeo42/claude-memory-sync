@@ -47,7 +47,7 @@ const detailOf = async (name: string): Promise<HTMLElement> =>
 const narrowScreen = (): void => {
   const original = window.matchMedia.bind(window);
   vi.spyOn(window, "matchMedia").mockImplementation((query) =>
-    Object.assign(original(query), { matches: query.includes("max-width: 56.25em") }),
+    Object.assign(original(query), { matches: query.includes("max-width: 61.99em") }),
   );
 };
 

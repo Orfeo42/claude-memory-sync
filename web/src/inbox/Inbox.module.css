@@ -1,19 +1,5 @@
-.split {
-  display: grid;
-  grid-template-columns: minmax(17rem, 24rem) minmax(0, 1fr);
-  gap: var(--mantine-spacing-xl);
-  align-items: start;
-}
-
-.list {
-  position: sticky;
-  top: calc(var(--app-shell-header-height, 3.5rem) + var(--mantine-spacing-md));
-  max-height: calc(100dvh - var(--app-shell-header-height, 3.5rem) - 2 * var(--mantine-spacing-md));
-  overflow-y: auto;
-}
-
-.detail {
-  min-width: 0;
+.columns {
+  --panes-columns: minmax(17rem, 24rem) minmax(0, 1fr);
 }
 
 .items {
@@ -69,6 +55,10 @@
   padding: var(--mantine-spacing-sm) 0;
   background: var(--mantine-color-body);
   border-bottom: 1px solid var(--mantine-color-default-border);
+
+  @media (min-width: $mantine-breakpoint-md) {
+    top: 0;
+  }
 }
 
 .title {

@@ -124,9 +124,7 @@ const Detail = ({ detail }: DetailProps): JSX.Element => {
               <Bytes value={node.bytes} />, {node.lines} lines
             </Text>
           </Group>
-          <div className={classes.preview} tabIndex={0}>
-            <Markdown content={stripFrontmatter(content)} />
-          </div>
+          <Markdown content={stripFrontmatter(content)} />
         </Stack>
       )}
       <CodePath path={node.id} />

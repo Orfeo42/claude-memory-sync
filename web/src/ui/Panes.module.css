@@ -1,0 +1,33 @@
+.screen {
+  @media (min-width: $mantine-breakpoint-md) {
+    display: flex;
+    flex-direction: column;
+    height: calc(100dvh - var(--app-shell-header-offset, 0rem) - 2 * var(--app-shell-padding));
+  }
+}
+
+.panes {
+  @media (min-width: $mantine-breakpoint-md) {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    gap: var(--mantine-spacing-md);
+  }
+}
+
+.panes[data-open] {
+  @media (min-width: $mantine-breakpoint-md) {
+    grid-template-columns: var(--panes-columns, minmax(0, 5fr) minmax(0, 7fr));
+  }
+}
+
+.pane {
+  position: relative;
+  min-width: 0;
+
+  @media (min-width: $mantine-breakpoint-md) {
+    overflow-y: auto;
+    padding: 0 var(--mantine-spacing-sm) var(--mantine-spacing-xs) var(--mantine-spacing-xs);
+  }
+}

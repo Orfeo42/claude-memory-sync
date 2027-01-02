@@ -33,6 +33,7 @@ paths:
 - `useAutoReload(reload, interval)` polls only while the tab is visible and reloads at once when an overdue tab becomes visible; passing `null` stops it.
 - `ui/textDiff` builds a unified diff of two texts for `ui/Diff`; diffs the API already sends go to `ui/Diff` as they are.
 - `ui/names` is the one place that turns flow names, keys and project keys into words (`flowName`, `flowDescription`, `keyInWords`, `projectLabel`).
+- Scrolling: one scrollbar per area, never one inside another. A list beside a detail (Activity except Changes, Inbox) uses `ui/Panes.module.css`: on a wide screen it fills the window, list and detail each scroll in their own pane, and the page does not scroll however long the list gets. Every other page, and a narrow screen, scrolls as a page, and long text in it grows instead of getting its own scroll box; the network page keeps its side panel because the graph must stay in view. A pane is `position: relative`: otherwise a `VisuallyHidden` text inside it makes the page taller than the window.
 - Destructive actions confirm in a modal (`ui/ConfirmButton`), never with `window.confirm`.
 - `src/theme.ts` owns colours, sizes and the dimmed, placeholder and error overrides that keep WCAG AA; no text below 14px; there is no global stylesheet besides Mantine's, component styles are CSS modules next to the component.
 - `src/theme.ts` also sets `keepMountedMode` `display-none` for all `Tabs`: Mantine's default pauses the effects of a hidden panel, which would switch off a `LeaveGuard` inside it.
