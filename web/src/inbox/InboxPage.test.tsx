@@ -64,7 +64,11 @@ const better = makeHabitSuggestion({
   case_ids: ["c1"],
 });
 
-const serveHabits = (suggestions: readonly HabitSuggestion[], habit: Habit = makeHabit()): void => {
+const serveHabits = (
+  suggestions: readonly HabitSuggestion[],
+  habit: Habit = makeHabit(),
+  habitChanged = false,
+): void => {
   vi.mocked(api.listHabitSuggestions).mockResolvedValue([...suggestions]);
   vi.mocked(api.getHabitSuggestion).mockImplementation((id) => {
     const suggestion = suggestions.find((item) => item.id === id) ?? makeHabitSuggestion({ id });
@@ -72,6 +76,7 @@ const serveHabits = (suggestions: readonly HabitSuggestion[], habit: Habit = mak
       suggestion,
       habit: suggestion.kind === "definition" ? habit : null,
       cases: [makeHabitCase()],
+      habit_changed: habitChanged,
     });
   });
 };
@@ -514,7 +519,7 @@ describe("InboxPage", () => {
     serveHabits([newHabit]);
     testRender(<Harness />);
     const detail = await detailOf("Skips the tests");
-    expect(within(detail).getByText("Found in 2 of 3 checks")).toBeInTheDocument();
+    expect(within(detail).getByText("Found in 2 checks")).toBeInTheDocument();
     expect(
       within(detail).getByText(
         "Approving adds the habit and moves these cases to it. Cases you already checked stay where they are.",
@@ -544,7 +549,28 @@ describe("InboxPage", () => {
     expect(within(detail).getByText("It states a fact without any check.")).toBeInTheDocument();
     expect(within(detail).queryByRole("heading", { name: "What to do instead" })).toBeNull();
     expect(within(detail).queryByRole("heading", { name: "How it is recognised" })).toBeNull();
-    expect(screen.queryByText(/of 3 checks/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Found in/)).not.toBeInTheDocument();
+  });
+
+  it("warns above the reason when the habit was changed after the suggestion", async () => {
+    serveHabits([better], makeHabit(), true);
+    testRender(<Harness />);
+    const detail = await detailOf("Guesses instead of reading");
+    const alert = within(detail).getByRole("alert");
+    expect(alert).toHaveTextContent("This habit was changed after this suggestion");
+    expect(alert).toHaveTextContent(
+      "Approving replaces its texts with the suggested ones, also the parts you changed. Compare them below, or edit the suggestion first.",
+    );
+    expect(alert.compareDocumentPosition(within(detail).getByRole("heading", { name: "Why" }))).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+  });
+
+  it("does not warn when the habit is unchanged", async () => {
+    serveHabits([better]);
+    testRender(<Harness />);
+    const detail = await detailOf("Guesses instead of reading");
+    expect(within(detail).queryByText("This habit was changed after this suggestion")).toBeNull();
   });
 
   it("shows the texts of an approved better definition although the habit has them now", async () => {

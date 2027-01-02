@@ -71,7 +71,9 @@ describe("HabitDetail", () => {
       screen.getByRole("heading", { name: "What to do instead" }),
       screen.getByText("Read the file first."),
       screen.getByRole("heading", { name: "Over time" }),
-      screen.getByText("The graph needs two full weeks with at least 50 messages each."),
+      screen.getByText(
+        "The graph needs two full weeks with at least 50 messages each, counted from the week after the habit was added.",
+      ),
       screen.getByRole("button", { name: "Edit" }),
       screen.getByText("How it is recognised"),
       screen.getByText("Show 4 cases"),

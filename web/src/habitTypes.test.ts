@@ -75,8 +75,14 @@ describe("habit guards", () => {
     const suggestion = makeHabitSuggestion({ kind: "definition", habit_id: "h1" });
     expect(isHabitSuggestion(suggestion)).toBe(true);
     expect(isHabitSuggestionList({ suggestions: [suggestion] })).toBe(true);
-    expect(isHabitSuggestionDetail({ suggestion, habit: makeHabit(), cases: [makeHabitCase()] })).toBe(true);
-    expect(isHabitSuggestionDetail({ suggestion, habit: null, cases: [] })).toBe(true);
+    const changed = { suggestion, habit: makeHabit(), cases: [makeHabitCase()], habit_changed: true };
+    expect(isHabitSuggestionDetail(changed)).toBe(true);
+    expect(isHabitSuggestionDetail({ suggestion, habit: null, cases: [], habit_changed: false })).toBe(true);
+  });
+
+  it.each([undefined, "false"])("rejects a suggestion detail with habit_changed %j", (habitChanged) => {
+    const detail = { suggestion: makeHabitSuggestion(), habit: null, cases: [], habit_changed: habitChanged };
+    expect(isHabitSuggestionDetail(detail)).toBe(false);
   });
 
   it.each([

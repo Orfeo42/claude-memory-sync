@@ -19,8 +19,6 @@ import { RejectButton } from "./RejectButton";
 import { SUGGESTION_KINDS } from "./suggestion";
 import { SuggestionTexts } from "./SuggestionTexts";
 
-const CHECKS = 3;
-
 const EFFECTS = {
   new: "Approving adds the habit and moves these cases to it. Cases you already checked stay where they are.",
   definition: "Approving changes the definition. Later corrections are sorted with it.",
@@ -33,7 +31,7 @@ type Props = {
 };
 
 export const SuggestionDetail = ({ detail, onDecided, onChanged }: Props): JSX.Element => {
-  const { suggestion, habit, cases } = detail;
+  const { suggestion, habit, cases, habit_changed: habitChanged } = detail;
   const draftName = `suggestion:${suggestion.id}`;
   const [editing, setEditing] = useState(() => hasDraft(draftName));
   const [draft, setDraft] = useState(() => toDraft(suggestion));
@@ -130,12 +128,18 @@ export const SuggestionDetail = ({ detail, onDecided, onChanged }: Props): JSX.E
           )}
         </Stack>
       )}
+      {habitChanged && (
+        <Alert color="yellow" title="This habit was changed after this suggestion">
+          Approving replaces its texts with the suggested ones, also the parts you changed. Compare them below, or edit
+          the suggestion first.
+        </Alert>
+      )}
       <Stack gap="xs" component="section">
         <Title order={4}>Why</Title>
         <Text className={classes.prose}>{suggestion.reason}</Text>
         {suggestion.kind === "new" && (
           <Text size="sm" c="dimmed">
-            {`Found in ${String(suggestion.runs_found)} of ${String(CHECKS)} checks`}
+            {`Found in ${String(suggestion.runs_found)} checks`}
           </Text>
         )}
       </Stack>

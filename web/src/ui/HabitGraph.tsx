@@ -16,6 +16,10 @@ const DOT_MARGIN = DOT_RADIUS + LINE_WIDTH;
 const LABEL_MARGIN = 24;
 const LINE_COLOR = "var(--mantine-primary-color-light-color)";
 const TOO_FEW = "too few messages";
+const NOT_COUNTED = "not counted yet";
+const NO_COUNT = "–";
+
+const missingRateText = (cases: number | null): string => (cases === null ? NOT_COUNTED : TOO_FEW);
 
 type Props = {
   habitId: string | null;
@@ -67,10 +71,10 @@ export const HabitGraph = ({ habitId, weeks, yMax, size }: Props): JSX.Element |
                       </Text>
                       <Text size="sm">
                         {point.rate === null
-                          ? TOO_FEW
+                          ? missingRateText(point.cases)
                           : `${point.rate.toFixed(RATE_DIGITS)} per 100 messages`}
                       </Text>
-                      <Text size="sm">{casesText(point.cases)}</Text>
+                      {point.cases !== null && <Text size="sm">{casesText(point.cases)}</Text>}
                     </Paper>
                   );
                 },
@@ -79,12 +83,16 @@ export const HabitGraph = ({ habitId, weeks, yMax, size }: Props): JSX.Element |
           </div>
           <VisuallyHidden>
             {`Corrections per 100 messages: ${points
-              .map((point) => `week of ${point.week}: ${point.rate?.toFixed(RATE_DIGITS) ?? TOO_FEW}`)
+              .map((point) => `week of ${point.week}: ${point.rate?.toFixed(RATE_DIGITS) ?? missingRateText(point.cases)}`)
               .join(", ")}`}
           </VisuallyHidden>
         </>
       ) : (
-        <Text c="dimmed">The graph needs two full weeks with at least 50 messages each.</Text>
+        <Text c="dimmed">
+          {habitId === null
+            ? "The graph needs two full weeks with at least 50 messages each."
+            : "The graph needs two full weeks with at least 50 messages each, counted from the week after the habit was added."}
+        </Text>
       )}
       {large && readWeeks.length > 0 && (
         <details>
@@ -105,8 +113,10 @@ export const HabitGraph = ({ habitId, weeks, yMax, size }: Props): JSX.Element |
                   <Table.Tr key={week.start}>
                     <Table.Td>{`${weekLabel(week.start)}${week.complete ? "" : " (so far)"}`}</Table.Td>
                     <Table.Td>{week.messages}</Table.Td>
-                    <Table.Td>{count?.cases ?? 0}</Table.Td>
-                    <Table.Td>{count?.per_100_messages?.toFixed(RATE_DIGITS) ?? TOO_FEW}</Table.Td>
+                    <Table.Td>{count?.cases ?? NO_COUNT}</Table.Td>
+                    <Table.Td>
+                      {count?.per_100_messages?.toFixed(RATE_DIGITS) ?? missingRateText(count?.cases ?? null)}
+                    </Table.Td>
                   </Table.Tr>
                 );
               })}

@@ -140,7 +140,7 @@ func TestRunnerHabitsReview(t *testing.T) {
 		f.run(t)
 
 		require.Equal(t, runs.StatusSucceeded, f.rec.status, string(f.rec.summary))
-		assert.Equal(t, map[string]int{"cases_read": 6, "cases_moved": 1, "cases_left_out": 0, "habits_suggested": 1, "definitions_suggested": 1}, f.counts(t))
+		assert.Equal(t, map[string]int{"cases_read": 6, "cases_moved": 1, "cases_left_out": 0, "moved_left_out": 0, "habits_suggested": 1, "definitions_suggested": 1}, f.counts(t))
 		require.Len(t, f.requests, 4)
 		for _, req := range f.requests {
 			assert.Equal(t, "opus", req.Model)
@@ -239,6 +239,7 @@ func TestRunnerHabitsReview(t *testing.T) {
 		f.run(t)
 
 		assert.Equal(t, habitsReviewMaxCases, f.counts(t)["cases_moved"])
+		assert.Equal(t, 1, f.counts(t)["moved_left_out"])
 		require.NotEmpty(t, f.requests)
 		assert.NotContains(t, f.requests[0].Prompt, "  no 1\n")
 	})

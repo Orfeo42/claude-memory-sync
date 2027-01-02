@@ -546,6 +546,42 @@ func TestRepositoryWeeks(t *testing.T) {
 		assert.Equal(t, habits.HabitCount{HabitID: "drops-stated-instructions"}, weeks[0].Habits[0])
 	})
 
+	t.Run("a habit added by an approval is missing in the week it was added and before", func(t *testing.T) {
+		ctx := t.Context()
+		repo := setup(ctx, t)
+		stored := addSuggestion(ctx, t, repo, newHabitSuggestion("Added", []string{missingID}))
+		_, err := repo.DecideSuggestion(ctx, stored.ID, habits.SuggestionDecision{Approve: true})
+		require.NoError(t, err)
+
+		weeks, err := repo.ListWeeks(ctx, 3)
+		require.NoError(t, err)
+		require.Len(t, weeks, 3)
+		added := habits.HabitCount{HabitID: "added"}
+		require.Len(t, weeks[0].Habits, 11)
+		assert.NotContains(t, weeks[0].Habits, added)
+		require.Len(t, weeks[1].Habits, 11)
+		assert.NotContains(t, weeks[1].Habits, added)
+		require.Len(t, weeks[2].Habits, 11)
+		assert.NotContains(t, weeks[2].Habits, added)
+	})
+
+	t.Run("a habit is in every week that started at or after its creation", func(t *testing.T) {
+		ctx := t.Context()
+		repo := setup(ctx, t)
+		lastMonday := currentMonday().AddDate(0, 0, -7)
+		_, err := testDB.NamedExecContext(ctx, "UPDATE habits SET created_at = :created_at WHERE id = 'overbuilds'",
+			habitRow{CreatedAt: lastMonday})
+		require.NoError(t, err)
+
+		weeks, err := repo.ListWeeks(ctx, 3)
+		require.NoError(t, err)
+		require.Len(t, weeks, 3)
+		overbuilds := habits.HabitCount{HabitID: "overbuilds"}
+		assert.NotContains(t, weeks[0].Habits, overbuilds)
+		assert.Contains(t, weeks[1].Habits, overbuilds)
+		assert.Contains(t, weeks[2].Habits, overbuilds)
+	})
+
 	t.Run("splits days and cases between Sunday and Monday", func(t *testing.T) {
 		ctx := t.Context()
 		repo := setup(ctx, t)

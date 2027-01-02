@@ -1528,6 +1528,7 @@ export type HabitSuggestionDetail = {
   suggestion: HabitSuggestion;
   habit: Habit | null;
   cases: HabitCase[];
+  habit_changed: boolean;
 };
 
 export const isHabitSuggestion = (value: unknown): value is HabitSuggestion =>
@@ -1555,4 +1556,5 @@ export const isHabitSuggestionDetail = (value: unknown): value is HabitSuggestio
   isRecord(value) &&
   isHabitSuggestion(value.suggestion) &&
   (value.habit === null || isHabit(value.habit)) &&
-  isArrayOf(value.cases, isHabitCase);
+  isArrayOf(value.cases, isHabitCase) &&
+  typeof value.habit_changed === "boolean";

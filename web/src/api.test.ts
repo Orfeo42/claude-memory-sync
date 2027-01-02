@@ -821,12 +821,12 @@ describe("habits api", () => {
     fetchMock.mockImplementation(() => Promise.resolve(json({ suggestions: [makeHabitSuggestion()] })));
     await expect(listHabitSuggestions("pending")).resolves.toEqual([makeHabitSuggestion()]);
     expect(lastCall().url).toBe("/api/habit-suggestions?status=pending");
-    await listHabitSuggestions(undefined);
-    expect(lastCall().url).toBe("/api/habit-suggestions");
+    await listHabitSuggestions("rejected");
+    expect(lastCall().url).toBe("/api/habit-suggestions?status=rejected");
   });
 
   it("reads and decides a suggestion", async () => {
-    const detail = { suggestion: makeHabitSuggestion(), habit: null, cases: [] };
+    const detail = { suggestion: makeHabitSuggestion(), habit: null, cases: [], habit_changed: false };
     fetchMock.mockResolvedValue(json(detail));
     await expect(getHabitSuggestion("a b")).resolves.toEqual(detail);
     expect(lastCall().url).toBe("/api/habit-suggestions/a%20b");
@@ -839,7 +839,7 @@ describe("habits api", () => {
 
   it("rejects malformed suggestion answers", async () => {
     fetchMock.mockImplementation(() => Promise.resolve(json({})));
-    await expect(listHabitSuggestions(undefined)).rejects.toThrow("Malformed habit suggestions");
+    await expect(listHabitSuggestions("pending")).rejects.toThrow("Malformed habit suggestions");
     await expect(getHabitSuggestion("s1")).rejects.toThrow("Malformed habit suggestion");
     await expect(decideHabitSuggestion("s1", true, null, "")).rejects.toThrow(
       "Malformed habit suggestion decision",

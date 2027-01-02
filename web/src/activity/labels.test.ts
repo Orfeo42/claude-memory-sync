@@ -78,13 +78,15 @@ describe("labels", () => {
       cases_read: 112,
       definitions_suggested: 1,
       habits_suggested: 2,
+      moved_left_out: 2,
     };
     expect(summaryParts(makeRun({ flow: "habits-review", summary }))).toEqual([
-      "1 older case left out",
+      "1 older case never read",
       "1 case you moved",
       "112 cases read",
       "1 better definition suggested",
       "2 new habits suggested",
+      "2 older moved cases never read",
     ]);
     expect(stepName("find:2")).toEqual({ name: "Look for missing habits", subject: "2", projectKey: null });
   });

@@ -184,7 +184,7 @@ CROSS JOIN LATERAL (
             SELECT count(*)
             FROM habit_cases c
             WHERE c.deleted_at IS NULL AND c.habit_id = h.id AND c.verdict = 'counted' AND c.at >= w.from_at AND c.at < w.to_at
-        )) ORDER BY h.position, h.id),
+        )) ORDER BY h.position, h.id) FILTER (WHERE h.created_at <= w.from_at),
         CAST('[]' AS jsonb)
     ) AS habits
     FROM habits h

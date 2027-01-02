@@ -81,5 +81,7 @@ func setup(ctx context.Context, t *testing.T) *Repository {
 	require.True(t, found)
 	_, err = testDB.ExecContext(ctx, up)
 	require.NoError(t, err)
+	_, err = testDB.ExecContext(ctx, "UPDATE habits SET created_at = 'epoch'")
+	require.NoError(t, err)
 	return New(testDB)
 }

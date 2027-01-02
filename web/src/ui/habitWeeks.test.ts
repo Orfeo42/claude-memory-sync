@@ -26,6 +26,13 @@ describe("habit weeks", () => {
     ]);
   });
 
+  it("keeps a week without an entry for the habit as unknown", () => {
+    expect(habitPoints(weeks, "h2")).toEqual([
+      { week: "7 Dec", rate: 3.5, cases: 7 },
+      { week: "14 Dec", rate: null, cases: null },
+    ]);
+  });
+
   it("takes the highest rate of any habit in the full weeks", () => {
     expect(maxHabitRate(weeks)).toBe(3.5);
     expect(maxHabitRate([])).toBe(0);

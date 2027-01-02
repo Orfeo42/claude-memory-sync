@@ -128,9 +128,10 @@ type habitSuggestionInput struct {
 
 type getHabitSuggestionOutput struct {
 	Body struct {
-		Suggestion habits.Suggestion `json:"suggestion"`
-		Habit      *habits.Habit     `json:"habit"`
-		Cases      []habitCaseBody   `json:"cases"`
+		Suggestion   habits.Suggestion `json:"suggestion"`
+		Habit        *habits.Habit     `json:"habit"`
+		Cases        []habitCaseBody   `json:"cases"`
+		HabitChanged bool              `json:"habit_changed"`
 	}
 }
 
@@ -328,6 +329,7 @@ func (s *server) getHabitSuggestion(ctx context.Context, in *habitSuggestionInpu
 	if index >= 0 {
 		current := withHabitLists(list[index])
 		out.Body.Habit = &current
+		out.Body.HabitChanged = suggestion.Status == habits.SuggestionPending && current.UpdatedAt.After(suggestion.CreatedAt)
 	}
 	return out, nil
 }

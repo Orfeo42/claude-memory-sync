@@ -6,7 +6,7 @@ export const NO_CASES_TEXT = "Cases appear after the nightly run has read the se
 export type HabitPoint = {
   week: string;
   rate: number | null;
-  cases: number;
+  cases: number | null;
 };
 
 export const weekLabel = (start: string): string =>
@@ -29,7 +29,7 @@ export const habitPoints = (weeks: readonly HabitWeek[], habitId: string | null)
     .filter((week) => week.complete)
     .map((week) => {
       const count = weekCount(week, habitId);
-      return { week: weekLabel(week.start), rate: count?.per_100_messages ?? null, cases: count?.cases ?? 0 };
+      return { week: weekLabel(week.start), rate: count?.per_100_messages ?? null, cases: count?.cases ?? null };
     });
 
 export const maxHabitRate = (weeks: readonly HabitWeek[]): number =>

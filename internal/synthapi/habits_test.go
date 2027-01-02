@@ -548,6 +548,7 @@ func TestGetHabitSuggestion(t *testing.T) {
 		}
 	}
 	id := habitID
+	suggested := time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC)
 
 	t.Run("answers the current habit of a definition", func(t *testing.T) {
 		found := getting(habits.SuggestionDefinition, &id)
@@ -560,6 +561,44 @@ func TestGetHabitSuggestion(t *testing.T) {
 		assert.Contains(t, rec.Body.String(), `"session_id":"`+habitCaseSessionID()+`"`)
 		assert.Contains(t, rec.Body.String(), `"case_ids":[]`)
 		assert.NotContains(t, rec.Body.String(), `null,"not_this"`)
+	})
+
+	changedAt := func(status habits.SuggestionStatus, updated time.Time) *MockHabits {
+		found := getting(habits.SuggestionDefinition, &id)
+		found.GetHabitSuggestionFunc = func(_ context.Context, suggestion string) (habits.Suggestion, error) {
+			return habits.Suggestion{
+				ID: suggestion, Status: status, CreatedAt: suggested,
+				NewSuggestion: habits.NewSuggestion{Kind: habits.SuggestionDefinition, HabitID: &id},
+			}, nil
+		}
+		found.ListHabitsFunc = func(context.Context) ([]habits.Habit, error) {
+			return []habits.Habit{{ID: habitID, UpdatedAt: updated}}, nil
+		}
+		return found
+	}
+
+	t.Run("a habit updated after a pending definition has changed", func(t *testing.T) {
+		found := changedAt(habits.SuggestionPending, suggested.Add(time.Second))
+		rec := do(t, New(Deps{Habits: found}), http.MethodGet, path, "")
+
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		assert.Contains(t, rec.Body.String(), `"habit_changed":true`)
+	})
+
+	t.Run("a habit not updated after the suggestion has not changed", func(t *testing.T) {
+		found := changedAt(habits.SuggestionPending, suggested)
+		rec := do(t, New(Deps{Habits: found}), http.MethodGet, path, "")
+
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		assert.Contains(t, rec.Body.String(), `"habit_changed":false`)
+	})
+
+	t.Run("a decided suggestion reports no change", func(t *testing.T) {
+		found := changedAt(habits.SuggestionApproved, suggested.Add(time.Second))
+		rec := do(t, New(Deps{Habits: found}), http.MethodGet, path, "")
+
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		assert.Contains(t, rec.Body.String(), `"habit_changed":false`)
 	})
 
 	t.Run("a new habit has no current habit", func(t *testing.T) {

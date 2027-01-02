@@ -23,13 +23,14 @@ const (
 )
 
 type reviewWork struct {
-	until       time.Time
-	habits      []habits.Habit
-	suggestions []habits.Suggestion
-	counted     []habits.Case
-	moved       []habits.Case
-	leftOut     int
-	tooFew      bool
+	until        time.Time
+	habits       []habits.Habit
+	suggestions  []habits.Suggestion
+	counted      []habits.Case
+	moved        []habits.Case
+	leftOut      int
+	tooFew       bool
+	movedLeftOut int
 }
 
 type reviewCollected struct {
@@ -42,6 +43,7 @@ func (r *Runner) habitsReview(ctx context.Context, x *run) error {
 	x.count("cases_read", 0)
 	x.count("cases_moved", 0)
 	x.count("cases_left_out", 0)
+	x.count("moved_left_out", 0)
 	x.count("habits_suggested", 0)
 	x.count("definitions_suggested", 0)
 
@@ -55,6 +57,7 @@ func (r *Runner) habitsReview(ctx context.Context, x *run) error {
 		x.count("cases_read", len(work.counted))
 		x.count("cases_moved", len(work.moved))
 		x.count("cases_left_out", work.leftOut)
+		x.count("moved_left_out", work.movedLeftOut)
 		out, err := json.Marshal(reviewCollected{Cases: len(work.counted), Moved: len(work.moved), Sessions: corrections.SessionCount(work.counted)})
 		if err != nil {
 			return "", domain.Error(err, "encode habit review plan failed")
@@ -111,7 +114,8 @@ func (r *Runner) reviewCollect(ctx context.Context) (reviewWork, error) {
 	work.tooFew = len(work.counted) < corrections.MinPatternCases || corrections.SessionCount(work.counted) < corrections.MinPatternSessions
 	work.leftOut = max(len(work.counted)-habitsReviewMaxCases, 0)
 	work.counted = work.counted[work.leftOut:]
-	work.moved = work.moved[max(len(work.moved)-habitsReviewMaxCases, 0):]
+	work.movedLeftOut = max(len(work.moved)-habitsReviewMaxCases, 0)
+	work.moved = work.moved[work.movedLeftOut:]
 	return work, nil
 }
 

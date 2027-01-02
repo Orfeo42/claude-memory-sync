@@ -25,7 +25,9 @@ type habitTotal struct {
 }
 
 func TrendOf(habitID string, weeks []Week) Trend {
-	complete := slices.DeleteFunc(slices.Clone(weeks), func(week Week) bool { return !week.Complete })
+	complete := slices.DeleteFunc(slices.Clone(weeks), func(week Week) bool {
+		return !week.Complete || !slices.ContainsFunc(week.Habits, func(count HabitCount) bool { return count.HabitID == habitID })
+	})
 	if len(complete) == 0 || complete[len(complete)-1].Messages < minRateBase {
 		return TrendUnknown
 	}

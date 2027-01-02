@@ -899,11 +899,10 @@ export const decideHabitCase = async (id: string, decision: HabitDecision): Prom
 };
 
 export const listHabitSuggestions = async (
-  status: SuggestionStatus | undefined,
+  status: SuggestionStatus,
   signal?: AbortSignal,
 ): Promise<HabitSuggestion[]> => {
-  const query = status === undefined ? "" : `?status=${status}`;
-  const data = await request("GET", `/habit-suggestions${query}`, undefined, signal);
+  const data = await request("GET", `/habit-suggestions?status=${status}`, undefined, signal);
   if (!isHabitSuggestionList(data)) {
     throw malformed("habit suggestions");
   }
