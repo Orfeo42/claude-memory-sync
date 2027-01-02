@@ -24,7 +24,7 @@ describe("HabitsSection", () => {
   it("shows one card per habit in the order of the server", async () => {
     vi.mocked(api.listHabits).mockResolvedValue(
       makeHabitList({
-        habits: [makeListedHabit({ id: "h2", name: "Second", trend: "same" }), makeListedHabit({ trend: "better" })],
+        habits: [makeListedHabit({ id: "h2", name: "Second" }), makeListedHabit()],
         weeks: [makeHabitWeek({ start: "2026-12-14" }), makeHabitWeek({ start: "2026-12-21" })],
       }),
     );
@@ -35,9 +35,7 @@ describe("HabitsSection", () => {
       "Guesses instead of reading",
     ]);
     expect(within(second).getByRole("link", { name: "Second" })).toHaveAttribute("href", "#/activity/habits/h2");
-    expect(second).toHaveTextContent("No clear change");
     const first = screen.getByRole("article", { name: "Guesses instead of reading" });
-    expect(first).toHaveTextContent("Getting better");
     expect(first).toHaveTextContent("4 cases");
     expect(first).toHaveTextContent("Corrections per 100 messages: week of 14 Dec: 2.0, week of 21 Dec: 2.0");
     expect(api.listHabits).toHaveBeenCalledWith(12, expect.any(AbortSignal));

@@ -1387,9 +1387,7 @@ export type Habit = {
   updated_at: string;
 };
 
-export type HabitTrend = "better" | "worse" | "same" | "unknown";
-
-export type ListedHabit = Habit & { trend: HabitTrend; cases: number };
+export type ListedHabit = Habit & { cases: number };
 
 export type HabitText = Pick<Habit, "name" | "definition" | "instead" | "signs" | "not_this">;
 
@@ -1450,11 +1448,8 @@ export const isHabit = (value: unknown): value is Habit =>
   typeof value.position === "number" &&
   typeof value.updated_at === "string";
 
-const isHabitTrend = (value: unknown): value is HabitTrend =>
-  value === "better" || value === "worse" || value === "same" || value === "unknown";
-
 const isListedHabit = (value: unknown): value is ListedHabit =>
-  isRecord(value) && isHabitTrend(value.trend) && typeof value.cases === "number" && isHabit(value);
+  isRecord(value) && typeof value.cases === "number" && isHabit(value);
 
 const isNumberOrNull = (value: unknown): value is number | null =>
   value === null || typeof value === "number";

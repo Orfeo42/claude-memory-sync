@@ -52,16 +52,12 @@ describe("HabitDetail", () => {
   afterEach(tearDown);
 
   it("shows the habit from top to bottom", async () => {
-    vi.mocked(api.listHabits).mockResolvedValue(
-      makeHabitList({ habits: [makeListedHabit({ trend: "worse" })] }),
-    );
     renderDetail();
     expect(
       await screen.findByRole("heading", { name: "Guesses instead of reading" }),
     ).toBeInTheDocument();
     const inOrder = [
       screen.getByRole("heading", { name: "Guesses instead of reading" }),
-      screen.getByText("Getting worse"),
       screen.getByRole("button", { name: "Edit" }),
       screen.getByRole("heading", { name: "What goes wrong" }),
       screen.getByText("It states a fact it did not check."),

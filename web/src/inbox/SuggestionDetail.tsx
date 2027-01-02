@@ -20,8 +20,8 @@ import { SUGGESTION_KINDS } from "./suggestion";
 import { SuggestionTexts } from "./SuggestionTexts";
 
 const EFFECTS = {
-  new: "Approving adds the habit and moves these cases to it. Cases you already checked stay where they are. The trend of the habits that lose cases starts again.",
-  definition: "Approving changes the definition. Later corrections are sorted with it, and the habit's trend starts again.",
+  new: "Approving adds the habit and moves these cases to it. Cases you already checked stay where they are.",
+  definition: "Approving changes the definition. Later corrections are sorted with it.",
 } as const;
 
 type Props = {

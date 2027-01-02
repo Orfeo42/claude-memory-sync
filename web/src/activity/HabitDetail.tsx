@@ -9,7 +9,6 @@ import { ErrorState } from "../ui/ErrorState";
 import { HABIT_WEEKS } from "../ui/habitWeeks";
 import { Loading } from "../ui/Loading";
 import { ReloadAlert } from "../ui/ReloadAlert";
-import { TrendLabel } from "../ui/TrendLabel";
 import { useLoad } from "../ui/useLoad";
 import classes from "./ActivityPage.module.css";
 import { HabitCases } from "./HabitCases";
@@ -84,10 +83,7 @@ export const HabitDetail = ({ id, onChanged }: Props): JSX.Element => {
       ) : (
         <>
           <Group justify="space-between" align="flex-start">
-            <Stack gap={4} align="flex-start">
-              <Title order={3}>{habit.name}</Title>
-              <TrendLabel trend={habit.trend} />
-            </Stack>
+            <Title order={3}>{habit.name}</Title>
             {!editing && (
               <Button
                 variant="default"

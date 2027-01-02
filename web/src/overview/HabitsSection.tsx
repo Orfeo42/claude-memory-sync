@@ -10,7 +10,6 @@ import { HabitGraph } from "../ui/HabitGraph";
 import { casesText, HABIT_WEEKS, maxHabitRate, NO_CASES_TEXT } from "../ui/habitWeeks";
 import { Loading } from "../ui/Loading";
 import { ReloadAlert } from "../ui/ReloadAlert";
-import { TrendLabel } from "../ui/TrendLabel";
 import { useLoad } from "../ui/useLoad";
 
 type Props = {
@@ -51,7 +50,6 @@ export const HabitsSection = ({ pageLoadedAt }: Props): JSX.Element => {
                         {habit.name}
                       </Anchor>
                     </Title>
-                    <TrendLabel trend={habit.trend} />
                     <HabitGraph
                       habitId={habit.id}
                       weeks={state.data.weeks}

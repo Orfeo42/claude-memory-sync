@@ -65,7 +65,7 @@ func TestRepositoryHabits(t *testing.T) {
 			"patches-instead-of-structure", "misreads-the-request", "claims-without-checking",
 		}, ids)
 		assert.Equal(t, 1, list[0].Position)
-		assert.Equal(t, "Right content, but too long or unclear", list[6].Name)
+		assert.Equal(t, "Right content, but badly presented", list[6].Name)
 		assert.Len(t, list[0].Signs, 4)
 		assert.Len(t, list[0].NotThis, 3)
 		assert.NotContains(t, list[0].Signs[0], ".;")
@@ -107,6 +107,31 @@ func TestRepositoryHabits(t *testing.T) {
 
 		_, err := repo.UpdateHabit(ctx, "nope", habits.HabitText{Signs: []string{}, NotThis: []string{}})
 		require.ErrorIs(t, err, domain.ErrNotFound)
+	})
+
+	t.Run("the title of another habit is a conflict and changes nothing", func(t *testing.T) {
+		ctx := t.Context()
+		repo := setup(ctx, t)
+		before, err := repo.ListHabits(ctx)
+		require.NoError(t, err)
+
+		_, err = repo.UpdateHabit(ctx, "overbuilds", suggestedText("right CONTENT, but badly presented!"))
+
+		require.ErrorIs(t, err, domain.ErrConflict)
+		assert.Equal(t, "another habit already has this title", domain.UserMessage(err))
+		after, err := repo.ListHabits(ctx)
+		require.NoError(t, err)
+		assert.Equal(t, before, after)
+	})
+
+	t.Run("a habit keeps its own title in another case", func(t *testing.T) {
+		ctx := t.Context()
+		repo := setup(ctx, t)
+
+		got, err := repo.UpdateHabit(ctx, "wrong-form", suggestedText("RIGHT content, but badly presented"))
+
+		require.NoError(t, err)
+		assert.Equal(t, "RIGHT content, but badly presented", got.Name)
 	})
 }
 
@@ -395,7 +420,7 @@ FROM habit_cases WHERE id = CAST(:id AS uuid)`, deleteCaseArgs{ID: id})
 		require.NoError(t, err)
 		assert.Zero(t, weeks[0].Corrections)
 		assert.Zero(t, weeks[0].WithoutHabit)
-		assert.Equal(t, habits.HabitCount{HabitID: "overbuilds", Comparable: true}, weeks[0].Habits[7])
+		assert.Equal(t, habits.HabitCount{HabitID: "overbuilds"}, weeks[0].Habits[7])
 	})
 
 	t.Run("is removed with its session and not counted", func(t *testing.T) {
@@ -543,7 +568,7 @@ func TestRepositoryWeeks(t *testing.T) {
 		assert.Zero(t, weeks[0].Messages)
 		assert.Zero(t, weeks[0].Corrections)
 		require.Len(t, weeks[0].Habits, 11)
-		assert.Equal(t, habits.HabitCount{HabitID: "drops-stated-instructions", Comparable: true}, weeks[0].Habits[0])
+		assert.Equal(t, habits.HabitCount{HabitID: "drops-stated-instructions"}, weeks[0].Habits[0])
 	})
 
 	t.Run("a habit added by an approval is missing in the week it was added and before", func(t *testing.T) {
@@ -576,7 +601,7 @@ func TestRepositoryWeeks(t *testing.T) {
 		weeks, err := repo.ListWeeks(ctx, 3)
 		require.NoError(t, err)
 		require.Len(t, weeks, 3)
-		overbuilds := habits.HabitCount{HabitID: "overbuilds", Comparable: true}
+		overbuilds := habits.HabitCount{HabitID: "overbuilds"}
 		assert.NotContains(t, weeks[0].Habits, overbuilds)
 		assert.Contains(t, weeks[1].Habits, overbuilds)
 		assert.Contains(t, weeks[2].Habits, overbuilds)
@@ -607,112 +632,8 @@ func TestRepositoryWeeks(t *testing.T) {
 		require.Len(t, weeks, 2)
 		assert.Equal(t, []int{3, 6, 3, 1, 0}, []int{weeks[0].Messages, weeks[0].Commands, weeks[0].CommandsWithErrors, weeks[0].Corrections, weeks[0].WithoutHabit})
 		assert.Equal(t, []int{5, 10, 5, 2, 1}, []int{weeks[1].Messages, weeks[1].Commands, weeks[1].CommandsWithErrors, weeks[1].Corrections, weeks[1].WithoutHabit})
-		assert.Equal(t, habits.HabitCount{HabitID: "overbuilds", Cases: 1, Comparable: true}, weeks[0].Habits[7])
-		assert.Equal(t, habits.HabitCount{HabitID: "overbuilds", Cases: 1, Comparable: true}, weeks[1].Habits[7])
-	})
-
-	t.Run("approving a new habit restarts only the habits that lose a case", func(t *testing.T) {
-		ctx := t.Context()
-		repo := setup(ctx, t)
-		at := currentMonday().AddDate(0, 0, -7)
-		_, err := repo.AddCases(ctx, []habits.NewCase{
-			newCase("moved", at, "overbuilds"), newCase("stays", at.Add(time.Minute), "overbuilds"),
-			newCase("unlisted", at, "wrong-form"), newCase("decided", at, "changes-one-place"),
-		})
-		require.NoError(t, err)
-		cases := casesBySession(ctx, t, repo)
-		habit := "ignores-what-exists"
-		_, err = repo.DecideCase(ctx, cases["decided"].ID, habits.Decision{HabitID: &habit, Verdict: habits.VerdictCounted})
-		require.NoError(t, err)
-		stored := addSuggestion(ctx, t, repo, newHabitSuggestion("Added", []string{cases["moved"].ID, cases["decided"].ID}))
-		_, err = repo.DecideSuggestion(ctx, stored.ID, habits.SuggestionDecision{Approve: true})
-		require.NoError(t, err)
-
-		weeks, err := repo.ListWeeks(ctx, 2)
-		require.NoError(t, err)
-		require.Len(t, weeks, 2)
-		assert.Contains(t, weeks[0].Habits, habits.HabitCount{HabitID: "overbuilds", Cases: 1})
-		assert.Contains(t, weeks[1].Habits, habits.HabitCount{HabitID: "overbuilds"})
-		assert.Contains(t, weeks[0].Habits, habits.HabitCount{HabitID: "wrong-form", Cases: 1, Comparable: true})
-		assert.Contains(t, weeks[0].Habits, habits.HabitCount{HabitID: "ignores-what-exists", Cases: 1, Comparable: true})
-		assert.Contains(t, weeks[0].Habits, habits.HabitCount{HabitID: "changes-one-place", Comparable: true})
-	})
-
-	t.Run("a changed definition restarts the habit", func(t *testing.T) {
-		ctx := t.Context()
-		repo := setup(ctx, t)
-		list, err := repo.ListHabits(ctx)
-		require.NoError(t, err)
-		current := list[7]
-		_, err = repo.UpdateHabit(ctx, current.ID, habits.HabitText{
-			Name: current.Name, Definition: "other", Instead: current.Instead, Signs: current.Signs, NotThis: current.NotThis,
-		})
-		require.NoError(t, err)
-
-		weeks, err := repo.ListWeeks(ctx, 2)
-		require.NoError(t, err)
-		assert.Equal(t, habits.HabitCount{HabitID: "overbuilds"}, weeks[0].Habits[7])
-		assert.Equal(t, habits.HabitCount{HabitID: "wrong-form", Comparable: true}, weeks[0].Habits[6])
-	})
-
-	t.Run("changed signs restart the habit", func(t *testing.T) {
-		ctx := t.Context()
-		repo := setup(ctx, t)
-		list, err := repo.ListHabits(ctx)
-		require.NoError(t, err)
-		current := list[7]
-		_, err = repo.UpdateHabit(ctx, current.ID, habits.HabitText{
-			Name: current.Name, Definition: current.Definition, Instead: current.Instead, Signs: []string{"other"}, NotThis: current.NotThis,
-		})
-		require.NoError(t, err)
-
-		weeks, err := repo.ListWeeks(ctx, 2)
-		require.NoError(t, err)
-		assert.Equal(t, habits.HabitCount{HabitID: "overbuilds"}, weeks[0].Habits[7])
-	})
-
-	t.Run("changed exclusions restart the habit", func(t *testing.T) {
-		ctx := t.Context()
-		repo := setup(ctx, t)
-		list, err := repo.ListHabits(ctx)
-		require.NoError(t, err)
-		current := list[7]
-		_, err = repo.UpdateHabit(ctx, current.ID, habits.HabitText{
-			Name: current.Name, Definition: current.Definition, Instead: current.Instead, Signs: current.Signs, NotThis: []string{"other"},
-		})
-		require.NoError(t, err)
-
-		weeks, err := repo.ListWeeks(ctx, 2)
-		require.NoError(t, err)
-		assert.Equal(t, habits.HabitCount{HabitID: "overbuilds"}, weeks[0].Habits[7])
-	})
-
-	t.Run("a changed name and instruction keep the trend start", func(t *testing.T) {
-		ctx := t.Context()
-		repo := setup(ctx, t)
-		list, err := repo.ListHabits(ctx)
-		require.NoError(t, err)
-		current := list[7]
-		_, err = repo.UpdateHabit(ctx, current.ID, habits.HabitText{
-			Name: "other", Definition: current.Definition, Instead: "other", Signs: current.Signs, NotThis: current.NotThis,
-		})
-		require.NoError(t, err)
-
-		weeks, err := repo.ListWeeks(ctx, 2)
-		require.NoError(t, err)
-		assert.Equal(t, habits.HabitCount{HabitID: "overbuilds", Comparable: true}, weeks[0].Habits[7])
-	})
-
-	t.Run("an approved better definition restarts the habit", func(t *testing.T) {
-		ctx := t.Context()
-		repo := setup(ctx, t)
-		stored := addSuggestion(ctx, t, repo, definitionSuggestion("overbuilds"))
-		_, err := repo.DecideSuggestion(ctx, stored.ID, habits.SuggestionDecision{Approve: true})
-		require.NoError(t, err)
-
-		weeks, err := repo.ListWeeks(ctx, 2)
-		require.NoError(t, err)
-		assert.Equal(t, habits.HabitCount{HabitID: "overbuilds"}, weeks[0].Habits[7])
+		assert.Equal(t, habits.HabitCount{HabitID: "overbuilds", Cases: 1}, weeks[0].Habits[7])
+		assert.Equal(t, habits.HabitCount{HabitID: "overbuilds", Cases: 1}, weeks[1].Habits[7])
 	})
 
 	t.Run("upsert overwrites and the last duplicate wins", func(t *testing.T) {
@@ -1048,16 +969,16 @@ func TestRepositoryDecideSuggestion(t *testing.T) {
 		assert.NotEqual(t, "better", list[7].Name)
 	})
 
-	t.Run("an existing id is a conflict and changes nothing", func(t *testing.T) {
+	t.Run("the title of a shipped habit is a conflict and changes nothing", func(t *testing.T) {
 		ctx := t.Context()
 		repo := setup(ctx, t)
 		before, err := repo.ListHabits(ctx)
 		require.NoError(t, err)
-		stored := addSuggestion(ctx, t, repo, newHabitSuggestion("Overbuilds", []string{missingID}))
+		stored := addSuggestion(ctx, t, repo, newHabitSuggestion("does MORE than was asked.", []string{missingID}))
 
 		_, err = repo.DecideSuggestion(ctx, stored.ID, habits.SuggestionDecision{Approve: true})
 		require.ErrorIs(t, err, domain.ErrConflict)
-		assert.Equal(t, "another habit already has this name; change the name and approve again", domain.UserMessage(err))
+		assert.Equal(t, "another habit already has this title", domain.UserMessage(err))
 		after, err := repo.ListHabits(ctx)
 		require.NoError(t, err)
 		assert.Equal(t, before, after)
@@ -1066,7 +987,66 @@ func TestRepositoryDecideSuggestion(t *testing.T) {
 		assert.Equal(t, habits.SuggestionPending, got.Status)
 	})
 
-	t.Run("a second new habit with the same id is a conflict and stays pending", func(t *testing.T) {
+	t.Run("a new title with a taken id gets a suffix and the cases", func(t *testing.T) {
+		ctx := t.Context()
+		repo := setup(ctx, t)
+		_, err := repo.AddCases(ctx, []habits.NewCase{newCase("open", at, "overbuilds")})
+		require.NoError(t, err)
+		open := listAll(ctx, t, repo)[0]
+		stored := addSuggestion(ctx, t, repo, newHabitSuggestion("Overbuilds", []string{open.ID}))
+
+		_, err = repo.DecideSuggestion(ctx, stored.ID, habits.SuggestionDecision{Approve: true})
+
+		require.NoError(t, err)
+		list, err := repo.ListHabits(ctx)
+		require.NoError(t, err)
+		require.Len(t, list, 12)
+		assert.Equal(t, "overbuilds-2", list[0].ID)
+		assert.Equal(t, "Overbuilds", list[0].Name)
+		moved := listAll(ctx, t, repo)[0]
+		require.NotNil(t, moved.HabitID)
+		assert.Equal(t, "overbuilds-2", *moved.HabitID)
+	})
+
+	t.Run("a taken suffix gives the next free one", func(t *testing.T) {
+		ctx := t.Context()
+		repo := setup(ctx, t)
+		first := addSuggestion(ctx, t, repo, newHabitSuggestion("Overbuilds", []string{missingID}))
+		_, err := repo.DecideSuggestion(ctx, first.ID, habits.SuggestionDecision{Approve: true})
+		require.NoError(t, err)
+		_, err = repo.UpdateHabit(ctx, "overbuilds-2", suggestedText("renamed"))
+		require.NoError(t, err)
+		second := addSuggestion(ctx, t, repo, newHabitSuggestion("Overbuilds", []string{missingID}))
+
+		_, err = repo.DecideSuggestion(ctx, second.ID, habits.SuggestionDecision{Approve: true})
+
+		require.NoError(t, err)
+		list, err := repo.ListHabits(ctx)
+		require.NoError(t, err)
+		assert.Equal(t, "overbuilds-3", list[0].ID)
+	})
+
+	t.Run("a definition with the title of another habit is a conflict and stays pending", func(t *testing.T) {
+		ctx := t.Context()
+		repo := setup(ctx, t)
+		before, err := repo.ListHabits(ctx)
+		require.NoError(t, err)
+		suggestion := definitionSuggestion("overbuilds")
+		suggestion.Name = "Right content, but badly presented"
+		stored := addSuggestion(ctx, t, repo, suggestion)
+
+		_, err = repo.DecideSuggestion(ctx, stored.ID, habits.SuggestionDecision{Approve: true})
+
+		require.ErrorIs(t, err, domain.ErrConflict)
+		after, err := repo.ListHabits(ctx)
+		require.NoError(t, err)
+		assert.Equal(t, before, after)
+		got, err := repo.GetSuggestion(ctx, stored.ID)
+		require.NoError(t, err)
+		assert.Equal(t, habits.SuggestionPending, got.Status)
+	})
+
+	t.Run("a second new habit with the same title is a conflict and stays pending", func(t *testing.T) {
 		ctx := t.Context()
 		repo := setup(ctx, t)
 		first := addSuggestion(ctx, t, repo, newHabitSuggestion("Same name", []string{missingID}))
@@ -1077,7 +1057,7 @@ func TestRepositoryDecideSuggestion(t *testing.T) {
 		_, err = repo.DecideSuggestion(ctx, second.ID, habits.SuggestionDecision{Approve: true})
 
 		require.ErrorIs(t, err, domain.ErrConflict)
-		assert.Equal(t, "another habit already has this name; change the name and approve again", domain.UserMessage(err))
+		assert.Equal(t, "another habit already has this title", domain.UserMessage(err))
 		got, err := repo.GetSuggestion(ctx, second.ID)
 		require.NoError(t, err)
 		assert.Equal(t, habits.SuggestionPending, got.Status)

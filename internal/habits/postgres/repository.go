@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"strconv"
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jmoiron/sqlx"
@@ -14,7 +15,10 @@ import (
 	"claude-memory-sync/internal/habits"
 )
 
-const invalidTextRepresentation = "22P02"
+const (
+	invalidTextRepresentation = "22P02"
+	firstIDSuffix             = 2
+)
 
 const habitColumns = `id, name, definition, instead, to_jsonb(signs) AS signs, to_jsonb(not_this) AS not_this, position, created_at, updated_at`
 
@@ -27,14 +31,7 @@ UPDATE habits SET
     instead = :instead,
     signs = ARRAY(SELECT jsonb_array_elements_text(CAST(:signs AS jsonb))),
     not_this = ARRAY(SELECT jsonb_array_elements_text(CAST(:not_this AS jsonb))),
-    updated_at = now(),
-    trend_since = CASE
-        WHEN definition IS DISTINCT FROM :definition
-            OR signs IS DISTINCT FROM ARRAY(SELECT jsonb_array_elements_text(CAST(:signs AS jsonb)))
-            OR not_this IS DISTINCT FROM ARRAY(SELECT jsonb_array_elements_text(CAST(:not_this AS jsonb)))
-        THEN now()
-        ELSE trend_since
-    END
+    updated_at = now()
 WHERE id = :id
 RETURNING ` + habitColumns
 
@@ -187,7 +184,7 @@ CROSS JOIN LATERAL (
 ) AS cases
 CROSS JOIN LATERAL (
     SELECT COALESCE(
-        jsonb_agg(jsonb_build_object('habit_id', h.id, 'comparable', h.trend_since <= w.from_at, 'cases', (
+        jsonb_agg(jsonb_build_object('habit_id', h.id, 'cases', (
             SELECT count(*)
             FROM habit_cases c
             WHERE c.deleted_at IS NULL AND c.habit_id = h.id AND c.verdict = 'counted' AND c.at >= w.from_at AND c.at < w.to_at
@@ -253,24 +250,18 @@ VALUES (
     ARRAY(SELECT jsonb_array_elements_text(CAST(:signs AS jsonb))),
     ARRAY(SELECT jsonb_array_elements_text(CAST(:not_this AS jsonb))),
     1
-)
-ON CONFLICT (id) DO NOTHING`
+)`
 
 const shiftHabitsQuery = `UPDATE habits SET position = position + 1 WHERE id <> :id`
 
 const moveCasesQuery = `
-WITH moved AS (
-    UPDATE habit_cases SET
-        second_habit_id = habit_id,
-        habit_id = :habit_id
-    WHERE id IN (SELECT unnest(s.case_ids) FROM habit_suggestions s WHERE s.id = CAST(:suggestion_id AS uuid))
-        AND decided_at IS NULL
-        AND deleted_at IS NULL
-        AND verdict <> 'not_correction'
-    RETURNING second_habit_id
-)
-UPDATE habits SET trend_since = now()
-WHERE id IN (SELECT second_habit_id FROM moved)`
+UPDATE habit_cases SET
+    second_habit_id = habit_id,
+    habit_id = :habit_id
+WHERE id IN (SELECT unnest(s.case_ids) FROM habit_suggestions s WHERE s.id = CAST(:suggestion_id AS uuid))
+    AND decided_at IS NULL
+    AND deleted_at IS NULL
+    AND verdict <> 'not_correction'`
 
 const decideSuggestionQuery = `
 UPDATE habit_suggestions SET
@@ -316,18 +307,58 @@ func (r *Repository) UpdateHabit(ctx context.Context, id string, text habits.Hab
 	if err != nil {
 		return habits.Habit{}, err
 	}
-	query, args, err := r.db.BindNamed(updateHabitQuery, bound)
+	tx, err := r.db.BeginTxx(ctx, nil)
 	if err != nil {
-		return habits.Habit{}, domain.Error(err, "bind update habit", slog.String("habit_id", id))
+		return habits.Habit{}, domain.Error(err, "begin update habit", slog.String("habit_id", id))
+	}
+	habit, err := updateHabit(ctx, tx, bound)
+	if err != nil {
+		if rollbackErr := tx.Rollback(); rollbackErr != nil {
+			return habits.Habit{}, errors.Join(err, domain.Error(rollbackErr, "rollback transaction"))
+		}
+		return habits.Habit{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return habits.Habit{}, domain.Error(err, "commit update habit", slog.String("habit_id", id))
+	}
+	return habit, nil
+}
+
+func updateHabit(ctx context.Context, tx *sqlx.Tx, bound updateHabitArgs) (habits.Habit, error) {
+	if _, err := lockHabitsForTitle(ctx, tx, bound); err != nil {
+		return habits.Habit{}, err
+	}
+	query, args, err := tx.BindNamed(updateHabitQuery, bound)
+	if err != nil {
+		return habits.Habit{}, domain.Error(err, "bind update habit", slog.String("habit_id", bound.ID))
 	}
 	var rows []habitRow
-	if err := r.db.SelectContext(ctx, &rows, query, args...); err != nil {
-		return habits.Habit{}, domain.Error(err, "update habit", slog.String("habit_id", id))
+	if err := tx.SelectContext(ctx, &rows, query, args...); err != nil {
+		return habits.Habit{}, domain.Error(err, "update habit", slog.String("habit_id", bound.ID))
 	}
 	if len(rows) == 0 {
-		return habits.Habit{}, domain.Error(domain.ErrNotFound, "habit not found", slog.String("habit_id", id))
+		return habits.Habit{}, domain.Error(domain.ErrNotFound, "habit not found", slog.String("habit_id", bound.ID))
 	}
 	return rows[0].toHabit()
+}
+
+func lockHabitsForTitle(ctx context.Context, tx *sqlx.Tx, habit updateHabitArgs) (map[string]bool, error) {
+	if _, err := tx.ExecContext(ctx, lockHabitsQuery); err != nil {
+		return nil, domain.Error(err, "lock habits")
+	}
+	var rows []habitRow
+	if err := tx.SelectContext(ctx, &rows, listHabitsQuery); err != nil {
+		return nil, domain.Error(err, "list habits for title check")
+	}
+	title := habits.Slug(habit.Name)
+	ids := make(map[string]bool, len(rows))
+	for _, row := range rows {
+		if row.ID != habit.ID && habits.Slug(row.Name) == title {
+			return nil, domain.Error(domain.ErrConflict, "another habit already has this title", slog.String("habit_id", row.ID))
+		}
+		ids[row.ID] = true
+	}
+	return ids, nil
 }
 
 func (r *Repository) AddCases(ctx context.Context, cases []habits.NewCase) (int, error) {
@@ -634,29 +665,30 @@ func decideSuggestion(ctx context.Context, tx *sqlx.Tx, id string, decision habi
 func applySuggestion(ctx context.Context, tx *sqlx.Tx, suggestion habits.Suggestion, habit updateHabitArgs) error {
 	if suggestion.Kind == habits.SuggestionDefinition {
 		habit.ID = *suggestion.HabitID
+		if _, err := lockHabitsForTitle(ctx, tx, habit); err != nil {
+			return err
+		}
 		if _, err := tx.NamedExecContext(ctx, updateHabitQuery, habit); err != nil {
 			return domain.Error(err, "update suggested habit", slog.String("habit_id", habit.ID))
 		}
 		return nil
 	}
 
-	habit.ID = habits.Slug(habit.Name)
-	if habit.ID == "" {
+	slug := habits.Slug(habit.Name)
+	if slug == "" {
 		return domain.Error(domain.ErrValidation, "habit name holds no letters or digits", slog.String("suggestion_id", suggestion.ID))
 	}
-	if _, err := tx.ExecContext(ctx, lockHabitsQuery); err != nil {
-		return domain.Error(err, "lock habits")
-	}
-	result, err := tx.NamedExecContext(ctx, insertHabitQuery, habit)
+	habit.ID = ""
+	taken, err := lockHabitsForTitle(ctx, tx, habit)
 	if err != nil {
+		return err
+	}
+	habit.ID = slug
+	for suffix := firstIDSuffix; taken[habit.ID]; suffix++ {
+		habit.ID = slug + "-" + strconv.Itoa(suffix)
+	}
+	if _, err := tx.NamedExecContext(ctx, insertHabitQuery, habit); err != nil {
 		return domain.Error(err, "insert suggested habit", slog.String("habit_id", habit.ID))
-	}
-	inserted, err := result.RowsAffected()
-	if err != nil {
-		return domain.Error(err, "count inserted habits", slog.String("habit_id", habit.ID))
-	}
-	if inserted == 0 {
-		return domain.Error(domain.ErrConflict, "another habit already has this name; change the name and approve again", slog.String("habit_id", habit.ID))
 	}
 	if _, err := tx.NamedExecContext(ctx, shiftHabitsQuery, habit); err != nil {
 		return domain.Error(err, "shift habits", slog.String("habit_id", habit.ID))

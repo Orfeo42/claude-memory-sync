@@ -522,7 +522,7 @@ describe("InboxPage", () => {
     expect(within(detail).getByText("Found in 2 checks")).toBeInTheDocument();
     expect(
       within(detail).getByText(
-        "Approving adds the habit and moves these cases to it. Cases you already checked stay where they are. The trend of the habits that lose cases starts again.",
+        "Approving adds the habit and moves these cases to it. Cases you already checked stay where they are.",
       ),
     ).toBeInTheDocument();
     expect(within(detail).getByRole("heading", { name: "What goes wrong" })).toBeInTheDocument();
@@ -541,7 +541,7 @@ describe("InboxPage", () => {
     testRender(<Harness />);
     const detail = await detailOf("Guesses instead of reading");
     expect(
-      within(detail).getByText("Approving changes the definition. Later corrections are sorted with it, and the habit's trend starts again."),
+      within(detail).getByText("Approving changes the definition. Later corrections are sorted with it."),
     ).toBeInTheDocument();
     expect(within(detail).getByText("Now")).toBeInTheDocument();
     expect(within(detail).getByText("It states a fact it did not check.")).toBeInTheDocument();

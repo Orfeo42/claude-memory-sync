@@ -27,8 +27,8 @@ describe("habit guards", () => {
     expect(isHabitCaseList({ cases: [] })).toBe(true);
   });
 
-  it.each(["better", "worse", "same", "unknown"] as const)("accepts a listed habit that is %s", (trend) => {
-    expect(isHabitList(makeHabitList({ habits: [makeListedHabit({ trend, instead: "" })] }))).toBe(true);
+  it("accepts a listed habit without anything to do instead", () => {
+    expect(isHabitList(makeHabitList({ habits: [makeListedHabit({ instead: "" })] }))).toBe(true);
   });
 
   it.each([
@@ -48,7 +48,6 @@ describe("habit guards", () => {
     { ...makeHabitList(), habits: [{ ...makeListedHabit(), cases: undefined }] },
     { ...makeHabitList(), without_habit: undefined },
     { ...makeHabitList(), habits: [makeHabit()] },
-    { ...makeHabitList(), habits: [{ ...makeListedHabit(), trend: "improved" }] },
     { ...makeHabitList(), habits: [{ ...makeListedHabit(), instead: 1 }] },
     { ...makeHabitList(), weeks: [{ ...makeHabitWeek(), complete: undefined }] },
     { ...makeHabitList(), weeks: [{ ...makeHabitWeek(), commands_with_errors_per_100: "1" }] },

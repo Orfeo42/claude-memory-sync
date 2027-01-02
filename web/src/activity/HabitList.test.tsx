@@ -37,10 +37,9 @@ describe("HabitList", () => {
     window.location.hash = "";
   });
 
-  it("shows name, trend and case count in a row and keeps the commands line above the list", async () => {
+  it("shows name and case count in a row and keeps the commands line above the list", async () => {
     vi.mocked(api.listHabits).mockResolvedValue(
       makeHabitList({
-        habits: [makeListedHabit({ trend: "better" })],
         weeks: [
           makeHabitWeek({
             start: "2026-12-14",
@@ -55,7 +54,6 @@ describe("HabitList", () => {
     renderList();
     const habit = await screen.findByRole("link", { name: /Guesses/ });
     expect(habit).toHaveAttribute("href", "#/activity/habits/h1");
-    expect(habit).toHaveTextContent("Getting better");
     expect(habit).toHaveTextContent("4 cases");
     expect(habit).not.toHaveTextContent("Per 100 messages:");
     expect(
@@ -65,7 +63,6 @@ describe("HabitList", () => {
     ).toBeInTheDocument();
     expect(row(/No habit fits/)).toHaveAttribute("href", "#/activity/habits/none");
     expect(row(/No habit fits/)).toHaveTextContent("1 case");
-    expect(row(/No habit fits/)).not.toHaveTextContent("Too early to say");
     expect(row(/Not a correction/)).toHaveAttribute("href", "#/activity/habits/not-corrections");
     expect(row(/Not a correction/)).not.toHaveTextContent("cases");
     expect(api.listHabits).toHaveBeenCalledWith(12, expect.any(AbortSignal));

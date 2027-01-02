@@ -40,7 +40,7 @@ type HabitSuggestions interface {
 }
 
 const (
-	habitTrendWeeks         = 12
+	habitTitleConflict      = "another habit already has this title; change the title and save again"
 	habitSuggestionConflict = "another habit already has this name, or the suggestion was decided in the meantime; change the name and approve again"
 )
 
@@ -58,8 +58,7 @@ type listHabitsOutput struct {
 
 type habitBody struct {
 	habits.Habit
-	Trend habits.Trend `json:"trend" enum:"better,worse,same,unknown"`
-	Cases int          `json:"cases"`
+	Cases int `json:"cases"`
 }
 
 type habitTextBody struct {
@@ -204,7 +203,7 @@ func (s *server) listHabits(ctx context.Context, in *listHabitsInput) (*listHabi
 	if err != nil {
 		return nil, toHumaError(ctx, err)
 	}
-	weeks, err := s.Habits.ListWeeks(ctx, max(in.Weeks, habitTrendWeeks))
+	weeks, err := s.Habits.ListWeeks(ctx, in.Weeks)
 	if err != nil {
 		return nil, toHumaError(ctx, err)
 	}
@@ -224,13 +223,12 @@ func (s *server) listHabits(ctx context.Context, in *listHabitsInput) (*listHabi
 	for _, total := range totals.Habits {
 		cases[total.HabitID] = total.Cases
 	}
-	trendWeeks := weeks[max(0, len(weeks)-habitTrendWeeks):]
 	out := &listHabitsOutput{}
 	out.Body.Habits = make([]habitBody, 0, len(list))
 	for _, habit := range list {
-		out.Body.Habits = append(out.Body.Habits, habitBody{Habit: withHabitLists(habit), Trend: habits.TrendOf(habit.ID, trendWeeks), Cases: cases[habit.ID]})
+		out.Body.Habits = append(out.Body.Habits, habitBody{Habit: withHabitLists(habit), Cases: cases[habit.ID]})
 	}
-	out.Body.Weeks = weeks[max(0, len(weeks)-in.Weeks):]
+	out.Body.Weeks = weeks
 	out.Body.WithoutHabit = totals.WithoutHabit
 	return out, nil
 }
@@ -240,6 +238,9 @@ func (s *server) updateHabit(ctx context.Context, in *updateHabitInput) (*update
 		return nil, toHumaError(ctx, domain.WrapError(err, slog.String("habit_id", in.ID)))
 	}
 	habit, err := s.Habits.UpdateHabit(ctx, in.ID, habits.HabitText(in.Body))
+	if errors.Is(err, domain.ErrConflict) {
+		return nil, toHumaError(ctx, domain.Error(err, habitTitleConflict, slog.String("habit_id", in.ID)))
+	}
 	if err != nil {
 		return nil, toHumaError(ctx, err)
 	}

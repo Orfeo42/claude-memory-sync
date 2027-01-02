@@ -67,7 +67,7 @@ func TestMigrate(t *testing.T) {
 		nextUp, nextDown, found := strings.Cut(string(next), "-- +goose Down")
 		require.True(t, found)
 
-		last, err := migrationsFS.ReadFile("migrations/00003_trend_start.sql")
+		last, err := migrationsFS.ReadFile("migrations/00003_suggestion_based_on.sql")
 		require.NoError(t, err)
 		lastUp, lastDown, found := strings.Cut(string(last), "-- +goose Down")
 		require.True(t, found)
@@ -150,8 +150,8 @@ func TestMigrateSuggestions(t *testing.T) {
 	})
 }
 
-func TestMigrateTrendStart(t *testing.T) {
-	t.Run("takes the creation time and the review time for existing rows", func(t *testing.T) {
+func TestMigrateSuggestionBasedOn(t *testing.T) {
+	t.Run("takes the review time for existing suggestions", func(t *testing.T) {
 		ctx := t.Context()
 		setup(ctx, t)
 		provider, err := newProvider(testDB)
@@ -168,9 +168,6 @@ SELECT id, 'new', 'n', 'd', 'i', '{}', '{}', 'r', '{}', 1 FROM review`)
 
 		require.NoError(t, Migrate(ctx, testDB))
 
-		var differing int
-		require.NoError(t, testDB.GetContext(ctx, &differing, "SELECT count(*) FROM habits WHERE trend_since <> created_at"))
-		assert.Zero(t, differing)
 		list, err := New(testDB).ListSuggestions(ctx, "")
 		require.NoError(t, err)
 		require.Len(t, list, 1)

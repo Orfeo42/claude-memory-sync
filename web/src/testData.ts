@@ -358,7 +358,6 @@ export const makeHabit = (overrides: Partial<Habit> = {}): Habit => ({
 
 export const makeListedHabit = (overrides: Partial<ListedHabit> = {}): ListedHabit => ({
   ...makeHabit(),
-  trend: "unknown",
   cases: 4,
   ...overrides,
 });

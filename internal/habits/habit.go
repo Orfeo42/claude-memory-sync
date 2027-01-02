@@ -146,7 +146,6 @@ type SessionDay struct {
 type HabitCount struct {
 	HabitID           string   `json:"habit_id"`
 	Cases             int      `json:"cases"`
-	Comparable        bool     `json:"comparable"`
 	PerHundredMessage *float64 `json:"per_100_messages"`
 }
 

@@ -2,10 +2,8 @@ package synthapi
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -62,24 +60,15 @@ func TestListHabits(t *testing.T) {
 		assert.Contains(t, rec.Body.String(), `"habits":[]}]`)
 	})
 
-	t.Run("answers the instruction and the trend of each habit", func(t *testing.T) {
-		week := func(start string, cases int) habits.Week {
-			return habits.Week{Start: start, Complete: true, Messages: 100, Habits: []habits.HabitCount{{HabitID: habitID, Cases: cases, Comparable: true}}}
-		}
-		found := &MockHabits{
-			ListHabitsFunc: func(context.Context) ([]habits.Habit, error) {
-				return []habits.Habit{{ID: habitID, Instead: "Read first"}}, nil
-			},
-			ListWeeksFunc: func(context.Context, int) ([]habits.Week, error) {
-				return []habits.Week{week("2026-12-14", 2), week("2026-12-21", 30)}, nil
-			},
-			HabitCaseTotalsFunc: noTotals,
+	t.Run("answers the instruction of each habit", func(t *testing.T) {
+		found := stored()
+		found.ListHabitsFunc = func(context.Context) ([]habits.Habit, error) {
+			return []habits.Habit{{ID: habitID, Instead: "Read first"}}, nil
 		}
 		rec := do(t, New(Deps{Habits: found}), http.MethodGet, "/api/habits", "")
 
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 		assert.Contains(t, rec.Body.String(), `"instead":"Read first"`)
-		assert.Contains(t, rec.Body.String(), `"trend":"worse"`)
 	})
 
 	t.Run("answers the case totals of each habit and of no habit", func(t *testing.T) {
@@ -93,8 +82,8 @@ func TestListHabits(t *testing.T) {
 		rec := do(t, New(Deps{Habits: found}), http.MethodGet, "/api/habits", "")
 
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-		assert.Contains(t, rec.Body.String(), `"trend":"unknown","cases":7`)
-		assert.Contains(t, rec.Body.String(), `"trend":"unknown","cases":0`)
+		assert.Contains(t, rec.Body.String(), `"updated_at":"0001-01-01T00:00:00Z","cases":7`)
+		assert.Contains(t, rec.Body.String(), `"updated_at":"0001-01-01T00:00:00Z","cases":0`)
 		assert.Contains(t, rec.Body.String(), `"without_habit":5`)
 	})
 
@@ -106,47 +95,6 @@ func TestListHabits(t *testing.T) {
 		rec := do(t, New(Deps{Habits: found}), http.MethodGet, "/api/habits", "")
 
 		assert.Equal(t, http.StatusBadGateway, rec.Code)
-	})
-
-	t.Run("2 weeks have the same trend as 12 and answer two weeks", func(t *testing.T) {
-		stored := func(_ context.Context, count int) ([]habits.Week, error) {
-			all := make([]habits.Week, 0, 12)
-			for i := range 12 {
-				cases := 2
-				if i >= 10 {
-					cases = 30
-				}
-				all = append(all, habits.Week{Start: "week-" + strconv.Itoa(i), Complete: true, Messages: 100, Habits: []habits.HabitCount{{HabitID: habitID, Cases: cases, Comparable: true}}})
-			}
-			return all[12-count:], nil
-		}
-		answer := func(t *testing.T, query string) listHabitsOutput {
-			t.Helper()
-			found := &MockHabits{
-				ListHabitsFunc: func(context.Context) ([]habits.Habit, error) {
-					return []habits.Habit{{ID: habitID}}, nil
-				},
-				ListWeeksFunc:       stored,
-				HabitCaseTotalsFunc: noTotals,
-			}
-			rec := do(t, New(Deps{Habits: found}), http.MethodGet, "/api/habits?"+query, "")
-			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-			require.Len(t, found.ListWeeksCalls(), 1)
-			assert.Equal(t, 12, found.ListWeeksCalls()[0].Weeks)
-			var out listHabitsOutput
-			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out.Body))
-			return out
-		}
-
-		short := answer(t, "weeks=2")
-		long := answer(t, "weeks=12")
-
-		assert.Equal(t, habits.TrendWorse, long.Body.Habits[0].Trend)
-		assert.Equal(t, long.Body.Habits[0].Trend, short.Body.Habits[0].Trend)
-		require.Len(t, short.Body.Weeks, 2)
-		assert.Equal(t, "week-10", short.Body.Weeks[0].Start)
-		assert.Equal(t, "week-11", short.Body.Weeks[1].Start)
-		assert.Len(t, long.Body.Weeks, 12)
 	})
 
 	t.Run("asks for 12 weeks by default", func(t *testing.T) {
@@ -230,7 +178,6 @@ func TestUpdateHabit(t *testing.T) {
 		assert.Equal(t, habits.HabitText{Name: "Guesses", Definition: "Says without reading", Instead: "Read first", Signs: []string{"no source"}, NotThis: []string{"asked to guess"}}, found.UpdateHabitCalls()[0].Text)
 		assert.Contains(t, rec.Body.String(), `"signs":[],"not_this":[]`)
 		assert.Contains(t, rec.Body.String(), `"instead":"Read first"`)
-		assert.NotContains(t, rec.Body.String(), `"trend"`)
 	})
 
 	t.Run("accepts texts at the limits", func(t *testing.T) {
@@ -285,6 +232,18 @@ func TestUpdateHabit(t *testing.T) {
 
 		assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
 		assert.Empty(t, found.UpdateHabitCalls())
+	})
+
+	t.Run("a refused title is explained without the upstream text", func(t *testing.T) {
+		found := &MockHabits{UpdateHabitFunc: func(context.Context, string, habits.HabitText) (habits.Habit, error) {
+			refused := &domain.UpstreamError{API: "pipeline", StatusCode: http.StatusConflict, Body: "upstream text"}
+			return habits.Habit{}, domain.Error(refused, "pipeline request rejected")
+		}}
+		rec := do(t, New(Deps{Habits: found}), http.MethodPut, "/api/habits/"+habitID, habitText)
+
+		assert.Equal(t, http.StatusConflict, rec.Code)
+		assert.Contains(t, rec.Body.String(), "another habit already has this title; change the title and save again")
+		assert.NotContains(t, rec.Body.String(), "upstream text")
 	})
 
 	t.Run("an unknown habit is 404", func(t *testing.T) {

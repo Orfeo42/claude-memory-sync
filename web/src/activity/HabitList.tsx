@@ -1,4 +1,4 @@
-import { Group, NavLink, Paper, Stack, Text } from "@mantine/core";
+import { NavLink, Paper, Stack, Text } from "@mantine/core";
 import { IconChecklist } from "@tabler/icons-react";
 import type { JSX } from "react";
 import { listHabits } from "../api";
@@ -8,7 +8,6 @@ import { ErrorState } from "../ui/ErrorState";
 import { casesText, HABIT_WEEKS, NO_CASES_TEXT, weekLabel } from "../ui/habitWeeks";
 import { Loading } from "../ui/Loading";
 import { ReloadAlert } from "../ui/ReloadAlert";
-import { TrendLabel } from "../ui/TrendLabel";
 import { useAutoReload } from "../ui/useAutoReload";
 import { useLoad } from "../ui/useLoad";
 import classes from "./ActivityPage.module.css";
@@ -48,16 +47,14 @@ export const HabitList = ({ selected, revision, onOpen }: Props): JSX.Element =>
     ...habits.map((habit) => ({
       id: habit.id,
       name: habit.name,
-      trend: habit.trend,
       cases: habit.cases,
     })),
     {
       id: NO_HABIT,
       name: NO_HABIT_NAME,
-      trend: null,
       cases: withoutHabit,
     },
-    { id: NOT_CORRECTIONS, name: NOT_CORRECTION_NAME, trend: null, cases: null },
+    { id: NOT_CORRECTIONS, name: NOT_CORRECTION_NAME, cases: null },
   ];
 
   return (
@@ -92,12 +89,9 @@ export const HabitList = ({ selected, revision, onOpen }: Props): JSX.Element =>
             }
             description={
               row.cases === null ? undefined : (
-                <Group component="span" gap="sm">
-                  {row.trend !== null && <TrendLabel trend={row.trend} />}
-                  <Text span size="sm">
-                    {casesText(row.cases)}
-                  </Text>
-                </Group>
+                <Text span size="sm">
+                  {casesText(row.cases)}
+                </Text>
               )
             }
           />
