@@ -46,7 +46,13 @@ type habitsReport struct {
 func (r *Runner) habits(ctx context.Context, x *run) error {
 	var work habitsWork
 	err := x.step(ctx, stepPickSessions, func(ctx context.Context) (string, error) {
-		var err error
+		marked, err := r.deps.Sessions.DeletedKeys(ctx)
+		if err != nil {
+			return "", domain.WrapError(err)
+		}
+		if err := r.deleteHabitData(ctx, marked); err != nil {
+			return "", err
+		}
 		work, err = r.habitsPlan(ctx)
 		if err != nil {
 			return "", err
@@ -204,14 +210,21 @@ func (r *Runner) habitsForgetDeleted(ctx context.Context, cases []habits.NewCase
 	for _, sorted := range cases {
 		sessions[momentSession(sorted.Moment)] = true
 	}
+	var gone []extractstore.Key
 	for key := range sessions {
 		deleted, err := r.deps.Sessions.Deleted(key)
 		if err != nil {
 			return domain.WrapError(err)
 		}
-		if !deleted {
-			continue
+		if deleted {
+			gone = append(gone, key)
 		}
+	}
+	return r.deleteHabitData(ctx, gone)
+}
+
+func (r *Runner) deleteHabitData(ctx context.Context, keys []extractstore.Key) error {
+	for _, key := range keys {
 		if _, err := r.deps.Habits.DeleteSessionData(ctx, habits.SessionScope{Machine: key.Machine, Project: key.Project, Session: key.Session}); err != nil {
 			return domain.WrapError(err)
 		}

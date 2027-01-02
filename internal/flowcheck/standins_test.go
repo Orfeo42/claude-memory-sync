@@ -54,6 +54,13 @@ func TestMemorySessions(t *testing.T) {
 		assert.False(t, got)
 	})
 
+	t.Run("there are no deleted keys", func(t *testing.T) {
+		got, err := sessions.DeletedKeys(t.Context())
+
+		require.NoError(t, err)
+		assert.Empty(t, got)
+	})
+
 	t.Run("unknown key", func(t *testing.T) {
 		_, err := sessions.ReadLog(t.Context(), extractstore.LogRef{Log: extractstore.MainLog})
 

@@ -95,6 +95,38 @@ func TestDeleted(t *testing.T) {
 	})
 }
 
+func TestDeletedKeys(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("is empty without a store directory", func(t *testing.T) {
+		got, err := newStore(t).DeletedKeys(ctx)
+
+		require.NoError(t, err)
+		assert.Empty(t, got)
+	})
+
+	t.Run("holds the deleted session and not the existing one", func(t *testing.T) {
+		store := seeded(ctx, t)
+		require.NoError(t, store.Delete(ctx, alphaKey().ID()))
+
+		got, err := store.DeletedKeys(ctx)
+
+		require.NoError(t, err)
+		assert.Equal(t, []Key{alphaKey()}, got)
+	})
+
+	t.Run("does not hold an expired session", func(t *testing.T) {
+		store := seeded(ctx, t)
+		_, err := store.Expire(ctx, at(14))
+		require.NoError(t, err)
+
+		got, err := store.DeletedKeys(ctx)
+
+		require.NoError(t, err)
+		assert.Empty(t, got)
+	})
+}
+
 func TestExpire(t *testing.T) {
 	ctx := context.Background()
 

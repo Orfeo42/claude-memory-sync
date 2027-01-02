@@ -212,17 +212,16 @@ func TestDeleteExtract(t *testing.T) {
 		}}
 	}
 
-	t.Run("deletes the corrections before and after the session and answers 204", func(t *testing.T) {
+	t.Run("deletes the corrections, then the session, and answers 204", func(t *testing.T) {
 		var order []string
 		extracts := stored(&order)
 		found := corrections(&order)
 		rec := do(t, New(Deps{Extracts: extracts, Habits: found}), http.MethodDelete, "/api/extracts/"+extractID, "")
 
 		require.Equal(t, http.StatusNoContent, rec.Code)
-		assert.Equal(t, []string{"corrections", "session", "corrections"}, order)
-		require.Len(t, found.DeleteSessionDataCalls(), 2)
+		assert.Equal(t, []string{"corrections", "session"}, order)
+		require.Len(t, found.DeleteSessionDataCalls(), 1)
 		assert.Equal(t, habits.SessionScope{Machine: "alpha-pc", Project: "HOME-alpha-project", Session: "alpha-session"}, found.DeleteSessionDataCalls()[0].Scope)
-		assert.Equal(t, found.DeleteSessionDataCalls()[0].Scope, found.DeleteSessionDataCalls()[1].Scope)
 		require.Len(t, extracts.DeleteCalls(), 1)
 		assert.Equal(t, extractID, extracts.DeleteCalls()[0].ID)
 	})
@@ -257,7 +256,7 @@ func TestDeleteProjectExtracts(t *testing.T) {
 		return &MockHabits{DeleteSessionDataFunc: func(context.Context, habits.SessionScope) (int, error) { return 2, nil }}
 	}
 
-	t.Run("deletes the corrections before and after the sessions and returns the deleted count", func(t *testing.T) {
+	t.Run("deletes the corrections, then the sessions, and returns the deleted count", func(t *testing.T) {
 		var order []string
 		extracts := &MockExtracts{DeleteProjectFunc: func(context.Context, string) (int, error) {
 			order = append(order, "sessions")
@@ -270,10 +269,9 @@ func TestDeleteProjectExtracts(t *testing.T) {
 		rec := do(t, New(Deps{Extracts: extracts, Habits: found}), http.MethodPost, "/api/extracts/delete-project", `{"project":"HOME-alpha-project"}`)
 
 		require.Equal(t, http.StatusOK, rec.Code)
-		assert.Equal(t, []string{"corrections", "sessions", "corrections"}, order)
-		require.Len(t, found.DeleteSessionDataCalls(), 2)
+		assert.Equal(t, []string{"corrections", "sessions"}, order)
+		require.Len(t, found.DeleteSessionDataCalls(), 1)
 		assert.Equal(t, habits.SessionScope{Project: "HOME-alpha-project"}, found.DeleteSessionDataCalls()[0].Scope)
-		assert.Equal(t, habits.SessionScope{Project: "HOME-alpha-project"}, found.DeleteSessionDataCalls()[1].Scope)
 		require.Len(t, extracts.DeleteProjectCalls(), 1)
 		assert.Equal(t, "HOME-alpha-project", extracts.DeleteProjectCalls()[0].Project)
 		assert.JSONEq(t, `{"deleted":4}`, rec.Body.String())

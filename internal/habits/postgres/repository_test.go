@@ -302,6 +302,102 @@ func TestRepositoryDeleteCase(t *testing.T) {
 	})
 }
 
+func TestRepositoryDeletedCase(t *testing.T) {
+	at := time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC)
+	seed := func(t *testing.T, n habits.NewCase) (context.Context, *Repository, string) {
+		t.Helper()
+		ctx := t.Context()
+		repo := setup(ctx, t)
+		_, err := repo.AddCases(ctx, []habits.NewCase{n})
+		require.NoError(t, err)
+		id := listAll(ctx, t, repo)[0].ID
+		require.NoError(t, repo.DeleteCase(ctx, id))
+		return ctx, repo, id
+	}
+
+	t.Run("keeps an emptied row with a deletion date", func(t *testing.T) {
+		n := newCase("s1", at, "overbuilds")
+		second := "wrong-form"
+		n.SecondHabitID = &second
+		ctx, _, id := seed(t, n)
+
+		var row struct {
+			Asked         string     `db:"asked"`
+			Did           string     `db:"did"`
+			Said          string     `db:"said"`
+			User          string     `db:"user_message"`
+			Afterward     string     `db:"afterward"`
+			HabitID       *string    `db:"habit_id"`
+			SecondHabitID *string    `db:"second_habit_id"`
+			DecidedAt     *time.Time `db:"decided_at"`
+			DeletedAt     *time.Time `db:"deleted_at"`
+		}
+		query, args, err := testDB.BindNamed(`SELECT asked, did, said, user_message, afterward, habit_id, second_habit_id, decided_at, deleted_at
+FROM habit_cases WHERE id = CAST(:id AS uuid)`, deleteCaseArgs{ID: id})
+		require.NoError(t, err)
+		require.NoError(t, testDB.GetContext(ctx, &row, query, args...))
+		assert.Empty(t, row.Asked)
+		assert.Empty(t, row.Did)
+		assert.Empty(t, row.Said)
+		assert.Empty(t, row.User)
+		assert.Empty(t, row.Afterward)
+		assert.Nil(t, row.HabitID)
+		assert.Nil(t, row.SecondHabitID)
+		assert.Nil(t, row.DecidedAt)
+		assert.NotNil(t, row.DeletedAt)
+	})
+
+	t.Run("is not added again", func(t *testing.T) {
+		n := newCase("s1", at, "overbuilds")
+		ctx, repo, _ := seed(t, n)
+
+		created, err := repo.AddCases(ctx, []habits.NewCase{n})
+		require.NoError(t, err)
+		assert.Zero(t, created)
+		assert.Empty(t, listAll(ctx, t, repo))
+	})
+
+	t.Run("is not listed", func(t *testing.T) {
+		ctx, repo, _ := seed(t, newCase("s1", at, "overbuilds"))
+
+		assert.Empty(t, listAll(ctx, t, repo))
+	})
+
+	t.Run("cannot be decided", func(t *testing.T) {
+		ctx, repo, id := seed(t, newCase("s1", at, "overbuilds"))
+
+		_, err := repo.DecideCase(ctx, id, habits.Decision{Verdict: habits.VerdictCounted})
+		require.ErrorIs(t, err, domain.ErrNotFound)
+	})
+
+	t.Run("cannot be deleted twice", func(t *testing.T) {
+		ctx, repo, id := seed(t, newCase("s1", at, "overbuilds"))
+
+		require.ErrorIs(t, repo.DeleteCase(ctx, id), domain.ErrNotFound)
+	})
+
+	t.Run("is not counted in the weeks", func(t *testing.T) {
+		ctx, repo, _ := seed(t, newCase("s1", currentMonday(), "overbuilds"))
+
+		weeks, err := repo.ListWeeks(ctx, 1)
+		require.NoError(t, err)
+		assert.Zero(t, weeks[0].Corrections)
+		assert.Zero(t, weeks[0].WithoutHabit)
+		assert.Equal(t, habits.HabitCount{HabitID: "overbuilds"}, weeks[0].Habits[3])
+	})
+
+	t.Run("is removed with its session and not counted", func(t *testing.T) {
+		ctx, repo, _ := seed(t, newCase("s1", at, "overbuilds"))
+
+		deleted, err := repo.DeleteSessionData(ctx, habits.SessionScope{Project: "p"})
+		require.NoError(t, err)
+		assert.Zero(t, deleted)
+		var rows int
+		require.NoError(t, testDB.GetContext(ctx, &rows, "SELECT count(*) FROM habit_cases"))
+		assert.Zero(t, rows)
+	})
+}
+
 func TestRepositoryDeleteSessionData(t *testing.T) {
 	at := time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC)
 	source := func(machine, project, session string) habits.SessionScope {

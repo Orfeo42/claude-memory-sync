@@ -47,7 +47,8 @@ const caseColumns = `CAST(id AS text) AS id, machine, project, session, at, aske
 const listCasesQuery = `
 SELECT ` + caseColumns + `
 FROM habit_cases
-WHERE (CAST(:habit_id AS text) IS NULL OR habit_id = CAST(:habit_id AS text))
+WHERE deleted_at IS NULL
+    AND (CAST(:habit_id AS text) IS NULL OR habit_id = CAST(:habit_id AS text))
     AND (NOT CAST(:no_habit AS boolean) OR habit_id IS NULL)
     AND (CAST(:verdict AS text) = '' OR verdict = CAST(:verdict AS text))
     AND (CAST(:before AS timestamptz) IS NULL OR (at, id) < (CAST(:before AS timestamptz), CAST(:before_id AS uuid)))
@@ -60,10 +61,21 @@ UPDATE habit_cases SET
     habit_id = :habit_id,
     second_habit_id = NULL,
     decided_at = now()
-WHERE id = CAST(:id AS uuid)
+WHERE id = CAST(:id AS uuid) AND deleted_at IS NULL
 RETURNING ` + caseColumns
 
-const deleteCaseQuery = `DELETE FROM habit_cases WHERE id = CAST(:id AS uuid)`
+const deleteCaseQuery = `
+UPDATE habit_cases SET
+    asked = '',
+    did = '',
+    said = '',
+    user_message = '',
+    afterward = '',
+    habit_id = NULL,
+    second_habit_id = NULL,
+    decided_at = NULL,
+    deleted_at = now()
+WHERE id = CAST(:id AS uuid) AND deleted_at IS NULL`
 
 const storeSessionDaysQuery = `
 INSERT INTO session_days (machine, project, session, day, messages, commands, commands_with_errors)
@@ -82,13 +94,13 @@ WITH deleted_cases AS (
     DELETE FROM habit_cases
     WHERE project = :project
         AND (CAST(:machine AS text) = '' OR (machine = :machine AND session = :session))
-    RETURNING id
+    RETURNING deleted_at
 ), deleted_days AS (
     DELETE FROM session_days
     WHERE project = :project
         AND (CAST(:machine AS text) = '' OR (machine = :machine AND session = :session))
 )
-SELECT count(*) FROM deleted_cases`
+SELECT count(*) FROM deleted_cases WHERE deleted_at IS NULL`
 
 const listWeeksQuery = `
 WITH weeks AS (
@@ -124,14 +136,14 @@ CROSS JOIN LATERAL (
         count(*) AS corrections,
         count(*) FILTER (WHERE c.habit_id IS NULL) AS without_habit
     FROM habit_cases c
-    WHERE c.verdict = 'counted' AND c.at >= w.from_at AND c.at < w.to_at
+    WHERE c.deleted_at IS NULL AND c.verdict = 'counted' AND c.at >= w.from_at AND c.at < w.to_at
 ) AS cases
 CROSS JOIN LATERAL (
     SELECT COALESCE(
         jsonb_agg(jsonb_build_object('habit_id', h.id, 'cases', (
             SELECT count(*)
             FROM habit_cases c
-            WHERE c.habit_id = h.id AND c.verdict = 'counted' AND c.at >= w.from_at AND c.at < w.to_at
+            WHERE c.deleted_at IS NULL AND c.habit_id = h.id AND c.verdict = 'counted' AND c.at >= w.from_at AND c.at < w.to_at
         )) ORDER BY h.position, h.id),
         CAST('[]' AS jsonb)
     ) AS habits

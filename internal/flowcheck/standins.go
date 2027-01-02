@@ -174,6 +174,10 @@ func (s memorySessions) Deleted(extractstore.Key) (bool, error) {
 	return false, nil
 }
 
+func (s memorySessions) DeletedKeys(context.Context) ([]extractstore.Key, error) {
+	return nil, nil
+}
+
 func (s memorySessions) ReadLog(_ context.Context, ref extractstore.LogRef) ([]sessionextract.Entry, error) {
 	entries, ok := s.entries[ref.Key]
 	if !ok || ref.Log != extractstore.MainLog {

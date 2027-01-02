@@ -112,6 +112,7 @@ type Notifier interface {
 type Sessions interface {
 	lessons.Source
 	Deleted(key extractstore.Key) (bool, error)
+	DeletedKeys(ctx context.Context) ([]extractstore.Key, error)
 }
 
 type LessonsProgress interface {

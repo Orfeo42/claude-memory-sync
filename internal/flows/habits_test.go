@@ -69,7 +69,8 @@ func newHabitsFixture(t *testing.T) *habitsFixture {
 		ReadLogFunc: func(_ context.Context, ref extractstore.LogRef) ([]sessionextract.Entry, error) {
 			return f.entries[ref.Key.Session], nil
 		},
-		DeletedFunc: func(extractstore.Key) (bool, error) { return false, nil },
+		DeletedFunc:     func(extractstore.Key) (bool, error) { return false, nil },
+		DeletedKeysFunc: func(context.Context) ([]extractstore.Key, error) { return nil, nil },
 	}
 
 	recorder, rec := newRecorder()
@@ -346,6 +347,73 @@ func TestRunnerHabits(t *testing.T) {
 		assert.Equal(t, runs.StatusPartial, f.rec.status)
 		assert.Equal(t, runs.StepFailed, f.rec.stepNamed(habitsFirstStep).Status)
 		assert.Empty(t, f.progress.AdvanceCalls())
+	})
+
+	t.Run("a marked session loses its data when nothing is new", func(t *testing.T) {
+		f := newHabitsFixture(t)
+		f.sessions.DeletedKeysFunc = func(context.Context) ([]extractstore.Key, error) {
+			return []extractstore.Key{{Machine: "alpha-pc", Project: "HOME-alpha-project", Session: "gone"}}, nil
+		}
+
+		f.run(t)
+
+		require.Equal(t, runs.StatusSucceeded, f.rec.status, string(f.rec.summary))
+		require.Len(t, f.store.DeleteSessionDataCalls(), 1)
+		assert.Equal(t, habits.SessionScope{Machine: "alpha-pc", Project: "HOME-alpha-project", Session: "gone"}, f.store.DeleteSessionDataCalls()[0].Scope)
+	})
+
+	t.Run("the next run deletes what a failed run stored for a deleted session", func(t *testing.T) {
+		f := newHabitsFixture(t)
+		f.addSession("one", "start", "no")
+		f.marks = []string{`{"corrections":[1]}`}
+		f.sorts = []string{habitsPlaced}
+		f.store.StoreSessionDaysFunc = func(context.Context, []habits.SessionDay) (int, error) {
+			return 0, domain.Error(domain.ErrUpstream, "pipeline down")
+		}
+		f.run(t)
+		require.Len(t, f.store.AddCasesCalls(), 1)
+		require.Empty(t, f.store.DeleteSessionDataCalls())
+		f.refs = nil
+		f.sessions.DeletedKeysFunc = func(context.Context) ([]extractstore.Key, error) {
+			return []extractstore.Key{{Machine: "alpha-pc", Project: "HOME-alpha-project", Session: "one"}}, nil
+		}
+
+		f.run(t)
+
+		require.Equal(t, runs.StatusSucceeded, f.rec.status, string(f.rec.summary))
+		require.Len(t, f.store.DeleteSessionDataCalls(), 1)
+		assert.Equal(t, habits.SessionScope{Machine: "alpha-pc", Project: "HOME-alpha-project", Session: "one"}, f.store.DeleteSessionDataCalls()[0].Scope)
+	})
+
+	t.Run("unreadable deletion markers fail the step before any model call", func(t *testing.T) {
+		f := newHabitsFixture(t)
+		f.addSession("one", "start", "no")
+		f.sessions.DeletedKeysFunc = func(context.Context) ([]extractstore.Key, error) {
+			return nil, domain.Error(domain.ErrInternal, "markers unreadable")
+		}
+
+		_, err := f.runner.Run(t.Context(), Habits, runs.TriggerManual)
+
+		require.ErrorIs(t, err, domain.ErrInternal)
+		assert.Equal(t, runs.StepFailed, f.rec.stepNamed(stepPickSessions).Status)
+		assert.Empty(t, f.requests)
+	})
+
+	t.Run("a failed deletion at the start fails the step before any model call", func(t *testing.T) {
+		f := newHabitsFixture(t)
+		f.addSession("one", "start", "no")
+		f.sessions.DeletedKeysFunc = func(context.Context) ([]extractstore.Key, error) {
+			return []extractstore.Key{{Machine: "alpha-pc", Project: "HOME-alpha-project", Session: "gone"}}, nil
+		}
+		f.store.DeleteSessionDataFunc = func(context.Context, habits.SessionScope) (int, error) {
+			return 0, domain.Error(domain.ErrUpstream, "pipeline down")
+		}
+
+		_, err := f.runner.Run(t.Context(), Habits, runs.TriggerManual)
+
+		require.ErrorIs(t, err, domain.ErrUpstream)
+		assert.Equal(t, runs.StepFailed, f.rec.stepNamed(stepPickSessions).Status)
+		assert.Empty(t, f.requests)
 	})
 
 	t.Run("an empty habit list fails before any model call", func(t *testing.T) {

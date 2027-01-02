@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 
-	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/extractstore"
 	"claude-memory-sync/internal/habits"
 	"claude-memory-sync/internal/sessionextract"
@@ -115,37 +114,25 @@ func (s *server) deleteExtract(ctx context.Context, in *extractInput) (*noConten
 		return nil, toHumaError(ctx, err)
 	}
 	scope := habits.SessionScope{Machine: detail.Machine, Project: detail.Project, Session: detail.Session.Session}
-	err = s.deleteWithHabitData(ctx, scope, func() error {
-		return s.Extracts.Delete(ctx, in.ID)
-	})
-	if err != nil {
+	if _, err := s.Habits.DeleteSessionData(ctx, scope); err != nil {
+		return nil, toHumaError(ctx, err)
+	}
+	if err := s.Extracts.Delete(ctx, in.ID); err != nil {
 		return nil, toHumaError(ctx, err)
 	}
 	return &noContentOutput{}, nil
 }
 
 func (s *server) deleteProjectExtracts(ctx context.Context, in *deleteProjectExtractsInput) (*deleteProjectExtractsOutput, error) {
-	out := &deleteProjectExtractsOutput{}
-	err := s.deleteWithHabitData(ctx, habits.SessionScope{Project: in.Body.Project}, func() error {
-		deleted, err := s.Extracts.DeleteProject(ctx, in.Body.Project)
-		out.Body.Deleted = deleted
-		return err
-	})
+	if _, err := s.Habits.DeleteSessionData(ctx, habits.SessionScope{Project: in.Body.Project}); err != nil {
+		return nil, toHumaError(ctx, err)
+	}
+	deleted, err := s.Extracts.DeleteProject(ctx, in.Body.Project)
 	if err != nil {
 		return nil, toHumaError(ctx, err)
 	}
-	return out, nil
-}
 
-func (s *server) deleteWithHabitData(ctx context.Context, scope habits.SessionScope, remove func() error) error {
-	if _, err := s.Habits.DeleteSessionData(ctx, scope); err != nil {
-		return domain.WrapError(err)
-	}
-	if err := remove(); err != nil {
-		return domain.WrapError(err)
-	}
-	if _, err := s.Habits.DeleteSessionData(ctx, scope); err != nil {
-		return domain.WrapError(err)
-	}
-	return nil
+	out := &deleteProjectExtractsOutput{}
+	out.Body.Deleted = deleted
+	return out, nil
 }

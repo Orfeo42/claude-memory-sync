@@ -7,13 +7,17 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/gitutil"
 )
 
-const tempLifetime = 24 * time.Hour
+const (
+	tempLifetime    = 24 * time.Hour
+	markerPathParts = 3
+)
 
 func (s Store) Delete(ctx context.Context, id string) error {
 	key, err := s.resolve(ctx, id)
@@ -45,6 +49,35 @@ func (s Store) DeleteProject(ctx context.Context, project string) (int, error) {
 		deleted++
 	}
 	return deleted, nil
+}
+
+func (s Store) DeletedKeys(ctx context.Context) ([]Key, error) {
+	keys := []Key{}
+	err := fs.WalkDir(os.DirFS(s.Dir), ".", func(path string, entry fs.DirEntry, err error) error {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		parts := strings.Split(path, "/")
+		if entry.IsDir() || len(parts) != markerPathParts {
+			return nil
+		}
+		session, marked := strings.CutSuffix(parts[2], markerSuffix)
+		key := Key{Machine: parts[0], Project: parts[1], Session: session}
+		if marked && key.Validate() == nil {
+			keys = append(keys, key)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, domain.Error(err, "read deletion markers failed", slog.String("path", s.Dir))
+	}
+	return keys, nil
 }
 
 func (s Store) Expire(ctx context.Context, before time.Time) (int, error) {

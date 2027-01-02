@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS habit_cases (
     verdict         text NOT NULL,
     created_at      timestamptz NOT NULL DEFAULT now(),
     decided_at      timestamptz,
+    deleted_at      timestamptz,
     CONSTRAINT habit_cases_verdict_chk CHECK (verdict IN ('counted','not_correction')),
     CONSTRAINT habit_cases_moment_key UNIQUE (machine, project, session, at)
 );
