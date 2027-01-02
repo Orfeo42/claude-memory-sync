@@ -9,6 +9,7 @@ import { useAutoReload } from "../ui/useAutoReload";
 import { useLoad } from "../ui/useLoad";
 import { AttentionSection } from "./AttentionSection";
 import { FlowsSection } from "./FlowsSection";
+import { HabitsSection } from "./HabitsSection";
 import { LatestChangesSection } from "./LatestChangesSection";
 import { MachinesSection } from "./MachinesSection";
 import { StoreSection } from "./StoreSection";
@@ -29,6 +30,7 @@ export const OverviewPage = (): JSX.Element => {
           <ReloadAlert error={state.reloadError} onRetry={state.reload} />
           <Stack gap="xl">
             <AttentionSection attention={state.data.attention} />
+            <HabitsSection pageLoadedAt={state.data.generated_at} />
             <FlowsSection flows={state.data.flows} onRan={state.reload} />
             <MachinesSection machines={state.data.machines} />
             <StoreSection store={state.data.store} />

@@ -15,6 +15,7 @@ import type {
   HabitCase,
   HabitList,
   HabitWeek,
+  ListedHabit,
   LibraryFile,
   Param,
   Prompt,
@@ -346,10 +347,17 @@ export const makeHabit = (overrides: Partial<Habit> = {}): Habit => ({
   id: "h1",
   name: "Guesses instead of reading",
   definition: "It states a fact it did not check.",
+  instead: "Read the file first.",
   signs: ["No file was read"],
   not_this: ["A question to the user"],
   position: 1,
   updated_at: "2026-12-01T10:00:00Z",
+  ...overrides,
+});
+
+export const makeListedHabit = (overrides: Partial<ListedHabit> = {}): ListedHabit => ({
+  ...makeHabit(),
+  trend: "unknown",
   ...overrides,
 });
 
@@ -368,7 +376,7 @@ export const makeHabitWeek = (overrides: Partial<HabitWeek> = {}): HabitWeek => 
 });
 
 export const makeHabitList = (overrides: Partial<HabitList> = {}): HabitList => ({
-  habits: [makeHabit()],
+  habits: [makeListedHabit()],
   weeks: [makeHabitWeek()],
   ...overrides,
 });

@@ -31,14 +31,20 @@ type listHabitsInput struct {
 
 type listHabitsOutput struct {
 	Body struct {
-		Habits []habits.Habit `json:"habits"`
-		Weeks  []habits.Week  `json:"weeks"`
+		Habits []habitBody   `json:"habits"`
+		Weeks  []habits.Week `json:"weeks"`
 	}
+}
+
+type habitBody struct {
+	habits.Habit
+	Trend habits.Trend `json:"trend" enum:"better,worse,same,unknown"`
 }
 
 type habitTextBody struct {
 	Name       string   `json:"name" maxLength:"100"`
 	Definition string   `json:"definition" maxLength:"4000"`
+	Instead    string   `json:"instead" maxLength:"2000"`
 	Signs      []string `json:"signs" maxItems:"20" maxLength:"1000"`
 	NotThis    []string `json:"not_this" maxItems:"20" maxLength:"1000"`
 }
@@ -117,12 +123,6 @@ func (s *server) listHabits(ctx context.Context, in *listHabitsInput) (*listHabi
 	if err != nil {
 		return nil, toHumaError(ctx, err)
 	}
-	if list == nil {
-		list = []habits.Habit{}
-	}
-	for i := range list {
-		list[i] = withHabitLists(list[i])
-	}
 	if weeks == nil {
 		weeks = []habits.Week{}
 	}
@@ -132,7 +132,10 @@ func (s *server) listHabits(ctx context.Context, in *listHabitsInput) (*listHabi
 		}
 	}
 	out := &listHabitsOutput{}
-	out.Body.Habits = list
+	out.Body.Habits = make([]habitBody, 0, len(list))
+	for _, habit := range list {
+		out.Body.Habits = append(out.Body.Habits, habitBody{Habit: withHabitLists(habit), Trend: habits.TrendOf(habit.ID, weeks)})
+	}
 	out.Body.Weeks = weeks
 	return out, nil
 }

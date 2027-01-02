@@ -1,0 +1,4 @@
+.summary {
+  cursor: pointer;
+  font-size: var(--mantine-font-size-sm);
+}

@@ -1380,11 +1380,16 @@ export type Habit = {
   definition: string;
   signs: string[];
   not_this: string[];
+  instead: string;
   position: number;
   updated_at: string;
 };
 
-export type HabitText = Pick<Habit, "name" | "definition" | "signs" | "not_this">;
+export type HabitTrend = "better" | "worse" | "same" | "unknown";
+
+export type ListedHabit = Habit & { trend: HabitTrend };
+
+export type HabitText = Pick<Habit, "name" | "definition" | "instead" | "signs" | "not_this">;
 
 export type HabitWeek = {
   start: string;
@@ -1400,7 +1405,7 @@ export type HabitWeek = {
 };
 
 export type HabitList = {
-  habits: Habit[];
+  habits: ListedHabit[];
   weeks: HabitWeek[];
 };
 
@@ -1435,10 +1440,17 @@ export const isHabit = (value: unknown): value is Habit =>
   typeof value.id === "string" &&
   typeof value.name === "string" &&
   typeof value.definition === "string" &&
+  typeof value.instead === "string" &&
   isStringArray(value.signs) &&
   isStringArray(value.not_this) &&
   typeof value.position === "number" &&
   typeof value.updated_at === "string";
+
+const isHabitTrend = (value: unknown): value is HabitTrend =>
+  value === "better" || value === "worse" || value === "same" || value === "unknown";
+
+const isListedHabit = (value: unknown): value is ListedHabit =>
+  isRecord(value) && isHabitTrend(value.trend) && isHabit(value);
 
 const isNumberOrNull = (value: unknown): value is number | null =>
   value === null || typeof value === "number";
@@ -1463,7 +1475,7 @@ const isHabitWeek = (value: unknown): value is HabitWeek =>
   isArrayOf(value.habits, isHabitCount);
 
 export const isHabitList = (value: unknown): value is HabitList =>
-  isRecord(value) && isArrayOf(value.habits, isHabit) && isArrayOf(value.weeks, isHabitWeek);
+  isRecord(value) && isArrayOf(value.habits, isListedHabit) && isArrayOf(value.weeks, isHabitWeek);
 
 export const isHabitCase = (value: unknown): value is HabitCase =>
   isRecord(value) &&

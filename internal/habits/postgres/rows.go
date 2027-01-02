@@ -12,6 +12,7 @@ type habitRow struct {
 	ID         string    `db:"id"`
 	Name       string    `db:"name"`
 	Definition string    `db:"definition"`
+	Instead    string    `db:"instead"`
 	Signs      []byte    `db:"signs"`
 	NotThis    []byte    `db:"not_this"`
 	Position   int       `db:"position"`
@@ -50,6 +51,7 @@ type updateHabitArgs struct {
 	ID         string `db:"id"`
 	Name       string `db:"name"`
 	Definition string `db:"definition"`
+	Instead    string `db:"instead"`
 	Signs      string `db:"signs"`
 	NotThis    string `db:"not_this"`
 }
@@ -98,6 +100,7 @@ func (r habitRow) toHabit() (habits.Habit, error) {
 		ID:         r.ID,
 		Name:       r.Name,
 		Definition: r.Definition,
+		Instead:    r.Instead,
 		Signs:      signs,
 		NotThis:    notThis,
 		Position:   r.Position,

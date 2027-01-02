@@ -7,9 +7,12 @@ import type { Habit } from "../types";
 import { LeaveGuard } from "../ui/LeaveGuard";
 import { useSessionDraft } from "../ui/useSessionDraft";
 
+const INSTEAD_MAX_LENGTH = 2000;
+
 type Draft = {
   name: string;
   definition: string;
+  instead: string;
   signs: string;
   notThis: string;
 };
@@ -23,6 +26,7 @@ type Props = {
 const toDraft = (habit: Habit): Draft => ({
   name: habit.name,
   definition: habit.definition,
+  instead: habit.instead,
   signs: habit.signs.join("\n"),
   notThis: habit.not_this.join("\n"),
 });
@@ -55,6 +59,7 @@ export const HabitForm = ({ habit, onSaved, onCancel }: Props): JSX.Element => {
       setDraft({
         name: stored.name,
         definition: stored.definition,
+        instead: "instead" in stored && typeof stored.instead === "string" ? stored.instead : habit.instead,
         signs: stored.signs,
         notThis: stored.notThis,
       });
@@ -68,6 +73,7 @@ export const HabitForm = ({ habit, onSaved, onCancel }: Props): JSX.Element => {
       await saveHabit(habit.id, {
         name: draft.name,
         definition: draft.definition,
+        instead: draft.instead,
         signs: toLines(draft.signs),
         not_this: toLines(draft.notThis),
       });
@@ -103,6 +109,16 @@ export const HabitForm = ({ habit, onSaved, onCancel }: Props): JSX.Element => {
         value={draft.definition}
         onChange={(event) => {
           setDraft({ ...draft, definition: event.currentTarget.value });
+        }}
+      />
+      <Textarea
+        label="What to do instead"
+        autosize
+        minRows={3}
+        maxLength={INSTEAD_MAX_LENGTH}
+        value={draft.instead}
+        onChange={(event) => {
+          setDraft({ ...draft, instead: event.currentTarget.value });
         }}
       />
       <Textarea

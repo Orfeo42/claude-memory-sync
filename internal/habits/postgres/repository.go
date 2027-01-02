@@ -15,7 +15,7 @@ import (
 
 const invalidTextRepresentation = "22P02"
 
-const habitColumns = `id, name, definition, to_jsonb(signs) AS signs, to_jsonb(not_this) AS not_this, position, updated_at`
+const habitColumns = `id, name, definition, instead, to_jsonb(signs) AS signs, to_jsonb(not_this) AS not_this, position, updated_at`
 
 const listHabitsQuery = `SELECT ` + habitColumns + ` FROM habits ORDER BY position, id`
 
@@ -23,6 +23,7 @@ const updateHabitQuery = `
 UPDATE habits SET
     name = :name,
     definition = :definition,
+    instead = :instead,
     signs = ARRAY(SELECT jsonb_array_elements_text(CAST(:signs AS jsonb))),
     not_this = ARRAY(SELECT jsonb_array_elements_text(CAST(:not_this AS jsonb))),
     updated_at = now()
@@ -195,6 +196,7 @@ func (r *Repository) UpdateHabit(ctx context.Context, id string, text habits.Hab
 		ID:         id,
 		Name:       text.Name,
 		Definition: text.Definition,
+		Instead:    text.Instead,
 		Signs:      string(signs),
 		NotThis:    string(notThis),
 	})

@@ -776,7 +776,7 @@ describe("habits api", () => {
 
   it("saves a habit", async () => {
     fetchMock.mockResolvedValue(json(makeHabit()));
-    const text = { name: "n", definition: "d", signs: ["s"], not_this: [] };
+    const text = { name: "n", definition: "d", instead: "i", signs: ["s"], not_this: [] };
     await expect(saveHabit("a b", text)).resolves.toEqual(makeHabit());
     expect(lastCall().url).toBe("/api/habits/a%20b");
     expect(lastCall().init.method).toBe("PUT");

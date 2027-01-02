@@ -19,6 +19,7 @@ const (
 	maxSourceRunes     = 500
 	maxNameRunes       = 100
 	maxDefinitionRunes = 4000
+	maxInsteadRunes    = 2000
 	maxEntries         = 20
 	maxEntryRunes      = 1000
 
@@ -284,12 +285,15 @@ func validateSource(machine, project, session string) error {
 }
 
 func validateHabitText(text HabitText) error {
-	for _, value := range slices.Concat([]string{text.Name, text.Definition}, text.Signs, text.NotThis) {
-		if strings.TrimSpace(value) == "" || strings.Contains(value, "\x00") {
-			return domain.Error(domain.ErrValidation, "habit text is empty or holds a NUL character")
-		}
+	required := slices.Concat([]string{text.Name, text.Definition}, text.Signs, text.NotThis)
+	if slices.ContainsFunc(required, func(value string) bool { return strings.TrimSpace(value) == "" }) {
+		return domain.Error(domain.ErrValidation, "habit text is empty")
+	}
+	if strings.Contains(strings.Join(append(required, text.Instead), ""), "\x00") {
+		return domain.Error(domain.ErrValidation, "habit text holds a NUL character")
 	}
 	if utf8.RuneCountInString(text.Name) > maxNameRunes || utf8.RuneCountInString(text.Definition) > maxDefinitionRunes ||
+		utf8.RuneCountInString(text.Instead) > maxInsteadRunes ||
 		len(text.Signs) > maxEntries || len(text.NotThis) > maxEntries {
 		return domain.Error(domain.ErrValidation, "habit text is too long")
 	}

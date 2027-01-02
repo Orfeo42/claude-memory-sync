@@ -68,17 +68,29 @@ func TestRepositoryHabits(t *testing.T) {
 		assert.Len(t, list[0].Signs, 4)
 		assert.Len(t, list[0].NotThis, 3)
 		assert.NotContains(t, list[0].Signs[0], ".;")
+		assert.NotEmpty(t, list[0].Instead)
+		assert.NotEmpty(t, list[1].Instead)
+		assert.NotEmpty(t, list[2].Instead)
+		assert.NotEmpty(t, list[3].Instead)
+		assert.NotEmpty(t, list[4].Instead)
+		assert.NotEmpty(t, list[5].Instead)
+		assert.NotEmpty(t, list[6].Instead)
+		assert.Contains(t, list[2].Instead, "the user's name")
 	})
 
 	t.Run("updates the text", func(t *testing.T) {
 		ctx := t.Context()
 		repo := setup(ctx, t)
-		text := habits.HabitText{Name: "n", Definition: "d", Signs: []string{`a, "b"`}, NotThis: []string{}}
+		text := habits.HabitText{Name: "n", Definition: "d", Instead: "i", Signs: []string{`a, "b"`}, NotThis: []string{}}
 
 		got, err := repo.UpdateHabit(ctx, "overbuilds", text)
 		require.NoError(t, err)
 		assert.Equal(t, "n", got.Name)
 		assert.Equal(t, "d", got.Definition)
+		assert.Equal(t, "i", got.Instead)
+		list, err := repo.ListHabits(ctx)
+		require.NoError(t, err)
+		assert.Equal(t, "i", list[3].Instead)
 		assert.Equal(t, text.Signs, got.Signs)
 		assert.Equal(t, []string{}, got.NotThis)
 		assert.Equal(t, 4, got.Position)

@@ -13,6 +13,7 @@ type Habit struct {
 	ID         string    `json:"id"`
 	Name       string    `json:"name"`
 	Definition string    `json:"definition"`
+	Instead    string    `json:"instead"`
 	Signs      []string  `json:"signs"`
 	NotThis    []string  `json:"not_this"`
 	Position   int       `json:"position"`
@@ -22,6 +23,7 @@ type Habit struct {
 type HabitText struct {
 	Name       string   `json:"name"`
 	Definition string   `json:"definition"`
+	Instead    string   `json:"instead"`
 	Signs      []string `json:"signs"`
 	NotThis    []string `json:"not_this"`
 }

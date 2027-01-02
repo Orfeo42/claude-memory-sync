@@ -3,7 +3,7 @@ import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../api";
-import { makeChange, makeRun } from "../testData";
+import { makeChange, makeHabitList, makeRun } from "../testData";
 import type { Attention, Overview } from "../types";
 import { testRender } from "../ui/testRender";
 import { OverviewPage } from "./OverviewPage";
@@ -11,6 +11,7 @@ import { OverviewPage } from "./OverviewPage";
 vi.mock("../api", async (importOriginal) => ({
   ...(await importOriginal<typeof api>()),
   getOverview: vi.fn(),
+  listHabits: vi.fn(),
   runFlow: vi.fn(),
 }));
 
@@ -64,6 +65,7 @@ describe("OverviewPage", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     vi.mocked(api.getOverview).mockResolvedValue(makeOverview());
+    vi.mocked(api.listHabits).mockResolvedValue(makeHabitList());
   });
 
   afterEach(() => {
@@ -247,5 +249,32 @@ describe("OverviewPage", () => {
     expect(screen.getByText("Could not refresh, showing older data")).toBeInTheDocument();
     expect(screen.getByText("server down")).toBeInTheDocument();
     expect(screen.getByText("Nothing needs you")).toBeInTheDocument();
+  });
+
+  it("puts the habits between what needs attention and the flows", async () => {
+    testRender(<OverviewPage />);
+    await screen.findByRole("article", { name: "Guesses instead of reading" });
+    const titles = screen.getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent);
+    expect(titles.indexOf("Habits")).toBe(titles.indexOf("Needs attention") + 2);
+    expect(titles.indexOf("Flows")).toBeGreaterThan(titles.indexOf("Habits"));
+  });
+
+  it("keeps the rest of the page when the habits cannot be loaded", async () => {
+    vi.mocked(api.listHabits).mockRejectedValue(new api.ApiError("no habits", SERVER_ERROR));
+    testRender(<OverviewPage />);
+    const section = within(await screen.findByRole("region", { name: "Habits" }));
+    expect(await section.findByRole("alert")).toHaveTextContent("no habits");
+    expect(screen.getByText("Nothing needs you")).toBeInTheDocument();
+    expect(screen.getByRole("article", { name: "Intake" })).toBeInTheDocument();
+  });
+
+  it("loads the habits again when the page refreshes", async () => {
+    vi.useFakeTimers();
+    testRender(<OverviewPage />);
+    await advance(NOW_MS);
+    expect(api.listHabits).toHaveBeenCalledTimes(1);
+    vi.mocked(api.getOverview).mockResolvedValue(makeOverview({ generated_at: "2026-11-02T09:01:00Z" }));
+    await advance(REFRESH_MS);
+    expect(api.listHabits).toHaveBeenCalledTimes(2);
   });
 });

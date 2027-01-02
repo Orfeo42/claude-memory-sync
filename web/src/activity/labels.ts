@@ -135,8 +135,6 @@ export const NO_HABIT = "none";
 export const NOT_CORRECTIONS = "not-corrections";
 export const NO_HABIT_NAME = "No habit fits";
 export const NOT_CORRECTION_NAME = "Not a correction";
-export const NO_CASES_TEXT = "Cases appear after the nightly run has read the sessions.";
-export const HABIT_WEEKS = 12;
 
 const spaced = (key: string): string => key.replaceAll("_", " ");
 

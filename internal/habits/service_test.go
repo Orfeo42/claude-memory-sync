@@ -76,10 +76,38 @@ func TestServiceUpdateHabit(t *testing.T) {
 			return Habit{ID: id}, nil
 		}}
 		entries := slices.Repeat([]string{strings.Repeat("é", 1000)}, 20)
-		text := HabitText{Name: strings.Repeat("é", 100), Definition: strings.Repeat("é", 4000), Signs: entries, NotThis: entries}
+		text := HabitText{Name: strings.Repeat("é", 100), Definition: strings.Repeat("é", 4000), Instead: strings.Repeat("é", 2000), Signs: entries, NotThis: entries}
 
 		_, err := NewService(repo).UpdateHabit(t.Context(), "overbuilds", text)
 		require.NoError(t, err)
+	})
+
+	t.Run("empty instruction is accepted", func(t *testing.T) {
+		repo := &MockRepository{UpdateHabitFunc: func(_ context.Context, id string, _ HabitText) (Habit, error) {
+			return Habit{ID: id}, nil
+		}}
+
+		_, err := NewService(repo).UpdateHabit(t.Context(), "overbuilds", HabitText{Name: "n", Definition: "d", Instead: ""})
+		require.NoError(t, err)
+		assert.Len(t, repo.UpdateHabitCalls(), 1)
+	})
+
+	t.Run("instruction above 2000 characters is rejected", func(t *testing.T) {
+		repo := &MockRepository{}
+		text := HabitText{Name: "n", Definition: "d", Instead: strings.Repeat("é", 2001)}
+
+		_, err := NewService(repo).UpdateHabit(t.Context(), "overbuilds", text)
+		require.ErrorIs(t, err, domain.ErrValidation)
+		assert.Empty(t, repo.UpdateHabitCalls())
+	})
+
+	t.Run("NUL in the instruction is rejected", func(t *testing.T) {
+		repo := &MockRepository{}
+		text := HabitText{Name: "n", Definition: "d", Instead: "a\x00b"}
+
+		_, err := NewService(repo).UpdateHabit(t.Context(), "overbuilds", text)
+		require.ErrorIs(t, err, domain.ErrValidation)
+		assert.Empty(t, repo.UpdateHabitCalls())
 	})
 
 	t.Run("blank name is rejected", func(t *testing.T) {

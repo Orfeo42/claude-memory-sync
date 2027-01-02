@@ -3,7 +3,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../api";
-import { makeHabit, makeHabitCase, makeHabitList } from "../testData";
+import { makeHabit, makeHabitCase, makeHabitList, makeHabitWeek, makeListedHabit } from "../testData";
 import type { HabitCase } from "../types";
 import { testRender } from "../ui/testRender";
 import { HabitDetail } from "./HabitDetail";
@@ -28,9 +28,19 @@ const setUp = (): void => {
   vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
   vi.spyOn(notifications, "show").mockImplementation(() => "");
   vi.mocked(api.listHabits).mockResolvedValue(
-    makeHabitList({ habits: [makeHabit(), makeHabit({ id: "h2", name: "Skips tests" })] }),
+    makeHabitList({ habits: [makeListedHabit(), makeListedHabit({ id: "h2", name: "Skips tests" })] }),
   );
   vi.mocked(api.listHabitCases).mockResolvedValue([makeHabitCase()]);
+};
+
+const openCases = async (): Promise<void> => {
+  await userEvent.setup().click(await screen.findByText("Show 4 cases"));
+};
+
+const openDetail = async (): Promise<HTMLElement> => {
+  const container = renderDetail();
+  await openCases();
+  return container;
 };
 
 const tearDown = (): void => {
@@ -45,20 +55,78 @@ describe("HabitDetail", () => {
   beforeEach(setUp);
   afterEach(tearDown);
 
-  it("shows the habit and its cases", async () => {
+  it("shows the habit from top to bottom", async () => {
+    vi.mocked(api.listHabits).mockResolvedValue(
+      makeHabitList({ habits: [makeListedHabit({ trend: "worse" })] }),
+    );
     renderDetail();
     expect(
       await screen.findByRole("heading", { name: "Guesses instead of reading" }),
     ).toBeInTheDocument();
-    expect(screen.getByText("It states a fact it did not check.")).toBeInTheDocument();
-    expect(screen.getByText("No file was read")).toBeInTheDocument();
-    expect(screen.getByText("A question to the user")).toBeInTheDocument();
-    expect(screen.getByText("You did not run it.")).toBeInTheDocument();
+    const inOrder = [
+      screen.getByRole("heading", { name: "Guesses instead of reading" }),
+      screen.getByText("Getting worse"),
+      screen.getByRole("heading", { name: "What goes wrong" }),
+      screen.getByText("It states a fact it did not check."),
+      screen.getByRole("heading", { name: "What to do instead" }),
+      screen.getByText("Read the file first."),
+      screen.getByRole("heading", { name: "Over time" }),
+      screen.getByText("Graph starts after two full weeks"),
+      screen.getByRole("button", { name: "Edit" }),
+      screen.getByText("How it is recognised"),
+      screen.getByText("Show 4 cases"),
+    ];
+    for (const [index, element] of inOrder.slice(1).entries()) {
+      expect(inOrder[index]?.compareDocumentPosition(element)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    }
+    const recognised = screen.getByText("How it is recognised").closest("details");
+    expect(recognised).not.toHaveAttribute("open");
+    expect(recognised).toHaveTextContent("SignsNo file was read");
+    expect(recognised).toHaveTextContent("Not thisA question to the user");
     expect(screen.getByText("Back").closest("a")).toHaveAttribute("href", "#/activity/habits");
+  });
+
+  it("says when nothing is written on what to do instead", async () => {
+    vi.mocked(api.listHabits).mockResolvedValue(
+      makeHabitList({ habits: [makeListedHabit({ instead: "" })] }),
+    );
+    renderDetail();
+    expect(await screen.findByText("Nothing written yet.")).toBeInTheDocument();
+  });
+
+  it("asks for the cases only once they are opened", async () => {
+    renderDetail();
+    const summary = await screen.findByText("Show 4 cases");
+    expect(summary.closest("details")).not.toHaveAttribute("open");
+    expect(api.listHabitCases).not.toHaveBeenCalled();
+    await openCases();
+    expect(await screen.findByText("You did not run it.")).toBeInTheDocument();
     expect(api.listHabitCases).toHaveBeenCalledWith(
       { habitId: "h1", verdict: "counted", limit: 20 },
       expect.any(AbortSignal),
     );
+  });
+
+  it("does not name a number of cases when no week is loaded", async () => {
+    vi.mocked(api.listHabits).mockResolvedValue(makeHabitList({ weeks: [] }));
+    renderDetail();
+    expect(await screen.findByText("Show the cases")).toBeInTheDocument();
+  });
+
+  it("names one case in the singular", async () => {
+    vi.mocked(api.listHabits).mockResolvedValue(
+      makeHabitList({
+        weeks: [makeHabitWeek({ habits: [{ habit_id: "h1", cases: 1, per_100_messages: 0.5 }] })],
+      }),
+    );
+    renderDetail();
+    expect(await screen.findByText("Show 1 case")).toBeInTheDocument();
+  });
+
+  it("shows the load error of the habits", async () => {
+    vi.mocked(api.listHabits).mockRejectedValue(new Error("down"));
+    renderDetail();
+    expect(await screen.findByRole("alert")).toHaveTextContent("down");
   });
 
   it("lists the corrections without a habit", async () => {
@@ -66,6 +134,8 @@ describe("HabitDetail", () => {
     renderDetail("none");
     expect(await screen.findByRole("heading", { name: "No habit fits" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "What goes wrong" })).toBeNull();
+    await screen.findByLabelText("Move to");
     expect(options()).toEqual(["Choose a habit", "Guesses instead of reading", "Skips tests"]);
     expect(api.listHabitCases).toHaveBeenCalledWith(
       { noHabit: true, verdict: "counted", limit: 20 },
@@ -81,8 +151,9 @@ describe("HabitDetail", () => {
     vi.mocked(api.decideHabitCase).mockResolvedValue(makeHabitCase());
     renderDetail("not-corrections");
     await screen.findByRole("heading", { name: "Not a correction" });
+    const restore = await screen.findByRole("button", { name: "It was a correction" });
     expect(screen.queryByLabelText("Move to")).toBeNull();
-    await user.click(screen.getByRole("button", { name: "It was a correction" }));
+    await user.click(restore);
     expect(options()).toEqual([
       "Choose a habit",
       "Guesses instead of reading",
@@ -110,7 +181,7 @@ describe("HabitDetail", () => {
         query.before === undefined ? page : [makeHabitCase({ id: "old", user: "An older one" })],
       ),
     );
-    renderDetail();
+    await openDetail();
     await user.click(await screen.findByRole("button", { name: "Load more" }));
     expect(await screen.findByText("An older one")).toBeInTheDocument();
     expect(api.listHabitCases).toHaveBeenLastCalledWith(
@@ -122,7 +193,7 @@ describe("HabitDetail", () => {
 
   it("says when cases appear", async () => {
     vi.mocked(api.listHabitCases).mockResolvedValue([]);
-    renderDetail();
+    await openDetail();
     expect(await screen.findByRole("heading", { name: "No cases" })).toBeInTheDocument();
     expect(
       screen.getByText("Cases appear after the nightly run has read the sessions."),
@@ -135,9 +206,9 @@ describe("HabitDetail", () => {
     expect(await screen.findByText("This habit does not exist.")).toBeInTheDocument();
   });
 
-  it("shows the load error", async () => {
+  it("shows the load error of the cases", async () => {
     vi.mocked(api.listHabitCases).mockRejectedValue(new Error("down"));
-    renderDetail();
+    await openDetail();
     expect(await screen.findByRole("alert")).toHaveTextContent("down");
   });
 });
@@ -147,14 +218,16 @@ describe("HabitCaseItem", () => {
   afterEach(tearDown);
 
   it("folds the context and links to the session", async () => {
-    renderDetail();
+    await openDetail();
     const before = await screen.findByText("What came before");
     expect(before.closest("details")).not.toHaveAttribute("open");
     expect(before.closest("details")).toHaveTextContent("AskedFix the build");
     expect(before.closest("details")).toHaveTextContent("Didmake build");
     expect(before.closest("details")).toHaveTextContent("It is fixed.");
     expect(screen.getByText("What came after").closest("details")).not.toHaveAttribute("open");
-    expect(screen.getByText("You did not run it.").closest("details")).toBeNull();
+    expect(screen.getByText("You did not run it.").closest("details")).toBe(
+      screen.getByText("Show 4 cases").closest("details"),
+    );
     expect(screen.getByText(/alpha-project/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open in session" })).toHaveAttribute(
       "href",
@@ -174,7 +247,7 @@ describe("HabitCaseItem", () => {
         decided_at: "2026-12-23T03:00:00Z",
       }),
     ]);
-    const container = renderDetail();
+    const container = await openDetail();
     expect(await screen.findByText("Checked by you")).toBeInTheDocument();
     expect(screen.queryByText("What came before")).toBeNull();
     expect(screen.queryByText("What came after")).toBeNull();
@@ -183,14 +256,14 @@ describe("HabitCaseItem", () => {
 
   it("names the habit it could also be", async () => {
     vi.mocked(api.listHabitCases).mockResolvedValue([makeHabitCase({ second_habit_id: "h2" })]);
-    renderDetail();
+    await openDetail();
     expect(await screen.findByText("Could also be: Skips tests")).toBeInTheDocument();
   });
 
   it("moves a case, which leaves the list, and reloads the counts", async () => {
     const user = userEvent.setup();
     vi.mocked(api.decideHabitCase).mockResolvedValue(makeHabitCase({ habit_id: "h2" }));
-    renderDetail();
+    await openDetail();
     await screen.findByText("You did not run it.");
     expect(options()).toEqual(["Choose a habit", "Skips tests", "No habit fits"]);
     vi.mocked(api.listHabitCases).mockResolvedValue([]);
@@ -200,12 +273,14 @@ describe("HabitCaseItem", () => {
       expect(screen.queryByText("You did not run it.")).toBeNull();
     });
     expect(onChanged).toHaveBeenCalled();
+    expect(screen.getByText("Show 4 cases").closest("details")).toHaveAttribute("open");
+    expect(screen.getByRole("heading", { name: "No cases" })).toBeInTheDocument();
   });
 
   it("marks a case as not a correction", async () => {
     const user = userEvent.setup();
     vi.mocked(api.decideHabitCase).mockResolvedValue(makeHabitCase());
-    renderDetail();
+    await openDetail();
     await user.click(await screen.findByRole("button", { name: "Not a correction" }));
     expect(api.decideHabitCase).toHaveBeenCalledWith("c1", {
       habit_id: null,
@@ -217,7 +292,7 @@ describe("HabitCaseItem", () => {
   it("keeps the case and shows why the action failed", async () => {
     const user = userEvent.setup();
     vi.mocked(api.decideHabitCase).mockRejectedValue(new Error("store busy"));
-    renderDetail();
+    await openDetail();
     await user.click(await screen.findByRole("button", { name: "Not a correction" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("store busy");
     expect(screen.getByText("You did not run it.")).toBeInTheDocument();
@@ -227,7 +302,7 @@ describe("HabitCaseItem", () => {
   it("deletes a case after confirming and reloads the cases", async () => {
     const user = userEvent.setup();
     vi.mocked(api.deleteHabitCase).mockResolvedValue(undefined);
-    renderDetail();
+    await openDetail();
     await user.click(await screen.findByRole("button", { name: "Delete" }));
     const dialog = await screen.findByRole("dialog", { name: "Delete this case?" });
     expect(dialog).toHaveTextContent(
@@ -241,12 +316,13 @@ describe("HabitCaseItem", () => {
     });
     expect(api.listHabitCases).toHaveBeenCalledTimes(2);
     expect(notifications.show).toHaveBeenCalledWith({ color: "green", message: "Deleted" });
+    expect(screen.getByText("Show 4 cases").closest("details")).toHaveAttribute("open");
     expect(onChanged).toHaveBeenCalled();
   });
 
   it("sends nothing when the deletion is cancelled", async () => {
     const user = userEvent.setup();
-    renderDetail();
+    await openDetail();
     await user.click(await screen.findByRole("button", { name: "Delete" }));
     await user.click(await screen.findByRole("button", { name: "Cancel" }));
     expect(api.deleteHabitCase).not.toHaveBeenCalled();
@@ -257,7 +333,7 @@ describe("HabitCaseItem", () => {
   it("keeps the case and shows why the deletion failed", async () => {
     const user = userEvent.setup();
     vi.mocked(api.deleteHabitCase).mockRejectedValue(new Error("store busy"));
-    renderDetail();
+    await openDetail();
     await user.click(await screen.findByRole("button", { name: "Delete" }));
     const dialog = await screen.findByRole("dialog", { name: "Delete this case?" });
     await user.click(within(dialog).getByRole("button", { name: "Delete" }));
@@ -282,10 +358,13 @@ describe("HabitForm", () => {
     await user.type(screen.getByLabelText("Name"), "Guesses");
     await user.type(screen.getByLabelText("Signs"), "{Enter}{Enter}  No test ran ");
     await user.clear(screen.getByLabelText("Not this"));
+    await user.clear(screen.getByLabelText("What to do instead"));
+    await user.type(screen.getByLabelText("What to do instead"), "Open the file.");
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(api.saveHabit).toHaveBeenCalledWith("h1", {
       name: "Guesses",
       definition: "It states a fact it did not check.",
+      instead: "Open the file.",
       signs: ["No file was read", "No test ran"],
       not_this: [],
     });
@@ -308,12 +387,30 @@ describe("HabitForm", () => {
     expect(onChanged).not.toHaveBeenCalled();
   });
 
+  it("limits what to do instead to 2000 characters", async () => {
+    const user = userEvent.setup();
+    renderDetail();
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    expect(screen.getByLabelText("What to do instead")).toHaveAttribute("maxlength", "2000");
+  });
+
   it("opens again with a stored draft", async () => {
+    window.sessionStorage.setItem(
+      `session:draft:${window.location.pathname} habit:h1`,
+      JSON.stringify({ name: "Draft name", definition: "d", instead: "i", signs: "s", notThis: "" }),
+    );
+    renderDetail();
+    expect(await screen.findByLabelText("Name")).toHaveValue("Draft name");
+    expect(screen.getByLabelText("What to do instead")).toHaveValue("i");
+  });
+
+  it("loads an older draft without what to do instead with the saved text", async () => {
     window.sessionStorage.setItem(
       `session:draft:${window.location.pathname} habit:h1`,
       JSON.stringify({ name: "Draft name", definition: "d", signs: "s", notThis: "" }),
     );
     renderDetail();
     expect(await screen.findByLabelText("Name")).toHaveValue("Draft name");
+    expect(screen.getByLabelText("What to do instead")).toHaveValue("Read the file first.");
   });
 });

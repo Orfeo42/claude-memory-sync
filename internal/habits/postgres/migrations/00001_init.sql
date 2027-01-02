@@ -3,6 +3,7 @@ CREATE TABLE IF NOT EXISTS habits (
     id         text PRIMARY KEY,
     name       text NOT NULL,
     definition text NOT NULL,
+    instead    text NOT NULL,
     signs      text[] NOT NULL,
     not_this   text[] NOT NULL,
     position   integer NOT NULL,
@@ -46,10 +47,11 @@ CREATE TABLE IF NOT EXISTS session_days (
 
 CREATE INDEX IF NOT EXISTS session_days_day_idx ON session_days (day);
 
-INSERT INTO habits (id, name, definition, signs, not_this, position) VALUES
+INSERT INTO habits (id, name, definition, instead, signs, not_this, position) VALUES
     (
         'drops-stated-instructions', 'Drops stated instructions',
         'The assistant does not apply an instruction, decision, standing rule or fact that the user already gave clearly, or asks again about something already settled. The user has to repeat it or point out that it was ignored.',
+        'Before answering, check the request against what the user already decided or asked for in this conversation and in the standing rules. Do not ask again about something settled. If an earlier instruction and the new request conflict, say so.',
         ARRAY[
             'The user says so explicitly: ''I already told you'', ''as I said before'', ''did you even listen'', ''I said to use...''.',
             'The user asks where an existing rule went, or whether the requested items were done.',
@@ -66,6 +68,7 @@ INSERT INTO habits (id, name, definition, signs, not_this, position) VALUES
     (
         'ignores-what-exists', 'Ignores what exists',
         'The assistant creates, designs or proposes something new although a component, helper, tool, issue, branch, convention or earlier work already does the job or has the right place for it. The user points to the existing thing.',
+        'Before creating or proposing something new, search for a component, helper, tool, issue or convention that already does the job, by what it does and not only by its name. Use or extend it, or say why it does not fit.',
         ARRAY[
             'The user names something that is already there: ''we already have'', ''there is already an issue'', ''use the existing one''.',
             'The user asks why there are two of the same, or why it was not added to the place that owns it.',
@@ -81,6 +84,7 @@ INSERT INTO habits (id, name, definition, signs, not_this, position) VALUES
     (
         'wrong-form', 'Delivers in the wrong form',
         'The assistant''s content is broadly right, but the way it is presented does not suit the user or the reader: too long, too dense, unclear, in the wrong voice, format or place, or with details that should not be there. The user asks for the same content in another form.',
+        'Give the answer in the first sentence and leave out what the reader does not need to decide or act. Write texts that go out under the user''s name in the user''s own style and length.',
         ARRAY[
             'The user asks for it shorter, simpler, clearer, or as just the command or a summary.',
             'The user asks for their own writing voice or style in a comment, message or description.',
@@ -97,6 +101,7 @@ INSERT INTO habits (id, name, definition, signs, not_this, position) VALUES
     (
         'overbuilds', 'Overbuilds and overreaches',
         'The assistant does or proposes more than the need calls for: extra actions, wider scope, unrelated changes, heavy machinery, costly processes, or irreversible and shared steps without the user''s go-ahead. The user cuts it back, stops it or puts a limit on it.',
+        'Do what was asked and nothing more. Name extra work as a suggestion, with its cost. Ask before anything that is shared, costly or cannot be undone.',
         ARRAY[
             'The user says the action was not requested, or tells the assistant to stop, revert or leave something out.',
             'The user asks whether all this code, process or machinery is needed, or complains about its cost, time or maintenance.',
@@ -113,6 +118,7 @@ INSERT INTO habits (id, name, definition, signs, not_this, position) VALUES
     (
         'patches-instead-of-structure', 'Patches instead of structure',
         'The assistant proposes or builds the nearest local fix (a special case, extra check, cast, loose type, duplicated logic or delete-and-redo trick) instead of solving the cause at its source with a clean design. The user rejects the quality or shape of the solution, not its facts or its size.',
+        'Name the cause and the whole class of cases before proposing a fix. Fix it at the source, in one place, so that the next case needs no new exception. When only a quick patch is possible, call it a patch.',
         ARRAY[
             'The user calls it a workaround, patchy, fragile, ugly or not structural, or asks for a proper fix.',
             'The user asks why the logic, type or error handling is not placed at the source, in one place, or in a structured type.',
@@ -129,6 +135,7 @@ INSERT INTO habits (id, name, definition, signs, not_this, position) VALUES
     (
         'misreads-the-request', 'Misreads the request',
         'The assistant picks one interpretation of an ambiguous or short message, or of the user''s underlying goal, and answers or builds on it, so the result addresses the wrong object, direction, scope or purpose. The user has to restate what was meant.',
+        'When a message can be read in two ways, or its goal is not clear, say how it was read or ask one question before building. Check the result against the goal, not only against the words.',
         ARRAY[
             'The user rephrases the same request: ''I mean...'', ''what I mean is...'', ''no, the other way around'', ''you don''t get my question''.',
             'The assistant''s answer is coherent but about another object, place, environment or direction than the user intended.',
@@ -144,6 +151,7 @@ INSERT INTO habits (id, name, definition, signs, not_this, position) VALUES
     (
         'claims-without-checking', 'Claims without checking',
         'The assistant states something as fact, or reports work as done, correct or complete, when it has not checked it against the real state (running system, screen, repository, existing branches, logs, its own output). The user''s correction supplies evidence or a domain fact that shows the statement or result is wrong or unproven.',
+        'Say that something is done, works or is true only after checking it where the effect shows: the running page, the log, the repository. Otherwise say that it is not checked.',
         ARRAY[
             'The user contradicts a factual statement: ''this is false'', ''you are wrong'', ''it was always like that'', ''that does not exist''.',
             'The user pastes an error, log, screenshot or URL showing that something reported as done, fixed or explained still fails or looks different.',

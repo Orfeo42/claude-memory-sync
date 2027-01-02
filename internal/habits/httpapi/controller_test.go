@@ -205,7 +205,7 @@ func TestWrites(t *testing.T) {
 			return habits.Habit{ID: id, Name: text.Name, Signs: text.Signs, NotThis: text.NotThis}, nil
 		}}
 
-		rec := do(t, newHandler(repo), http.MethodPut, "/v1/habits/overbuilds", adminToken, `{"name":"n","definition":"d","signs":["a"],"not_this":[]}`)
+		rec := do(t, newHandler(repo), http.MethodPut, "/v1/habits/overbuilds", adminToken, `{"name":"n","definition":"d","instead":"","signs":["a"],"not_this":[]}`)
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 		var got habits.Habit
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
@@ -251,7 +251,7 @@ func TestAdminRoutes(t *testing.T) {
 	t.Run("writer cannot update a habit", func(t *testing.T) {
 		repo := &habits.MockRepository{}
 
-		rec := do(t, newHandler(repo), http.MethodPut, "/v1/habits/overbuilds", writerToken, `{"name":"n","definition":"d","signs":["a"],"not_this":[]}`)
+		rec := do(t, newHandler(repo), http.MethodPut, "/v1/habits/overbuilds", writerToken, `{"name":"n","definition":"d","instead":"","signs":["a"],"not_this":[]}`)
 		assert.Equal(t, http.StatusForbidden, rec.Code)
 		assert.Empty(t, repo.UpdateHabitCalls())
 	})

@@ -19,7 +19,7 @@ import (
 const (
 	habitID     = "guesses-instead-of-checking"
 	habitCaseID = "0f8fad5b-d9cb-469f-a165-70867728950e"
-	habitBody   = `{"name":"Guesses","definition":"Says without reading","signs":["no source"],"not_this":["asked to guess"]}`
+	habitText   = `{"name":"Guesses","definition":"Says without reading","instead":"Read first","signs":["no source"],"not_this":["asked to guess"]}`
 )
 
 func habitCaseOfSession() habits.Case {
@@ -53,6 +53,25 @@ func TestListHabits(t *testing.T) {
 		assert.Contains(t, rec.Body.String(), `"signs":[],"not_this":[]`)
 		assert.Contains(t, rec.Body.String(), `"corrections":3`)
 		assert.Contains(t, rec.Body.String(), `"habits":[]}]`)
+	})
+
+	t.Run("answers the instruction and the trend of each habit", func(t *testing.T) {
+		week := func(start string, cases int) habits.Week {
+			return habits.Week{Start: start, Complete: true, Messages: 100, Habits: []habits.HabitCount{{HabitID: habitID, Cases: cases}}}
+		}
+		found := &MockHabits{
+			ListHabitsFunc: func(context.Context) ([]habits.Habit, error) {
+				return []habits.Habit{{ID: habitID, Instead: "Read first"}}, nil
+			},
+			ListWeeksFunc: func(context.Context, int) ([]habits.Week, error) {
+				return []habits.Week{week("2026-12-14", 2), week("2026-12-21", 30)}, nil
+			},
+		}
+		rec := do(t, New(Deps{Habits: found}), http.MethodGet, "/api/habits", "")
+
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		assert.Contains(t, rec.Body.String(), `"instead":"Read first"`)
+		assert.Contains(t, rec.Body.String(), `"trend":"worse"`)
 	})
 
 	t.Run("asks for 12 weeks by default", func(t *testing.T) {
@@ -113,7 +132,7 @@ func TestListHabits(t *testing.T) {
 func TestUpdateHabit(t *testing.T) {
 	saving := func() *MockHabits {
 		return &MockHabits{UpdateHabitFunc: func(_ context.Context, id string, text habits.HabitText) (habits.Habit, error) {
-			return habits.Habit{ID: id, Name: text.Name}, nil
+			return habits.Habit{ID: id, Name: text.Name, Instead: text.Instead}, nil
 		}}
 	}
 	rejected := func(t *testing.T, body string) {
@@ -127,19 +146,21 @@ func TestUpdateHabit(t *testing.T) {
 
 	t.Run("passes the text and answers the habit with empty arrays", func(t *testing.T) {
 		found := saving()
-		rec := do(t, New(Deps{Habits: found}), http.MethodPut, "/api/habits/"+habitID, habitBody)
+		rec := do(t, New(Deps{Habits: found}), http.MethodPut, "/api/habits/"+habitID, habitText)
 
 		require.Equal(t, http.StatusOK, rec.Code)
 		require.Len(t, found.UpdateHabitCalls(), 1)
 		assert.Equal(t, habitID, found.UpdateHabitCalls()[0].ID)
-		assert.Equal(t, habits.HabitText{Name: "Guesses", Definition: "Says without reading", Signs: []string{"no source"}, NotThis: []string{"asked to guess"}}, found.UpdateHabitCalls()[0].Text)
+		assert.Equal(t, habits.HabitText{Name: "Guesses", Definition: "Says without reading", Instead: "Read first", Signs: []string{"no source"}, NotThis: []string{"asked to guess"}}, found.UpdateHabitCalls()[0].Text)
 		assert.Contains(t, rec.Body.String(), `"signs":[],"not_this":[]`)
+		assert.Contains(t, rec.Body.String(), `"instead":"Read first"`)
+		assert.NotContains(t, rec.Body.String(), `"trend"`)
 	})
 
 	t.Run("accepts texts at the limits", func(t *testing.T) {
 		found := saving()
 		entries := `[` + strings.Repeat(`"`+strings.Repeat("é", 1000)+`",`, 19) + `"x"]`
-		body := `{"name":"` + strings.Repeat("é", 100) + `","definition":"` + strings.Repeat("é", 4000) + `","signs":` + entries + `,"not_this":` + entries + `}`
+		body := `{"name":"` + strings.Repeat("é", 100) + `","definition":"` + strings.Repeat("é", 4000) + `","instead":"` + strings.Repeat("é", 2000) + `","signs":` + entries + `,"not_this":` + entries + `}`
 		rec := do(t, New(Deps{Habits: found}), http.MethodPut, "/api/habits/"+habitID, body)
 
 		require.Equal(t, http.StatusOK, rec.Code)
@@ -147,40 +168,44 @@ func TestUpdateHabit(t *testing.T) {
 	})
 
 	t.Run("a blank name is 422", func(t *testing.T) {
-		rejected(t, `{"name":"  ","definition":"d","signs":[],"not_this":[]}`)
+		rejected(t, `{"name":"  ","definition":"d","instead":"","signs":[],"not_this":[]}`)
 	})
 
 	t.Run("a name above 100 characters is 422", func(t *testing.T) {
-		rejected(t, `{"name":"`+strings.Repeat("a", 101)+`","definition":"d","signs":[],"not_this":[]}`)
+		rejected(t, `{"name":"`+strings.Repeat("a", 101)+`","definition":"d","instead":"","signs":[],"not_this":[]}`)
+	})
+
+	t.Run("an instruction above 2000 characters is 422", func(t *testing.T) {
+		rejected(t, `{"name":"n","definition":"d","instead":"`+strings.Repeat("a", 2001)+`","signs":[],"not_this":[]}`)
 	})
 
 	t.Run("a blank definition is 422", func(t *testing.T) {
-		rejected(t, `{"name":"n","definition":"\n","signs":[],"not_this":[]}`)
+		rejected(t, `{"name":"n","definition":"\n","instead":"","signs":[],"not_this":[]}`)
 	})
 
 	t.Run("a definition above 4000 characters is 422", func(t *testing.T) {
-		rejected(t, `{"name":"n","definition":"`+strings.Repeat("a", 4001)+`","signs":[],"not_this":[]}`)
+		rejected(t, `{"name":"n","definition":"`+strings.Repeat("a", 4001)+`","instead":"","signs":[],"not_this":[]}`)
 	})
 
 	t.Run("21 signs are 422", func(t *testing.T) {
-		rejected(t, `{"name":"n","definition":"d","signs":[`+strings.Repeat(`"a",`, 20)+`"a"],"not_this":[]}`)
+		rejected(t, `{"name":"n","definition":"d","instead":"","signs":[`+strings.Repeat(`"a",`, 20)+`"a"],"not_this":[]}`)
 	})
 
 	t.Run("21 not_this entries are 422", func(t *testing.T) {
-		rejected(t, `{"name":"n","definition":"d","signs":[],"not_this":[`+strings.Repeat(`"a",`, 20)+`"a"]}`)
+		rejected(t, `{"name":"n","definition":"d","instead":"","signs":[],"not_this":[`+strings.Repeat(`"a",`, 20)+`"a"]}`)
 	})
 
 	t.Run("an empty sign is 422", func(t *testing.T) {
-		rejected(t, `{"name":"n","definition":"d","signs":[""],"not_this":[]}`)
+		rejected(t, `{"name":"n","definition":"d","instead":"","signs":[""],"not_this":[]}`)
 	})
 
 	t.Run("a not_this entry above 1000 characters is 422", func(t *testing.T) {
-		rejected(t, `{"name":"n","definition":"d","signs":[],"not_this":["`+strings.Repeat("a", 1001)+`"]}`)
+		rejected(t, `{"name":"n","definition":"d","instead":"","signs":[],"not_this":["`+strings.Repeat("a", 1001)+`"]}`)
 	})
 
 	t.Run("a malformed id is 422", func(t *testing.T) {
 		found := saving()
-		rec := do(t, New(Deps{Habits: found}), http.MethodPut, "/api/habits/Not_An_ID", habitBody)
+		rec := do(t, New(Deps{Habits: found}), http.MethodPut, "/api/habits/Not_An_ID", habitText)
 
 		assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
 		assert.Empty(t, found.UpdateHabitCalls())
@@ -190,7 +215,7 @@ func TestUpdateHabit(t *testing.T) {
 		found := &MockHabits{UpdateHabitFunc: func(context.Context, string, habits.HabitText) (habits.Habit, error) {
 			return habits.Habit{}, domain.Error(domain.ErrNotFound, "no habit")
 		}}
-		rec := do(t, New(Deps{Habits: found}), http.MethodPut, "/api/habits/"+habitID, habitBody)
+		rec := do(t, New(Deps{Habits: found}), http.MethodPut, "/api/habits/"+habitID, habitText)
 		assert.Equal(t, http.StatusNotFound, rec.Code)
 	})
 }

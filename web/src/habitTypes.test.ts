@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { makeHabit, makeHabitCase, makeHabitList, makeHabitWeek } from "./testData";
+import { makeHabit, makeHabitCase, makeHabitList, makeHabitWeek, makeListedHabit } from "./testData";
 import { isHabit, isHabitCase, isHabitCaseList, isHabitList } from "./types";
 
 describe("habit guards", () => {
@@ -12,9 +12,15 @@ describe("habit guards", () => {
     expect(isHabitCaseList({ cases: [] })).toBe(true);
   });
 
+  it.each(["better", "worse", "same", "unknown"] as const)("accepts a listed habit that is %s", (trend) => {
+    expect(isHabitList(makeHabitList({ habits: [makeListedHabit({ trend, instead: "" })] }))).toBe(true);
+  });
+
   it.each([
     { ...makeHabit(), signs: "one" },
     { ...makeHabit(), position: "1" },
+    { ...makeHabit(), instead: undefined },
+    { ...makeHabit(), instead: null },
     null,
   ])("rejects the habit %j", (value) => {
     expect(isHabit(value)).toBe(false);
@@ -24,6 +30,9 @@ describe("habit guards", () => {
     { ...makeHabitList(), weeks: [{ ...makeHabitWeek(), messages: "2" }] },
     { ...makeHabitList(), weeks: [{ ...makeHabitWeek(), habits: [{ habit_id: "h1" }] }] },
     { ...makeHabitList(), habits: [{}] },
+    { ...makeHabitList(), habits: [makeHabit()] },
+    { ...makeHabitList(), habits: [{ ...makeListedHabit(), trend: "improved" }] },
+    { ...makeHabitList(), habits: [{ ...makeListedHabit(), instead: 1 }] },
     { ...makeHabitList(), weeks: [{ ...makeHabitWeek(), complete: undefined }] },
     { ...makeHabitList(), weeks: [{ ...makeHabitWeek(), commands_with_errors_per_100: "1" }] },
     { ...makeHabitList(), weeks: [{ ...makeHabitWeek(), without_habit_per_100_messages: undefined }] },

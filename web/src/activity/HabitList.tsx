@@ -1,26 +1,28 @@
-import { Group, NavLink, Paper, Stack, Text, VisuallyHidden } from "@mantine/core";
+import { NavLink, Paper, Stack, Text } from "@mantine/core";
 import { IconChecklist } from "@tabler/icons-react";
 import type { JSX } from "react";
 import { listHabits } from "../api";
 import { hrefFor } from "../route";
 import { EmptyState } from "../ui/EmptyState";
 import { ErrorState } from "../ui/ErrorState";
+import { HabitGraph } from "../ui/HabitGraph";
+import {
+  casesInWeeks,
+  habitCaseCount,
+  HABIT_WEEKS,
+  maxHabitRate,
+  NO_CASES_TEXT,
+  weekLabel,
+} from "../ui/habitWeeks";
 import { Loading } from "../ui/Loading";
 import { ReloadAlert } from "../ui/ReloadAlert";
+import { TrendLabel } from "../ui/TrendLabel";
 import { useAutoReload } from "../ui/useAutoReload";
 import { useLoad } from "../ui/useLoad";
 import classes from "./ActivityPage.module.css";
-import {
-  HABIT_WEEKS,
-  NO_CASES_TEXT,
-  NO_HABIT,
-  NO_HABIT_NAME,
-  NOT_CORRECTION_NAME,
-  NOT_CORRECTIONS,
-} from "./labels";
+import { NO_HABIT, NO_HABIT_NAME, NOT_CORRECTION_NAME, NOT_CORRECTIONS } from "./labels";
 
 const REFRESH_MS = 30_000;
-const SHOWN_WEEKS = 7;
 const RATED_WEEKS = 2;
 const RATE_DIGITS = 1;
 
@@ -29,13 +31,6 @@ type Props = {
   revision: number;
   onOpen: () => void;
 };
-
-const weekLabel = (start: string): string =>
-  new Date(`${start}T00:00:00Z`).toLocaleDateString("en-GB", {
-    day: "numeric",
-    month: "short",
-    timeZone: "UTC",
-  });
 
 export const HabitList = ({ selected, revision, onOpen }: Props): JSX.Element => {
   const state = useLoad((signal) => listHabits(HABIT_WEEKS, signal), [revision]);
@@ -54,27 +49,24 @@ export const HabitList = ({ selected, revision, onOpen }: Props): JSX.Element =>
 
   const { habits, weeks } = state.data;
   const completeWeeks = weeks
-    .filter((week) => week.complete)
+    .filter((week) => week.complete && week.messages > 0)
     .slice(-RATED_WEEKS)
     .reverse();
+  const yMax = maxHabitRate(weeks);
   const rows = [
     ...habits.map((habit) => ({
       id: habit.id,
       name: habit.name,
-      counts: weeks.map((week) => {
-        const count = week.habits.find((item) => item.habit_id === habit.id);
-        return { week, cases: count?.cases ?? 0, rate: count?.per_100_messages ?? null };
-      }),
+      trend: habit.trend,
+      cases: habitCaseCount(weeks, habit.id),
     })),
     {
       id: NO_HABIT,
       name: NO_HABIT_NAME,
-      counts: weeks.map((week) => ({
-        week,
-        cases: week.without_habit,
-        rate: week.without_habit_per_100_messages,
-      })),
+      trend: null,
+      cases: weeks.reduce((total, week) => total + week.without_habit, 0),
     },
+    { id: NOT_CORRECTIONS, name: NOT_CORRECTION_NAME, trend: null, cases: null },
   ];
 
   return (
@@ -108,54 +100,22 @@ export const HabitList = ({ selected, revision, onOpen }: Props): JSX.Element =>
               </Text>
             }
             description={
-              <Stack component="span" gap={4}>
-                <Group component="span" gap="sm">
-                  {row.counts.slice(-SHOWN_WEEKS).map(({ week, cases }) => (
-                    <Stack component="span" key={week.start} gap={0} align="center">
-                      <Text span size="sm">
-                        {weekLabel(week.start)}
-                      </Text>
-                      <Text span size="sm" fw={600}>
-                        {week.messages === 0 ? (
-                          <>
-                            <span aria-hidden>–</span>
-                            <VisuallyHidden>no messages read</VisuallyHidden>
-                          </>
-                        ) : (
-                          cases
-                        )}
-                      </Text>
-                    </Stack>
-                  ))}
-                </Group>
-                {completeWeeks.length > 0 && (
+              row.cases === null ? undefined : (
+                <Stack component="span" gap={4}>
+                  {row.trend !== null && (
+                    <>
+                      <TrendLabel trend={row.trend} />
+                      <HabitGraph habitId={row.id} weeks={weeks} yMax={yMax} size="small" />
+                    </>
+                  )}
                   <Text span size="sm">
-                    {`Per 100 messages: ${row.counts
-                      .filter(({ week }) => completeWeeks.includes(week))
-                      .reverse()
-                      .map(
-                        ({ week, rate }) =>
-                          `${rate?.toFixed(RATE_DIGITS) ?? "too few messages"} (week of ${weekLabel(week.start)})`,
-                      )
-                      .join(", ")}`}
+                    {casesInWeeks(row.cases, weeks)}
                   </Text>
-                )}
-              </Stack>
+                </Stack>
+              )
             }
           />
         ))}
-        <NavLink
-          className={classes.row}
-          href={hrefFor({ section: "activity", view: "habits", id: NOT_CORRECTIONS })}
-          active={selected === NOT_CORRECTIONS}
-          aria-current={selected === NOT_CORRECTIONS ? "true" : undefined}
-          onClick={onOpen}
-          label={
-            <Text span size="sm" fw={600}>
-              {NOT_CORRECTION_NAME}
-            </Text>
-          }
-        />
       </Paper>
     </Stack>
   );
