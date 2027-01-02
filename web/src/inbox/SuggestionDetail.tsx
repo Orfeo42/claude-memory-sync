@@ -76,7 +76,7 @@ export const SuggestionDetail = ({ detail, onDecided, onChanged }: Props): JSX.E
     <Stack gap="lg" component="article" aria-label={suggestion.name}>
       <LeaveGuard unsaved={unsaved} />
       <div className={classes.header}>
-        <Stack gap="sm">
+        <Group justify="space-between" align="flex-start" gap="sm">
           <Stack gap={6} className={classes.title}>
             <Title order={3}>{suggestion.name}</Title>
             <Group gap="xs">
@@ -86,34 +86,32 @@ export const SuggestionDetail = ({ detail, onDecided, onChanged }: Props): JSX.E
                 <RelativeTime value={suggestion.created_at} />
               </Text>
             </Group>
+            {pending && <Text size="sm">{EFFECTS[suggestion.kind]}</Text>}
           </Stack>
           {pending && (
-            <>
-              <Text size="sm">{EFFECTS[suggestion.kind]}</Text>
-              <Group gap="sm">
-                <RejectButton
-                  title="Reject this suggestion"
-                  confirmLabel="Reject suggestion"
-                  loading={busy === "reject"}
-                  disabled={busy !== null}
-                  onReject={(reason) => {
-                    void decide(false, reason);
-                  }}
-                />
-                <Button
-                  size="md"
-                  loading={busy === "approve"}
-                  disabled={busy !== null}
-                  onClick={() => {
-                    void decide(true, "");
-                  }}
-                >
-                  Approve
-                </Button>
-              </Group>
-            </>
+            <Group gap="sm">
+              <RejectButton
+                title="Reject this suggestion"
+                confirmLabel="Reject suggestion"
+                loading={busy === "reject"}
+                disabled={busy !== null}
+                onReject={(reason) => {
+                  void decide(false, reason);
+                }}
+              />
+              <Button
+                size="md"
+                loading={busy === "approve"}
+                disabled={busy !== null}
+                onClick={() => {
+                  void decide(true, "");
+                }}
+              >
+                Approve
+              </Button>
+            </Group>
           )}
-        </Stack>
+        </Group>
       </div>
       {failure !== null && (
         <Alert color="red" title="The suggestion could not be decided">
