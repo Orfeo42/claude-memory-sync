@@ -875,3 +875,13 @@ func TestServiceCaseTotals(t *testing.T) {
 		require.ErrorIs(t, err, domain.ErrInternal)
 	})
 }
+
+func TestSlug(t *testing.T) {
+	t.Run("joins the words of a name with hyphens", func(t *testing.T) {
+		assert.Equal(t, "skips-the-tests-again-2", Slug("  Skips the Tests, again! (2) "))
+	})
+
+	t.Run("is empty for a name of separators", func(t *testing.T) {
+		assert.Empty(t, Slug(" !- ?"))
+	})
+}

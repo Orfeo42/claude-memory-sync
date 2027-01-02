@@ -2,6 +2,7 @@ package synthapi
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -38,7 +39,10 @@ type HabitSuggestions interface {
 	DecideHabitSuggestion(ctx context.Context, id string, decision habits.SuggestionDecision) (habits.Suggestion, error)
 }
 
-const habitTrendWeeks = 12
+const (
+	habitTrendWeeks         = 12
+	habitSuggestionConflict = "another habit already has this name, or the suggestion was decided in the meantime; change the name and approve again"
+)
 
 type listHabitsInput struct {
 	Weeks int `query:"weeks" minimum:"1" maximum:"52" default:"12"`
@@ -338,6 +342,9 @@ func (s *server) decideHabitSuggestion(ctx context.Context, in *decideHabitSugge
 		decision.Text = &text
 	}
 	decided, err := s.Habits.DecideHabitSuggestion(ctx, in.ID, decision)
+	if errors.Is(err, domain.ErrConflict) {
+		return nil, toHumaError(ctx, domain.Error(err, habitSuggestionConflict, slog.String("suggestion_id", in.ID)))
+	}
 	if err != nil {
 		return nil, toHumaError(ctx, err)
 	}

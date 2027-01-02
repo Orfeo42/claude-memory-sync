@@ -6,8 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
-	"regexp"
-	"strings"
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jmoiron/sqlx"
@@ -18,7 +16,7 @@ import (
 
 const invalidTextRepresentation = "22P02"
 
-const habitColumns = `id, name, definition, instead, to_jsonb(signs) AS signs, to_jsonb(not_this) AS not_this, position, updated_at`
+const habitColumns = `id, name, definition, instead, to_jsonb(signs) AS signs, to_jsonb(not_this) AS not_this, position, created_at, updated_at`
 
 const listHabitsQuery = `SELECT ` + habitColumns + ` FROM habits ORDER BY position, id`
 
@@ -274,8 +272,6 @@ UPDATE habit_suggestions SET
     not_this = ARRAY(SELECT jsonb_array_elements_text(CAST(:not_this AS jsonb)))
 WHERE id = CAST(:id AS uuid)
 RETURNING ` + suggestionColumns
-
-var slugSeparators = regexp.MustCompile(`[^a-z0-9]+`)
 
 type Repository struct {
 	db *sqlx.DB
@@ -632,7 +628,7 @@ func applySuggestion(ctx context.Context, tx *sqlx.Tx, suggestion habits.Suggest
 		return nil
 	}
 
-	habit.ID = strings.Trim(slugSeparators.ReplaceAllString(strings.ToLower(habit.Name), "-"), "-")
+	habit.ID = habits.Slug(habit.Name)
 	if habit.ID == "" {
 		return domain.Error(domain.ErrValidation, "habit name holds no letters or digits", slog.String("suggestion_id", suggestion.ID))
 	}
@@ -648,7 +644,7 @@ func applySuggestion(ctx context.Context, tx *sqlx.Tx, suggestion habits.Suggest
 		return domain.Error(err, "count inserted habits", slog.String("habit_id", habit.ID))
 	}
 	if inserted == 0 {
-		return domain.Error(domain.ErrConflict, "habit id already exists", slog.String("habit_id", habit.ID))
+		return domain.Error(domain.ErrConflict, "another habit already has this name; change the name and approve again", slog.String("habit_id", habit.ID))
 	}
 	if _, err := tx.NamedExecContext(ctx, shiftHabitsQuery, habit); err != nil {
 		return domain.Error(err, "shift habits", slog.String("habit_id", habit.ID))

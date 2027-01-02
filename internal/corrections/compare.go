@@ -2,20 +2,16 @@ package corrections
 
 import (
 	"cmp"
-	"regexp"
 	"slices"
-	"strings"
 
 	"claude-memory-sync/internal/habits"
 )
 
 const (
-	minPatternRuns     = 2
-	minPatternCases    = 5
-	minPatternSessions = 3
+	MinPatternRuns     = 2
+	MinPatternCases    = 5
+	MinPatternSessions = 3
 )
-
-var nameSeparators = regexp.MustCompile(`[^a-z0-9]+`)
 
 type patternRef struct {
 	run   int
@@ -29,21 +25,29 @@ type patternPair struct {
 	smaller int
 }
 
-func SharedPatterns(runs [][]Pattern, list []habits.Habit, cases []habits.Case) []habits.NewSuggestion {
-	taken := map[string]bool{}
+func SharedPatterns(runs [][]Pattern, list []habits.Habit, suggestions []habits.Suggestion, cases []habits.Case) []habits.NewSuggestion {
+	taken := map[string]bool{"": true}
 	for _, habit := range list {
-		taken[slug(habit.Name)] = true
+		taken[habit.ID] = true
+		taken[habits.Slug(habit.Name)] = true
+	}
+	for _, suggestion := range suggestions {
+		if suggestion.Kind == habits.SuggestionNew && suggestion.Status != habits.SuggestionApproved {
+			taken[habits.Slug(suggestion.Name)] = true
+		}
 	}
 	var found []habits.NewSuggestion
 	for _, group := range groupPatterns(runs) {
 		members := casesAt(cases, agreedNumbers(runs, group))
-		if len(members) < minPatternCases || SessionCount(members) < minPatternSessions {
+		if len(members) < MinPatternCases || SessionCount(members) < MinPatternSessions {
 			continue
 		}
 		pattern := centralPattern(runs, group)
-		if taken[slug(pattern.Name)] {
+		name := habits.Slug(pattern.Name)
+		if taken[name] {
 			continue
 		}
+		taken[name] = true
 		found = append(found, habits.NewSuggestion{
 			Kind:      habits.SuggestionNew,
 			HabitText: pattern.HabitText,
@@ -64,16 +68,12 @@ func agreedNumbers(runs [][]Pattern, group []patternRef) []int {
 	}
 	var numbers []int
 	for number, count := range named {
-		if count >= minPatternRuns {
+		if count >= MinPatternRuns {
 			numbers = append(numbers, number)
 		}
 	}
 	slices.Sort(numbers)
 	return numbers
-}
-
-func slug(name string) string {
-	return strings.Trim(nameSeparators.ReplaceAllString(strings.ToLower(name), "-"), "-")
 }
 
 func sharedCount(first, second []int) int {

@@ -88,6 +88,22 @@ func TestMigrate(t *testing.T) {
 }
 
 func TestMigrateSuggestions(t *testing.T) {
+	t.Run("gives a shipped habit the epoch as creation time", func(t *testing.T) {
+		ctx := t.Context()
+		repo := setup(ctx, t)
+		provider, err := newProvider(testDB)
+		require.NoError(t, err)
+		_, err = provider.DownTo(ctx, 0)
+		require.NoError(t, err)
+
+		require.NoError(t, Migrate(ctx, testDB))
+
+		list, err := repo.ListHabits(ctx)
+		require.NoError(t, err)
+		require.NotEmpty(t, list)
+		assert.True(t, list[0].CreatedAt.Equal(time.Unix(0, 0)), list[0].CreatedAt)
+	})
+
 	t.Run("backfills the sorted habit of undecided cases only", func(t *testing.T) {
 		ctx := t.Context()
 		repo := setup(ctx, t)

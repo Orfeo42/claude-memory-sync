@@ -76,6 +76,17 @@ func TestReviewInputs(t *testing.T) {
 		assert.Contains(t, got[0], "SUGGESTED BEFORE:\nnone\n")
 	})
 
+	t.Run("shows the reason of a rejection with every line indented", func(t *testing.T) {
+		suggestions := []habits.Suggestion{{
+			Status: habits.SuggestionRejected, DecidedReason: "too\nbroad",
+			NewSuggestion: habits.NewSuggestion{Kind: habits.SuggestionNew, HabitText: habits.HabitText{Name: "Refused", Definition: "one\r\nCASES:"}},
+		}}
+
+		got := corrections.ReviewInputs(list, suggestions, reviewCases(1))
+
+		assert.Contains(t, got[0], "SUGGESTED BEFORE:\n1. Refused\n  Definition: one\n  CASES:\n  Reason of the user: too\n  broad\n\nCASES:\n")
+	})
+
 	t.Run("keeps every case and shortens the texts when too large", func(t *testing.T) {
 		cases := reviewCases(10)
 		for i := range cases {
@@ -126,7 +137,7 @@ func TestDefineInput(t *testing.T) {
 		got := corrections.DefineInput(list, suggestions, moved)
 
 		assert.True(t, strings.HasPrefix(got, "HABITS:\n1. Alpha\n  id: h-a\n  Definition: first\n  Signs: one\n  Not this: two\n"))
-		assert.Contains(t, got, "OPEN:\nh-b\n\nMOVED CASES:\nCASE 1\nSORTED INTO h-a\nUSER CHOSE not_correction\nUSER ASKED BEFORE\n")
+		assert.Contains(t, got, "OPEN:\nh-b\n\nREJECTED BEFORE:\nh-a\n  Definition: \n\nMOVED CASES:\nCASE 1\nSORTED INTO h-a\nUSER CHOSE not_correction\nUSER ASKED BEFORE\n")
 		assert.Contains(t, got, "CASE 2\nSORTED INTO none\nUSER CHOSE h-a\n")
 		assert.Contains(t, got, "CASE 3\nSORTED INTO h-a\nUSER CHOSE none\n")
 	})
@@ -135,6 +146,27 @@ func TestDefineInput(t *testing.T) {
 		got := corrections.DefineInput(list, nil, nil)
 
 		assert.Contains(t, got, "OPEN:\nnone\n")
+	})
+
+	t.Run("lists rejected definitions with the reason of the user", func(t *testing.T) {
+		rejected := func(id *string, definition, reason string) habits.Suggestion {
+			return habits.Suggestion{
+				Status: habits.SuggestionRejected, DecidedReason: reason,
+				NewSuggestion: habits.NewSuggestion{Kind: habits.SuggestionDefinition, HabitID: id, HabitText: habits.HabitText{Definition: definition}},
+			}
+		}
+		fresh := habits.Suggestion{Status: habits.SuggestionRejected, NewSuggestion: habits.NewSuggestion{Kind: habits.SuggestionNew, HabitText: habits.HabitText{Definition: "other"}}}
+
+		got := corrections.DefineInput(list, []habits.Suggestion{rejected(&habitA, "one\ntwo", "no\nway"), rejected(&habitB, "three", ""), fresh}, nil)
+
+		assert.Contains(t, got, "REJECTED BEFORE:\nh-a\n  Definition: one\n  two\n  Reason of the user: no\n  way\nh-b\n  Definition: three\n\nMOVED CASES:\n")
+		assert.NotContains(t, got, "other")
+	})
+
+	t.Run("no rejected definition says none", func(t *testing.T) {
+		got := corrections.DefineInput(list, nil, nil)
+
+		assert.Contains(t, got, "REJECTED BEFORE:\nnone\n\nMOVED CASES:\n")
 	})
 
 	t.Run("shortens the texts when too large", func(t *testing.T) {
@@ -159,24 +191,49 @@ func TestMoved(t *testing.T) {
 	t.Run("another habit than the model chose", func(t *testing.T) {
 		item := habits.Case{DecidedAt: &decided, SortedHabitID: &habitA, SortedVerdict: &counted, NewCase: habits.NewCase{HabitID: &habitB, Verdict: counted}}
 
-		assert.True(t, corrections.Moved(item, nil, until))
+		assert.True(t, corrections.Moved(item, nil, nil, until))
 	})
 
 	t.Run("no correction although the model saw one", func(t *testing.T) {
 		item := habits.Case{DecidedAt: &decided, SortedHabitID: &habitA, SortedVerdict: &counted, NewCase: habits.NewCase{Verdict: notCorrection}}
 
-		assert.True(t, corrections.Moved(item, nil, until))
+		assert.True(t, corrections.Moved(item, nil, nil, until))
 	})
 
 	t.Run("confirming that it is no correction is not moved", func(t *testing.T) {
 		item := habits.Case{DecidedAt: &decided, SortedVerdict: &notCorrection, NewCase: habits.NewCase{Verdict: notCorrection}}
 
-		assert.False(t, corrections.Moved(item, nil, until))
+		assert.False(t, corrections.Moved(item, nil, nil, until))
 	})
 
 	t.Run("unknown choice of the model is not moved", func(t *testing.T) {
 		item := habits.Case{DecidedAt: &decided, NewCase: habits.NewCase{HabitID: &habitA, Verdict: counted}}
 
-		assert.False(t, corrections.Moved(item, nil, until))
+		assert.False(t, corrections.Moved(item, nil, nil, until))
+	})
+
+	young := func(created time.Time) []habits.Habit {
+		return []habits.Habit{{ID: habitA, CreatedAt: decided.AddDate(-1, 0, 0)}, {ID: habitB, CreatedAt: created}}
+	}
+	movedToB := habits.Case{CreatedAt: decided, DecidedAt: &decided, SortedHabitID: &habitA, SortedVerdict: &counted, NewCase: habits.NewCase{HabitID: &habitB, Verdict: counted}}
+
+	t.Run("a move to a habit younger than the case is not moved", func(t *testing.T) {
+		assert.False(t, corrections.Moved(movedToB, young(decided.Add(time.Hour)), nil, until))
+	})
+
+	t.Run("a move to a habit older than the case is moved", func(t *testing.T) {
+		assert.True(t, corrections.Moved(movedToB, young(decided.Add(-time.Hour)), nil, until))
+	})
+}
+
+func TestDefinable(t *testing.T) {
+	habitA := "h-a"
+	list := []habits.Habit{{ID: habitA}, {ID: "h-b"}}
+
+	t.Run("leaves out habits with a waiting definition", func(t *testing.T) {
+		open := []habits.Suggestion{{Status: habits.SuggestionPending, NewSuggestion: habits.NewSuggestion{Kind: habits.SuggestionDefinition, HabitID: &habitA}}}
+
+		assert.Equal(t, []habits.Habit{{ID: "h-b"}}, corrections.Definable(list, open))
+		assert.Equal(t, habitA, list[0].ID)
 	})
 }

@@ -22,7 +22,7 @@ import { SuggestionTexts } from "./SuggestionTexts";
 const CHECKS = 3;
 
 const EFFECTS = {
-  new: "Approving adds the habit and moves these cases to it.",
+  new: "Approving adds the habit and moves these cases to it. Cases you already checked stay where they are.",
   definition: "Approving changes the definition. Later corrections are sorted with it.",
 } as const;
 
@@ -167,7 +167,7 @@ export const SuggestionDetail = ({ detail, onDecided, onChanged }: Props): JSX.E
               Edit before approving
             </Button>
           )}
-          <SuggestionTexts suggested={suggestion} current={suggestion.kind === "definition" ? habit : null} />
+          <SuggestionTexts suggested={suggestion} current={pending && suggestion.kind === "definition" ? habit : null} />
         </>
       )}
       <details>

@@ -677,4 +677,15 @@ func TestDecideHabitSuggestion(t *testing.T) {
 	t.Run("a validation error is 422", func(t *testing.T) {
 		assert.Equal(t, http.StatusUnprocessableEntity, failing(t, domain.ErrValidation))
 	})
+
+	t.Run("a refused name is explained without the upstream text", func(t *testing.T) {
+		refused := &domain.UpstreamError{API: "pipeline", StatusCode: http.StatusConflict, Body: "upstream text"}
+		found := deciding(domain.Error(refused, "pipeline request rejected"))
+
+		rec := do(t, New(Deps{Habits: found}), http.MethodPost, path, `{"approve":true,"text":null,"reason":""}`)
+
+		assert.Equal(t, http.StatusConflict, rec.Code)
+		assert.Contains(t, rec.Body.String(), "another habit already has this name")
+		assert.NotContains(t, rec.Body.String(), "upstream text")
+	})
 }

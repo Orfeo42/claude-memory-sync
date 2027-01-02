@@ -14,6 +14,7 @@ const COUNTERS: Partial<Record<string, Forms>> = {
   archived: ["note archived", "notes archived"],
   batches_waiting: ["part waiting for the next run", "parts waiting for the next run"],
   blocked: ["change blocked", "changes blocked"],
+  cases_left_out: ["older case left out", "older cases left out"],
   cases_moved: ["case you moved", "cases you moved"],
   cases_read: ["case read", "cases read"],
   cleaned: ["file cleaned", "files cleaned"],

@@ -140,16 +140,16 @@ func TestRunnerHabitsReview(t *testing.T) {
 		f.run(t)
 
 		require.Equal(t, runs.StatusSucceeded, f.rec.status, string(f.rec.summary))
-		assert.Equal(t, map[string]int{"cases_read": 6, "cases_moved": 1, "habits_suggested": 1, "definitions_suggested": 1}, f.counts(t))
+		assert.Equal(t, map[string]int{"cases_read": 6, "cases_moved": 1, "cases_left_out": 0, "habits_suggested": 1, "definitions_suggested": 1}, f.counts(t))
 		require.Len(t, f.requests, 4)
 		for _, req := range f.requests {
 			assert.Equal(t, "opus", req.Model)
 			assert.NotEmpty(t, req.Schema)
 		}
-		assert.Contains(t, f.requests[0].Prompt, "CASE 1 (session 1, sorted into: Alpha)\nUSER ASKED BEFORE")
-		assert.Less(t, strings.Index(f.requests[0].Prompt, "no 1"), strings.Index(f.requests[0].Prompt, "no 6"))
-		assert.Greater(t, strings.Index(f.requests[1].Prompt, "no 1"), strings.Index(f.requests[1].Prompt, "no 6"))
-		assert.Contains(t, f.requests[3].Prompt, "SORTED INTO none\nUSER CHOSE h-a\n")
+		assert.Contains(t, f.requests[0].Prompt, "SORTED INTO none\nUSER CHOSE h-a\n")
+		assert.Contains(t, f.requests[1].Prompt, "CASE 1 (session 1, sorted into: Alpha)\nUSER ASKED BEFORE")
+		assert.Less(t, strings.Index(f.requests[1].Prompt, "no 1"), strings.Index(f.requests[1].Prompt, "no 6"))
+		assert.Greater(t, strings.Index(f.requests[2].Prompt, "no 1"), strings.Index(f.requests[2].Prompt, "no 6"))
 		review := f.review(t)
 		assert.Equal(t, f.state.Now, review.Until)
 		require.Len(t, review.Suggestions, 2)
@@ -180,31 +180,135 @@ func TestRunnerHabitsReview(t *testing.T) {
 		assert.Empty(t, f.notifier.SendCalls())
 	})
 
-	t.Run("too few corrections skip the search and still save", func(t *testing.T) {
-		f := newReviewFixture(t)
-		f.cases = f.cases[2:]
-
+	skipped := func(t *testing.T, f *reviewFixture) {
+		t.Helper()
 		f.run(t)
 
 		require.Equal(t, runs.StatusSucceeded, f.rec.status, string(f.rec.summary))
 		assert.Empty(t, f.requests)
-		assert.Equal(t, runs.StepSkipped, f.rec.stepNamed(stepFindPrefix+"1").Status)
-		assert.Equal(t, runs.StepSkipped, f.rec.stepNamed(stepDefine).Status)
-		assert.Empty(t, f.review(t).Suggestions)
+		step := f.rec.stepNamed(stepFindPrefix + "1")
+		assert.Equal(t, runs.StepSkipped, step.Status)
+		require.NotNil(t, step.OutputTail)
+		assert.Equal(t, "fewer than 5 corrections from 3 sessions; they are read again next time", *step.OutputTail)
+		assert.Empty(t, f.store.AddHabitReviewCalls())
+		assert.Empty(t, f.notifier.SendCalls())
+	}
+
+	t.Run("four cases in the first run store nothing", func(t *testing.T) {
+		f := newReviewFixture(t)
+		f.state.LastUntil = nil
+		f.cases = []habits.Case{f.cases[0], f.cases[3], f.cases[4], f.cases[5]}
+
+		skipped(t, f)
 	})
 
-	t.Run("too few sessions skip the search", func(t *testing.T) {
+	t.Run("too few sessions store nothing", func(t *testing.T) {
 		f := newReviewFixture(t)
 		for i := range f.cases {
 			f.cases[i].Session = "only"
-			f.cases[i].DecidedAt = nil
+		}
+
+		skipped(t, f)
+	})
+
+	t.Run("only the newest counted cases are read", func(t *testing.T) {
+		f := newReviewFixture(t)
+		f.cases = nil
+		for number := habitsReviewMaxCases + 1; number > 0; number-- {
+			f.cases = append(f.cases, reviewCase(number, nil, nil, nil))
 		}
 
 		f.run(t)
 
-		assert.Empty(t, f.requests)
-		assert.Equal(t, runs.StepSkipped, f.rec.stepNamed(stepFindPrefix+"1").Status)
-		f.review(t)
+		assert.Equal(t, habitsReviewMaxCases, f.counts(t)["cases_read"])
+		assert.Equal(t, 1, f.counts(t)["cases_left_out"])
+		require.NotEmpty(t, f.requests)
+		assert.Contains(t, f.requests[0].Prompt, "  no "+strconv.Itoa(habitsReviewMaxCases+1)+"\n")
+		assert.NotContains(t, f.requests[0].Prompt, "  no 1\n")
+	})
+
+	t.Run("only the newest moved cases are read", func(t *testing.T) {
+		f := newReviewFixture(t)
+		habitA := "h-a"
+		decided := f.state.LastUntil.Add(time.Hour)
+		f.cases = nil
+		for number := habitsReviewMaxCases + 1; number > 0; number-- {
+			f.cases = append(f.cases, reviewCase(number, &decided, nil, &habitA))
+		}
+
+		f.run(t)
+
+		assert.Equal(t, habitsReviewMaxCases, f.counts(t)["cases_moved"])
+		require.NotEmpty(t, f.requests)
+		assert.NotContains(t, f.requests[0].Prompt, "  no 1\n")
+	})
+
+	twoHabits := func(context.Context) ([]habits.Habit, error) {
+		return []habits.Habit{
+			{ID: "h-a", Name: "Alpha", Definition: "d", Instead: "i", Signs: []string{"s"}, NotThis: []string{"n"}},
+			{ID: "h-b", Name: "Beta", Definition: "d", Instead: "i"},
+		}, nil
+	}
+	waiting := func(ids ...string) func(context.Context, habits.SuggestionStatus) ([]habits.Suggestion, error) {
+		return func(context.Context, habits.SuggestionStatus) ([]habits.Suggestion, error) {
+			out := make([]habits.Suggestion, 0, len(ids))
+			for _, id := range ids {
+				out = append(out, habits.Suggestion{Status: habits.SuggestionPending, NewSuggestion: habits.NewSuggestion{Kind: habits.SuggestionDefinition, HabitID: &id}})
+			}
+			return out, nil
+		}
+	}
+
+	t.Run("an entry for an open habit is dropped and the valid one kept", func(t *testing.T) {
+		f := newReviewFixture(t)
+		f.store.ListHabitsFunc = twoHabits
+		f.store.ListHabitSuggestionsFunc = waiting("h-b")
+		open := `{"habit":"h-b","name":"Beta","definition":"x","instead":"i","signs":[],"not_this":[],"reason":"r","cases":[1]}`
+		f.defines = []string{strings.Replace(reviewDefined, `{"changes":[`, `{"changes":[`+open+`,`, 1)}
+
+		f.run(t)
+
+		require.Equal(t, runs.StatusSucceeded, f.rec.status, string(f.rec.summary))
+		assert.Contains(t, f.requests[0].Schema, `"enum":["h-a"]`)
+		assert.Equal(t, `{"definitions":1,"dropped":1}`, *f.rec.stepNamed(stepDefine).OutputTail)
+		assert.Equal(t, 1, f.counts(t)["definitions_suggested"])
+	})
+
+	t.Run("every habit waiting skips the definitions", func(t *testing.T) {
+		f := newReviewFixture(t)
+		f.store.ListHabitSuggestionsFunc = waiting("h-a")
+
+		f.run(t)
+
+		require.Equal(t, runs.StatusSucceeded, f.rec.status, string(f.rec.summary))
+		assert.Len(t, f.requests, 3)
+		step := f.rec.stepNamed(stepDefine)
+		assert.Equal(t, runs.StepSkipped, step.Status)
+		assert.Equal(t, "every habit has a definition waiting for a decision", *step.OutputTail)
+		assert.Len(t, f.review(t).Suggestions, 1)
+	})
+
+	t.Run("an invalid pattern is counted as dropped", func(t *testing.T) {
+		f := newReviewFixture(t)
+		mixed := strings.Replace(reviewFound, `{"patterns":[`, `{"patterns":[{"name":"","definition":"d","instead":"i","signs":[],"not_this":[],"why_not_covered":"w","cases":[1]},`, 1)
+		f.finds = []string{mixed, reviewFound, reviewNothing}
+
+		f.run(t)
+
+		assert.Equal(t, `{"patterns":1,"dropped":1}`, *f.rec.stepNamed(stepFindPrefix + "1").OutputTail)
+		assert.Equal(t, 1, f.counts(t)["habits_suggested"])
+	})
+
+	t.Run("a move to a habit younger than the case does not count", func(t *testing.T) {
+		f := newReviewFixture(t)
+		f.store.ListHabitsFunc = func(context.Context) ([]habits.Habit, error) {
+			return []habits.Habit{{ID: "h-a", Name: "Alpha", CreatedAt: f.state.Now}}, nil
+		}
+
+		f.run(t)
+
+		assert.Zero(t, f.counts(t)["cases_moved"])
+		assert.Equal(t, runs.StepSkipped, f.rec.stepNamed(stepDefine).Status)
 	})
 
 	t.Run("one failed call leaves the others counting", func(t *testing.T) {
@@ -229,7 +333,7 @@ func TestRunnerHabitsReview(t *testing.T) {
 		require.ErrorIs(t, err, domain.ErrUpstream)
 		assert.Equal(t, runs.StatusFailed, f.rec.status)
 		assert.Empty(t, f.store.AddHabitReviewCalls())
-		assert.Len(t, f.requests, 3)
+		assert.Len(t, f.requests, 4)
 		require.Len(t, f.notifier.SendCalls(), 1)
 		assert.Equal(t, "#/activity/run-1", f.notifier.SendCalls()[0].Ev.ReportPath)
 	})
@@ -276,6 +380,7 @@ func TestRunnerHabitsReview(t *testing.T) {
 		require.ErrorIs(t, err, domain.ErrValidation)
 		assert.Equal(t, runs.StatusFailed, f.rec.status)
 		assert.Equal(t, runs.StepFailed, f.rec.stepNamed(stepDefine).Status)
+		assert.Len(t, f.requests, 1)
 		assert.Empty(t, f.store.AddHabitReviewCalls())
 	})
 
@@ -299,7 +404,7 @@ func TestRunnerHabitsReview(t *testing.T) {
 		require.Len(t, calls, 2)
 		assert.Equal(t, habitsReviewPageSize, calls[0].Filter.Limit)
 		assert.Equal(t, &habits.CaseCursor{At: first[len(first)-1].At, ID: "cursor"}, calls[1].Filter.Before)
-		assert.Equal(t, habitsReviewPageSize+len(f.cases), f.counts(t)["cases_read"])
+		assert.Equal(t, habitsReviewPageSize+len(f.cases), f.counts(t)["cases_read"]+f.counts(t)["cases_left_out"])
 	})
 
 	t.Run("the first review reads everything", func(t *testing.T) {
@@ -312,34 +417,44 @@ func TestRunnerHabitsReview(t *testing.T) {
 		assert.Equal(t, 1, f.counts(t)["cases_moved"])
 	})
 
-	failing := map[string]func(*MockHabitStore){
-		"state": func(s *MockHabitStore) {
-			s.HabitReviewStateFunc = func(context.Context) (habits.ReviewState, error) { return habits.ReviewState{}, domain.ErrUpstream }
-		},
-		"habits": func(s *MockHabitStore) {
-			s.ListHabitsFunc = func(context.Context) ([]habits.Habit, error) { return nil, domain.ErrUpstream }
-		},
-		"suggestions": func(s *MockHabitStore) {
-			s.ListHabitSuggestionsFunc = func(context.Context, habits.SuggestionStatus) ([]habits.Suggestion, error) {
-				return nil, domain.ErrUpstream
-			}
-		},
-		"cases": func(s *MockHabitStore) {
-			s.ListCasesFunc = func(context.Context, habits.CaseFilter) ([]habits.Case, error) { return nil, domain.ErrUpstream }
-		},
-	}
-	for name, fail := range failing {
-		t.Run("unreadable "+name+" fail the collect step", func(t *testing.T) {
-			f := newReviewFixture(t)
-			fail(f.store)
+	failsCollect := func(t *testing.T, f *reviewFixture) {
+		t.Helper()
+		_, err := f.runner.Run(t.Context(), HabitsReview, runs.TriggerManual)
 
-			_, err := f.runner.Run(t.Context(), HabitsReview, runs.TriggerManual)
-
-			require.ErrorIs(t, err, domain.ErrUpstream)
-			assert.Equal(t, runs.StepFailed, f.rec.stepNamed(stepCollect).Status)
-			assert.Empty(t, f.requests)
-		})
+		require.ErrorIs(t, err, domain.ErrUpstream)
+		assert.Equal(t, runs.StepFailed, f.rec.stepNamed(stepCollect).Status)
+		assert.Empty(t, f.requests)
 	}
+
+	t.Run("an unreadable state fails the collect step", func(t *testing.T) {
+		f := newReviewFixture(t)
+		f.store.HabitReviewStateFunc = func(context.Context) (habits.ReviewState, error) { return habits.ReviewState{}, domain.ErrUpstream }
+
+		failsCollect(t, f)
+	})
+
+	t.Run("unreadable habits fail the collect step", func(t *testing.T) {
+		f := newReviewFixture(t)
+		f.store.ListHabitsFunc = func(context.Context) ([]habits.Habit, error) { return nil, domain.ErrUpstream }
+
+		failsCollect(t, f)
+	})
+
+	t.Run("unreadable suggestions fail the collect step", func(t *testing.T) {
+		f := newReviewFixture(t)
+		f.store.ListHabitSuggestionsFunc = func(context.Context, habits.SuggestionStatus) ([]habits.Suggestion, error) {
+			return nil, domain.ErrUpstream
+		}
+
+		failsCollect(t, f)
+	})
+
+	t.Run("unreadable cases fail the collect step", func(t *testing.T) {
+		f := newReviewFixture(t)
+		f.store.ListCasesFunc = func(context.Context, habits.CaseFilter) ([]habits.Case, error) { return nil, domain.ErrUpstream }
+
+		failsCollect(t, f)
+	})
 
 	t.Run("a failed save fails the run and counts no suggestion", func(t *testing.T) {
 		f := newReviewFixture(t)

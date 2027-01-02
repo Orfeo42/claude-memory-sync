@@ -3,6 +3,8 @@ package flows
 import (
 	"slices"
 	"strconv"
+
+	"claude-memory-sync/internal/corrections"
 )
 
 const (
@@ -146,16 +148,17 @@ func habitsChart() []ChartStage {
 }
 
 func habitsReviewChart() []ChartStage {
+	enough := "Only with " + strconv.Itoa(corrections.MinPatternCases) + " or more corrections from " + strconv.Itoa(corrections.MinPatternSessions) + " or more sessions"
 	return []ChartStage{
 		{ID: chartCollectID, Title: chartCollectTitle, Steps: []ChartStep{
 			{ID: "read", Title: "Read corrections", Description: "Reads the corrections stored or changed since the last review.", Runs: []string{stepCollect}},
 		}},
-		{ID: "find", Title: "Find habits", Note: "Only with " + strconv.Itoa(habitsReviewMinCases) + " or more corrections from " + strconv.Itoa(habitsReviewMinSessions) + " or more sessions", Steps: []ChartStep{
-			{ID: "find", Title: "Look for missing habits", Description: "Asks " + strconv.Itoa(habitsReviewRuns) + " times for faults that no habit describes well.", Prompt: habitsReviewPrompt, Runs: []string{stepFindPrefix}},
-			{ID: "compare", Title: "Keep what is found twice", Description: "Keeps only the faults that at least " + strconv.Itoa(habitsReviewMinRuns) + " answers share.", Runs: []string{stepCompare}},
+		{ID: "improve", Title: "Improve definitions", Note: enough, Steps: []ChartStep{
+			{ID: "define", Title: "Improve definitions", Description: "Suggests clearer definitions for the habits that led to corrections you moved.", When: "Only when you moved corrections and a habit has no definition waiting", Prompt: habitsDefinePrompt, Runs: []string{stepDefine}},
 		}},
-		{ID: "improve", Title: "Improve definitions", Steps: []ChartStep{
-			{ID: "define", Title: "Improve definitions", Description: "Suggests clearer definitions for the habits that led to corrections you moved.", When: "Only when you moved corrections", Prompt: habitsDefinePrompt, Runs: []string{stepDefine}},
+		{ID: "find", Title: "Find habits", Note: enough, Steps: []ChartStep{
+			{ID: "find", Title: "Look for missing habits", Description: "Asks " + strconv.Itoa(habitsReviewRuns) + " times for faults that no habit describes well.", Prompt: habitsReviewPrompt, Runs: []string{stepFindPrefix}},
+			{ID: "compare", Title: "Keep what is found twice", Description: "Keeps only the faults that at least " + strconv.Itoa(corrections.MinPatternRuns) + " answers share.", Runs: []string{stepCompare}},
 		}},
 		{ID: chartSaveID, Title: "Save", Steps: []ChartStep{
 			{ID: chartSaveID, Title: "Save suggestions", Description: "Saves the suggestions for you to decide, and remembers how far the corrections were read.", Runs: []string{stepSave}},

@@ -4,26 +4,25 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"claude-memory-sync/internal/domain"
 	"claude-memory-sync/internal/habits"
-)
-
-const (
-	maxNameRunes       = 100
-	maxDefinitionRunes = 4000
-	maxInsteadRunes    = 2000
-	maxReasonRunes     = 2000
-	maxEntries         = 20
-	maxEntryRunes      = 1000
-	maxSuggestionCases = 500
 )
 
 type Pattern struct {
 	habits.HabitText
 	Reason string `json:"why_not_covered"`
 	Cases  []int  `json:"cases"`
+}
+
+type ParsedPatterns struct {
+	Patterns []Pattern
+	Dropped  int
+}
+
+type ParsedDefinitions struct {
+	Suggestions []habits.NewSuggestion
+	Dropped     int
 }
 
 type textSchema struct {
@@ -142,27 +141,29 @@ func DefineSchema(list []habits.Habit, count int) (string, error) {
 	return string(out), nil
 }
 
-func ParsePatterns(output string, count int) ([]Pattern, error) {
+func ParsePatterns(output string, count int) (ParsedPatterns, error) {
 	var answer struct {
 		Patterns []Pattern `json:"patterns"`
 	}
 	decoder := json.NewDecoder(strings.NewReader(output))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&answer); err != nil || !json.Valid([]byte(output)) || answer.Patterns == nil {
-		return nil, domain.Error(domain.ErrValidation, "habit review answer is not the expected JSON")
+		return ParsedPatterns{}, domain.Error(domain.ErrValidation, "habit review answer is not the expected JSON")
 	}
-	for i := range answer.Patterns {
-		pattern := &answer.Patterns[i]
-		cases, err := checkedEntry(&pattern.HabitText, &pattern.Reason, pattern.Cases, count)
-		if err != nil {
-			return nil, err
+	var parsed ParsedPatterns
+	for _, pattern := range answer.Patterns {
+		cases, ok := checkedEntry(&pattern.HabitText, &pattern.Reason, pattern.Cases, count)
+		if !ok {
+			parsed.Dropped++
+			continue
 		}
 		pattern.Cases = cases
+		parsed.Patterns = append(parsed.Patterns, pattern)
 	}
-	return answer.Patterns, nil
+	return parsed, nil
 }
 
-func ParseDefinitions(output string, list []habits.Habit, suggestions []habits.Suggestion, moved []habits.Case) ([]habits.NewSuggestion, error) {
+func ParseDefinitions(output string, list []habits.Habit, suggestions []habits.Suggestion, moved []habits.Case) (ParsedDefinitions, error) {
 	var answer struct {
 		Changes []struct {
 			habits.HabitText
@@ -174,31 +175,26 @@ func ParseDefinitions(output string, list []habits.Habit, suggestions []habits.S
 	decoder := json.NewDecoder(strings.NewReader(output))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&answer); err != nil || !json.Valid([]byte(output)) || answer.Changes == nil {
-		return nil, domain.Error(domain.ErrValidation, "habit definition answer is not the expected JSON")
+		return ParsedDefinitions{}, domain.Error(domain.ErrValidation, "habit definition answer is not the expected JSON")
 	}
 
-	open := openDefinitions(suggestions)
 	known := map[string]habits.Habit{}
-	for _, habit := range list {
-		if !slices.Contains(open, habit.ID) {
-			known[habit.ID] = habit
-		}
+	for _, habit := range Definable(list, suggestions) {
+		known[habit.ID] = habit
 	}
-	var changes []habits.NewSuggestion
+	var parsed ParsedDefinitions
 	for _, change := range answer.Changes {
 		habit, ok := known[change.Habit]
-		if !ok {
-			return nil, domain.Error(domain.ErrValidation, "habit definition answer names an unknown, open or repeated habit")
+		numbers, valid := checkedEntry(&change.HabitText, &change.Reason, change.Cases, len(moved))
+		if !ok || !valid {
+			parsed.Dropped++
+			continue
 		}
 		delete(known, change.Habit)
-		numbers, err := checkedEntry(&change.HabitText, &change.Reason, change.Cases, len(moved))
-		if err != nil {
-			return nil, err
-		}
 		if sameTexts(habit, change.HabitText) {
 			continue
 		}
-		changes = append(changes, habits.NewSuggestion{
+		parsed.Suggestions = append(parsed.Suggestions, habits.NewSuggestion{
 			Kind:      habits.SuggestionDefinition,
 			HabitID:   &habit.ID,
 			HabitText: change.HabitText,
@@ -207,17 +203,10 @@ func ParseDefinitions(output string, list []habits.Habit, suggestions []habits.S
 			RunsFound: 1,
 		})
 	}
-	return changes, nil
+	return parsed, nil
 }
 
-func checkedEntry(text *habits.HabitText, reason *string, cases []int, count int) ([]int, error) {
-	if err := cleanTexts(text, reason); err != nil {
-		return nil, err
-	}
-	return indexes(cases, count)
-}
-
-func cleanTexts(text *habits.HabitText, reason *string) error {
+func checkedEntry(text *habits.HabitText, reason *string, cases []int, count int) ([]int, bool) {
 	for _, value := range []*string{&text.Name, &text.Definition, &text.Instead, reason} {
 		*value = strings.TrimSpace(*value)
 	}
@@ -226,28 +215,11 @@ func cleanTexts(text *habits.HabitText, reason *string) error {
 			entries[i] = strings.TrimSpace(entries[i])
 		}
 	}
-	entries := slices.Concat(text.Signs, text.NotThis)
-	texts := slices.Concat([]string{text.Name, text.Definition, text.Instead}, entries)
-	if slices.Contains(texts, "") {
-		return domain.Error(domain.ErrValidation, "model answer has an empty text")
+	if text.Instead == "" || habits.ValidateText(*text) != nil || habits.ValidateReason(*reason) != nil {
+		return nil, false
 	}
-	excess := []int{
-		utf8.RuneCountInString(text.Name) - maxNameRunes,
-		utf8.RuneCountInString(text.Definition) - maxDefinitionRunes,
-		utf8.RuneCountInString(text.Instead) - maxInsteadRunes,
-		utf8.RuneCountInString(*reason) - maxReasonRunes,
-		max(len(text.Signs), len(text.NotThis)) - maxEntries,
-	}
-	for _, entry := range entries {
-		excess = append(excess, utf8.RuneCountInString(entry)-maxEntryRunes)
-	}
-	if slices.Max(excess) > 0 {
-		return domain.Error(domain.ErrValidation, "model answer is too long")
-	}
-	if strings.Contains(strings.Join(texts, "")+*reason, "\x00") {
-		return domain.Error(domain.ErrValidation, "model answer has a NUL character")
-	}
-	return nil
+	numbers, err := indexes(cases, count)
+	return numbers, err == nil
 }
 
 func sameTexts(habit habits.Habit, text habits.HabitText) bool {

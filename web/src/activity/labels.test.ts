@@ -72,8 +72,15 @@ describe("labels", () => {
   });
 
   it("words the counters and steps of the habit review", () => {
-    const summary = { cases_moved: 1, cases_read: 112, definitions_suggested: 1, habits_suggested: 2 };
+    const summary = {
+      cases_left_out: 1,
+      cases_moved: 1,
+      cases_read: 112,
+      definitions_suggested: 1,
+      habits_suggested: 2,
+    };
     expect(summaryParts(makeRun({ flow: "habits-review", summary }))).toEqual([
+      "1 older case left out",
       "1 case you moved",
       "112 cases read",
       "1 better definition suggested",

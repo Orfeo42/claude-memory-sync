@@ -826,6 +826,22 @@ func TestRepositoryDecideSuggestion(t *testing.T) {
 		assert.Nil(t, gone)
 	})
 
+	t.Run("an added habit keeps its creation time on update", func(t *testing.T) {
+		ctx := t.Context()
+		repo := setup(ctx, t)
+		stored := addSuggestion(ctx, t, repo, newHabitSuggestion("Added", []string{missingID}))
+		_, err := repo.DecideSuggestion(ctx, stored.ID, habits.SuggestionDecision{Approve: true})
+		require.NoError(t, err)
+		list, err := repo.ListHabits(ctx)
+		require.NoError(t, err)
+		require.Equal(t, "added", list[0].ID)
+		assert.WithinDuration(t, time.Now(), list[0].CreatedAt, time.Minute)
+
+		updated, err := repo.UpdateHabit(ctx, "added", suggestedText("renamed"))
+		require.NoError(t, err)
+		assert.Equal(t, list[0].CreatedAt, updated.CreatedAt)
+	})
+
 	t.Run("approving keeps the edited text", func(t *testing.T) {
 		ctx := t.Context()
 		repo := setup(ctx, t)
@@ -887,10 +903,28 @@ func TestRepositoryDecideSuggestion(t *testing.T) {
 
 		_, err = repo.DecideSuggestion(ctx, stored.ID, habits.SuggestionDecision{Approve: true})
 		require.ErrorIs(t, err, domain.ErrConflict)
+		assert.Equal(t, "another habit already has this name; change the name and approve again", domain.UserMessage(err))
 		after, err := repo.ListHabits(ctx)
 		require.NoError(t, err)
 		assert.Equal(t, before, after)
 		got, err := repo.GetSuggestion(ctx, stored.ID)
+		require.NoError(t, err)
+		assert.Equal(t, habits.SuggestionPending, got.Status)
+	})
+
+	t.Run("a second new habit with the same id is a conflict and stays pending", func(t *testing.T) {
+		ctx := t.Context()
+		repo := setup(ctx, t)
+		first := addSuggestion(ctx, t, repo, newHabitSuggestion("Same name", []string{missingID}))
+		_, err := repo.DecideSuggestion(ctx, first.ID, habits.SuggestionDecision{Approve: true})
+		require.NoError(t, err)
+		second := addSuggestion(ctx, t, repo, newHabitSuggestion("same NAME!", []string{missingID}))
+
+		_, err = repo.DecideSuggestion(ctx, second.ID, habits.SuggestionDecision{Approve: true})
+
+		require.ErrorIs(t, err, domain.ErrConflict)
+		assert.Equal(t, "another habit already has this name; change the name and approve again", domain.UserMessage(err))
+		got, err := repo.GetSuggestion(ctx, second.ID)
 		require.NoError(t, err)
 		assert.Equal(t, habits.SuggestionPending, got.Status)
 	})

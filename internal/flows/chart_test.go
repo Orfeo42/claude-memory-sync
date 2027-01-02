@@ -25,7 +25,7 @@ func TestChart(t *testing.T) {
 		assert.Equal(t, []string{"prepare", "apply", "cleanup"}, ids(ProposalApply))
 		assert.Equal(t, []string{"collect", "learn"}, ids(Lessons))
 		assert.Equal(t, []string{"collect", "count"}, ids(Habits))
-		assert.Equal(t, []string{"collect", "find", "improve", "save"}, ids(HabitsReview))
+		assert.Equal(t, []string{"collect", "improve", "find", "save"}, ids(HabitsReview))
 	})
 
 	t.Run("stage and step ids are unique per flow", func(t *testing.T) {

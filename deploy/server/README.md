@@ -93,7 +93,7 @@ the API) and wins over the env value; removing it falls back to
 `CLAUDE_CODE_OAUTH_TOKEN`. Never set `ANTHROPIC_API_KEY` in the
 environment: synth refuses to run any LLM step while it is present.
 
-Schedules: each flow's cron expression (5 fields, in `TZ`) is editable on the Settings, Flows page, one card per flow, with reset to default (intake `*/45 * * * *`, lessons `0 0 * * *`, habits `30 0 * * *`, dream `0 1 * * *`, proposal-apply `*/10 * * * *`). The same card starts a flow on demand ("Run now"); run history (kept 90 days) with per-step results is on the Activity page.
+Schedules: each flow's cron expression (5 fields, in `TZ`) is editable on the Settings, Flows page, one card per flow, with reset to default (intake `*/45 * * * *`, lessons `0 0 * * *`, habits `30 0 * * *`, habits-review `0 2 1,15 * *`, dream `0 1 * * *`, proposal-apply `*/10 * * * *`). The same card starts a flow on demand ("Run now"); run history (kept 90 days) with per-step results is on the Activity page.
 
 Prompts: each LLM prompt is editable, with version history and reset to the default embedded in the image. The chart of a flow on the Settings, Flows page leads to its prompts, and the chat prompts are listed below the flow cards. Model and other parameters are on the Settings page.
 

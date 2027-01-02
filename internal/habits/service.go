@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"math"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -24,10 +25,12 @@ const (
 	maxEntries         = 20
 	maxEntryRunes      = 1000
 	maxReasonRunes     = 2000
-	maxSuggestionCases = 500
-
-	minRateBase = 50
+	minRateBase        = 50
 )
+
+const MaxSuggestionCases = 500
+
+var slugSeparators = regexp.MustCompile(`[^a-z0-9]+`)
 
 type Service struct {
 	repo Repository
@@ -50,7 +53,7 @@ func (s *Service) ListHabits(ctx context.Context) ([]Habit, error) {
 }
 
 func (s *Service) UpdateHabit(ctx context.Context, id string, text HabitText) (Habit, error) {
-	if err := validateHabitText(text); err != nil {
+	if err := ValidateText(text); err != nil {
 		return Habit{}, domain.WrapError(err, slog.String("habit_id", id))
 	}
 	if text.Signs == nil {
@@ -316,7 +319,7 @@ func (s *Service) SuggestionCases(ctx context.Context, id string) ([]Case, error
 }
 
 func (s *Service) DecideSuggestion(ctx context.Context, id string, decision SuggestionDecision) (Suggestion, error) {
-	if err := validateReason(decision.Reason); err != nil {
+	if err := ValidateReason(decision.Reason); err != nil {
 		return Suggestion{}, domain.WrapError(err, slog.String("suggestion_id", id))
 	}
 	if decision.Text != nil && !decision.Approve {
@@ -324,7 +327,7 @@ func (s *Service) DecideSuggestion(ctx context.Context, id string, decision Sugg
 	}
 	if decision.Text != nil {
 		text := *decision.Text
-		if err := validateHabitText(text); err != nil {
+		if err := ValidateText(text); err != nil {
 			return Suggestion{}, domain.WrapError(err, slog.String("suggestion_id", id))
 		}
 		if text.Signs == nil {
@@ -345,6 +348,10 @@ func (s *Service) DecideSuggestion(ctx context.Context, id string, decision Sugg
 		slog.String("status", string(decided.Status)),
 	)
 	return decided, nil
+}
+
+func Slug(name string) string {
+	return strings.Trim(slugSeparators.ReplaceAllString(strings.ToLower(name), "-"), "-")
 }
 
 func perHundred(count, total int) *float64 {
@@ -401,16 +408,16 @@ func validateSuggestion(suggestion NewSuggestion, known map[string]bool) error {
 	default:
 		return domain.Error(domain.ErrValidation, "unknown suggestion kind")
 	}
-	if len(suggestion.CaseIDs) < minCases || len(suggestion.CaseIDs) > maxSuggestionCases {
+	if len(suggestion.CaseIDs) < minCases || len(suggestion.CaseIDs) > MaxSuggestionCases {
 		return domain.Error(domain.ErrValidation, "wrong number of cases")
 	}
 	if suggestion.RunsFound <= 0 {
 		return domain.Error(domain.ErrValidation, "runs found must be positive")
 	}
-	return errors.Join(validateReason(suggestion.Reason), validateHabitText(suggestion.HabitText))
+	return errors.Join(ValidateReason(suggestion.Reason), ValidateText(suggestion.HabitText))
 }
 
-func validateReason(reason string) error {
+func ValidateReason(reason string) error {
 	if strings.Contains(reason, "\x00") || utf8.RuneCountInString(reason) > maxReasonRunes {
 		return domain.Error(domain.ErrValidation, "reason is too long or holds a NUL character")
 	}
@@ -436,7 +443,7 @@ func validateSource(machine, project, session string) error {
 	return nil
 }
 
-func validateHabitText(text HabitText) error {
+func ValidateText(text HabitText) error {
 	required := slices.Concat([]string{text.Name, text.Definition}, text.Signs, text.NotThis)
 	if slices.ContainsFunc(required, func(value string) bool { return strings.TrimSpace(value) == "" }) {
 		return domain.Error(domain.ErrValidation, "habit text is empty")

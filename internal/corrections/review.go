@@ -15,6 +15,7 @@ const (
 	headingCases     = "CASES:"
 	headingOpen      = "OPEN:"
 	headingMoved     = "MOVED CASES:"
+	headingRejected  = "REJECTED BEFORE:"
 	headingCase      = "CASE "
 	headingSorted    = "SORTED INTO "
 	headingChose     = "USER CHOSE "
@@ -47,8 +48,7 @@ func ReviewInputs(list []habits.Habit, suggestions []habits.Suggestion, cases []
 			continue
 		}
 		suggested++
-		head.WriteString(strconv.Itoa(suggested) + ". " + suggestion.Name + "\n")
-		head.WriteString(indent + "Definition: " + suggestion.Definition + "\n")
+		writeSuggestion(&head, strconv.Itoa(suggested)+". "+suggestion.Name, suggestion)
 	}
 	if suggested == 0 {
 		head.WriteString(emptyList + "\n")
@@ -91,6 +91,18 @@ func DefineInput(list []habits.Habit, suggestions []habits.Suggestion, moved []h
 	for _, id := range open {
 		head.WriteString(id + "\n")
 	}
+	head.WriteString("\n" + headingRejected + "\n")
+	rejected := 0
+	for _, suggestion := range suggestions {
+		if suggestion.Kind != habits.SuggestionDefinition || suggestion.Status != habits.SuggestionRejected || suggestion.HabitID == nil {
+			continue
+		}
+		rejected++
+		writeSuggestion(&head, *suggestion.HabitID, suggestion)
+	}
+	if rejected == 0 {
+		head.WriteString(emptyList + "\n")
+	}
 	head.WriteString("\n" + headingMoved + "\n")
 
 	headers := make([]string, len(moved))
@@ -100,11 +112,27 @@ func DefineInput(list []habits.Habit, suggestions []habits.Suggestion, moved []h
 	return head.String() + strings.Join(caseBlocks(utf8.RuneCountInString(head.String()), headers, moved), "")
 }
 
-func Moved(item habits.Case, after *time.Time, until time.Time) bool {
+func writeSuggestion(out *strings.Builder, title string, suggestion habits.Suggestion) {
+	out.WriteString(title + "\n")
+	out.WriteString(indent + "Definition: " + indented(suggestion.Definition) + "\n")
+	if suggestion.DecidedReason != "" {
+		out.WriteString(indent + "Reason of the user: " + indented(suggestion.DecidedReason) + "\n")
+	}
+}
+
+func Definable(list []habits.Habit, suggestions []habits.Suggestion) []habits.Habit {
+	open := openDefinitions(suggestions)
+	return slices.DeleteFunc(slices.Clone(list), func(habit habits.Habit) bool { return slices.Contains(open, habit.ID) })
+}
+
+func Moved(item habits.Case, list []habits.Habit, after *time.Time, until time.Time) bool {
 	if item.SortedVerdict == nil || item.DecidedAt == nil || item.DecidedAt.After(until) || after != nil && !item.DecidedAt.After(*after) {
 		return false
 	}
-	return answer(item) != sortedAnswer(item)
+	younger := slices.ContainsFunc(list, func(habit habits.Habit) bool {
+		return item.HabitID != nil && habit.ID == *item.HabitID && habit.CreatedAt.After(item.CreatedAt)
+	})
+	return !younger && answer(item) != sortedAnswer(item)
 }
 
 func sortedAnswer(item habits.Case) string {
@@ -149,7 +177,7 @@ func caseIDs(cases []habits.Case) []string {
 	for _, item := range cases {
 		ids = append(ids, item.ID)
 	}
-	return ids[max(len(ids)-maxSuggestionCases, 0):]
+	return ids[max(len(ids)-habits.MaxSuggestionCases, 0):]
 }
 
 func caseBlocks(headChars int, headers []string, cases []habits.Case) []string {

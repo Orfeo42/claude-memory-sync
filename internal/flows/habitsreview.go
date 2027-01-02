@@ -17,11 +17,9 @@ const (
 	habitsReviewPrompt = "habits-review"
 	habitsDefinePrompt = "habits-define"
 
-	habitsReviewRuns        = 3
-	habitsReviewMinRuns     = 2
-	habitsReviewMinCases    = 5
-	habitsReviewMinSessions = 3
-	habitsReviewPageSize    = 500
+	habitsReviewRuns     = 3
+	habitsReviewPageSize = 500
+	habitsReviewMaxCases = 300
 )
 
 type reviewWork struct {
@@ -30,6 +28,8 @@ type reviewWork struct {
 	suggestions []habits.Suggestion
 	counted     []habits.Case
 	moved       []habits.Case
+	leftOut     int
+	tooFew      bool
 }
 
 type reviewCollected struct {
@@ -41,6 +41,7 @@ type reviewCollected struct {
 func (r *Runner) habitsReview(ctx context.Context, x *run) error {
 	x.count("cases_read", 0)
 	x.count("cases_moved", 0)
+	x.count("cases_left_out", 0)
 	x.count("habits_suggested", 0)
 	x.count("definitions_suggested", 0)
 
@@ -53,6 +54,7 @@ func (r *Runner) habitsReview(ctx context.Context, x *run) error {
 		}
 		x.count("cases_read", len(work.counted))
 		x.count("cases_moved", len(work.moved))
+		x.count("cases_left_out", work.leftOut)
 		out, err := json.Marshal(reviewCollected{Cases: len(work.counted), Moved: len(work.moved), Sessions: corrections.SessionCount(work.counted)})
 		if err != nil {
 			return "", domain.Error(err, "encode habit review plan failed")
@@ -63,11 +65,16 @@ func (r *Runner) habitsReview(ctx context.Context, x *run) error {
 		return err
 	}
 
-	found, err := r.reviewFind(ctx, x, work)
+	if work.tooFew {
+		reason := "fewer than " + strconv.Itoa(corrections.MinPatternCases) + " corrections from " + strconv.Itoa(corrections.MinPatternSessions) + " sessions; they are read again next time"
+		return x.mark(ctx, stepFindPrefix+"1", reason)
+	}
+
+	definitions, err := r.reviewDefine(ctx, x, work)
 	if err != nil {
 		return err
 	}
-	definitions, err := r.reviewDefine(ctx, x, work)
+	found, err := r.reviewFind(ctx, x, work)
 	if err != nil {
 		return err
 	}
@@ -97,10 +104,14 @@ func (r *Runner) reviewCollect(ctx context.Context) (reviewWork, error) {
 		if item.Verdict == habits.VerdictCounted {
 			work.counted = append(work.counted, item)
 		}
-		if corrections.Moved(item, state.LastUntil, state.Now) {
+		if corrections.Moved(item, list, state.LastUntil, state.Now) {
 			work.moved = append(work.moved, item)
 		}
 	}
+	work.tooFew = len(work.counted) < corrections.MinPatternCases || corrections.SessionCount(work.counted) < corrections.MinPatternSessions
+	work.leftOut = max(len(work.counted)-habitsReviewMaxCases, 0)
+	work.counted = work.counted[work.leftOut:]
+	work.moved = work.moved[max(len(work.moved)-habitsReviewMaxCases, 0):]
 	return work, nil
 }
 
@@ -123,10 +134,6 @@ func (r *Runner) reviewCases(ctx context.Context, filter habits.CaseFilter) ([]h
 }
 
 func (r *Runner) reviewFind(ctx context.Context, x *run, work reviewWork) ([]habits.NewSuggestion, error) {
-	if len(work.counted) < habitsReviewMinCases || corrections.SessionCount(work.counted) < habitsReviewMinSessions {
-		reason := "fewer than " + strconv.Itoa(habitsReviewMinCases) + " corrections from " + strconv.Itoa(habitsReviewMinSessions) + " sessions"
-		return nil, x.mark(ctx, stepFindPrefix+"1", reason)
-	}
 	schema, err := corrections.PatternSchema(len(work.counted))
 	if err != nil {
 		return nil, err
@@ -141,11 +148,12 @@ func (r *Runner) reviewFind(ctx context.Context, x *run, work reviewWork) ([]hab
 			if err != nil {
 				return "", err
 			}
-			patterns, err = corrections.ParsePatterns(answer, len(work.counted))
+			parsed, err := corrections.ParsePatterns(answer, len(work.counted))
 			if err != nil {
 				return "", err
 			}
-			return `{"patterns":` + strconv.Itoa(len(patterns)) + `}`, nil
+			patterns = parsed.Patterns
+			return `{"patterns":` + strconv.Itoa(len(patterns)) + `,"dropped":` + strconv.Itoa(parsed.Dropped) + `}`, nil
 		})
 		if ctx.Err() != nil {
 			return nil, domain.Error(ctx.Err(), "habit review cancelled")
@@ -155,13 +163,13 @@ func (r *Runner) reviewFind(ctx context.Context, x *run, work reviewWork) ([]hab
 			answered++
 		}
 	}
-	if answered < habitsReviewMinRuns {
+	if answered < corrections.MinPatternRuns {
 		return nil, domain.Error(domain.ErrUpstream, "too few habit review calls gave an answer; the same corrections are read again next run")
 	}
 
 	var found []habits.NewSuggestion
 	err = x.step(ctx, stepCompare, func(context.Context) (string, error) {
-		found = corrections.SharedPatterns(answers, work.habits, work.counted)
+		found = corrections.SharedPatterns(answers, work.habits, work.suggestions, work.counted)
 		return `{"habits":` + strconv.Itoa(len(found)) + `}`, nil
 	})
 	return found, err
@@ -171,9 +179,13 @@ func (r *Runner) reviewDefine(ctx context.Context, x *run, work reviewWork) ([]h
 	if len(work.moved) == 0 {
 		return nil, x.mark(ctx, stepDefine, "no corrections were moved")
 	}
+	definable := corrections.Definable(work.habits, work.suggestions)
+	if len(definable) == 0 {
+		return nil, x.mark(ctx, stepDefine, "every habit has a definition waiting for a decision")
+	}
 	var definitions []habits.NewSuggestion
 	err := x.step(ctx, stepDefine, func(ctx context.Context) (string, error) {
-		schema, err := corrections.DefineSchema(work.habits, len(work.moved))
+		schema, err := corrections.DefineSchema(definable, len(work.moved))
 		if err != nil {
 			return "", err
 		}
@@ -182,11 +194,12 @@ func (r *Runner) reviewDefine(ctx context.Context, x *run, work reviewWork) ([]h
 		if err != nil {
 			return "", err
 		}
-		definitions, err = corrections.ParseDefinitions(answer, work.habits, work.suggestions, work.moved)
+		parsed, err := corrections.ParseDefinitions(answer, work.habits, work.suggestions, work.moved)
 		if err != nil {
 			return "", err
 		}
-		return `{"definitions":` + strconv.Itoa(len(definitions)) + `}`, nil
+		definitions = parsed.Suggestions
+		return `{"definitions":` + strconv.Itoa(len(definitions)) + `,"dropped":` + strconv.Itoa(parsed.Dropped) + `}`, nil
 	})
 	return definitions, err
 }

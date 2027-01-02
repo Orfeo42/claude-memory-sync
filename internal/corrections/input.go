@@ -125,6 +125,10 @@ func fitCall(limit int, fields ...*string) {
 }
 
 func writeField(out *strings.Builder, heading, text string) {
+	out.WriteString(heading + "\n" + indent + indented(text) + "\n")
+}
+
+func indented(text string) string {
 	lines := strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
-	out.WriteString(heading + "\n" + indent + strings.ReplaceAll(lines, "\n", "\n"+indent) + "\n")
+	return strings.ReplaceAll(lines, "\n", "\n"+indent)
 }

@@ -516,7 +516,9 @@ describe("InboxPage", () => {
     const detail = await detailOf("Skips the tests");
     expect(within(detail).getByText("Found in 2 of 3 checks")).toBeInTheDocument();
     expect(
-      within(detail).getByText("Approving adds the habit and moves these cases to it."),
+      within(detail).getByText(
+        "Approving adds the habit and moves these cases to it. Cases you already checked stay where they are.",
+      ),
     ).toBeInTheDocument();
     expect(within(detail).getByRole("heading", { name: "What goes wrong" })).toBeInTheDocument();
     expect(within(detail).getByRole("heading", { name: "What to do instead" })).toBeInTheDocument();
@@ -543,6 +545,19 @@ describe("InboxPage", () => {
     expect(within(detail).queryByRole("heading", { name: "What to do instead" })).toBeNull();
     expect(within(detail).queryByRole("heading", { name: "How it is recognised" })).toBeNull();
     expect(screen.queryByText(/of 3 checks/)).not.toBeInTheDocument();
+  });
+
+  it("shows the texts of an approved better definition although the habit has them now", async () => {
+    window.location.hash = "#/inbox/habits/s2";
+    const approved: HabitSuggestion = { ...better, status: "approved", decided_at: better.created_at };
+    const { name, definition, instead, signs, not_this } = better;
+    serveHabits([approved], { ...makeHabit(), name, definition, instead, signs, not_this });
+    testRender(<Harness />);
+    const detail = await detailOf("Guesses instead of reading");
+    expect(within(detail).getByText("It states a fact without any check.")).toBeInTheDocument();
+    expect(within(detail).getByText("Read the file first.")).toBeInTheDocument();
+    expect(within(detail).getByText("No file was read")).toBeInTheDocument();
+    expect(within(detail).queryByText("Now")).toBeNull();
   });
 
   it("approves without edits and opens the next suggestion", async () => {

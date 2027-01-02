@@ -3,6 +3,9 @@ ALTER TABLE habit_cases
     ADD COLUMN IF NOT EXISTS sorted_habit_id text REFERENCES habits (id),
     ADD COLUMN IF NOT EXISTS sorted_verdict  text;
 
+ALTER TABLE habits ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT 'epoch';
+ALTER TABLE habits ALTER COLUMN created_at SET DEFAULT now();
+
 UPDATE habit_cases SET sorted_habit_id = habit_id, sorted_verdict = verdict
 WHERE decided_at IS NULL AND deleted_at IS NULL AND sorted_verdict IS NULL;
 
@@ -41,3 +44,4 @@ DROP TABLE IF EXISTS habit_reviews;
 ALTER TABLE habit_cases
     DROP COLUMN IF EXISTS sorted_habit_id,
     DROP COLUMN IF EXISTS sorted_verdict;
+ALTER TABLE habits DROP COLUMN IF EXISTS created_at;

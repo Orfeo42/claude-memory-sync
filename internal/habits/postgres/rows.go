@@ -17,6 +17,7 @@ type habitRow struct {
 	Signs      []byte    `db:"signs"`
 	NotThis    []byte    `db:"not_this"`
 	Position   int       `db:"position"`
+	CreatedAt  time.Time `db:"created_at"`
 	UpdatedAt  time.Time `db:"updated_at"`
 }
 
@@ -115,6 +116,7 @@ func (r habitRow) toHabit() (habits.Habit, error) {
 		Signs:      signs,
 		NotThis:    notThis,
 		Position:   r.Position,
+		CreatedAt:  r.CreatedAt,
 		UpdatedAt:  r.UpdatedAt,
 	}, nil
 }

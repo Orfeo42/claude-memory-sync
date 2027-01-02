@@ -41,44 +41,99 @@ func TestParsePatterns(t *testing.T) {
 		got, err := corrections.ParsePatterns(`{"patterns":[`+goodPattern+`]}`, 2)
 
 		require.NoError(t, err)
-		require.Len(t, got, 1)
-		assert.Equal(t, "Guesses facts", got[0].Name)
-		assert.Equal(t, "w", got[0].Reason)
-		assert.Equal(t, []int{0, 1}, got[0].Cases)
+		require.Len(t, got.Patterns, 1)
+		assert.Equal(t, "Guesses facts", got.Patterns[0].Name)
+		assert.Equal(t, "w", got.Patterns[0].Reason)
+		assert.Equal(t, []int{0, 1}, got.Patterns[0].Cases)
 	})
 
 	t.Run("an empty list is an answer", func(t *testing.T) {
 		got, err := corrections.ParsePatterns(`{"patterns":[]}`, 2)
 
 		require.NoError(t, err)
-		assert.Empty(t, got)
+		assert.Empty(t, got.Patterns)
+		assert.Zero(t, got.Dropped)
 	})
 
-	invalid := map[string]string{
-		"prose":            "prose",
-		"missing list":     `{}`,
-		"unknown field":    `{"patterns":[],"other":1}`,
-		"trailing text":    `{"patterns":[]} x`,
-		"unknown number":   `{"patterns":[` + strings.Replace(goodPattern, "[2,1,2]", "[3]", 1) + `]}`,
-		"empty name":       `{"patterns":[` + strings.Replace(goodPattern, " Guesses facts ", "  ", 1) + `]}`,
-		"empty definition": `{"patterns":[` + strings.Replace(goodPattern, `"definition":"d"`, `"definition":""`, 1) + `]}`,
-		"empty instead":    `{"patterns":[` + strings.Replace(goodPattern, `"instead":"i"`, `"instead":""`, 1) + `]}`,
-		"empty sign":       `{"patterns":[` + strings.Replace(goodPattern, `["s"]`, `[""]`, 1) + `]}`,
-		"long name":        `{"patterns":[` + strings.Replace(goodPattern, " Guesses facts ", strings.Repeat("a", 101), 1) + `]}`,
-		"long definition":  `{"patterns":[` + strings.Replace(goodPattern, `"definition":"d"`, `"definition":"`+strings.Repeat("a", 4001)+`"`, 1) + `]}`,
-		"long instead":     `{"patterns":[` + strings.Replace(goodPattern, `"instead":"i"`, `"instead":"`+strings.Repeat("a", 2001)+`"`, 1) + `]}`,
-		"long reason":      `{"patterns":[` + strings.Replace(goodPattern, `"why_not_covered":"w"`, `"why_not_covered":"`+strings.Repeat("a", 2001)+`"`, 1) + `]}`,
-		"too many signs":   `{"patterns":[` + strings.Replace(goodPattern, `["s"]`, `[`+strings.Repeat(`"s",`, 20)+`"s"]`, 1) + `]}`,
-		"long entry":       `{"patterns":[` + strings.Replace(goodPattern, `["n"]`, `["`+strings.Repeat("a", 1001)+`"]`, 1) + `]}`,
-		"a NUL character":  `{"patterns":[` + strings.Replace(goodPattern, `"instead":"i"`, `"instead":"i\u0000"`, 1) + `]}`,
-	}
-	for name, output := range invalid {
-		t.Run(name+" is rejected", func(t *testing.T) {
-			_, err := corrections.ParsePatterns(output, 2)
+	rejected := func(t *testing.T, output string) {
+		t.Helper()
+		_, err := corrections.ParsePatterns(output, 2)
 
-			require.ErrorIs(t, err, domain.ErrValidation)
-		})
+		require.ErrorIs(t, err, domain.ErrValidation)
 	}
+	dropped := func(t *testing.T, entry string) {
+		t.Helper()
+		got, err := corrections.ParsePatterns(`{"patterns":[`+entry+`,`+goodPattern+`]}`, 2)
+
+		require.NoError(t, err)
+		assert.Equal(t, 1, got.Dropped)
+		require.Len(t, got.Patterns, 1)
+		assert.Equal(t, "Guesses facts", got.Patterns[0].Name)
+	}
+
+	t.Run("prose is rejected", func(t *testing.T) {
+		rejected(t, "prose")
+	})
+
+	t.Run("missing list is rejected", func(t *testing.T) {
+		rejected(t, `{}`)
+	})
+
+	t.Run("unknown field is rejected", func(t *testing.T) {
+		rejected(t, `{"patterns":[],"other":1}`)
+	})
+
+	t.Run("trailing text is rejected", func(t *testing.T) {
+		rejected(t, `{"patterns":[]} x`)
+	})
+
+	t.Run("a pattern with unknown number is dropped", func(t *testing.T) {
+		dropped(t, strings.Replace(goodPattern, "[2,1,2]", "[3]", 1))
+	})
+
+	t.Run("a pattern with empty name is dropped", func(t *testing.T) {
+		dropped(t, strings.Replace(goodPattern, " Guesses facts ", "  ", 1))
+	})
+
+	t.Run("a pattern with empty definition is dropped", func(t *testing.T) {
+		dropped(t, strings.Replace(goodPattern, `"definition":"d"`, `"definition":""`, 1))
+	})
+
+	t.Run("a pattern with empty instead is dropped", func(t *testing.T) {
+		dropped(t, strings.Replace(goodPattern, `"instead":"i"`, `"instead":" "`, 1))
+	})
+
+	t.Run("a pattern with empty sign is dropped", func(t *testing.T) {
+		dropped(t, strings.Replace(goodPattern, `["s"]`, `[""]`, 1))
+	})
+
+	t.Run("a pattern with long name is dropped", func(t *testing.T) {
+		dropped(t, strings.Replace(goodPattern, " Guesses facts ", strings.Repeat("a", 101), 1))
+	})
+
+	t.Run("a pattern with long definition is dropped", func(t *testing.T) {
+		dropped(t, strings.Replace(goodPattern, `"definition":"d"`, `"definition":"`+strings.Repeat("a", 4001)+`"`, 1))
+	})
+
+	t.Run("a pattern with long instead is dropped", func(t *testing.T) {
+		dropped(t, strings.Replace(goodPattern, `"instead":"i"`, `"instead":"`+strings.Repeat("a", 2001)+`"`, 1))
+	})
+
+	t.Run("a pattern with long reason is dropped", func(t *testing.T) {
+		dropped(t, strings.Replace(goodPattern, `"why_not_covered":"w"`, `"why_not_covered":"`+strings.Repeat("a", 2001)+`"`, 1))
+	})
+
+	t.Run("a pattern with too many signs is dropped", func(t *testing.T) {
+		dropped(t, strings.Replace(goodPattern, `["s"]`, `[`+strings.Repeat(`"s",`, 20)+`"s"]`, 1))
+	})
+
+	t.Run("a pattern with long entry is dropped", func(t *testing.T) {
+		dropped(t, strings.Replace(goodPattern, `["n"]`, `["`+strings.Repeat("a", 1001)+`"]`, 1))
+	})
+
+	t.Run("a pattern with a NUL character is dropped", func(t *testing.T) {
+		dropped(t, strings.Replace(goodPattern, `"instead":"i"`, `"instead":"i\u0000"`, 1))
+	})
 }
 
 func TestParseDefinitions(t *testing.T) {
@@ -99,32 +154,75 @@ func TestParseDefinitions(t *testing.T) {
 			Kind: habits.SuggestionDefinition, HabitID: &habitA,
 			HabitText: habits.HabitText{Name: "Alpha", Definition: "clearer", Instead: "i", Signs: []string{"s"}, NotThis: []string{"n"}},
 			Reason:    "why", CaseIDs: []string{"c2"}, RunsFound: 1,
-		}}, got)
+		}}, got.Suggestions)
+		assert.Zero(t, got.Dropped)
 	})
 
 	t.Run("drops a change equal to the current texts", func(t *testing.T) {
 		got, err := corrections.ParseDefinitions(`{"changes":[`+strings.Replace(change, "clearer", " d ", 1)+`]}`, list, open, moved)
 
 		require.NoError(t, err)
-		assert.Empty(t, got)
+		assert.Empty(t, got.Suggestions)
+		assert.Zero(t, got.Dropped)
 	})
 
-	invalid := map[string]string{
-		"prose":           "prose",
-		"missing list":    `{}`,
-		"unknown field":   `{"changes":[],"other":1}`,
-		"unknown habit":   `{"changes":[` + strings.Replace(change, "h-a", "h-x", 1) + `]}`,
-		"open habit":      `{"changes":[` + strings.Replace(change, "h-a", "h-b", 1) + `]}`,
-		"repeated habit":  `{"changes":[` + change + `,` + change + `]}`,
-		"unknown number":  `{"changes":[` + strings.Replace(change, "[2]", "[3]", 1) + `]}`,
-		"empty text":      `{"changes":[` + strings.Replace(change, "clearer", "", 1) + `]}`,
-		"too long reason": `{"changes":[` + strings.Replace(change, " why ", strings.Repeat("a", 2001), 1) + `]}`,
-	}
-	for name, output := range invalid {
-		t.Run(name+" is rejected", func(t *testing.T) {
-			_, err := corrections.ParseDefinitions(output, list, open, moved)
+	rejected := func(t *testing.T, output string) {
+		t.Helper()
+		_, err := corrections.ParseDefinitions(output, list, open, moved)
 
-			require.ErrorIs(t, err, domain.ErrValidation)
-		})
+		require.ErrorIs(t, err, domain.ErrValidation)
 	}
+	dropped := func(t *testing.T, entry string) {
+		t.Helper()
+		got, err := corrections.ParseDefinitions(`{"changes":[`+entry+`,`+change+`]}`, list, open, moved)
+
+		require.NoError(t, err)
+		assert.Equal(t, 1, got.Dropped)
+		require.Len(t, got.Suggestions, 1)
+		assert.Equal(t, "clearer", got.Suggestions[0].Definition)
+	}
+
+	t.Run("prose is rejected", func(t *testing.T) {
+		rejected(t, "prose")
+	})
+
+	t.Run("missing list is rejected", func(t *testing.T) {
+		rejected(t, `{}`)
+	})
+
+	t.Run("unknown field is rejected", func(t *testing.T) {
+		rejected(t, `{"changes":[],"other":1}`)
+	})
+
+	t.Run("an entry with an unknown habit is dropped", func(t *testing.T) {
+		dropped(t, strings.Replace(change, "h-a", "h-x", 1))
+	})
+
+	t.Run("an entry with an open habit is dropped", func(t *testing.T) {
+		dropped(t, strings.Replace(change, "h-a", "h-b", 1))
+	})
+
+	t.Run("an entry with an unknown number is dropped", func(t *testing.T) {
+		dropped(t, strings.Replace(change, "[2]", "[3]", 1))
+	})
+
+	t.Run("an entry with an empty text is dropped", func(t *testing.T) {
+		dropped(t, strings.Replace(change, "clearer", "", 1))
+	})
+
+	t.Run("an entry with an empty instead is dropped", func(t *testing.T) {
+		dropped(t, strings.Replace(change, `"instead":"i"`, `"instead":""`, 1))
+	})
+
+	t.Run("an entry with a too long reason is dropped", func(t *testing.T) {
+		dropped(t, strings.Replace(change, " why ", strings.Repeat("a", 2001), 1))
+	})
+
+	t.Run("a repeated habit is dropped", func(t *testing.T) {
+		got, err := corrections.ParseDefinitions(`{"changes":[`+change+`,`+change+`]}`, list, open, moved)
+
+		require.NoError(t, err)
+		assert.Equal(t, 1, got.Dropped)
+		assert.Len(t, got.Suggestions, 1)
+	})
 }
